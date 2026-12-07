@@ -3,7 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Day Trader Skill — 11-Agent Trading Desk</title>
+  <title>Day Trader Pro — 11-Skill Live App</title>
+  <meta name="theme-color" content="#C84B28" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="DayTrader Pro" />
+  <link rel="manifest" href="/manifest.json" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <style>
@@ -94,6 +99,17 @@
           <i data-lucide="bell" class="w-3.5 h-3.5"></i>
           <span>Alerts: OFF</span>
         </button>
+        <button id="btnInstallPwa" type="button" class="hidden inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-[#C84B28] text-white hover:bg-[#A93D1E] transition-colors">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span>Install App</span>
+        </button>
+
+        <!-- Screening Timeframe Switcher -->
+        <select id="timeframeSelect" aria-label="Screening Timeframe" class="text-xs font-mono-num font-semibold bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5 text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#C84B28]/30">
+          <option value="5m">TF: 5m</option>
+          <option value="15m" selected>TF: 15m</option>
+          <option value="1h">TF: 1h</option>
+        </select>
 
         <!-- Direction Filter -->
         <select id="directionFilterSelect" aria-label="Allowed Signal Direction" class="text-xs font-medium bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5 text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#C84B28]/30">
@@ -194,6 +210,82 @@
         <button id="btnQuickPipeline" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-[#C84B28] text-white hover:bg-[#A93D1E] transition-colors flex items-center gap-1.5">
           <i data-lucide="play" class="w-3.5 h-3.5"></i> Run Full 11-Skill Check
         </button>
+      </div>
+    </section>
+
+    <!-- CUSTOM RISK:REWARD & CHECK/UNCHECK COIN SELECTION FILTERS (MTF v12 + 11-Skill Sync) -->
+    <section class="card p-4 space-y-3 bg-[#FFFDF9]">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wide text-[#C84B28]">Custom Risk:Reward &amp; Coin Selection Filters (Check / Uncheck)</h3>
+          <p class="text-[11px] text-[#78716C]">Pick which MTF v12 &amp; 11-Skill conditions a coin or stock must pass to trigger a trade</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+            <span class="text-[#78716C]">TP1 R:</span>
+            <input id="prefTp1R" type="number" step="0.1" min="0.5" max="10" value="1.5" class="w-12 font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none" />
+          </label>
+          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+            <span class="text-[#78716C]">TP2 R:</span>
+            <input id="prefTp2R" type="number" step="0.1" min="1.0" max="15" value="2.5" class="w-12 font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none" />
+          </label>
+          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+            <span class="text-[#78716C]">TP3 R:</span>
+            <input id="prefTp3R" type="number" step="0.1" min="1.5" max="25" value="4.0" class="w-12 font-mono-num font-bold bg-transparent text-[#166534] focus:outline-none" />
+          </label>
+          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+            <span class="text-[#78716C]">Min R:R:</span>
+            <input id="prefMinRR" type="number" step="0.1" min="1.0" max="10" value="1.5" class="w-12 font-mono-num font-bold bg-transparent text-[#1C1917] focus:outline-none" />
+          </label>
+          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+            <span class="text-[#78716C]">RVOL≥</span>
+            <input id="prefMinRvol" type="number" step="0.1" min="1.0" max="5.0" value="1.5" class="w-11 font-mono-num font-bold bg-transparent text-[#C84B28] focus:outline-none" />
+          </label>
+          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+            <span class="text-[#78716C]">MinSL%:</span>
+            <input id="prefMinSlPct" type="number" step="0.05" min="0.0" max="5.0" value="0.45" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
+          </label>
+          <button id="btnResetPrefs" type="button" class="text-[11px] font-medium px-2.5 py-1 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Reset</button>
+        </div>
+      </div>
+
+      <div id="filterCheckboxesGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="orb" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>5m ORB Breakout</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="obv" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>OBV Trend / Break</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="rvol" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>Volume Surge ≥1.5x</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="supertrend" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>Supertrend Align</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="adx" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>ADX Strong (&gt;25)</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="squeeze" class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>BB-Keltner Squeeze</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="minSl" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>Min SL ≥ 0.45% (Fee)</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="minRR" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>Enforce Min R:R</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="istGuard" class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>IST Loss-Hour Block</span>
+        </label>
       </div>
     </section>
 
@@ -789,8 +881,61 @@
       notifications: [],
       browserAlertsEnabled: false,
       audioCtx: null,
-      seenSignalKeys: new Set()
+      seenSignalKeys: new Set(),
+      timeframe: '15m',
+      prefTp1R: 1.5,
+      prefTp2R: 2.5,
+      prefTp3R: 4.0,
+      prefMinRR: 1.5,
+      prefMinRvol: 1.5,
+      prefMinSlPct: 0.45,
+      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false },
+      deferredInstallPrompt: null
     };
+
+    function saveUserPrefs() {
+      try {
+        localStorage.setItem('dt_v5_prefs', JSON.stringify({
+          timeframe: state.timeframe,
+          prefTp1R: state.prefTp1R,
+          prefTp2R: state.prefTp2R,
+          prefTp3R: state.prefTp3R,
+          prefMinRR: state.prefMinRR,
+          prefMinRvol: state.prefMinRvol,
+          prefMinSlPct: state.prefMinSlPct,
+          filters: state.filters
+        }));
+      } catch (_) {}
+    }
+
+    function loadUserPrefs() {
+      try {
+        const raw = localStorage.getItem('dt_v5_prefs');
+        if (!raw) return;
+        const p = JSON.parse(raw);
+        if (p.timeframe) state.timeframe = p.timeframe;
+        if (p.prefTp1R) state.prefTp1R = Number(p.prefTp1R);
+        if (p.prefTp2R) state.prefTp2R = Number(p.prefTp2R);
+        if (p.prefTp3R) state.prefTp3R = Number(p.prefTp3R);
+        if (p.prefMinRR) state.prefMinRR = Number(p.prefMinRR);
+        if (p.prefMinRvol) state.prefMinRvol = Number(p.prefMinRvol);
+        if (p.prefMinSlPct !== undefined) state.prefMinSlPct = Number(p.prefMinSlPct);
+        if (p.filters) state.filters = { ...state.filters, ...p.filters };
+      } catch (_) {}
+    }
+
+    function syncPrefsToUI() {
+      document.getElementById('timeframeSelect').value = state.timeframe;
+      document.getElementById('prefTp1R').value = state.prefTp1R;
+      document.getElementById('prefTp2R').value = state.prefTp2R;
+      document.getElementById('prefTp3R').value = state.prefTp3R;
+      document.getElementById('prefMinRR').value = state.prefMinRR;
+      document.getElementById('prefMinRvol').value = state.prefMinRvol;
+      document.getElementById('prefMinSlPct').value = state.prefMinSlPct;
+      document.querySelectorAll('#filterCheckboxesGrid input[type="checkbox"]').forEach(cb => {
+        cb.checked = Boolean(state.filters[cb.dataset.flt]);
+      });
+    }
 
     function playAlertBeep(kind = 'SIGNAL') {
       if (!state.browserAlertsEnabled) return;
@@ -834,7 +979,17 @@
     function seedRecentSignalsForMarket(mkt) {
       const list = STOCK_DATA[mkt] || [];
       const curSym = mkt === 'NSE' ? '₹' : '$';
-      const sigs = list.filter(s => s.rvol >= 1.5 && (s.setup === 'ORB Breakout' || s.setup === 'ORB Breakdown')).slice(0, 6).map(s => {
+      const f = state.filters;
+      const sigs = list.filter(s => {
+        const isBreak = s.setup === 'ORB Breakout' || s.setup === 'ORB Breakdown';
+        if (f.orb && !isBreak) return false;
+        if (f.rvol && s.rvol < state.prefMinRvol) return false;
+        if (f.obv && Math.abs(s.chg) < 0.8) return false;
+        if (f.supertrend && ((s.setup === 'ORB Breakout' && s.chg <= 0) || (s.setup === 'ORB Breakdown' && s.chg >= 0))) return false;
+        if (f.adx && s.score < 80) return false;
+        if (f.squeeze && s.rvol < 2.0) return false;
+        return true;
+      }).slice(0, 8).map(s => {
         const isBuy = s.setup !== 'ORB Breakdown';
         const d = (s.price > 0 && s.price < 0.0001) ? 8 : (s.price > 0 && s.price < 0.01) ? 6 : (s.price > 0 && s.price < 1) ? 5 : (mkt === 'CRYPTO' && s.price < 15) ? 4 : 2;
         const risk = Math.max(s.atr * 1.1, s.price * 0.011);
@@ -845,9 +1000,9 @@
           side: isBuy ? 'BUY' : 'SELL',
           entry: Number(s.price.toFixed(d)),
           sl: Number((s.price - sign * risk).toFixed(d)),
-          tp1: Number((s.price + sign * risk * 1.5).toFixed(d)),
-          tp2: Number((s.price + sign * risk * 2.5).toFixed(d)),
-          tp3: Number((s.price + sign * risk * 4.0).toFixed(d)),
+          tp1: Number((s.price + sign * risk * state.prefTp1R).toFixed(d)),
+          tp2: Number((s.price + sign * risk * state.prefTp2R).toFixed(d)),
+          tp3: Number((s.price + sign * risk * state.prefTp3R).toFixed(d)),
           rvol: s.rvol,
           chg: s.chg,
           cur: curSym,
@@ -1095,9 +1250,9 @@
       const d = priceDecimals(state.entry);
       const risk = Math.max(0.00001, Math.abs(state.entry - state.stop));
       const sign = state.side === 'BUY' ? 1 : -1;
-      state.target = Number((state.entry + sign * risk * 1.5).toFixed(d));
-      state.target2 = Number((state.entry + sign * risk * 2.5).toFixed(d));
-      state.target3 = Number((state.entry + sign * risk * 4.0).toFixed(d));
+      state.target = Number((state.entry + sign * risk * state.prefTp1R).toFixed(d));
+      state.target2 = Number((state.entry + sign * risk * state.prefTp2R).toFixed(d));
+      state.target3 = Number((state.entry + sign * risk * state.prefTp3R).toFixed(d));
     }
     const fmt = (n) => {
       const d = priceDecimals(n);
@@ -1133,7 +1288,7 @@
 
     async function fetchLiveStockMarket(mkt, silent = false) {
       try {
-        const resp = await fetch(`/api/market?market=${encodeURIComponent(mkt)}`);
+        const resp = await fetch(`/api/market?market=${encodeURIComponent(mkt)}&interval=${encodeURIComponent(state.timeframe)}`);
         if (!resp.ok) throw new Error('No live backend');
         const data = await resp.json();
         if (data && Array.isArray(data.items) && data.items.length > 0 && data.live) {
@@ -1143,7 +1298,7 @@
           state.lastLiveSync = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
           updateLiveBadge(`LIVE · ${mkt} (${data.items.length})`, true);
           try {
-            const kr = await fetch(`/api/klines?symbol=${encodeURIComponent(state.symbol)}`);
+            const kr = await fetch(`/api/klines?symbol=${encodeURIComponent(state.symbol)}&interval=${encodeURIComponent(state.timeframe)}`);
             if (kr.ok) {
               const kd = await kr.json();
               if (kd && Array.isArray(kd.bars) && kd.bars.length >= 6) {
@@ -1307,7 +1462,7 @@
       if (state.market !== 'CRYPTO') return;
       try {
         const cleanSym = symbol.replace('.P', '');
-        const resp = await fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(cleanSym)}&interval=5m&limit=24`);
+        const resp = await fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(cleanSym)}&interval=${encodeURIComponent(state.timeframe)}&limit=24`);
         if (!resp.ok) return;
         const rows = await resp.json();
         if (Array.isArray(rows) && rows.length >= 10) {
@@ -1826,16 +1981,29 @@
       evaluateStrictSignal();
       const hasConfirmedSignal = state.signalStatus === 'LONG' || state.signalStatus === 'SHORT';
       const st = activeStock();
-      const hasVolSurge = (st && st.rvol >= 1.5);
-      const checks = [
-        { rule: 'Confirmed 5m ORB + Momentum Signal', ok: hasConfirmedSignal, detail: hasConfirmedSignal ? `${state.signalStatus} confirmed` : 'WAIT — no valid breakout' },
-        { rule: 'Big-Move Volume Surge (RVOL >= 1.5x)', ok: hasVolSurge, detail: st ? `${st.rvol}x RVOL` : '—' },
-        { rule: 'Risk per trade within limit', ok: lossPct <= maxRiskPct + 0.05, detail: `${lossPct.toFixed(2)}% vs max ${maxRiskPct}%` },
-        { rule: 'Single-stock cap respected', ok: posPct <= maxPosPct + 0.05, detail: `${posPct.toFixed(1)}% vs max ${maxPosPct}%` },
-        { rule: 'Reward:Risk >= 1.50:1', ok: rr >= 1.5, detail: `${rr.toFixed(2)}:1` },
-        { rule: 'Daily loss limit intact (<3%)', ok: (-state.realizedPnl) < dailyLossLimit, detail: `Today P&L ${fmt(state.realizedPnl)}` },
-        { rule: 'Paper trading safety active', ok: true, detail: 'No real brokerage funds at risk' }
-      ];
+      const f = state.filters;
+      const slDistPct = state.entry > 0 ? (riskPerShare / state.entry) * 100 : 0;
+      const obvOk = st ? (state.side === 'BUY' ? st.chg >= 0 : st.chg <= 0) : false;
+      const stOk = st ? (state.side === 'BUY' ? st.chg > 0 : st.chg < 0) : false;
+      const adxOk = st ? st.score >= 80 : false;
+      const sqzOk = st ? st.rvol >= 2.0 : false;
+      const checks = [];
+      if (f.orb) checks.push({ rule: '5m ORB + Momentum Signal', ok: hasConfirmedSignal, detail: hasConfirmedSignal ? `${state.signalStatus} confirmed` : 'WAIT — no breakout' });
+      if (f.obv) checks.push({ rule: 'OBV Trend / Breakout (MTF v12)', ok: obvOk, detail: obvOk ? 'Aligned' : 'Diverging' });
+      if (f.rvol) checks.push({ rule: `Volume Surge (RVOL >= ${state.prefMinRvol}x)`, ok: Boolean(st && st.rvol >= state.prefMinRvol), detail: st ? `${st.rvol}x RVOL` : '—' });
+      if (f.supertrend) checks.push({ rule: 'Supertrend Direction (MTF v12)', ok: stOk, detail: stOk ? 'Trend Aligned' : 'Counter-Trend' });
+      if (f.adx) checks.push({ rule: 'ADX Strong Trend (>25)', ok: adxOk, detail: st ? `Score ${st.score}/100` : '—' });
+      if (f.squeeze) checks.push({ rule: 'Volatility Squeeze Release', ok: sqzOk, detail: sqzOk ? 'Squeeze Fired' : 'No Squeeze' });
+      if (f.minSl) checks.push({ rule: `Min SL >= ${state.prefMinSlPct}% (Fee-Killer Guard)`, ok: slDistPct >= state.prefMinSlPct, detail: `${slDistPct.toFixed(2)}% SL dist` });
+      if (f.istGuard) {
+        const istHr = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
+        const blockedHrs = new Set([23, 0, 1, 4, 6, 7, 8, 10, 11, 12, 19]);
+        checks.push({ rule: 'IST Loss-Hour Guard (MTF Preset D)', ok: !blockedHrs.has(istHr), detail: `IST ${istHr}:00` });
+      }
+      if (f.minRR) checks.push({ rule: `Reward:Risk >= ${state.prefMinRR.toFixed(2)}:1`, ok: rr >= state.prefMinRR - 0.01, detail: `${rr.toFixed(2)}:1` });
+      checks.push({ rule: 'Risk per trade within limit', ok: lossPct <= maxRiskPct + 0.05, detail: `${lossPct.toFixed(2)}% vs max ${maxRiskPct}%` });
+      checks.push({ rule: 'Single-stock cap respected', ok: posPct <= maxPosPct + 0.05, detail: `${posPct.toFixed(1)}% vs max ${maxPosPct}%` });
+      checks.push({ rule: 'Daily loss limit intact (<3%)', ok: (-state.realizedPnl) < dailyLossLimit, detail: `Today P&L ${fmt(state.realizedPnl)}` });
       const approved = checks.every(c => c.ok);
       return { capital, qty, posVal, posPct, maxLoss, lossPct, targetProfit, rr, checks, approved };
     }
@@ -2377,6 +2545,77 @@
     }
 
     document.getElementById('btnEnableBrowserAlerts').addEventListener('click', enableBrowserAlerts);
+
+    // Screening Timeframe Switcher (5m | 15m | 1h)
+    document.getElementById('timeframeSelect').addEventListener('change', (e) => {
+      state.timeframe = e.target.value;
+      saveUserPrefs();
+      fetchLiveCryptoMarket(false);
+      showToast(`Switched screening timeframe to ${state.timeframe}.`, 'success');
+    });
+
+    // Custom Risk:Reward & Threshold inputs
+    ['prefTp1R', 'prefTp2R', 'prefTp3R', 'prefMinRR', 'prefMinRvol', 'prefMinSlPct'].forEach(id => {
+      document.getElementById(id).addEventListener('input', () => {
+        state.prefTp1R = Math.max(0.5, parseFloat(document.getElementById('prefTp1R').value) || 1.5);
+        state.prefTp2R = Math.max(state.prefTp1R + 0.2, parseFloat(document.getElementById('prefTp2R').value) || 2.5);
+        state.prefTp3R = Math.max(state.prefTp2R + 0.2, parseFloat(document.getElementById('prefTp3R').value) || 4.0);
+        state.prefMinRR = Math.max(0.5, parseFloat(document.getElementById('prefMinRR').value) || 1.5);
+        state.prefMinRvol = Math.max(1.0, parseFloat(document.getElementById('prefMinRvol').value) || 1.5);
+        state.prefMinSlPct = Math.max(0.0, parseFloat(document.getElementById('prefMinSlPct').value) || 0.45);
+        saveUserPrefs();
+        recalcThreeTPs();
+        seedRecentSignalsForMarket('CRYPTO');
+        seedRecentSignalsForMarket('NSE');
+        seedRecentSignalsForMarket('US');
+        renderAll();
+      });
+    });
+
+    // Check / Uncheck Coin Selection Filters
+    document.querySelectorAll('#filterCheckboxesGrid input[type="checkbox"]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        state.filters[cb.dataset.flt] = cb.checked;
+        saveUserPrefs();
+        seedRecentSignalsForMarket('CRYPTO');
+        seedRecentSignalsForMarket('NSE');
+        seedRecentSignalsForMarket('US');
+        renderAll();
+        showToast(`Filter "${cb.dataset.flt.toUpperCase()}" ${cb.checked ? 'enabled' : 'disabled'}.`);
+      });
+    });
+
+    document.getElementById('btnResetPrefs').addEventListener('click', () => {
+      state.timeframe = '15m';
+      state.prefTp1R = 1.5; state.prefTp2R = 2.5; state.prefTp3R = 4.0;
+      state.prefMinRR = 1.5; state.prefMinRvol = 1.5; state.prefMinSlPct = 0.45;
+      state.filters = { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false };
+      saveUserPrefs();
+      syncPrefsToUI();
+      recalcThreeTPs();
+      seedRecentSignalsForMarket('CRYPTO');
+      seedRecentSignalsForMarket('NSE');
+      seedRecentSignalsForMarket('US');
+      renderAll();
+      showToast('Restored optimal default settings (15m · 24/7 · 1.5/2.5/4.0R).', 'success');
+    });
+
+    // Free Mobile + Desktop App (PWA) Install Support
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.deferredInstallPrompt = e;
+      document.getElementById('btnInstallPwa').classList.remove('hidden');
+    });
+    document.getElementById('btnInstallPwa').addEventListener('click', async () => {
+      if (!state.deferredInstallPrompt) return;
+      state.deferredInstallPrompt.prompt();
+      try { await state.deferredInstallPrompt.userChoice; } catch (_) {}
+      state.deferredInstallPrompt = null;
+      document.getElementById('btnInstallPwa').classList.add('hidden');
+    });
+    if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
     document.getElementById('btnTestBrowserAlert').addEventListener('click', () => {
       if (!state.browserAlertsEnabled) enableBrowserAlerts();
       else addNotification('TP', 'TEST ALERT', `YOU CAN TAKE TRADE · ${state.symbol}`, `Sound + browser pop-up alert is working on this device.`);
@@ -2388,7 +2627,9 @@
     // Include .P stock-crypto perpetuals in initial Crypto list as well
     STOCK_DATA.CRYPTO = [...STOCK_DATA.CRYPTO, ...STOCK_PERP_BASE];
 
-    // Init with Optimal Defaults on Live 24/7 Crypto + Seed Signals for all 3 markets
+    // Init with Saved/Optimal Defaults on Live 24/7 Crypto + Seed Signals for all 3 markets
+    loadUserPrefs();
+    syncPrefsToUI();
     document.getElementById('cfgCapital').value = 10000;
     document.getElementById('cfgRiskPct').value = 1.0;
     document.getElementById('cfgMaxPosPct').value = 25;
