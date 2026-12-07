@@ -91,6 +91,13 @@
           <span class="hidden md:inline">Sync Live</span>
         </button>
 
+        <!-- Direction Filter -->
+        <select id="directionFilterSelect" aria-label="Allowed Signal Direction" class="text-xs font-medium bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5 text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#C84B28]/30">
+          <option value="BOTH">Signals: Long &amp; Short</option>
+          <option value="LONG_ONLY">Signals: Long Only</option>
+          <option value="SHORT_ONLY">Signals: Short Only</option>
+        </select>
+
         <!-- Active Ticker Selector -->
         <select id="globalTickerSelect" aria-label="Active Stock" class="text-xs font-mono-num font-semibold bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5 text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#C84B28]/30">
         </select>
@@ -139,8 +146,9 @@
   <!-- Toast Container -->
   <div id="toastBox" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
 
-  <!-- Main Workspace -->
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+  <!-- Main Workspace (Left: 11-Skill Desk | Right: Recent Signals, Open Positions, TP/SL Notifications) -->
+  <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+  <main class="xl:col-span-8 space-y-5 min-w-0">
     <!-- Active Trade Summary Strip -->
     <section class="card px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-[#FFFDF9]">
       <div class="flex flex-wrap items-center gap-4 text-xs">
@@ -177,8 +185,11 @@
     <section id="view-scanner" class="space-y-4">
       <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-scanner</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Chart Scanner — Opening-Range Breakouts &amp; Setups</h2>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-scanner · Whole-Market Big-Move Radar</span>
+            <span id="scanUniverseBadge" class="text-[11px] font-mono-num px-2 py-0.5 rounded-full bg-[#F4EDE2] text-[#57534E]">Scanning market...</span>
+          </div>
+          <h2 class="font-serif-display text-2xl font-semibold">Whole-Market Scanner — Top Big-Move Candidates</h2>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <input id="scannerSearch" type="text" placeholder="Filter ticker or setup..." class="text-xs bg-white border border-[#E5DAC8] rounded-lg px-3 py-1.5 w-44 focus:outline-none focus:ring-2 focus:ring-[#C84B28]/30" />
@@ -194,7 +205,7 @@
           </button>
         </div>
       </div>
-      <div id="scannerGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+      <div id="scannerGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
     </section>
 
     <!-- VIEW 2: NEWS -->
@@ -307,18 +318,26 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             <div>
-              <label for="inputEntry" class="block text-xs text-[#78716C] mb-1">Entry Price</label>
-              <input id="inputEntry" type="number" step="0.05" class="w-full font-mono-num text-sm font-semibold bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-3 py-2" />
+              <label for="inputEntry" class="block text-[11px] text-[#78716C] mb-1">Entry</label>
+              <input id="inputEntry" type="number" step="0.0001" class="w-full font-mono-num text-xs font-semibold bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2.5 py-2" />
             </div>
             <div>
-              <label for="inputStop" class="block text-xs text-[#DC2626] mb-1">Stop Loss</label>
-              <input id="inputStop" type="number" step="0.05" class="w-full font-mono-num text-sm font-semibold bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3 py-2 text-[#DC2626]" />
+              <label for="inputStop" class="block text-[11px] text-[#DC2626] mb-1">Stop Loss</label>
+              <input id="inputStop" type="number" step="0.0001" class="w-full font-mono-num text-xs font-semibold bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-2.5 py-2 text-[#DC2626]" />
             </div>
             <div>
-              <label for="inputTarget" class="block text-xs text-[#15803D] mb-1">Take Profit</label>
-              <input id="inputTarget" type="number" step="0.05" class="w-full font-mono-num text-sm font-semibold bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg px-3 py-2 text-[#15803D]" />
+              <label for="inputTarget" class="block text-[11px] text-[#15803D] mb-1">TP1 (40%)</label>
+              <input id="inputTarget" type="number" step="0.0001" class="w-full font-mono-num text-xs font-semibold bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg px-2.5 py-2 text-[#15803D]" />
+            </div>
+            <div>
+              <label for="inputTarget2" class="block text-[11px] text-[#15803D] mb-1">TP2 (35%)</label>
+              <input id="inputTarget2" type="number" step="0.0001" class="w-full font-mono-num text-xs font-semibold bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg px-2.5 py-2 text-[#15803D]" />
+            </div>
+            <div>
+              <label for="inputTarget3" class="block text-[11px] text-[#15803D] mb-1">TP3 (25%)</label>
+              <input id="inputTarget3" type="number" step="0.0001" class="w-full font-mono-num text-xs font-semibold bg-[#DCFCE7] border border-[#86EFAC] rounded-lg px-2.5 py-2 text-[#15803D]" />
             </div>
           </div>
 
@@ -391,8 +410,8 @@
               </label>
               <label class="flex items-center gap-1.5">
                 <span class="text-[#78716C]">Bars Left:</span>
-                <input id="tmBarsSlider" type="range" min="12" max="72" step="6" value="48" class="w-20 accent-[#C84B28]" />
-                <span id="tmBarsLabel" class="font-mono-num font-semibold">48</span>
+                <input id="tmBarsSlider" type="range" min="12" max="72" step="6" value="36" class="w-20 accent-[#C84B28]" />
+                <span id="tmBarsLabel" class="font-mono-num font-semibold">36</span>
               </label>
             </div>
           </div>
@@ -616,6 +635,57 @@
     </footer>
   </main>
 
+  <!-- RIGHT SIDEBAR: Recent Signals (Crypto / NSE / US) + Open Positions + TP/SL Notifications -->
+  <aside class="xl:col-span-4 space-y-4 xl:sticky xl:top-28">
+    <!-- 1. Recent Qualified Signals (Separate tabs: Crypto, NSE India, US Stocks) -->
+    <section class="card p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm font-semibold">Recent Market Signals</h3>
+          <p class="text-[11px] text-[#78716C]">Latest setups across Crypto, NSE &amp; US</p>
+        </div>
+        <span id="recentSigCount" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F4EDE2] text-[#1C1917]">0</span>
+      </div>
+      <div class="grid grid-cols-3 gap-1 rounded-lg bg-[#F4EDE2] p-1 text-[11px] font-medium">
+        <button data-sig-mkt="CRYPTO" type="button" class="sig-mkt-tab py-1 rounded-md bg-[#1C1917] text-white">Crypto</button>
+        <button data-sig-mkt="NSE" type="button" class="sig-mkt-tab py-1 rounded-md text-[#78716C] hover:text-[#1C1917]">NSE India</button>
+        <button data-sig-mkt="US" type="button" class="sig-mkt-tab py-1 rounded-md text-[#78716C] hover:text-[#1C1917]">US Stocks</button>
+      </div>
+      <div id="recentSignalsList" class="space-y-2 max-h-60 overflow-y-auto pr-0.5"></div>
+    </section>
+
+    <!-- 2. Open Positions List -->
+    <section class="card p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm font-semibold">Open Positions</h3>
+          <p class="text-[11px] text-[#78716C]">Live TP1 / TP2 / TP3 &amp; SL tracking</p>
+        </div>
+        <span id="openPosCount" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]">0 Open</span>
+      </div>
+      <div id="openPositionsSidebar" class="space-y-2 max-h-60 overflow-y-auto pr-0.5"></div>
+    </section>
+
+    <!-- 3. Dedicated TP1 / TP2 / TP3 / SL Notification Center -->
+    <section class="card p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <h3 class="text-sm font-semibold">Trade Notifications</h3>
+          <span id="notifBadge" class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded-full bg-[#C84B28] text-white">0</span>
+        </div>
+        <button id="btnClearNotifs" type="button" class="text-[11px] text-[#78716C] hover:text-[#1C1917] underline">Clear</button>
+      </div>
+      <div class="flex flex-wrap gap-1 text-[10px] font-mono-num">
+        <button data-nf="ALL" type="button" class="nf-btn px-2 py-0.5 rounded bg-[#1C1917] text-white">All</button>
+        <button data-nf="TP" type="button" class="nf-btn px-2 py-0.5 rounded bg-[#F4EDE2] text-[#15803D]">TP1/2/3 Hit</button>
+        <button data-nf="SL" type="button" class="nf-btn px-2 py-0.5 rounded bg-[#F4EDE2] text-[#DC2626]">SL Hit</button>
+        <button data-nf="SIGNAL" type="button" class="nf-btn px-2 py-0.5 rounded bg-[#F4EDE2] text-[#B45309]">Signals</button>
+      </div>
+      <div id="notificationsFeed" class="space-y-2 max-h-64 overflow-y-auto pr-0.5"></div>
+    </section>
+  </aside>
+  </div>
+
   <script>
     // --- Dataset (Simulated Paper Desk Data for NSE & US) ---
     const STOCK_DATA = {
@@ -637,7 +707,11 @@
         { symbol: 'SBIN.NS', name: 'State Bank of India', price: 848.20, chg: 1.62, rvol: 1.74, atr: 9.6, setup: 'ORB Breakout', score: 88, rev: '₹1.18L Cr', eps: '₹20.5', growth: '+14.1%', margin: '22.3%', spark: [834,836,835,838,840,842,841,844,846,848.2] },
         { symbol: 'TATAMOTORS.NS', name: 'Tata Motors', price: 962.50, chg: -1.84, rvol: 2.05, atr: 13.4, setup: 'Oversold Bounce', score: 83, rev: '₹1.05L Cr', eps: '₹14.8', growth: '+4.8%', margin: '12.1%', spark: [981,978,972,968,961,956,954,957,960,962.5] },
         { symbol: 'LT.NS', name: 'Larsen & Toubro', price: 3685.00, chg: 1.44, rvol: 1.56, atr: 34.0, setup: 'Bull Flag', score: 84, rev: '₹61,555 Cr', eps: '₹24.7', growth: '+15.8%', margin: '10.6%', spark: [3632,3640,3648,3655,3652,3660,3668,3674,3680,3685] },
-        { symbol: 'WIPRO.NS', name: 'Wipro Ltd', price: 542.60, chg: -1.25, rvol: 1.62, atr: 6.8, setup: 'ORB Breakdown', score: 81, rev: '₹22,302 Cr', eps: '₹6.1', growth: '+1.4%', margin: '16.8%', spark: [549,548,550,547,546,545,544,543,543,542.6] }
+        { symbol: 'WIPRO.NS', name: 'Wipro Ltd', price: 542.60, chg: -1.25, rvol: 1.62, atr: 6.8, setup: 'ORB Breakdown', score: 81, rev: '₹22,302 Cr', eps: '₹6.1', growth: '+1.4%', margin: '16.8%', spark: [549,548,550,547,546,545,544,543,543,542.6] },
+        { symbol: 'HAL.NS', name: 'Hindustan Aeronautics', price: 4480.00, chg: 3.15, rvol: 2.55, atr: 64.0, setup: 'ORB Breakout', score: 96, rev: '₹30,381 Cr', eps: '₹112.0', growth: '+18.2%', margin: '27.4%', spark: [4340,4355,4370,4385,4400,4420,4438,4455,4470,4480] },
+        { symbol: 'BEL.NS', name: 'Bharat Electronics', price: 312.40, chg: 2.84, rvol: 2.38, atr: 5.2, setup: 'ORB Breakout', score: 93, rev: '₹20,268 Cr', eps: '₹5.4', growth: '+19.5%', margin: '24.8%', spark: [303,304.5,305,306.2,307.5,308.8,309.5,310.4,311.5,312.4] },
+        { symbol: 'TRENT.NS', name: 'Trent Ltd', price: 6940.00, chg: 2.65, rvol: 2.12, atr: 108.0, setup: 'Bull Flag', score: 91, rev: '₹14,800 Cr', eps: '₹42.0', growth: '+39.4%', margin: '15.9%', spark: [6760,6785,6810,6830,6850,6875,6890,6910,6925,6940] },
+        { symbol: 'ADANIENT.NS', name: 'Adani Enterprises', price: 2895.00, chg: 2.95, rvol: 2.48, atr: 52.0, setup: 'ORB Breakout', score: 94, rev: '₹96,421 Cr', eps: '₹28.5', growth: '+16.1%', margin: '13.2%', spark: [2810,2822,2830,2845,2855,2865,2874,2880,2888,2895] }
       ],
       US: [
         { symbol: 'TSLA', name: 'Tesla Inc.', price: 364.18, chg: 2.45, rvol: 2.28, atr: 7.4, setup: 'ORB Breakout', score: 95, rev: '$25.2B', eps: '$0.72', growth: '+8.0%', margin: '10.8%', spark: [355,356,355.5,357,358.2,359.5,360.8,362.1,363.2,364.18] },
@@ -647,7 +721,11 @@
         { symbol: 'AMD', name: 'Advanced Micro Devices', price: 158.90, chg: -1.92, rvol: 1.95, atr: 3.9, setup: 'Oversold Bounce', score: 85, rev: '$6.8B', eps: '$0.92', growth: '+17.6%', margin: '22.4%', spark: [162.0,161.2,160.1,159.0,157.8,157.4,157.9,158.3,158.6,158.9] },
         { symbol: 'PLTR', name: 'Palantir Technologies', price: 64.80, chg: 3.12, rvol: 2.41, atr: 2.1, setup: 'ORB Breakout', score: 91, rev: '$726M', eps: '$0.10', growth: '+30.0%', margin: '38.0%', spark: [62.8,63.0,63.2,63.4,63.7,64.0,64.1,64.4,64.6,64.8] },
         { symbol: 'META', name: 'Meta Platforms', price: 598.40, chg: 0.74, rvol: 1.15, atr: 8.6, setup: 'Bull Flag', score: 80, rev: '$40.6B', eps: '$6.03', growth: '+18.9%', margin: '42.7%', spark: [594,595,595.5,596,596.4,596.8,597.2,597.5,598.0,598.4] },
-        { symbol: 'COIN', name: 'Coinbase Global', price: 274.10, chg: -2.15, rvol: 2.10, atr: 8.8, setup: 'ORB Breakdown', score: 83, rev: '$1.21B', eps: '$0.28', growth: '+79.0%', margin: '19.5%', spark: [280,279,278.5,277.8,277.0,276.2,275.5,275.0,274.5,274.1] }
+        { symbol: 'COIN', name: 'Coinbase Global', price: 274.10, chg: -2.15, rvol: 2.10, atr: 8.8, setup: 'ORB Breakdown', score: 83, rev: '$1.21B', eps: '$0.28', growth: '+79.0%', margin: '19.5%', spark: [280,279,278.5,277.8,277.0,276.2,275.5,275.0,274.5,274.1] },
+        { symbol: 'MSTR', name: 'MicroStrategy Inc.', price: 382.50, chg: 4.85, rvol: 2.90, atr: 16.5, setup: 'ORB Breakout', score: 97, rev: '$116M', eps: '$0.40', growth: '+12.0%', margin: 'BTC Beta', spark: [364,366,369,371,374,376,378,380,381,382.5] },
+        { symbol: 'APP', name: 'AppLovin Corp.', price: 318.20, chg: 3.74, rvol: 2.45, atr: 11.2, setup: 'ORB Breakout', score: 94, rev: '$1.20B', eps: '$1.25', growth: '+39.0%', margin: '48.2%', spark: [306,308,309,311,312,314,315,316,317,318.2] },
+        { symbol: 'HOOD', name: 'Robinhood Markets', price: 38.45, chg: 3.10, rvol: 2.22, atr: 1.45, setup: 'Bull Flag', score: 90, rev: '$637M', eps: '$0.17', growth: '+36.0%', margin: '31.5%', spark: [37.2,37.4,37.5,37.7,37.8,38.0,38.1,38.2,38.3,38.45] },
+        { symbol: 'SMCI', name: 'Super Micro Computer', price: 42.80, chg: -3.20, rvol: 2.65, atr: 2.10, setup: 'ORB Breakdown', score: 89, rev: '$5.90B', eps: '$0.62', growth: '+180%', margin: '11.4%', spark: [44.2,44.0,43.8,43.6,43.4,43.3,43.1,43.0,42.9,42.8] }
       ]
     };
 
@@ -666,7 +744,10 @@
       side: 'BUY',
       entry: 98450.00,
       stop: 97400.00,
-      target: 100550.00,
+      target: 100025.00,
+      target2: 101075.00,
+      target3: 102650.00,
+      scannedTotalCount: 8,
       newsFilter: 'ALL',
       customNews: {},
       entryBars: [],
@@ -679,12 +760,279 @@
       livePollEnabled: true,
       livePollTimerId: null,
       liveSource: 'SIMULATED',
-      lastLiveSync: null
+      lastLiveSync: null,
+      directionFilter: 'BOTH',
+      signalStatus: 'WAIT', // 'LONG', 'SHORT', or 'WAIT'
+      signalReason: 'Waiting for confirmed 5m ORB breakout + momentum alignment.',
+      sidebarSigMarket: 'CRYPTO',
+      notifFilter: 'ALL',
+      recentSignals: { CRYPTO: [], NSE: [], US: [] },
+      notifications: []
     };
+
+    function addNotification(kind, badge, title, detail) {
+      const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      state.notifications.unshift({ id: `n-${Date.now()}-${Math.random()}`, kind, badge, title, detail, ts });
+      if (state.notifications.length > 40) state.notifications.pop();
+      renderNotifications();
+    }
+
+    function seedRecentSignalsForMarket(mkt) {
+      const list = STOCK_DATA[mkt] || [];
+      const curSym = mkt === 'NSE' ? '₹' : '$';
+      const sigs = list.filter(s => s.rvol >= 1.5 && (s.setup === 'ORB Breakout' || s.setup === 'ORB Breakdown')).slice(0, 6).map(s => {
+        const isBuy = s.setup !== 'ORB Breakdown';
+        const d = (mkt === 'CRYPTO' && s.price < 1) ? 5 : (mkt === 'CRYPTO' && s.price < 15) ? 4 : 2;
+        const risk = Math.max(s.atr * 1.1, s.price * 0.011);
+        const sign = isBuy ? 1 : -1;
+        return {
+          market: mkt,
+          symbol: s.symbol,
+          side: isBuy ? 'BUY' : 'SELL',
+          entry: Number(s.price.toFixed(d)),
+          sl: Number((s.price - sign * risk).toFixed(d)),
+          tp1: Number((s.price + sign * risk * 1.5).toFixed(d)),
+          tp2: Number((s.price + sign * risk * 2.5).toFixed(d)),
+          tp3: Number((s.price + sign * risk * 4.0).toFixed(d)),
+          rvol: s.rvol,
+          chg: s.chg,
+          cur: curSym,
+          time: state.lastLiveSync || 'Live Scan'
+        };
+      });
+      state.recentSignals[mkt] = sigs;
+    }
+
+    function renderRecentSignals() {
+      const mkt = state.sidebarSigMarket;
+      const items = state.recentSignals[mkt] || [];
+      const total = state.recentSignals.CRYPTO.length + state.recentSignals.NSE.length + state.recentSignals.US.length;
+      document.getElementById('recentSigCount').textContent = `${total} Active`;
+      const box = document.getElementById('recentSignalsList');
+      if (!items.length) {
+        box.innerHTML = `<div class="text-[11px] text-[#78716C] text-center py-4 bg-[#FBF7F0] rounded-lg">No qualified ${mkt} breakout signals right now.</div>`;
+        return;
+      }
+      box.innerHTML = items.map(s => {
+        const isBuy = s.side === 'BUY';
+        return `
+          <div class="p-2.5 rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${isBuy ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${s.side}</span>
+                <span class="font-mono-num font-bold text-xs">${s.symbol}</span>
+              </div>
+              <span class="font-mono-num text-[11px] font-semibold ${s.chg >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}">${s.chg >= 0 ? '+' : ''}${s.chg}%</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1 text-[10px] font-mono-num text-[#57534E]">
+              <span>Entry: <b>${s.cur}${s.entry}</b></span>
+              <span class="text-[#DC2626]">SL: <b>${s.cur}${s.sl}</b></span>
+              <span class="text-[#15803D]">TP1: <b>${s.cur}${s.tp1}</b></span>
+              <span class="text-[#166534]">TP3: <b>${s.cur}${s.tp3}</b></span>
+            </div>
+            <div class="flex items-center justify-between pt-1">
+              <span class="text-[10px] text-[#78716C]">RVOL ${s.rvol}x · ${s.time}</span>
+              <button data-open-sig-mkt="${s.market}" data-open-sig-sym="${s.symbol}" type="button" class="open-sig-btn text-[10px] font-semibold px-2 py-0.5 rounded bg-[#1C1917] text-white hover:bg-[#C84B28]">Load Desk →</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      box.querySelectorAll('.open-sig-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetMkt = btn.dataset.openSigMkt;
+          const targetSym = btn.dataset.openSigSym;
+          if (state.market !== targetMkt) {
+            state.market = targetMkt;
+            setMarketButtons(targetMkt);
+            document.getElementById('cfgCapital').value = targetMkt === 'NSE' ? 500000 : targetMkt === 'US' ? 25000 : 10000;
+          }
+          loadStock(targetSym, 'exit');
+          showToast(`Loaded ${targetSym} (${targetMkt}) onto Desk.`, 'success');
+        });
+      });
+    }
+
+    function triggerOrderEvent(orderId, eventType) {
+      const ord = state.orders.find(x => x.id === orderId);
+      if (!ord || ord.status !== 'OPEN') return;
+      const c = ord.market === 'NSE' ? '₹' : '$';
+      if (eventType === 'TP1' && !ord.tp1Hit) {
+        ord.tp1Hit = true;
+        ord.stop = ord.entry; // Move SL to breakeven
+        const partPnl = Math.abs(ord.target - ord.entry) * (ord.qty * 0.40);
+        ord.realizedPart = (ord.realizedPart || 0) + partPnl;
+        state.realizedPnl += partPnl;
+        addNotification('TP', 'TP1 HIT', `${ord.symbol} hit TP1 (${c}${ord.target})`, `Booked 40% (+${c}${partPnl.toFixed(2)}) · SL moved to Breakeven (${c}${ord.entry})`);
+        showToast(`TP1 HIT on ${ord.symbol}! Booked 40%, SL moved to Breakeven.`, 'success');
+      } else if (eventType === 'TP2' && !ord.tp2Hit) {
+        ord.tp1Hit = true;
+        ord.tp2Hit = true;
+        ord.stop = ord.target; // Trail SL to TP1
+        const partPnl = Math.abs(ord.target2 - ord.entry) * (ord.qty * 0.35);
+        ord.realizedPart = (ord.realizedPart || 0) + partPnl;
+        state.realizedPnl += partPnl;
+        addNotification('TP', 'TP2 HIT', `${ord.symbol} hit TP2 (${c}${ord.target2})`, `Booked 35% (+${c}${partPnl.toFixed(2)}) · SL trailed to TP1 (${c}${ord.target})`);
+        showToast(`TP2 HIT on ${ord.symbol}! Booked 35%, SL trailed to TP1.`, 'success');
+      } else if (eventType === 'TP3') {
+        ord.tp1Hit = true; ord.tp2Hit = true; ord.tp3Hit = true;
+        const remFrac = ord.tp2Hit ? 0.25 : 1.0;
+        const partPnl = Math.abs(ord.target3 - ord.entry) * (ord.qty * remFrac);
+        ord.pnl = (ord.realizedPart || 0) + partPnl;
+        state.realizedPnl += partPnl;
+        ord.status = 'TP3 HIT';
+        addNotification('TP', 'TP3 HIT', `${ord.symbol} hit TP3 (${c}${ord.target3})`, `Big Move Captured! Total Trade P&L: +${c}${ord.pnl.toFixed(2)}`);
+        showToast(`TP3 BIG MOVE HIT on ${ord.symbol}! Position closed in full profit.`, 'success');
+      } else if (eventType === 'SL') {
+        const remFrac = ord.tp2Hit ? 0.25 : ord.tp1Hit ? 0.60 : 1.0;
+        const isBuy = ord.side === 'BUY';
+        const diff = isBuy ? (ord.stop - ord.entry) : (ord.entry - ord.stop);
+        const remPnl = diff * (ord.qty * remFrac);
+        ord.pnl = (ord.realizedPart || 0) + remPnl;
+        state.realizedPnl += remPnl;
+        ord.status = ord.tp1Hit ? 'TRAIL SL' : 'SL HIT';
+        addNotification('SL', ord.tp1Hit ? 'TRAIL SL' : 'SL HIT', `${ord.symbol} stopped at ${c}${ord.stop}`, `Closed remaining ${Math.round(remFrac * 100)}% · Net P&L: ${ord.pnl >= 0 ? '+' : ''}${c}${ord.pnl.toFixed(2)}`);
+        showToast(`${ord.status} on ${ord.symbol} @ ${c}${ord.stop}`, ord.pnl >= 0 ? 'info' : 'error');
+      }
+      renderOpenPositionsSidebar();
+      renderBroker();
+      renderRiskAndBudget();
+    }
+
+    function checkLiveOrdersAgainstPrices() {
+      const allAssets = [...STOCK_DATA.CRYPTO, ...STOCK_DATA.NSE, ...STOCK_DATA.US];
+      const pxMap = Object.fromEntries(allAssets.map(a => [a.symbol, a.price]));
+      state.orders.filter(o => o.status === 'OPEN').forEach(o => {
+        const livePx = pxMap[o.symbol];
+        if (!livePx) return;
+        const isBuy = o.side === 'BUY';
+        if ((isBuy && livePx <= o.stop) || (!isBuy && livePx >= o.stop)) {
+          triggerOrderEvent(o.id, 'SL');
+        } else if ((isBuy && livePx >= o.target3) || (!isBuy && livePx <= o.target3)) {
+          triggerOrderEvent(o.id, 'TP3');
+        } else if (!o.tp2Hit && ((isBuy && livePx >= o.target2) || (!isBuy && livePx <= o.target2))) {
+          triggerOrderEvent(o.id, 'TP2');
+        } else if (!o.tp1Hit && ((isBuy && livePx >= o.target) || (!isBuy && livePx <= o.target))) {
+          triggerOrderEvent(o.id, 'TP1');
+        }
+      });
+    }
+
+    function renderOpenPositionsSidebar() {
+      const openList = state.orders.filter(o => o.status === 'OPEN');
+      document.getElementById('openPosCount').textContent = `${openList.length} Open`;
+      const box = document.getElementById('openPositionsSidebar');
+      if (!openList.length) {
+        box.innerHTML = `<div class="text-[11px] text-[#78716C] text-center py-4 bg-[#FBF7F0] rounded-lg">No open positions yet. Confirm a trade in <b>07 Broker</b> to track live TP1/TP2/TP3 &amp; SL here.</div>`;
+        return;
+      }
+      box.innerHTML = openList.map(o => {
+        const c = o.market === 'NSE' ? '₹' : '$';
+        return `
+          <div class="p-2.5 rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] space-y-2">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${o.side === 'BUY' ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${o.side}</span>
+                <span class="font-mono-num font-bold text-xs">${o.symbol}</span>
+                <span class="text-[10px] text-[#78716C] font-mono-num">×${o.qty}</span>
+              </div>
+              <span class="text-[10px] font-mono-num text-[#78716C]">@${c}${o.entry}</span>
+            </div>
+            <div class="grid grid-cols-4 gap-1 text-[10px] font-mono-num text-center">
+              <div class="px-1 py-0.5 rounded bg-[#FEF2F2] text-[#DC2626]">SL<br/><b>${o.stop}</b></div>
+              <div class="px-1 py-0.5 rounded ${o.tp1Hit ? 'bg-[#15803D] text-white' : 'bg-[#F0FDF4] text-[#15803D]'}">TP1${o.tp1Hit ? '✓' : ''}<br/><b>${o.target}</b></div>
+              <div class="px-1 py-0.5 rounded ${o.tp2Hit ? 'bg-[#15803D] text-white' : 'bg-[#F0FDF4] text-[#15803D]'}">TP2${o.tp2Hit ? '✓' : ''}<br/><b>${o.target2}</b></div>
+              <div class="px-1 py-0.5 rounded ${o.tp3Hit ? 'bg-[#166534] text-white' : 'bg-[#DCFCE7] text-[#166534]'}">TP3<br/><b>${o.target3}</b></div>
+            </div>
+            <div class="flex flex-wrap gap-1 pt-0.5">
+              ${!o.tp1Hit ? `<button data-pos-id="${o.id}" data-ev="TP1" type="button" class="pos-ev-btn flex-1 text-[10px] font-medium py-1 rounded bg-[#DCFCE7] text-[#15803D] hover:bg-[#BBF7D0]">TP1 Hit</button>` : ''}
+              ${!o.tp2Hit ? `<button data-pos-id="${o.id}" data-ev="TP2" type="button" class="pos-ev-btn flex-1 text-[10px] font-medium py-1 rounded bg-[#DCFCE7] text-[#15803D] hover:bg-[#BBF7D0]">TP2 Hit</button>` : ''}
+              <button data-pos-id="${o.id}" data-ev="TP3" type="button" class="pos-ev-btn flex-1 text-[10px] font-medium py-1 rounded bg-[#15803D] text-white hover:bg-[#166534]">TP3 Hit</button>
+              <button data-pos-id="${o.id}" data-ev="SL" type="button" class="pos-ev-btn flex-1 text-[10px] font-medium py-1 rounded bg-[#FEE2E2] text-[#DC2626] hover:bg-[#FECACA]">SL Hit</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      box.querySelectorAll('.pos-ev-btn').forEach(btn => {
+        btn.addEventListener('click', () => triggerOrderEvent(btn.dataset.posId, btn.dataset.ev));
+      });
+    }
+
+    function renderNotifications() {
+      const filtered = state.notifications.filter(n => state.notifFilter === 'ALL' || n.kind === state.notifFilter);
+      document.getElementById('notifBadge').textContent = state.notifications.length;
+      const box = document.getElementById('notificationsFeed');
+      if (!filtered.length) {
+        box.innerHTML = `<div class="text-[11px] text-[#78716C] text-center py-4 bg-[#FBF7F0] rounded-lg">No notifications in this category yet.</div>`;
+        return;
+      }
+      box.innerHTML = filtered.map(n => {
+        const cls = n.kind === 'TP' ? 'bg-[#DCFCE7] text-[#15803D]' : n.kind === 'SL' ? 'bg-[#FEE2E2] text-[#DC2626]' : 'bg-[#FEF3C7] text-[#B45309]';
+        return `
+          <div class="p-2.5 rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] space-y-0.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${cls}">${n.badge}</span>
+              <span class="text-[10px] font-mono-num text-[#78716C]">${n.ts}</span>
+            </div>
+            <div class="text-xs font-semibold text-[#1C1917]">${n.title}</div>
+            <div class="text-[11px] text-[#57534E]">${n.detail}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function evaluateStrictSignal() {
+      const visible = state.entryBars.slice(0, state.entryStep);
+      if (!visible || visible.length < 4) {
+        state.signalStatus = 'WAIT';
+        state.signalReason = 'Waiting for 15-min Opening Range to complete (need 4+ bars).';
+        return;
+      }
+      const orbBars = state.entryBars.slice(0, 3);
+      const orbHigh = Math.max(...orbBars.map(b => b.h));
+      const orbLow = Math.min(...orbBars.map(b => b.l));
+      const last = visible[visible.length - 1];
+      const recent = visible.slice(-5);
+      const sma5 = recent.reduce((a, b) => a + b.c, 0) / recent.length;
+
+      const isLongBreakout = last.c > orbHigh && last.c >= sma5;
+      const isShortBreakout = last.c < orbLow && last.c <= sma5;
+
+      if (isLongBreakout && state.directionFilter !== 'SHORT_ONLY') {
+        state.signalStatus = 'LONG';
+        state.side = 'BUY';
+        state.signalReason = `Confirmed LONG: 5m close (${fmt(last.c)}) broke above ORB High (${fmt(orbHigh)}) with bullish momentum.`;
+      } else if (isShortBreakout && state.directionFilter !== 'LONG_ONLY') {
+        state.signalStatus = 'SHORT';
+        state.side = 'SELL';
+        state.signalReason = `Confirmed SHORT: 5m close (${fmt(last.c)}) broke below ORB Low (${fmt(orbLow)}) with bearish momentum.`;
+      } else if (isLongBreakout && state.directionFilter === 'SHORT_ONLY') {
+        state.signalStatus = 'WAIT';
+        state.signalReason = 'Long breakout detected, but suppressed because mode is set to Short Only.';
+      } else if (isShortBreakout && state.directionFilter === 'LONG_ONLY') {
+        state.signalStatus = 'WAIT';
+        state.signalReason = 'Short breakdown detected, but suppressed because mode is set to Long Only.';
+      } else {
+        state.signalStatus = 'WAIT';
+        state.signalReason = `No valid breakout yet — price (${fmt(last.c)}) is inside ORB (${fmt(orbLow)} – ${fmt(orbHigh)}) or lacks momentum confirmation.`;
+      }
+    }
 
     // --- Helpers ---
     const cur = () => state.market === 'NSE' ? '₹' : '$';
-    const priceDecimals = (n) => (state.market === 'CRYPTO' && Math.abs(Number(n || 0)) < 10) ? 4 : 2;
+    const priceDecimals = (n) => {
+      const v = Math.abs(Number(n || 0));
+      if (state.market === 'CRYPTO' && v < 1) return 5;
+      if (state.market === 'CRYPTO' && v < 15) return 4;
+      return 2;
+    };
+    function recalcThreeTPs() {
+      const d = priceDecimals(state.entry);
+      const risk = Math.max(0.00001, Math.abs(state.entry - state.stop));
+      const sign = state.side === 'BUY' ? 1 : -1;
+      state.target = Number((state.entry + sign * risk * 1.5).toFixed(d));
+      state.target2 = Number((state.entry + sign * risk * 2.5).toFixed(d));
+      state.target3 = Number((state.entry + sign * risk * 4.0).toFixed(d));
+    }
     const fmt = (n) => {
       const d = priceDecimals(n);
       return cur() + Number(n || 0).toLocaleString(state.market === 'NSE' ? 'en-IN' : 'en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -707,49 +1055,91 @@
         : `11-Skill ${state.market} Desk · Browser Preview (use Python --live for live ${state.market} feeds)`;
     }
 
+    const STABLE_SKIP = new Set(['USDCUSDT','FDUSDUSDT','TUSDUSDT','USDPUSDT','BUSDUSDT','EURUSDT','DAIUSDT','USDEUSDT','EURIUSDT','AEURUSDT','BFUSDUSDT','RLUSDUSDT']);
+
     async function fetchLiveCryptoMarket(silent = false) {
       if (state.market !== 'CRYPTO') {
+        state.scannedTotalCount = STOCK_DATA[state.market].length;
         updateLiveBadge(`${state.market} · PREVIEW`, false);
         return;
       }
-      const syms = STOCK_DATA.CRYPTO.map(s => s.symbol);
       try {
-        const url = `https://api.binance.com/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(syms))}`;
-        const resp = await fetch(url);
+        // Scan ALL 400+ live USDT spot pairs across the entire Binance market
+        const resp = await fetch('https://api.binance.com/api/v3/ticker/24hr');
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const rows = await resp.json();
-        const bySym = Object.fromEntries(rows.map(r => [r.symbol, r]));
-        STOCK_DATA.CRYPTO.forEach(item => {
-          const r = bySym[item.symbol];
-          if (!r) return;
+        const allRows = await resp.json();
+        const usdtPairs = allRows.filter(r => {
+          if (!r.symbol || !r.symbol.endsWith('USDT') || STABLE_SKIP.has(r.symbol)) return false;
+          const qv = parseFloat(r.quoteVolume);
           const last = parseFloat(r.lastPrice);
-          const chg = parseFloat(r.priceChangePercent);
-          const hi = parseFloat(r.highPrice);
-          const lo = parseFloat(r.lowPrice);
-          if (!Number.isFinite(last) || last <= 0) return;
-          item.price = last;
-          item.chg = Number(chg.toFixed(2));
-          item.atr = Number(Math.max((hi - lo) / 14, last * 0.004).toFixed(priceDecimals(last)));
-          item.rvol = Number((1.1 + Math.min(2.2, Math.abs(chg) * 0.25)).toFixed(2));
-          item.setup = chg > 1.8 ? 'ORB Breakout' : chg < -1.8 ? 'ORB Breakdown' : chg < -0.5 ? 'Oversold Bounce' : 'Bull Flag';
-          item.score = Math.min(98, Math.max(70, Math.round(76 + Math.abs(chg) * 3.5)));
-          item.spark.push(last);
-          if (item.spark.length > 10) item.spark.shift();
+          return Number.isFinite(qv) && qv >= 5000000 && Number.isFinite(last) && last > 0;
         });
+        state.scannedTotalCount = usdtPairs.length;
+
+        const ranked = usdtPairs.map(r => {
+          const last = parseFloat(r.lastPrice);
+          const open = parseFloat(r.openPrice) || last;
+          const hi = parseFloat(r.highPrice) || last;
+          const lo = parseFloat(r.lowPrice) || last;
+          const chg = parseFloat(r.priceChangePercent) || 0;
+          const qv = parseFloat(r.quoteVolume) || 0;
+          const rangePct = ((hi - lo) / Math.max(1e-9, lo)) * 100;
+          const nearHigh = hi > lo ? (last - lo) / (hi - lo) : 0.5;
+          const rvol = Number((1.1 + Math.min(3.5, Math.abs(chg) * 0.22 + (rangePct / 12))).toFixed(2));
+          let setup = 'Bull Flag';
+          if (chg >= 3.0 && nearHigh >= 0.72) setup = 'ORB Breakout';
+          else if (chg <= -3.0 && nearHigh <= 0.28) setup = 'ORB Breakdown';
+          else if (chg <= -2.0 && nearHigh >= 0.45) setup = 'Oversold Bounce';
+          const volBonus = Math.min(12, Math.log10(Math.max(1, qv / 1e6)) * 5);
+          const score = Math.min(99, Math.max(60, Math.round(62 + Math.min(26, Math.abs(chg) * 2.2) + volBonus)));
+          const base = r.symbol.replace('USDT', '');
+          const atr = Number(Math.max((hi - lo) / 14, last * 0.005).toFixed(last < 1 ? 5 : last < 15 ? 4 : 2));
+          const mid1 = open + (last - open) * 0.25;
+          const mid2 = open + (last - open) * 0.55;
+          const mid3 = open + (last - open) * 0.80;
+          return {
+            symbol: r.symbol,
+            cgId: base.toLowerCase(),
+            name: `${base} / USDT · $${(qv / 1e6).toFixed(1)}M 24h`,
+            price: last,
+            chg: Number(chg.toFixed(2)),
+            rvol,
+            atr,
+            setup,
+            score,
+            rev: `$${(qv / 1e6).toFixed(1)}M Vol`,
+            eps: `Range ${rangePct.toFixed(1)}%`,
+            growth: `${chg >= 0 ? '+' : ''}${chg.toFixed(1)}% 24h`,
+            margin: nearHigh >= 0.7 ? 'Near High' : nearHigh <= 0.3 ? 'Near Low' : 'Mid Range',
+            spark: [open, lo, mid1, mid2, mid3, last]
+          };
+        }).sort((a, b) => b.score - a.score).slice(0, 12);
+
+        if (ranked.length >= 4) {
+          STOCK_DATA.CRYPTO = ranked;
+          // Auto-select top big-move candidate if current symbol isn't in top movers
+          if (!ranked.some(x => x.symbol === state.symbol)) {
+            state.symbol = ranked[0].symbol;
+          }
+        }
+
         state.lastLiveSync = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        updateLiveBadge('LIVE · BINANCE', true);
+        updateLiveBadge(`LIVE · ${usdtPairs.length} COINS`, true);
         await fetchLiveCryptoKlines(state.symbol);
         const curItem = activeStock();
         if (curItem) {
           state.entry = curItem.price;
           const d = priceDecimals(curItem.price);
-          const stopDist = Number(Math.max(curItem.atr * 1.2, curItem.price * 0.011).toFixed(d));
+          const stopDist = Number(Math.max(curItem.atr * 1.15, curItem.price * 0.011).toFixed(d));
+          state.side = curItem.setup === 'ORB Breakdown' ? 'SELL' : 'BUY';
           state.stop = Number((state.side === 'BUY' ? curItem.price - stopDist : curItem.price + stopDist).toFixed(d));
-          state.target = Number((state.side === 'BUY' ? curItem.price + stopDist * 2 : curItem.price - stopDist * 2).toFixed(d));
+          recalcThreeTPs();
         }
+        seedRecentSignalsForMarket('CRYPTO');
+        checkLiveOrdersAgainstPrices();
         populateTickerSelect();
         renderAll();
-        if (!silent) showToast('Synced live 24/7 crypto prices & 5m candles from Binance.', 'success');
+        if (!silent) showToast(`Scanned ${usdtPairs.length} live crypto pairs — loaded top big-move setups!`, 'success');
         return;
       } catch (err) {
         // Fallback to CoinGecko public API
@@ -847,9 +1237,10 @@
       state.symbol = stock.symbol;
       state.side = stock.setup === 'ORB Breakdown' ? 'SELL' : 'BUY';
       state.entry = stock.price;
-      const stopDist = Number(Math.max(stock.atr * 1.1, stock.price * 0.011).toFixed(2));
-      state.stop = Number((state.side === 'BUY' ? stock.price - stopDist : stock.price + stopDist).toFixed(2));
-      state.target = Number((state.side === 'BUY' ? stock.price + stopDist * 2 : stock.price - stopDist * 2).toFixed(2));
+      const d = priceDecimals(stock.price);
+      const stopDist = Number(Math.max(stock.atr * 1.1, stock.price * 0.011).toFixed(d));
+      state.stop = Number((state.side === 'BUY' ? stock.price - stopDist : stock.price + stopDist).toFixed(d));
+      recalcThreeTPs();
       state.tmResult = null;
       generateEntrySessionBars(stock);
       syncAlertsFromPlan(false);
@@ -867,6 +1258,12 @@
 
     // --- 1. Scanner ---
     function renderScanner() {
+      const uBadge = document.getElementById('scanUniverseBadge');
+      if (uBadge) {
+        uBadge.textContent = state.market === 'CRYPTO'
+          ? `Scanned ${state.scannedTotalCount} USDT pairs → Top ${STOCK_DATA.CRYPTO.length} Movers`
+          : `Scanned ${STOCK_DATA[state.market].length} ${state.market} High-Beta Stocks`;
+      }
       const q = (document.getElementById('scannerSearch').value || '').trim().toLowerCase();
       const sf = document.getElementById('scannerSetupFilter').value;
       const grid = document.getElementById('scannerGrid');
@@ -1051,10 +1448,12 @@
       document.getElementById('entryOrbHigh').textContent = fmt(orbHigh);
       document.getElementById('entryOrbLow').textContent = fmt(orbLow);
 
-      if (triggeredIdx !== -1) {
-        const tb = visible[triggeredIdx];
-        const isLong = tb.c > orbHigh;
-        const tx = padL + triggeredIdx * slotW + slotW / 2;
+      evaluateStrictSignal();
+      if (state.signalStatus === 'LONG' || state.signalStatus === 'SHORT') {
+        const isLong = state.signalStatus === 'LONG';
+        const markerIdx = triggeredIdx !== -1 ? triggeredIdx : visible.length - 1;
+        const tb = visible[markerIdx];
+        const tx = padL + markerIdx * slotW + slotW / 2;
         const ty = yMap(tb.h) - 10;
         ctx.fillStyle = isLong ? '#15803D' : '#DC2626';
         ctx.fillRect(Math.max(padL, tx - 52), Math.max(4, ty - 14), 104, 18);
@@ -1064,19 +1463,22 @@
 
         badge.textContent = isLong ? 'TRIGGERED · BUY' : 'TRIGGERED · SELL';
         badge.className = `text-xs font-mono-num font-semibold px-2.5 py-0.5 rounded-full ${isLong ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}`;
-        comm.textContent = `Confirmed 5m close at ${fmt(tb.c)} broke ${isLong ? 'above ORB High' : 'below ORB Low'} on bar #${triggeredIdx + 1}. Click "Lock Entry & Plan Exit" to send this price to /trader-exit.`;
+        comm.textContent = state.signalReason;
       } else {
-        badge.textContent = 'WAITING INSIDE ORB';
+        badge.textContent = 'NO SIGNAL · WAIT';
         badge.className = 'text-xs font-mono-num font-semibold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309]';
-        comm.textContent = `Price (${fmt(last.c)}) is still consolidating inside the 15-minute Opening Range (${fmt(orbLow)} – ${fmt(orbHigh)}). Step forward to watch for a breakout candle.`;
+        comm.textContent = state.signalReason;
       }
     }
 
     // --- 4. Exit Planner ---
     function syncExitInputs() {
-      document.getElementById('inputEntry').value = state.entry.toFixed(2);
-      document.getElementById('inputStop').value = state.stop.toFixed(2);
-      document.getElementById('inputTarget').value = state.target.toFixed(2);
+      const d = priceDecimals(state.entry);
+      document.getElementById('inputEntry').value = Number(state.entry).toFixed(d);
+      document.getElementById('inputStop').value = Number(state.stop).toFixed(d);
+      document.getElementById('inputTarget').value = Number(state.target).toFixed(d);
+      document.getElementById('inputTarget2').value = Number(state.target2).toFixed(d);
+      document.getElementById('inputTarget3').value = Number(state.target3).toFixed(d);
       const isBuy = state.side === 'BUY';
       document.getElementById('btnSideBuy').className = isBuy ? 'px-4 py-1.5 rounded-md bg-[#15803D] text-white' : 'px-4 py-1.5 rounded-md text-[#78716C]';
       document.getElementById('btnSideSell').className = !isBuy ? 'px-4 py-1.5 rounded-md bg-[#DC2626] text-white' : 'px-4 py-1.5 rounded-md text-[#78716C]';
@@ -1103,29 +1505,33 @@
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, w, h);
 
-      const hi = Math.max(state.entry, state.stop, state.target);
-      const lo = Math.min(state.entry, state.stop, state.target);
-      const margin = (hi - lo) * 0.18 || 5;
+      const hi = Math.max(state.entry, state.stop, state.target, state.target2, state.target3);
+      const lo = Math.min(state.entry, state.stop, state.target, state.target2, state.target3);
+      const margin = (hi - lo) * 0.14 || 5;
       const topV = hi + margin, botV = lo - margin;
       const y = (v) => 16 + ((topV - v) / (topV - botV)) * (h - 32);
 
-      const yE = y(state.entry), yT = y(state.target), yS = y(state.stop);
-      ctx.fillStyle = 'rgba(21, 128, 61, 0.14)';
-      ctx.fillRect(16, Math.min(yE, yT), w - 32, Math.abs(yT - yE));
+      const yE = y(state.entry), yT1 = y(state.target), yT2 = y(state.target2), yT3 = y(state.target3), yS = y(state.stop);
+      ctx.fillStyle = 'rgba(21, 128, 61, 0.12)';
+      ctx.fillRect(16, Math.min(yE, yT3), w - 32, Math.abs(yT3 - yE));
       ctx.fillStyle = 'rgba(220, 38, 38, 0.14)';
       ctx.fillRect(16, Math.min(yE, yS), w - 32, Math.abs(yS - yE));
 
-      const drawLine = (yv, color, label) => {
+      const drawLine = (yv, color, label, dashed = false) => {
         ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = dashed ? 1.5 : 2;
+        ctx.setLineDash(dashed ? [4, 4] : []);
         ctx.beginPath();
         ctx.moveTo(16, yv); ctx.lineTo(w - 16, yv);
         ctx.stroke();
+        ctx.setLineDash([]);
         ctx.fillStyle = color;
-        ctx.font = 'bold 11px JetBrains Mono, monospace';
-        ctx.fillText(label, 22, yv - 5);
+        ctx.font = 'bold 10px JetBrains Mono, monospace';
+        ctx.fillText(label, 22, yv - 4);
       };
-      drawLine(yT, '#15803D', `TARGET  ${fmt(state.target)}`);
+      drawLine(yT3, '#166534', `TP3 (25% · 4.0R)  ${fmt(state.target3)}`, true);
+      drawLine(yT2, '#15803D', `TP2 (35% · 2.5R)  ${fmt(state.target2)}`, true);
+      drawLine(yT1, '#16A34A', `TP1 (40% · 1.5R)  ${fmt(state.target)}`);
       drawLine(yE, '#1C1917', `ENTRY (${state.side})  ${fmt(state.entry)}`);
       drawLine(yS, '#DC2626', `STOP LOSS  ${fmt(state.stop)}`);
     }
@@ -1282,7 +1688,13 @@
       const posPct = (posVal / capital) * 100;
       const dailyLossLimit = capital * 0.03;
 
+      evaluateStrictSignal();
+      const hasConfirmedSignal = state.signalStatus === 'LONG' || state.signalStatus === 'SHORT';
+      const st = activeStock();
+      const hasVolSurge = (st && st.rvol >= 1.5);
       const checks = [
+        { rule: 'Confirmed 5m ORB + Momentum Signal', ok: hasConfirmedSignal, detail: hasConfirmedSignal ? `${state.signalStatus} confirmed` : 'WAIT — no valid breakout' },
+        { rule: 'Big-Move Volume Surge (RVOL >= 1.5x)', ok: hasVolSurge, detail: st ? `${st.rvol}x RVOL` : '—' },
         { rule: 'Risk per trade within limit', ok: lossPct <= maxRiskPct + 0.05, detail: `${lossPct.toFixed(2)}% vs max ${maxRiskPct}%` },
         { rule: 'Single-stock cap respected', ok: posPct <= maxPosPct + 0.05, detail: `${posPct.toFixed(1)}% vs max ${maxPosPct}%` },
         { rule: 'Reward:Risk >= 1.50:1', ok: rr >= 1.5, detail: `${rr.toFixed(2)}:1` },
@@ -1321,7 +1733,9 @@
         <div class="flex justify-between"><span class="text-[#78716C]">Symbol</span><span class="font-mono-num font-bold">${state.symbol}</span></div>
         <div class="flex justify-between"><span class="text-[#78716C]">Action</span><span class="font-mono-num font-bold ${state.side === 'BUY' ? 'text-[#15803D]' : 'text-[#DC2626]'}">${state.side} ${r.qty} shares</span></div>
         <div class="flex justify-between"><span class="text-[#78716C]">Entry Price</span><span class="font-mono-num font-semibold">${fmt(state.entry)}</span></div>
-        <div class="flex justify-between"><span class="text-[#78716C]">Take Profit</span><span class="font-mono-num font-semibold text-[#15803D]">${fmt(state.target)}</span></div>
+        <div class="flex justify-between"><span class="text-[#78716C]">TP1 (Book 40% · Move SL to BE)</span><span class="font-mono-num font-semibold text-[#15803D]">${fmt(state.target)}</span></div>
+        <div class="flex justify-between"><span class="text-[#78716C]">TP2 (Book 35% · Trail to TP1)</span><span class="font-mono-num font-semibold text-[#15803D]">${fmt(state.target2)}</span></div>
+        <div class="flex justify-between"><span class="text-[#78716C]">TP3 (Runner 25% · Big Move)</span><span class="font-mono-num font-semibold text-[#166534]">${fmt(state.target3)}</span></div>
         <div class="flex justify-between"><span class="text-[#78716C]">Stop Loss</span><span class="font-mono-num font-semibold text-[#DC2626]">${fmt(state.stop)}</span></div>
         <div class="flex justify-between border-t border-[#E5DAC8] pt-2"><span class="text-[#78716C]">Max Loss at Stop</span><span class="font-mono-num font-bold text-[#DC2626]">${fmt(r.maxLoss)}</span></div>
       `;
@@ -1378,7 +1792,9 @@
     function syncAlertsFromPlan(notify = true) {
       const flatTime = state.market === 'CRYPTO' ? '24/7 Market (8h Funding)' : (state.market === 'NSE' ? '15:15 IST' : '15:55 ET');
       state.alerts = [
-        { id: 'a1', label: `Take Profit · ${state.symbol}`, level: fmt(state.target), type: 'TP' },
+        { id: 'a1', label: `TP1 (40% · BE) · ${state.symbol}`, level: fmt(state.target), type: 'TP' },
+        { id: 'a1b', label: `TP2 (35%) · ${state.symbol}`, level: fmt(state.target2), type: 'TP' },
+        { id: 'a1c', label: `TP3 (25% Big Move) · ${state.symbol}`, level: fmt(state.target3), type: 'TP' },
         { id: 'a2', label: `Stop Loss · ${state.symbol}`, level: fmt(state.stop), type: 'SL' },
         { id: 'a3', label: state.market === 'CRYPTO' ? '24/7 Funding & UTC Close' : 'Flat-by-Close Reminder', level: flatTime, type: 'TIME' }
       ];
@@ -1429,13 +1845,21 @@
 
     function updateTopStrip() {
       const r = computeSizingAndRisk();
+      const hasSig = state.signalStatus === 'LONG' || state.signalStatus === 'SHORT';
       document.getElementById('stripSymbol').textContent = state.symbol;
-      document.getElementById('stripEntry').textContent = `${state.side} @ ${fmt(state.entry)}`;
-      document.getElementById('stripLevels').textContent = `TP ${fmt(state.target)} · SL ${fmt(state.stop)}`;
+      const entryEl = document.getElementById('stripEntry');
+      if (hasSig) {
+        entryEl.textContent = `${state.side} @ ${fmt(state.entry)}`;
+        entryEl.className = `font-mono-num font-semibold ${state.side === 'BUY' ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+      } else {
+        entryEl.textContent = 'NO SIGNAL · WAIT';
+        entryEl.className = 'font-mono-num font-semibold text-[#B45309]';
+      }
+      document.getElementById('stripLevels').textContent = hasSig ? `TP1 ${fmt(state.target)} · TP2 ${fmt(state.target2)} · TP3 ${fmt(state.target3)} | SL ${fmt(state.stop)}` : 'Wait for ALL conditions (ORB + Vol + Risk)';
       document.getElementById('stripOdds').textContent = state.tmResult ? `TP ${state.tmResult.tPct.toFixed(1)}% | SL ${state.tmResult.sPct.toFixed(1)}%` : 'Not Run Yet';
       const riskEl = document.getElementById('stripRisk');
-      riskEl.textContent = r.approved ? `PASS (${r.qty} qty)` : 'BLOCKED';
-      riskEl.className = `inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${r.approved ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}`;
+      riskEl.textContent = r.approved ? `PASS (${r.qty} qty)` : (hasSig ? 'BLOCKED' : 'WAIT · NO ENTRY');
+      riskEl.className = `inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${r.approved ? 'bg-[#DCFCE7] text-[#15803D]' : (hasSig ? 'bg-[#FEE2E2] text-[#DC2626]' : 'bg-[#FEF3C7] text-[#B45309]')}`;
     }
 
     function renderAll() {
@@ -1445,6 +1869,9 @@
       renderRiskAndBudget();
       renderBroker();
       renderIntel();
+      renderRecentSignals();
+      renderOpenPositionsSidebar();
+      renderNotifications();
       updateTopStrip();
       if (state.activeView === 'entry') drawEntryChart();
       if (state.activeView === 'timemachine' && state.tmResult) drawTMChart(state.tmResult.paths);
@@ -1504,6 +1931,12 @@
       else showToast(`Use python3 run_pipeline.py --market ${state.market} --live for live ${state.market} exchange feeds.`, 'info');
     });
 
+    document.getElementById('directionFilterSelect').addEventListener('change', (e) => {
+      state.directionFilter = e.target.value;
+      evaluateStrictSignal();
+      renderAll();
+      showToast(`Signal filter set to ${e.target.options[e.target.selectedIndex].text}.`);
+    });
     document.getElementById('globalTickerSelect').addEventListener('change', (e) => loadStock(e.target.value));
     document.getElementById('scannerSearch').addEventListener('input', renderScanner);
     document.getElementById('scannerSetupFilter').addEventListener('change', renderScanner);
@@ -1588,11 +2021,13 @@
       state.tmResult = null;
       renderAll();
     });
-    ['inputEntry', 'inputStop', 'inputTarget'].forEach(id => {
+    ['inputEntry', 'inputStop', 'inputTarget', 'inputTarget2', 'inputTarget3'].forEach(id => {
       document.getElementById(id).addEventListener('input', () => {
         state.entry = parseFloat(document.getElementById('inputEntry').value) || state.entry;
         state.stop = parseFloat(document.getElementById('inputStop').value) || state.stop;
         state.target = parseFloat(document.getElementById('inputTarget').value) || state.target;
+        state.target2 = parseFloat(document.getElementById('inputTarget2').value) || state.target2;
+        state.target3 = parseFloat(document.getElementById('inputTarget3').value) || state.target3;
         state.tmResult = null;
         syncExitInputs();
         renderRiskAndBudget();
@@ -1601,8 +2036,12 @@
     document.querySelectorAll('.rr-preset-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const rr = parseFloat(btn.dataset.rr);
-        const dist = Math.max(0.5, Math.abs(state.entry - state.stop));
-        state.target = Number((state.side === 'BUY' ? state.entry + dist * rr : state.entry - dist * rr).toFixed(2));
+        const d = priceDecimals(state.entry);
+        const dist = Math.max(0.0001, Math.abs(state.entry - state.stop));
+        const sign = state.side === 'BUY' ? 1 : -1;
+        state.target = Number((state.entry + sign * dist * rr).toFixed(d));
+        state.target2 = Number((state.entry + sign * dist * (rr + 1.0)).toFixed(d));
+        state.target3 = Number((state.entry + sign * dist * (rr + 2.5)).toFixed(d));
         state.tmResult = null;
         renderAll();
       });
@@ -1628,19 +2067,28 @@
       if (!r.approved) return;
       const ord = {
         id: `PAPER-${String(state.orders.length + 1).padStart(4, '0')}`,
+        market: state.market,
         symbol: state.symbol,
         side: state.side,
         qty: r.qty,
         entry: state.entry,
         stop: state.stop,
         target: state.target,
+        target2: state.target2,
+        target3: state.target3,
+        tp1Hit: false,
+        tp2Hit: false,
+        tp3Hit: false,
+        realizedPart: 0,
         status: 'OPEN',
         pnl: 0
       };
       state.orders.unshift(ord);
       document.getElementById('brokerConfirmInput').value = '';
+      addNotification('SIGNAL', 'OPENED', `${ord.side} ${ord.symbol} ×${ord.qty} @ ${fmt(ord.entry)}`, `SL ${fmt(ord.stop)} · TP1 ${fmt(ord.target)} · TP2 ${fmt(ord.target2)} · TP3 ${fmt(ord.target3)}`);
+      renderOpenPositionsSidebar();
       renderBroker();
-      showToast(`Paper order ${ord.id} logged: ${ord.side} ${ord.qty} ${ord.symbol}`, 'success');
+      showToast(`Paper position ${ord.id} opened: ${ord.side} ${ord.qty} ${ord.symbol}`, 'success');
     });
 
     document.getElementById('btnArmPlanAlerts').addEventListener('click', () => syncAlertsFromPlan(true));
@@ -1694,8 +2142,42 @@
       if (state.activeView === 'timemachine' && state.tmResult) drawTMChart(state.tmResult.paths);
     });
 
-    // Init on Live 24/7 Crypto
+    document.querySelectorAll('.sig-mkt-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.sidebarSigMarket = btn.dataset.sigMkt;
+        document.querySelectorAll('.sig-mkt-tab').forEach(b => {
+          b.className = b === btn ? 'sig-mkt-tab py-1 rounded-md bg-[#1C1917] text-white' : 'sig-mkt-tab py-1 rounded-md text-[#78716C] hover:text-[#1C1917]';
+        });
+        renderRecentSignals();
+      });
+    });
+
+    document.querySelectorAll('.nf-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.notifFilter = btn.dataset.nf;
+        document.querySelectorAll('.nf-btn').forEach(b => {
+          b.className = b === btn ? 'nf-btn px-2 py-0.5 rounded bg-[#1C1917] text-white' : 'nf-btn px-2 py-0.5 rounded bg-[#F4EDE2] text-[#57534E]';
+        });
+        renderNotifications();
+      });
+    });
+
+    document.getElementById('btnClearNotifs').addEventListener('click', () => {
+      state.notifications = [];
+      renderNotifications();
+    });
+
+    // Init with Optimal Defaults on Live 24/7 Crypto + Seed Signals for all 3 markets
     document.getElementById('cfgCapital').value = 10000;
+    document.getElementById('cfgRiskPct').value = 1.0;
+    document.getElementById('cfgMaxPosPct').value = 25;
+    document.getElementById('cfgBufferPct').value = 15;
+    document.getElementById('tmVolSlider').value = 1.0;
+    document.getElementById('tmBarsSlider').value = 36;
+    seedRecentSignalsForMarket('CRYPTO');
+    seedRecentSignalsForMarket('NSE');
+    seedRecentSignalsForMarket('US');
+    addNotification('SIGNAL', 'DESK READY', 'Whole-Market Scanner & 3-TP Monitor Active', 'Defaults locked: 1% Risk · 1.0x Vol · 36 Bars · TP1/TP2/TP3 scale-out.');
     loadStock('BTCUSDT');
     startOrStopLivePolling();
     fetchLiveCryptoMarket(true);

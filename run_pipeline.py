@@ -36,7 +36,7 @@ def run_once(args):
     print(f"[3/11 ENTRY]   {entry['signal']} ({entry['side']}) @ {sym_cur}{entry['entry_price']} | ORB {entry['orb_low']}-{entry['orb_high']}")
 
     plan = build_exit_plan(target_sym, side=entry["side"], entry=entry["entry_price"], rr=args.rr, demo=args.demo)
-    print(f"[4/11 EXIT]    Entry {sym_cur}{plan['entry']} | SL {sym_cur}{plan['stop_loss']} | TP {sym_cur}{plan['take_profit']} ({plan['reward_risk_ratio']}:1)")
+    print(f"[4/11 EXIT]    Entry {sym_cur}{plan['entry']} | SL {sym_cur}{plan['stop_loss']} | TP1 {sym_cur}{plan['tp1']} | TP2 {sym_cur}{plan['tp2']} | TP3 {sym_cur}{plan['tp3']}")
 
     tm = run_timemachine(target_sym, side=plan["side"], entry=plan["entry"], stop=plan["stop_loss"], target=plan["take_profit"], replays=args.replays, demo=args.demo)
     print(f"[5/11 REPLAY]  {tm['replays']:,} runs -> TP: {tm['target_first_pct']}% | SL: {tm['stop_first_pct']}% | Open: {tm['open_at_close_pct']}% | EV: {tm['expected_value_r']:+.3f}R")
@@ -53,12 +53,14 @@ def run_once(args):
     alerts = create_alerts_from_plan()
     print(f"[8-10/11]      Intel saved & {len(alerts)} alerts armed.")
 
-    if risk["approved"] and not args.live:
+    if risk["approved"] and entry["signal"] == "TRIGGERED" and not args.live:
         if args.auto_yes_paper:
             order = execute_paper_order(confirm_yes=True)
             print(f"[11/11 BROKER] PAPER ORDER LOGGED: {order['order_id']} ({order['side']} {order['qty']} {order['symbol']})")
         else:
             print(f"[11/11 BROKER] {execute_paper_order(confirm_yes=False)['message']}")
+    elif entry["signal"] != "TRIGGERED":
+        print("[11/11 BROKER] NO SIGNAL · WAIT (Entry breakout not confirmed yet).")
     elif not risk["approved"]:
         print("[11/11 BROKER] BLOCKED by Risk Manager.")
 
