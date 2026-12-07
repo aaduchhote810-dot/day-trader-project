@@ -1079,10 +1079,51 @@
       { symbol: 'PLTRUSDT.P', cgId: 'pltr-perp', name: 'Palantir Perp / USDT.P · Stock-Crypto', price: 64.80, chg: 3.12, rvol: 2.41, atr: 2.1, setup: 'ORB Breakout', score: 91, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+3.1% 24h', margin: 'Perp Futures', spark: [62.8,63.2,63.6,64.0,64.4,64.8] }
     ];
 
+    async function fetchLiveStockMarket(mkt, silent = false) {
+      try {
+        const resp = await fetch(`/api/market?market=${encodeURIComponent(mkt)}`);
+        if (!resp.ok) throw new Error('No live backend');
+        const data = await resp.json();
+        if (data && Array.isArray(data.items) && data.items.length > 0 && data.live) {
+          STOCK_DATA[mkt] = data.items;
+          state.scannedTotalCount = data.items.length;
+          if (!data.items.some(x => x.symbol === state.symbol)) state.symbol = data.items[0].symbol;
+          state.lastLiveSync = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+          updateLiveBadge(`LIVE · ${mkt} (${data.items.length})`, true);
+          try {
+            const kr = await fetch(`/api/klines?symbol=${encodeURIComponent(state.symbol)}`);
+            if (kr.ok) {
+              const kd = await kr.json();
+              if (kd && Array.isArray(kd.bars) && kd.bars.length >= 6) {
+                state.entryBars = kd.bars;
+                state.entryStep = kd.bars.length;
+              }
+            }
+          } catch (_) {}
+          const curItem = activeStock();
+          if (curItem) {
+            state.entry = curItem.price;
+            const d = priceDecimals(curItem.price);
+            const stopDist = Number(Math.max(curItem.atr * 1.15, curItem.price * 0.008).toFixed(d));
+            state.side = curItem.setup === 'ORB Breakdown' ? 'SELL' : 'BUY';
+            state.stop = Number((state.side === 'BUY' ? curItem.price - stopDist : curItem.price + stopDist).toFixed(d));
+            recalcThreeTPs();
+          }
+          seedRecentSignalsForMarket(mkt);
+          checkLiveOrdersAgainstPrices();
+          populateTickerSelect();
+          renderAll();
+          if (!silent) showToast(`Synced LIVE ${mkt} prices & 5m candles!`, 'success');
+          return;
+        }
+      } catch (_) {}
+      state.scannedTotalCount = STOCK_DATA[mkt].length;
+      updateLiveBadge(`${mkt} · PREVIEW`, false);
+    }
+
     async function fetchLiveCryptoMarket(silent = false) {
       if (state.market !== 'CRYPTO') {
-        state.scannedTotalCount = STOCK_DATA[state.market].length;
-        updateLiveBadge(`${state.market} · PREVIEW`, false);
+        await fetchLiveStockMarket(state.market, silent);
         return;
       }
       try {
@@ -1236,7 +1277,7 @@
         btn.className = 'inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[#BBF7D0] bg-[#DCFCE7] text-[#15803D] hover:bg-[#BBF7D0] transition-colors';
         btn.innerHTML = '<span class="w-2 h-2 rounded-full bg-[#15803D] animate-pulse"></span><span>Live 15s: ON</span>';
         state.livePollTimerId = setInterval(() => {
-          if (state.market === 'CRYPTO') fetchLiveCryptoMarket(true);
+          fetchLiveCryptoMarket(true);
         }, 15000);
       } else {
         btn.className = 'inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[#E5DAC8] bg-white text-[#78716C] hover:bg-[#F4EDE2] transition-colors';
@@ -2002,8 +2043,7 @@
       setMarketButtons('NSE');
       document.getElementById('cfgCapital').value = 500000;
       loadStock(STOCK_DATA.NSE[0].symbol);
-      updateLiveBadge('NSE · PREVIEW', false);
-      showToast('Switched desk to NSE India (₹ INR).');
+      fetchLiveStockMarket('NSE', false);
     });
 
     document.getElementById('btnMarketUS').addEventListener('click', () => {
@@ -2011,8 +2051,7 @@
       setMarketButtons('US');
       document.getElementById('cfgCapital').value = 25000;
       loadStock(STOCK_DATA.US[0].symbol);
-      updateLiveBadge('US · PREVIEW', false);
-      showToast('Switched desk to US Stocks ($ USD).');
+      fetchLiveStockMarket('US', false);
     });
 
     document.getElementById('btnLivePoll').addEventListener('click', () => {
@@ -2022,8 +2061,7 @@
     });
 
     document.getElementById('btnRefreshLive').addEventListener('click', () => {
-      if (state.market === 'CRYPTO') fetchLiveCryptoMarket(false);
-      else showToast(`Use python3 run_pipeline.py --market ${state.market} --live for live ${state.market} exchange feeds.`, 'info');
+      fetchLiveCryptoMarket(false);
     });
 
     document.getElementById('directionFilterSelect').addEventListener('change', (e) => {
