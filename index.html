@@ -90,6 +90,10 @@
           <i data-lucide="radio" class="w-3.5 h-3.5 text-[#C84B28]"></i>
           <span class="hidden md:inline">Sync Live</span>
         </button>
+        <button id="btnEnableBrowserAlerts" type="button" class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[#FDE68A] bg-[#FEF3C7] text-[#B45309] hover:bg-[#FDE68A] transition-colors" title="Turn on desktop & mobile pop-up + sound alerts">
+          <i data-lucide="bell" class="w-3.5 h-3.5"></i>
+          <span>Alerts: OFF</span>
+        </button>
 
         <!-- Direction Filter -->
         <select id="directionFilterSelect" aria-label="Allowed Signal Direction" class="text-xs font-medium bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5 text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#C84B28]/30">
@@ -685,7 +689,10 @@
           <h3 class="text-sm font-semibold">Trade Notifications</h3>
           <span id="notifBadge" class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded-full bg-[#C84B28] text-white">0</span>
         </div>
-        <button id="btnClearNotifs" type="button" class="text-[11px] text-[#78716C] hover:text-[#1C1917] underline">Clear</button>
+        <div class="flex items-center gap-2">
+          <button id="btnTestBrowserAlert" type="button" class="text-[11px] font-medium px-2 py-0.5 rounded bg-[#F4EDE2] text-[#1C1917] hover:bg-[#E5DAC8]">Test Alert</button>
+          <button id="btnClearNotifs" type="button" class="text-[11px] text-[#78716C] hover:text-[#1C1917] underline">Clear</button>
+        </div>
       </div>
       <div class="flex flex-wrap gap-1 text-[10px] font-mono-num">
         <button data-nf="ALL" type="button" class="nf-btn px-2 py-0.5 rounded bg-[#1C1917] text-white">All</button>
@@ -779,14 +786,49 @@
       sidebarSigMarket: 'CRYPTO',
       notifFilter: 'ALL',
       recentSignals: { CRYPTO: [], NSE: [], US: [] },
-      notifications: []
+      notifications: [],
+      browserAlertsEnabled: false,
+      audioCtx: null,
+      seenSignalKeys: new Set()
     };
 
-    function addNotification(kind, badge, title, detail) {
+    function playAlertBeep(kind = 'SIGNAL') {
+      if (!state.browserAlertsEnabled) return;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!state.audioCtx) state.audioCtx = new AC();
+        if (state.audioCtx.state === 'suspended') state.audioCtx.resume();
+        const osc = state.audioCtx.createOscillator();
+        const gain = state.audioCtx.createGain();
+        osc.type = kind === 'SL' ? 'sawtooth' : 'sine';
+        osc.frequency.setValueAtTime(kind === 'TP' ? 880 : kind === 'SL' ? 320 : 660, state.audioCtx.currentTime);
+        if (kind === 'TP') osc.frequency.exponentialRampToValueAtTime(1175, state.audioCtx.currentTime + 0.16);
+        gain.gain.setValueAtTime(0.14, state.audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + 0.28);
+        osc.connect(gain);
+        gain.connect(state.audioCtx.destination);
+        osc.start();
+        osc.stop(state.audioCtx.currentTime + 0.29);
+      } catch (_) {}
+    }
+
+    function sendNativeNotification(kind, title, body) {
+      if (!state.browserAlertsEnabled) return;
+      playAlertBeep(kind);
+      try {
+        if ('Notification' in window && Notification.permission === 'granted') {
+          new Notification(title, { body });
+        }
+      } catch (_) {}
+    }
+
+    function addNotification(kind, badge, title, detail, pushNative = true) {
       const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       state.notifications.unshift({ id: `n-${Date.now()}-${Math.random()}`, kind, badge, title, detail, ts });
       if (state.notifications.length > 40) state.notifications.pop();
       renderNotifications();
+      if (pushNative) sendNativeNotification(kind, `[${badge}] ${title}`, detail);
     }
 
     function seedRecentSignalsForMarket(mkt) {
@@ -813,6 +855,16 @@
         };
       });
       state.recentSignals[mkt] = sigs;
+      if (state.browserAlertsEnabled) {
+        sigs.forEach(s => {
+          const allowDir = state.directionFilter === 'BOTH' || (state.directionFilter === 'LONG_ONLY' && s.side === 'BUY') || (state.directionFilter === 'SHORT_ONLY' && s.side === 'SELL');
+          const key = `${s.market}:${s.symbol}:${s.side}`;
+          if (allowDir && !state.seenSignalKeys.has(key)) {
+            state.seenSignalKeys.add(key);
+            addNotification('SIGNAL', 'TAKE TRADE', `${s.side} ${s.symbol} @ ${s.cur}${s.entry}`, `SL ${s.cur}${s.sl} · TP1 ${s.cur}${s.tp1} · TP3 ${s.cur}${s.tp3} (${s.market})`);
+          }
+        });
+      }
     }
 
     function renderRecentSignals() {
@@ -2298,6 +2350,36 @@
     document.getElementById('btnClearNotifs').addEventListener('click', () => {
       state.notifications = [];
       renderNotifications();
+    });
+
+    async function enableBrowserAlerts() {
+      const btn = document.getElementById('btnEnableBrowserAlerts');
+      if (state.browserAlertsEnabled) {
+        state.browserAlertsEnabled = false;
+        btn.className = 'inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[#FDE68A] bg-[#FEF3C7] text-[#B45309] hover:bg-[#FDE68A] transition-colors';
+        btn.innerHTML = '<i data-lucide="bell-off" class="w-3.5 h-3.5"></i><span>Alerts: OFF</span>';
+        if (window.lucide) lucide.createIcons();
+        showToast('Browser pop-up & sound alerts paused.');
+        return;
+      }
+      if ('Notification' in window && Notification.permission === 'default') {
+        try { await Notification.requestPermission(); } catch (_) {}
+      }
+      state.browserAlertsEnabled = true;
+      // Seed currently visible signals as already seen so only NEW signals alert next
+      ['CRYPTO', 'NSE', 'US'].forEach(m => (state.recentSignals[m] || []).forEach(s => state.seenSignalKeys.add(`${s.market}:${s.symbol}:${s.side}`)));
+      btn.className = 'inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[#BBF7D0] bg-[#DCFCE7] text-[#15803D] hover:bg-[#BBF7D0] transition-colors';
+      btn.innerHTML = '<i data-lucide="bell-ring" class="w-3.5 h-3.5"></i><span>Alerts: ON</span>';
+      if (window.lucide) lucide.createIcons();
+      playAlertBeep('TP');
+      sendNativeNotification('SIGNAL', 'Day Trader Alerts Active', 'You will get instant alerts here whenever a coin/stock is ready to trade or hits TP1/TP2/TP3/SL.');
+      showToast('System pop-up & sound alerts enabled!', 'success');
+    }
+
+    document.getElementById('btnEnableBrowserAlerts').addEventListener('click', enableBrowserAlerts);
+    document.getElementById('btnTestBrowserAlert').addEventListener('click', () => {
+      if (!state.browserAlertsEnabled) enableBrowserAlerts();
+      else addNotification('TP', 'TEST ALERT', `YOU CAN TAKE TRADE · ${state.symbol}`, `Sound + browser pop-up alert is working on this device.`);
     });
     document.getElementById('btnDismissReadyBanner').addEventListener('click', () => {
       state.bannerDismissed = true;
