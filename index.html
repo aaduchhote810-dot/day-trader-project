@@ -149,6 +149,18 @@
   <!-- Main Workspace (Left: 11-Skill Desk | Right: Recent Signals, Open Positions, TP/SL Notifications) -->
   <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
   <main class="xl:col-span-8 space-y-5 min-w-0">
+    <!-- READY TO TRADE POPUP BANNER (Only shows when 1+ coins/stocks pass ALL conditions) -->
+    <section id="readyTradeBanner" class="hidden rounded-2xl border-2 border-[#15803D] bg-[#F0FDF4] p-4 shadow-md space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="inline-flex h-2.5 w-2.5 rounded-full bg-[#15803D] animate-ping"></span>
+          <span id="readyBannerTitle" class="text-sm font-bold text-[#14532D]">YOU CAN TAKE TRADE — Ready Setups Found</span>
+        </div>
+        <button id="btnDismissReadyBanner" type="button" class="text-xs font-medium px-2 py-0.5 rounded bg-white border border-[#BBF7D0] text-[#15803D] hover:bg-[#DCFCE7]">Hide</button>
+      </div>
+      <div id="readyTradeChips" class="flex flex-wrap gap-2"></div>
+    </section>
+
     <!-- Active Trade Summary Strip -->
     <section class="card px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-[#FFFDF9]">
       <div class="flex flex-wrap items-center gap-4 text-xs">
@@ -782,7 +794,7 @@
       const curSym = mkt === 'NSE' ? '₹' : '$';
       const sigs = list.filter(s => s.rvol >= 1.5 && (s.setup === 'ORB Breakout' || s.setup === 'ORB Breakdown')).slice(0, 6).map(s => {
         const isBuy = s.setup !== 'ORB Breakdown';
-        const d = (mkt === 'CRYPTO' && s.price < 1) ? 5 : (mkt === 'CRYPTO' && s.price < 15) ? 4 : 2;
+        const d = (s.price > 0 && s.price < 0.0001) ? 8 : (s.price > 0 && s.price < 0.01) ? 6 : (s.price > 0 && s.price < 1) ? 5 : (mkt === 'CRYPTO' && s.price < 15) ? 4 : 2;
         const risk = Math.max(s.atr * 1.1, s.price * 0.011);
         const sign = isBuy ? 1 : -1;
         return {
@@ -1021,7 +1033,9 @@
     const cur = () => state.market === 'NSE' ? '₹' : '$';
     const priceDecimals = (n) => {
       const v = Math.abs(Number(n || 0));
-      if (state.market === 'CRYPTO' && v < 1) return 5;
+      if (v > 0 && v < 0.0001) return 8;
+      if (v > 0 && v < 0.01) return 6;
+      if (v > 0 && v < 1) return 5;
       if (state.market === 'CRYPTO' && v < 15) return 4;
       return 2;
     };
@@ -1056,6 +1070,14 @@
     }
 
     const STABLE_SKIP = new Set(['USDCUSDT','FDUSDUSDT','TUSDUSDT','USDPUSDT','BUSDUSDT','EURUSDT','DAIUSDT','USDEUSDT','EURIUSDT','AEURUSDT','BFUSDUSDT','RLUSDUSDT']);
+    const STOCK_PERP_BASE = [
+      { symbol: 'TSLAUSDT.P', cgId: 'tesla-perp', name: 'Tesla Perp / USDT.P · Stock-Crypto', price: 364.18, chg: 2.85, rvol: 2.45, atr: 7.4, setup: 'ORB Breakout', score: 94, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+2.9% 24h', margin: 'Perp Futures', spark: [354,356,358,360,362,364.18] },
+      { symbol: 'NVDAUSDT.P', cgId: 'nvda-perp', name: 'NVIDIA Perp / USDT.P · Stock-Crypto', price: 142.65, chg: 2.40, rvol: 2.20, atr: 3.2, setup: 'ORB Breakout', score: 92, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+2.4% 24h', margin: 'Perp Futures', spark: [139,140,140.8,141.4,142.0,142.65] },
+      { symbol: 'AAPLUSDT.P', cgId: 'aapl-perp', name: 'Apple Perp / USDT.P · Stock-Crypto', price: 238.40, chg: 1.35, rvol: 1.65, atr: 2.9, setup: 'Bull Flag', score: 85, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+1.4% 24h', margin: 'Perp Futures', spark: [235,236,236.8,237.2,237.9,238.4] },
+      { symbol: 'COINUSDT.P', cgId: 'coin-perp', name: 'Coinbase Perp / USDT.P · Stock-Crypto', price: 274.10, chg: -2.60, rvol: 2.35, atr: 8.8, setup: 'ORB Breakdown', score: 90, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '-2.6% 24h', margin: 'Perp Futures', spark: [281,279,278,276.5,275.2,274.1] },
+      { symbol: 'MSTRUSDT.P', cgId: 'mstr-perp', name: 'MicroStrategy Perp / USDT.P · Stock-Crypto', price: 382.50, chg: 4.85, rvol: 2.95, atr: 16.5, setup: 'ORB Breakout', score: 96, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+4.9% 24h', margin: 'Perp Futures', spark: [365,368,372,376,379,382.5] },
+      { symbol: 'PLTRUSDT.P', cgId: 'pltr-perp', name: 'Palantir Perp / USDT.P · Stock-Crypto', price: 64.80, chg: 3.12, rvol: 2.41, atr: 2.1, setup: 'ORB Breakout', score: 91, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+3.1% 24h', margin: 'Perp Futures', spark: [62.8,63.2,63.6,64.0,64.4,64.8] }
+    ];
 
     async function fetchLiveCryptoMarket(silent = false) {
       if (state.market !== 'CRYPTO') {
@@ -1093,7 +1115,8 @@
           const volBonus = Math.min(12, Math.log10(Math.max(1, qv / 1e6)) * 5);
           const score = Math.min(99, Math.max(60, Math.round(62 + Math.min(26, Math.abs(chg) * 2.2) + volBonus)));
           const base = r.symbol.replace('USDT', '');
-          const atr = Number(Math.max((hi - lo) / 14, last * 0.005).toFixed(last < 1 ? 5 : last < 15 ? 4 : 2));
+          const prec = last < 0.0001 ? 8 : last < 0.01 ? 6 : last < 1 ? 5 : last < 15 ? 4 : 2;
+          const atr = Number(Math.max((hi - lo) / 14, last * 0.005).toFixed(prec));
           const mid1 = open + (last - open) * 0.25;
           const mid2 = open + (last - open) * 0.55;
           const mid3 = open + (last - open) * 0.80;
@@ -1115,11 +1138,29 @@
           };
         }).sort((a, b) => b.score - a.score).slice(0, 12);
 
+        // Also attempt live Binance Futures (.P) perpetuals for any stock-crypto / major .P pairs
+        let livePerps = [...STOCK_PERP_BASE];
+        try {
+          const fResp = await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr');
+          if (fResp.ok) {
+            const fRows = await fResp.json();
+            const fMap = Object.fromEntries(fRows.map(x => [x.symbol, x]));
+            livePerps = livePerps.map(p => {
+              const rawSym = p.symbol.replace('.P', '');
+              const fr = fMap[rawSym];
+              if (!fr) return p;
+              const lp = parseFloat(fr.lastPrice);
+              const chg = parseFloat(fr.priceChangePercent) || p.chg;
+              return Number.isFinite(lp) && lp > 0 ? { ...p, price: lp, chg: Number(chg.toFixed(2)), name: `${p.symbol} · Live Futures` } : p;
+            });
+          }
+        } catch (_) {}
+
         if (ranked.length >= 4) {
-          STOCK_DATA.CRYPTO = ranked;
-          // Auto-select top big-move candidate if current symbol isn't in top movers
-          if (!ranked.some(x => x.symbol === state.symbol)) {
-            state.symbol = ranked[0].symbol;
+          const combined = [...ranked.slice(0, 9), ...livePerps.slice(0, 6)];
+          STOCK_DATA.CRYPTO = combined;
+          if (!combined.some(x => x.symbol === state.symbol)) {
+            state.symbol = combined[0].symbol;
           }
         }
 
@@ -1172,7 +1213,8 @@
     async function fetchLiveCryptoKlines(symbol) {
       if (state.market !== 'CRYPTO') return;
       try {
-        const resp = await fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=5m&limit=24`);
+        const cleanSym = symbol.replace('.P', '');
+        const resp = await fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(cleanSym)}&interval=5m&limit=24`);
         if (!resp.ok) return;
         const rows = await resp.json();
         if (Array.isArray(rows) && rows.length >= 10) {
@@ -1862,6 +1904,58 @@
       riskEl.className = `inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${r.approved ? 'bg-[#DCFCE7] text-[#15803D]' : (hasSig ? 'bg-[#FEE2E2] text-[#DC2626]' : 'bg-[#FEF3C7] text-[#B45309]')}`;
     }
 
+    function renderReadyTradeBanner() {
+      const banner = document.getElementById('readyTradeBanner');
+      const titleEl = document.getElementById('readyBannerTitle');
+      const chipsEl = document.getElementById('readyTradeChips');
+      if (!banner || state.bannerDismissed) return;
+
+      const allSigs = [
+        ...(state.recentSignals.CRYPTO || []),
+        ...(state.recentSignals.NSE || []),
+        ...(state.recentSignals.US || [])
+      ].filter(s => {
+        if (state.directionFilter === 'LONG_ONLY') return s.side === 'BUY';
+        if (state.directionFilter === 'SHORT_ONLY') return s.side === 'SELL';
+        return true;
+      });
+
+      if (!allSigs.length) {
+        banner.classList.add('hidden');
+        return;
+      }
+      banner.classList.remove('hidden');
+      titleEl.textContent = allSigs.length === 1
+        ? `YOU CAN TAKE TRADE — 1 Setup Ready (${allSigs[0].symbol})`
+        : `YOU CAN TAKE TRADE — ${allSigs.length} Coins & Stocks Ready Right Now`;
+
+      chipsEl.innerHTML = allSigs.slice(0, 8).map(s => {
+        const isBuy = s.side === 'BUY';
+        return `
+          <button data-ready-mkt="${s.market}" data-ready-sym="${s.symbol}" type="button"
+            class="ready-chip-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono-num font-semibold border transition-all bg-white hover:bg-[#1C1917] hover:text-white ${isBuy ? 'border-[#86EFAC] text-[#15803D]' : 'border-[#FCA5A5] text-[#DC2626]'}">
+            <span>${s.side}</span>
+            <span class="font-bold">${s.symbol}</span>
+            <span class="opacity-75">${s.cur}${s.entry}</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F4EDE2] text-[#57534E]">${s.market}</span>
+          </button>
+        `;
+      }).join('');
+
+      chipsEl.querySelectorAll('.ready-chip-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const m = btn.dataset.readyMkt, sym = btn.dataset.readySym;
+          if (state.market !== m) {
+            state.market = m;
+            setMarketButtons(m);
+            document.getElementById('cfgCapital').value = m === 'NSE' ? 500000 : m === 'US' ? 25000 : 10000;
+          }
+          loadStock(sym, 'exit');
+          showToast(`Loaded ready trade: ${sym} (${m})`, 'success');
+        });
+      });
+    }
+
     function renderAll() {
       renderScanner();
       renderNews();
@@ -1870,6 +1964,7 @@
       renderBroker();
       renderIntel();
       renderRecentSignals();
+      renderReadyTradeBanner();
       renderOpenPositionsSidebar();
       renderNotifications();
       updateTopStrip();
@@ -2166,6 +2261,12 @@
       state.notifications = [];
       renderNotifications();
     });
+    document.getElementById('btnDismissReadyBanner').addEventListener('click', () => {
+      state.bannerDismissed = true;
+      document.getElementById('readyTradeBanner').classList.add('hidden');
+    });
+    // Include .P stock-crypto perpetuals in initial Crypto list as well
+    STOCK_DATA.CRYPTO = [...STOCK_DATA.CRYPTO, ...STOCK_PERP_BASE];
 
     // Init with Optimal Defaults on Live 24/7 Crypto + Seed Signals for all 3 markets
     document.getElementById('cfgCapital').value = 10000;
