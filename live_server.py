@@ -16,8 +16,9 @@ ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 PARENT_DIR = os.path.dirname(ROOT_DIR)
 
 
-def fetch_stock_card(symbol):
-    data = get_chart_data(symbol, range_str="5d", interval="5m", demo=False)
+def fetch_stock_card(symbol, interval="15m"):
+    rng = "30d" if interval == "1h" else "5d"
+    data = get_chart_data(symbol, range_str=rng, interval=interval, demo=False)
     bars = data.get("bars") or []
     if len(bars) < 6:
         return None
@@ -89,14 +90,45 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(data)
                 return
+        if parsed.path == "/manifest.json":
+            manifest = {
+                "name": "Day Trader Pro — 11-Skill Live Desk",
+                "short_name": "DayTrader Pro",
+                "start_url": "/",
+                "display": "standalone",
+                "background_color": "#FBF7F0",
+                "theme_color": "#C84B28",
+                "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}]
+            }
+            self._send_json(manifest)
+            return
+        if parsed.path == "/icon.svg":
+            svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#C84B28"/><text x="64" y="80" font-family="Arial,sans-serif" font-size="54" font-weight="bold" fill="#FFFFFF" text-anchor="middle">DT</text></svg>'
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml")
+            self.send_header("Content-Length", str(len(svg)))
+            self.end_headers()
+            self.wfile.write(svg)
+            return
+        if parsed.path == "/sw.js":
+            sw = b"self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',()=>{});"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript")
+            self.send_header("Content-Length", str(len(sw)))
+            self.end_headers()
+            self.wfile.write(sw)
+            return
         if parsed.path == "/api/market":
             qs = urllib.parse.parse_qs(parsed.query)
             mkt = (qs.get("market", ["NSE"])[0]).upper()
+            interval = qs.get("interval", ["15m"])[0]
+            if interval not in ("5m", "15m", "1h"):
+                interval = "15m"
             cfg = load_config()
             syms = cfg["nse_watchlist"] if mkt == "NSE" else cfg["us_watchlist"]
             cards = []
             with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-                for res in ex.map(fetch_stock_card, syms):
+                for res in ex.map(lambda s: fetch_stock_card(s, interval), syms):
                     if res:
                         cards.append(res)
             cards.sort(key=lambda x: x["score"], reverse=True)
@@ -106,7 +138,11 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/klines":
             qs = urllib.parse.parse_qs(parsed.query)
             sym = qs.get("symbol", ["RELIANCE.NS"])[0]
-            data = get_chart_data(sym, range_str="5d", interval="5m", demo=False)
+            interval = qs.get("interval", ["15m"])[0]
+            if interval not in ("5m", "15m", "1h"):
+                interval = "15m"
+            rng = "30d" if interval == "1h" else "5d"
+            data = get_chart_data(sym, range_str=rng, interval=interval, demo=False)
             bars = data.get("bars", [])[-24:]
             self._send_json({
                 "symbol": sym,
