@@ -158,6 +158,9 @@
         <button data-view="orderblock" type="button" class="step-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-[#22C55E]/70 bg-[#0B1117] text-[#4ADE80]">
           <span class="opacity-80 font-mono-num">08</span> Order-Block Flow
         </button>
+        <button data-view="options" type="button" class="step-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-[#C84B28]/50 bg-[#FFF7ED] text-[#9A3412]">
+          <span class="opacity-80 font-mono-num">09</span> Options (CE/PE)
+        </button>
         <span class="text-[#D6C9B4] px-1">|</span>
         <button data-view="intel" type="button" class="step-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
           <i data-lucide="radar" class="w-3.5 h-3.5"></i> Alerts · Earnings · Congress
@@ -656,7 +659,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v15 LIVE</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v16 LIVE</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -940,6 +943,45 @@
             <div id="obFeaturedCards" class="space-y-2.5 max-h-[390px] overflow-y-auto pr-0.5"></div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- VIEW 9: NSE OPTIONS (CE/PE) & CRYPTO OPTIONS (CALL/PUT) -->
+    <section id="view-options" class="hidden space-y-4">
+      <div class="card p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DAC8] pb-3">
+          <div>
+            <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-options · Call (CE/C) &amp; Put (PE/P) Desk</div>
+            <h2 class="font-serif-display text-2xl font-semibold">NSE Options (CE/PE) &amp; Crypto Options Chain</h2>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnOptTabNse" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1C1917] text-white">NSE Options (₹ · CE/PE)</button>
+            <button id="btnOptTabCrypto" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F4EDE2] text-[#57534E]">Crypto Options ($ · Call/Put)</button>
+            <button id="btnRefreshOptions" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh Live</button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3 text-xs">
+          <label class="flex items-center gap-1.5">
+            <span class="text-[#78716C] font-medium">Strike Selection:</span>
+            <select id="optStrikeOffset" class="font-mono-num bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5">
+              <option value="-1">1 Strike ITM (Higher Delta)</option>
+              <option value="0" selected>ATM (At The Money)</option>
+              <option value="1">1 Strike OTM (Balanced)</option>
+              <option value="2">2 Strikes OTM (Momentum)</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-1.5">
+            <span class="text-[#78716C] font-medium">Expiry:</span>
+            <select id="optExpiryType" class="font-mono-num bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5">
+              <option value="WEEKLY" selected>Weekly Expiry</option>
+              <option value="MONTHLY">Monthly Expiry</option>
+            </select>
+          </label>
+          <span id="optSourceStatus" class="text-[11px] font-mono-num px-2.5 py-1 rounded-full bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0]">Live Spot Synced</span>
+        </div>
+
+        <div id="optionsChainGrid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
       </div>
     </section>
 
@@ -1576,7 +1618,11 @@
 
     const STABLE_SKIP = new Set(['USDCUSDT','FDUSDUSDT','TUSDUSDT','USDPUSDT','BUSDUSDT','EURUSDT','DAIUSDT','USDEUSDT','EURIUSDT','AEURUSDT','BFUSDUSDT','RLUSDUSDT']);
     const STOCK_PERP_BASE = [
-      { symbol: 'TSLAUSDT.P', cgId: 'tesla-perp', name: 'Tesla Perp / USDT.P · Stock-Crypto', price: 364.18, chg: 2.85, rvol: 2.45, atr: 7.4, setup: 'ORB Breakout', score: 94, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+2.9% 24h', margin: 'Perp Futures', spark: [354,356,358,360,362,364.18] },
+      { symbol: 'TSLAUSDT.P', usTicker: 'TSLA', cgId: 'tesla-perp', name: 'Tesla Perp / USDT.P · US Stock-Crypto', price: 364.18, chg: 2.85, rvol: 2.45, atr: 7.4, setup: 'ORB Breakout', score: 94, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+2.9% 24h', margin: 'Perp Futures', spark: [354,356,358,360,362,364.18] },
+      { symbol: 'AMZNUSDT.P', usTicker: 'AMZN', cgId: 'amzn-perp', name: 'Amazon Perp / USDT.P · US Stock-Crypto', price: 224.50, chg: 1.92, rvol: 2.05, atr: 4.1, setup: 'ORB Breakout', score: 89, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+1.9% 24h', margin: 'Perp Futures', spark: [220,221,222,223,224,224.5] },
+      { symbol: 'METAUSDT.P', usTicker: 'META', cgId: 'meta-perp', name: 'Meta Perp / USDT.P · US Stock-Crypto', price: 618.40, chg: 2.15, rvol: 2.18, atr: 10.5, setup: 'ORB Breakout', score: 91, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+2.2% 24h', margin: 'Perp Futures', spark: [606,609,612,614,616,618.4] },
+      { symbol: 'GOOGLUSDT.P', usTicker: 'GOOGL', cgId: 'googl-perp', name: 'Google Perp / USDT.P · US Stock-Crypto', price: 192.30, chg: 1.48, rvol: 1.85, atr: 3.4, setup: 'ORB Breakout', score: 86, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+1.5% 24h', margin: 'Perp Futures', spark: [189,190,190.5,191,191.8,192.3] },
+      { symbol: 'MSFTUSDT.P', usTicker: 'MSFT', cgId: 'msft-perp', name: 'Microsoft Perp / USDT.P · US Stock-Crypto', price: 446.80, chg: 1.35, rvol: 1.78, atr: 6.8, setup: 'ORB Breakout', score: 85, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+1.4% 24h', margin: 'Perp Futures', spark: [441,442,443,444,445.5,446.8] },
       { symbol: 'NVDAUSDT.P', cgId: 'nvda-perp', name: 'NVIDIA Perp / USDT.P · Stock-Crypto', price: 142.65, chg: 2.40, rvol: 2.20, atr: 3.2, setup: 'ORB Breakout', score: 92, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+2.4% 24h', margin: 'Perp Futures', spark: [139,140,140.8,141.4,142.0,142.65] },
       { symbol: 'AAPLUSDT.P', cgId: 'aapl-perp', name: 'Apple Perp / USDT.P · Stock-Crypto', price: 238.40, chg: 1.35, rvol: 1.65, atr: 2.9, setup: 'Bull Flag', score: 85, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '+1.4% 24h', margin: 'Perp Futures', spark: [235,236,236.8,237.2,237.9,238.4] },
       { symbol: 'COINUSDT.P', cgId: 'coin-perp', name: 'Coinbase Perp / USDT.P · Stock-Crypto', price: 274.10, chg: -2.60, rvol: 2.35, atr: 8.8, setup: 'ORB Breakdown', score: 90, rev: '24/7 Perp', eps: 'Stock-Crypto .P', growth: '-2.6% 24h', margin: 'Perp Futures', spark: [281,279,278,276.5,275.2,274.1] },
@@ -1819,6 +1865,7 @@
       if (viewName === 'broker') renderBroker();
       if (viewName === 'intel') renderIntel();
       if (viewName === 'orderblock') renderOrderBlockMachine();
+      if (viewName === 'options') renderOptionsChain();
     }
 
     function loadStock(symbol, jumpToView = null) {
@@ -3221,6 +3268,241 @@
       }
     }
     setInterval(pollOpenPositionsLive, 4000);
+
+    let optionsMarketTab = 'NSE';
+    let liveNseOptionsSpot = [
+      { underlying: 'NIFTY', spot: 24650, chg: 0.72, atr: 165, rvol: 1.9, setup: 'ORB Breakout', score: 91, step: 50, lot: 75, live: false },
+      { underlying: 'BANKNIFTY', spot: 52840, chg: 0.94, atr: 420, rvol: 2.1, setup: 'ORB Breakout', score: 93, step: 100, lot: 30, live: false },
+      { underlying: 'FINNIFTY', spot: 24180, chg: 0.55, atr: 155, rvol: 1.7, setup: 'ORB Breakout', score: 86, step: 50, lot: 65, live: false },
+      { underlying: 'SENSEX', spot: 81420, chg: 0.68, atr: 520, rvol: 1.8, setup: 'ORB Breakout', score: 88, step: 100, lot: 20, live: false },
+      { underlying: 'RELIANCE', spot: 1298, chg: 1.42, atr: 22, rvol: 2.0, setup: 'ORB Breakout', score: 89, step: 20, lot: 500, live: false },
+      { underlying: 'HDFCBANK', spot: 1765, chg: -0.85, atr: 24, rvol: 1.8, setup: 'ORB Breakdown', score: 85, step: 20, lot: 550, live: false },
+      { underlying: 'TCS', spot: 4180, chg: 1.15, atr: 62, rvol: 1.75, setup: 'ORB Breakout', score: 87, step: 50, lot: 175, live: false },
+      { underlying: 'INFY', spot: 1894, chg: 1.62, atr: 31, rvol: 2.15, setup: 'ORB Breakout', score: 90, step: 20, lot: 400, live: false },
+    ];
+
+    async function syncUsStockPerpsLive() {
+      try {
+        const resp = await fetch('/api/market?market=US&interval=' + encodeURIComponent(state.timeframe || '15m'));
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!data || !Array.isArray(data.items)) return;
+        const byTicker = {};
+        data.items.forEach(it => { byTicker[it.symbol.toUpperCase()] = it; });
+        STOCK_PERP_BASE.forEach(p => {
+          const base = p.usTicker || p.symbol.replace('USDT.P', '');
+          const live = byTicker[base];
+          if (live && live.price > 0) {
+            p.price = live.price;
+            p.chg = live.chg;
+            p.rvol = live.rvol;
+            p.atr = live.atr;
+            p.setup = live.setup;
+            p.score = live.score;
+            if (live.spark && live.spark.length) p.spark = live.spark;
+          }
+        });
+      } catch (_) {}
+    }
+
+    async function fetchLiveNseOptionsSpot() {
+      try {
+        const resp = await fetch('/api/options/nse');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (data && Array.isArray(data.items) && data.items.length) {
+          liveNseOptionsSpot = data.items;
+        }
+      } catch (_) {}
+      if (state.activeView === 'options') renderOptionsChain();
+    }
+
+    function loadOptionToBroker(contractSym, sideLabel, optType, premium, lotSize, isNse) {
+      const targetMkt = isNse ? 'NSE' : 'CRYPTO';
+      if (state.market !== targetMkt) {
+        state.market = targetMkt;
+        setMarketButtons(targetMkt);
+      }
+      const d = premium >= 100 ? 2 : premium >= 1 ? 3 : 4;
+      const risk = Math.max(premium * 0.22, isNse ? 5 : 0.5);
+      const sl = Number(Math.max(0.05, premium - risk).toFixed(d));
+      const tp1 = Number((premium + risk * state.prefTp1R).toFixed(d));
+      const tp2 = Number((premium + risk * state.prefTp2R).toFixed(d));
+      const tp3 = Number((premium + risk * state.prefTp3R).toFixed(d));
+
+      // Inject temporary option contract into STOCK_DATA so Broker & Open Positions track it seamlessly
+      const optObj = {
+        symbol: contractSym,
+        name: `${contractSym} · ${isNse ? 'NSE Option' : 'Crypto Option'} (${optType})`,
+        price: premium,
+        chg: 0,
+        rvol: 2.2,
+        atr: risk,
+        setup: 'ORB Breakout',
+        score: 92,
+        rev: isNse ? `Lot ${lotSize}` : 'Option',
+        eps: optType,
+        growth: sideLabel,
+        margin: 'Options',
+        spark: [premium * 0.95, premium * 0.98, premium]
+      };
+      STOCK_DATA[targetMkt] = [optObj, ...(STOCK_DATA[targetMkt] || []).filter(x => x.symbol !== contractSym)];
+      populateSymbolSelect();
+      state.symbol = contractSym;
+      state.side = 'BUY';
+      state.entry = premium;
+      state.stop = sl;
+      state.target = tp1;
+      state.target2 = tp2;
+      state.target3 = tp3;
+      const customQtyEl = document.getElementById('brokerCustomQty');
+      if (customQtyEl) customQtyEl.value = isNse ? String(lotSize) : '1';
+      setView('broker');
+      renderBroker();
+      setTimeout(() => {
+        const inp = document.getElementById('brokerConfirmInput');
+        if (inp) { inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); inp.focus(); }
+      }, 120);
+      showToast(`Loaded ${contractSym} (${sideLabel}) @ ${isNse ? '₹' : '$'}${premium} · Qty ${isNse ? lotSize : 1}`, 'success');
+    }
+
+    function renderOptionsChain() {
+      const grid = document.getElementById('optionsChainGrid');
+      const statusEl = document.getElementById('optSourceStatus');
+      if (!grid) return;
+      const offset = parseInt((document.getElementById('optStrikeOffset') || {}).value || '0', 10);
+      const expiry = (document.getElementById('optExpiryType') || {}).value || 'WEEKLY';
+      const expMult = expiry === 'MONTHLY' ? 1.65 : 1.0;
+
+      if (optionsMarketTab === 'NSE') {
+        const anyLive = liveNseOptionsSpot.some(x => x.live);
+        if (statusEl) statusEl.textContent = anyLive ? 'NSE Live Yahoo Spot · CE / PE Ready' : 'NSE Options Preview (Live on Render)';
+        grid.innerHTML = liveNseOptionsSpot.map(u => {
+          const isBull = u.chg >= 0;
+          const atm = Math.round(u.spot / u.step) * u.step;
+          const ceStrike = atm + offset * u.step;
+          const peStrike = atm - offset * u.step;
+          const basePrem = Math.max(u.step * 0.35, u.atr * 0.68) * expMult;
+          const cePrem = Number(Math.max(8, basePrem * (offset < 0 ? 1.45 : offset === 0 ? 1.0 : offset === 1 ? 0.65 : 0.42)).toFixed(2));
+          const pePrem = Number(Math.max(8, basePrem * (offset < 0 ? 1.42 : offset === 0 ? 0.98 : offset === 1 ? 0.62 : 0.40)).toFixed(2));
+          const delta = offset < 0 ? '0.68' : offset === 0 ? '0.50' : offset === 1 ? '0.34' : '0.22';
+          const ceSym = `${u.underlying}${ceStrike}CE`;
+          const peSym = `${u.underlying}${peStrike}PE`;
+          return `
+            <div class="rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] p-4 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono-num font-bold text-sm text-[#1C1917]">${u.underlying}</span>
+                    <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-[#F4EDE2] text-[#57534E]">Lot ${u.lot} · ${expiry}</span>
+                  </div>
+                  <div class="font-mono-num text-xs ${isBull ? 'text-[#15803D]' : 'text-[#DC2626]'} font-semibold">Spot ₹${u.spot.toLocaleString()} (${u.chg >= 0 ? '+' : ''}${u.chg}%)</div>
+                </div>
+                <span class="text-[10px] font-mono-num font-bold px-2 py-1 rounded-full ${isBull ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${isBull ? 'BIAS: BUY CE' : 'BIAS: BUY PE'}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2.5 text-xs font-mono-num">
+                <div class="p-2.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="font-bold text-[#15803D]">CALL · ${ceStrike} CE</span><span class="text-[10px] text-[#57534E]">Δ ${delta}</span></div>
+                  <div class="text-sm font-bold text-[#1C1917]">₹${cePrem}</div>
+                  <div class="text-[10px] text-[#57534E]">SL ₹${(cePrem*0.78).toFixed(1)} · TP1 ₹${(cePrem*(1+0.22*state.prefTp1R)).toFixed(1)}</div>
+                  <button data-opt-sym="${ceSym}" data-opt-type="CE" data-opt-prem="${cePrem}" data-opt-lot="${u.lot}" data-opt-nse="1" type="button" class="opt-trade-btn w-full py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-[11px] font-bold">Buy ${ceStrike} CE →</button>
+                </div>
+                <div class="p-2.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="font-bold text-[#DC2626]">PUT · ${peStrike} PE</span><span class="text-[10px] text-[#57534E]">Δ -${delta}</span></div>
+                  <div class="text-sm font-bold text-[#1C1917]">₹${pePrem}</div>
+                  <div class="text-[10px] text-[#57534E]">SL ₹${(pePrem*0.78).toFixed(1)} · TP1 ₹${(pePrem*(1+0.22*state.prefTp1R)).toFixed(1)}</div>
+                  <button data-opt-sym="${peSym}" data-opt-type="PE" data-opt-prem="${pePrem}" data-opt-lot="${u.lot}" data-opt-nse="1" type="button" class="opt-trade-btn w-full py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold">Buy ${peStrike} PE →</button>
+                </div>
+              </div>
+            </div>`;
+        }).join('');
+      } else {
+        const cryptoDefs = [
+          { base: 'BTC', sym: 'BTCUSDT', step: 1000 },
+          { base: 'ETH', sym: 'ETHUSDT', step: 50 },
+          { base: 'SOL', sym: 'SOLUSDT', step: 5 },
+          { base: 'BNB', sym: 'BNBUSDT', step: 10 },
+          { base: 'XRP', sym: 'XRPUSDT', step: 0.05 },
+          { base: 'DOGE', sym: 'DOGEUSDT', step: 0.01 },
+        ];
+        if (statusEl) statusEl.textContent = 'Crypto Options · Synced to Live 24/7 Binance Spot';
+        grid.innerHTML = cryptoDefs.map(cd => {
+          const live = (STOCK_DATA.CRYPTO || []).find(x => x.symbol === cd.sym) || { price: cd.step * 50, chg: 1.2, atr: cd.step * 2 };
+          const isBull = live.chg >= 0;
+          const atm = Number((Math.round(live.price / cd.step) * cd.step).toFixed(cd.step < 1 ? 2 : 0));
+          const cStrike = Number((atm + offset * cd.step).toFixed(cd.step < 1 ? 2 : 0));
+          const pStrike = Number((atm - offset * cd.step).toFixed(cd.step < 1 ? 2 : 0));
+          const basePrem = Math.max(live.price * 0.018, live.atr * 0.75) * expMult;
+          const d = basePrem >= 10 ? 2 : basePrem >= 1 ? 3 : 4;
+          const cPrem = Number((basePrem * (offset < 0 ? 1.45 : offset === 0 ? 1.0 : offset === 1 ? 0.65 : 0.42)).toFixed(d));
+          const pPrem = Number((basePrem * (offset < 0 ? 1.42 : offset === 0 ? 0.98 : offset === 1 ? 0.62 : 0.40)).toFixed(d));
+          const delta = offset < 0 ? '0.68' : offset === 0 ? '0.50' : offset === 1 ? '0.34' : '0.22';
+          const cSym = `${cd.base}-${cStrike}-C`;
+          const pSym = `${cd.base}-${pStrike}-P`;
+          return `
+            <div class="rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] p-4 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono-num font-bold text-sm text-[#1C1917]">${cd.base} OPTIONS</span>
+                    <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-[#F4EDE2] text-[#57534E]">24/7 · ${expiry}</span>
+                  </div>
+                  <div class="font-mono-num text-xs ${isBull ? 'text-[#15803D]' : 'text-[#DC2626]'} font-semibold">Live $${live.price} (${live.chg >= 0 ? '+' : ''}${live.chg}%)</div>
+                </div>
+                <span class="text-[10px] font-mono-num font-bold px-2 py-1 rounded-full ${isBull ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${isBull ? 'BIAS: CALL (C)' : 'BIAS: PUT (P)'}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2.5 text-xs font-mono-num">
+                <div class="p-2.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="font-bold text-[#15803D]">CALL · $${cStrike}</span><span class="text-[10px] text-[#57534E]">Δ ${delta}</span></div>
+                  <div class="text-sm font-bold text-[#1C1917]">$${cPrem}</div>
+                  <div class="text-[10px] text-[#57534E]">SL $${(cPrem*0.78).toFixed(d)} · TP1 $${(cPrem*(1+0.22*state.prefTp1R)).toFixed(d)}</div>
+                  <button data-opt-sym="${cSym}" data-opt-type="CALL" data-opt-prem="${cPrem}" data-opt-lot="1" data-opt-nse="0" type="button" class="opt-trade-btn w-full py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-[11px] font-bold">Buy ${cStrike} Call →</button>
+                </div>
+                <div class="p-2.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="font-bold text-[#DC2626]">PUT · $${pStrike}</span><span class="text-[10px] text-[#57534E]">Δ -${delta}</span></div>
+                  <div class="text-sm font-bold text-[#1C1917]">$${pPrem}</div>
+                  <div class="text-[10px] text-[#57534E]">SL $${(pPrem*0.78).toFixed(d)} · TP1 $${(pPrem*(1+0.22*state.prefTp1R)).toFixed(d)}</div>
+                  <button data-opt-sym="${pSym}" data-opt-type="PUT" data-opt-prem="${pPrem}" data-opt-lot="1" data-opt-nse="0" type="button" class="opt-trade-btn w-full py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold">Buy ${pStrike} Put →</button>
+                </div>
+              </div>
+            </div>`;
+        }).join('');
+      }
+
+      grid.querySelectorAll('.opt-trade-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          loadOptionToBroker(
+            btn.dataset.optSym,
+            `BUY ${btn.dataset.optType}`,
+            btn.dataset.optType,
+            parseFloat(btn.dataset.optPrem),
+            parseInt(btn.dataset.optLot, 10),
+            btn.dataset.optNse === '1'
+          );
+        });
+      });
+    }
+
+    document.getElementById('btnOptTabNse').addEventListener('click', () => {
+      optionsMarketTab = 'NSE';
+      document.getElementById('btnOptTabNse').className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1C1917] text-white';
+      document.getElementById('btnOptTabCrypto').className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F4EDE2] text-[#57534E]';
+      renderOptionsChain();
+    });
+    document.getElementById('btnOptTabCrypto').addEventListener('click', () => {
+      optionsMarketTab = 'CRYPTO';
+      document.getElementById('btnOptTabCrypto').className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1C1917] text-white';
+      document.getElementById('btnOptTabNse').className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F4EDE2] text-[#57534E]';
+      renderOptionsChain();
+    });
+    document.getElementById('optStrikeOffset').addEventListener('change', renderOptionsChain);
+    document.getElementById('optExpiryType').addEventListener('change', renderOptionsChain);
+    document.getElementById('btnRefreshOptions').addEventListener('click', () => {
+      if (optionsMarketTab === 'NSE') fetchLiveNseOptionsSpot();
+      else fetchLiveCryptoMarket(false).then(renderOptionsChain);
+    });
+    fetchLiveNseOptionsSpot();
+    syncUsStockPerpsLive();
 
     const btnLoadCs = document.getElementById('btnLoadCsWallet');
     if (btnLoadCs) btnLoadCs.addEventListener('click', fetchCoinSwitchWallet);

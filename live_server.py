@@ -346,9 +346,10 @@ def execute_broker_order(payload):
         if not live_enabled:
             return 403, {"ok": False, "error": "Safety lock active: set LIVE_TRADING_ENABLED=true in Render to allow real NSE orders."}
 
+        is_opt = symbol.endswith("CE") or symbol.endswith("PE")
         form = urllib.parse.urlencode({
             "tradingsymbol": symbol.replace(".NS", ""),
-            "exchange": "NSE",
+            "exchange": "NFO" if is_opt else "NSE",
             "transaction_type": side,
             "order_type": "LIMIT" if order_type == "LIMIT" else "MARKET",
             "quantity": max(1, int(round(qty))),
@@ -387,10 +388,11 @@ def execute_broker_order(payload):
         if not live_enabled:
             return 403, {"ok": False, "error": "Safety lock active: set LIVE_TRADING_ENABLED=true in Render to allow real NSE orders."}
 
+        is_opt = symbol.endswith("CE") or symbol.endswith("PE")
         body = {
             "dhanClientId": client_id,
             "transactionType": side,
-            "exchangeSegment": "NSE_EQ",
+            "exchangeSegment": "NSE_FNO" if is_opt else "NSE_EQ",
             "productType": "INTRADAY",
             "orderType": "LIMIT" if order_type == "LIMIT" else "MARKET",
             "validity": "DAY",
@@ -808,6 +810,43 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/brokers/coinswitch/wallet":
             st, payload = get_coinswitch_wallet()
             self._send_json(payload, status=st)
+            return
+        if parsed.path == "/api/options/nse":
+            opt_syms = [
+                ("NIFTY", "^NSEI", 50, 75),
+                ("BANKNIFTY", "^NSEBANK", 100, 30),
+                ("FINNIFTY", "NIFTY_FIN_SERVICE.NS", 50, 65),
+                ("SENSEX", "^BSESN", 100, 20),
+                ("RELIANCE", "RELIANCE.NS", 20, 500),
+                ("HDFCBANK", "HDFCBANK.NS", 20, 550),
+                ("TCS", "TCS.NS", 50, 175),
+                ("INFY", "INFY.NS", 20, 400),
+                ("ICICIBANK", "ICICIBANK.NS", 20, 700),
+            ]
+            out = []
+            def _fetch_opt(row):
+                name, ysym, step, lot = row
+                card = fetch_stock_card(ysym, "15m")
+                if not card:
+                    return None
+                return {
+                    "underlying": name,
+                    "yahoo_sym": ysym,
+                    "spot": card["price"],
+                    "chg": card["chg"],
+                    "atr": card["atr"],
+                    "rvol": card["rvol"],
+                    "setup": card["setup"],
+                    "score": card["score"],
+                    "step": step,
+                    "lot": lot,
+                    "live": card.get("source") == "yahoo_live",
+                }
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+                for res in ex.map(_fetch_opt, opt_syms):
+                    if res:
+                        out.append(res)
+            self._send_json({"ok": True, "items": out})
             return
         if parsed.path == "/api/market":
             qs = urllib.parse.parse_qs(parsed.query)
