@@ -119,6 +119,11 @@
         </select>
 
         <!-- Active Ticker Selector -->
+        <div class="relative">
+          <input id="globalSymbolSearch" type="text" autocomplete="off" placeholder="Search coin, stock, .P or CE/PE..."
+            class="text-xs font-mono-num bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5 w-48 sm:w-56 focus:outline-none focus:border-[#C84B28]" />
+          <div id="globalSearchResults" class="hidden absolute left-0 right-0 mt-1 z-50 rounded-xl bg-white border border-[#E5DAC8] shadow-xl max-h-64 overflow-y-auto divide-y divide-[#F4EDE2] text-xs"></div>
+        </div>
         <select id="globalTickerSelect" aria-label="Active Stock" class="text-xs font-mono-num font-semibold bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5 text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#C84B28]/30">
         </select>
 
@@ -659,7 +664,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v16 LIVE</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v18 FINAL</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -1031,8 +1036,9 @@
         </div>
         <span id="recentSigCount" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F4EDE2] text-[#1C1917]">0</span>
       </div>
-      <div class="grid grid-cols-3 gap-1 rounded-lg bg-[#F4EDE2] p-1 text-[11px] font-medium">
+      <div class="grid grid-cols-4 gap-1 rounded-lg bg-[#F4EDE2] p-1 text-[11px] font-medium">
         <button data-sig-mkt="CRYPTO" type="button" class="sig-mkt-tab py-1 rounded-md bg-[#1C1917] text-white">Crypto</button>
+        <button data-sig-mkt="OPTIONS" type="button" class="sig-mkt-tab py-1 rounded-md text-[#78716C] hover:text-[#1C1917]">Options</button>
         <button data-sig-mkt="NSE" type="button" class="sig-mkt-tab py-1 rounded-md text-[#78716C] hover:text-[#1C1917]">NSE India</button>
         <button data-sig-mkt="US" type="button" class="sig-mkt-tab py-1 rounded-md text-[#78716C] hover:text-[#1C1917]">US Stocks</button>
       </div>
@@ -1154,7 +1160,7 @@
       signalReason: 'Waiting for confirmed 5m ORB breakout + momentum alignment.',
       sidebarSigMarket: 'CRYPTO',
       notifFilter: 'ALL',
-      recentSignals: { CRYPTO: [], NSE: [], US: [] },
+      recentSignals: { CRYPTO: [], NSE: [], US: [], OPTIONS: [] },
       notifications: [],
       browserAlertsEnabled: false,
       audioCtx: null,
@@ -1358,20 +1364,20 @@
     function renderRecentSignals() {
       const mkt = state.sidebarSigMarket;
       const items = state.recentSignals[mkt] || [];
-      const total = state.recentSignals.CRYPTO.length + state.recentSignals.NSE.length + state.recentSignals.US.length;
+      const total = (state.recentSignals.CRYPTO || []).length + (state.recentSignals.NSE || []).length + (state.recentSignals.US || []).length + (state.recentSignals.OPTIONS || []).length;
       document.getElementById('recentSigCount').textContent = `${total} Active`;
       const box = document.getElementById('recentSignalsList');
       if (!items.length) {
-        box.innerHTML = `<div class="text-[11px] text-[#78716C] text-center py-4 bg-[#FBF7F0] rounded-lg">No qualified ${mkt} breakout signals right now.</div>`;
+        box.innerHTML = `<div class="text-[11px] text-[#78716C] text-center py-4 bg-[#FBF7F0] rounded-lg">No qualified ${mkt} signals right now.</div>`;
         return;
       }
       box.innerHTML = items.map(s => {
-        const isBuy = s.side === 'BUY';
+        const isBullBadge = s.side === 'BUY' || s.side === 'BUY CE' || s.side === 'BUY CALL';
         return `
           <div class="p-2.5 rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-1.5">
-                <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${isBuy ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${s.side}</span>
+                <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${isBullBadge ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${s.side}</span>
                 <span class="font-mono-num font-bold text-xs">${s.symbol}</span>
               </div>
               <span class="font-mono-num text-[11px] font-semibold ${s.chg >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}">${s.chg >= 0 ? '+' : ''}${s.chg}%</span>
@@ -1383,14 +1389,18 @@
               <span class="text-[#166534]">TP3: <b>${s.cur}${s.tp3}</b></span>
             </div>
             <div class="flex items-center justify-between pt-1">
-              <span class="text-[10px] text-[#78716C]">RVOL ${s.rvol}x · ${s.time}</span>
-              <button data-open-sig-mkt="${s.market}" data-open-sig-sym="${s.symbol}" type="button" class="open-sig-btn text-[10px] font-semibold px-2 py-0.5 rounded bg-[#1C1917] text-white hover:bg-[#C84B28]">Load Desk →</button>
+              <span class="text-[10px] text-[#78716C]">${s.isOption ? `${s.optMkt} · Lot ${s.lot}` : `RVOL ${s.rvol}x`} · ${s.time}</span>
+              <button data-open-sig-mkt="${s.market}" data-open-sig-sym="${s.symbol}" data-is-opt="${s.isOption ? '1' : '0'}" data-opt-type="${s.optType || ''}" data-opt-prem="${s.entry}" data-opt-lot="${s.lot || 1}" data-opt-nse="${s.isNse ? '1' : '0'}" type="button" class="open-sig-btn text-[10px] font-semibold px-2 py-0.5 rounded bg-[#1C1917] text-white hover:bg-[#C84B28]">${s.isOption ? 'Trade Option →' : 'Load Desk →'}</button>
             </div>
           </div>
         `;
       }).join('');
       box.querySelectorAll('.open-sig-btn').forEach(btn => {
         btn.addEventListener('click', () => {
+          if (btn.dataset.isOpt === '1' && typeof loadOptionToBroker === 'function') {
+            loadOptionToBroker(btn.dataset.openSigSym, `BUY ${btn.dataset.optType}`, btn.dataset.optType, parseFloat(btn.dataset.optPrem), parseInt(btn.dataset.optLot, 10), btn.dataset.optNse === '1');
+            return;
+          }
           const targetMkt = btn.dataset.openSigMkt;
           const targetSym = btn.dataset.openSigSym;
           if (state.market !== targetMkt) {
@@ -1398,8 +1408,8 @@
             setMarketButtons(targetMkt);
             document.getElementById('cfgCapital').value = targetMkt === 'NSE' ? 500000 : targetMkt === 'US' ? 25000 : 10000;
           }
-          loadStock(targetSym, 'exit');
-          showToast(`Loaded ${targetSym} (${targetMkt}) onto Desk.`, 'success');
+          loadStock(targetSym, 'broker');
+          showToast(`Loaded ${targetSym} (${targetMkt}) onto Broker Desk.`, 'success');
         });
       });
     }
@@ -2530,12 +2540,13 @@
       if (!banner || state.bannerDismissed) return;
 
       const allSigs = [
+        ...(state.recentSignals.OPTIONS || []).slice(0, 3),
         ...(state.recentSignals.CRYPTO || []),
         ...(state.recentSignals.NSE || []),
         ...(state.recentSignals.US || [])
       ].filter(s => {
-        if (state.directionFilter === 'LONG_ONLY') return s.side === 'BUY';
-        if (state.directionFilter === 'SHORT_ONLY') return s.side === 'SELL';
+        if (state.directionFilter === 'LONG_ONLY') return s.side === 'BUY' || s.side === 'BUY CE' || s.side === 'BUY CALL';
+        if (state.directionFilter === 'SHORT_ONLY') return s.side === 'SELL' || s.side === 'BUY PE' || s.side === 'BUY PUT';
         return true;
       });
 
@@ -2548,21 +2559,25 @@
         ? `YOU CAN TAKE TRADE — 1 Setup Ready (${allSigs[0].symbol})`
         : `YOU CAN TAKE TRADE — ${allSigs.length} Coins & Stocks Ready Right Now`;
 
-      chipsEl.innerHTML = allSigs.slice(0, 8).map(s => {
-        const isBuy = s.side === 'BUY';
+      chipsEl.innerHTML = allSigs.slice(0, 10).map(s => {
+        const isBuy = s.side === 'BUY' || s.side === 'BUY CE' || s.side === 'BUY CALL';
         return `
-          <button data-ready-mkt="${s.market}" data-ready-sym="${s.symbol}" type="button"
+          <button data-ready-mkt="${s.market}" data-ready-sym="${s.symbol}" data-is-opt="${s.isOption ? '1' : '0'}" data-opt-type="${s.optType || ''}" data-opt-prem="${s.entry}" data-opt-lot="${s.lot || 1}" data-opt-nse="${s.isNse ? '1' : '0'}" type="button"
             class="ready-chip-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono-num font-semibold border transition-all bg-white hover:bg-[#1C1917] hover:text-white ${isBuy ? 'border-[#86EFAC] text-[#15803D]' : 'border-[#FCA5A5] text-[#DC2626]'}">
             <span>${s.side}</span>
             <span class="font-bold">${s.symbol}</span>
             <span class="opacity-75">${s.cur}${s.entry}</span>
-            <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F4EDE2] text-[#57534E]">${s.market}</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F4EDE2] text-[#57534E]">${s.isOption ? s.optMkt : s.market}</span>
           </button>
         `;
       }).join('');
 
       chipsEl.querySelectorAll('.ready-chip-btn').forEach(btn => {
         btn.addEventListener('click', () => {
+          if (btn.dataset.isOpt === '1' && typeof loadOptionToBroker === 'function') {
+            loadOptionToBroker(btn.dataset.readySym, `BUY ${btn.dataset.optType}`, btn.dataset.optType, parseFloat(btn.dataset.optPrem), parseInt(btn.dataset.optLot, 10), btn.dataset.optNse === '1');
+            return;
+          }
           const m = btn.dataset.readyMkt, sym = btn.dataset.readySym;
           if (state.market !== m) {
             state.market = m;
@@ -3305,6 +3320,85 @@
       } catch (_) {}
     }
 
+    function seedOptionSignals() {
+      const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const optSigs = [];
+      const f = state.filters || {};
+
+      // A. NSE Option Signals (BUY CE on bullish breakout, BUY PE on bearish breakdown)
+      (liveNseOptionsSpot || []).forEach(u => {
+        const isBull = u.chg >= 0;
+        if (f.rvol && (u.rvol || 0) < state.prefMinRvol) return;
+        if (f.adx && (u.score || 0) < 80) return;
+        const atm = Math.round(u.spot / u.step) * u.step;
+        const optType = isBull ? 'CE' : 'PE';
+        const sym = `${u.underlying}${atm}${optType}`;
+        const prem = Number(Math.max(12, Math.max(u.step * 0.35, u.atr * 0.68)).toFixed(2));
+        const risk = Math.max(prem * 0.22, 5);
+        optSigs.push({
+          market: 'OPTIONS',
+          optMkt: 'NSE OPT',
+          isOption: true,
+          isNse: true,
+          optType,
+          lot: u.lot,
+          symbol: sym,
+          side: isBull ? 'BUY CE' : 'BUY PE',
+          entry: prem,
+          sl: Number(Math.max(1, prem - risk).toFixed(2)),
+          tp1: Number((prem + risk * state.prefTp1R).toFixed(2)),
+          tp3: Number((prem + risk * state.prefTp3R).toFixed(2)),
+          chg: u.chg,
+          rvol: u.rvol || 1.8,
+          cur: '₹',
+          time: ts,
+        });
+      });
+
+      // B. Crypto Option Signals (BUY CALL / BUY PUT synced to live Binance)
+      [
+        { base: 'BTC', sym: 'BTCUSDT', step: 1000 },
+        { base: 'ETH', sym: 'ETHUSDT', step: 50 },
+        { base: 'SOL', sym: 'SOLUSDT', step: 5 },
+        { base: 'BNB', sym: 'BNBUSDT', step: 10 },
+        { base: 'XRP', sym: 'XRPUSDT', step: 0.05 },
+      ].forEach(cd => {
+        const live = (STOCK_DATA.CRYPTO || []).find(x => x.symbol === cd.sym);
+        if (!live) return;
+        const isBull = live.chg >= 0;
+        if (f.rvol && (live.rvol || 0) < Math.max(1.2, state.prefMinRvol * 0.8)) return;
+        const atm = Number((Math.round(live.price / cd.step) * cd.step).toFixed(cd.step < 1 ? 2 : 0));
+        const optType = isBull ? 'CALL' : 'PUT';
+        const contract = `${cd.base}-${atm}-${isBull ? 'C' : 'P'}`;
+        const basePrem = Math.max(live.price * 0.018, (live.atr || cd.step) * 0.75);
+        const d = basePrem >= 10 ? 2 : basePrem >= 1 ? 3 : 4;
+        const prem = Number(basePrem.toFixed(d));
+        const risk = prem * 0.22;
+        optSigs.push({
+          market: 'OPTIONS',
+          optMkt: 'CRYPTO OPT',
+          isOption: true,
+          isNse: false,
+          optType,
+          lot: 1,
+          symbol: contract,
+          side: isBull ? 'BUY CALL' : 'BUY PUT',
+          entry: prem,
+          sl: Number(Math.max(0.01, prem - risk).toFixed(d)),
+          tp1: Number((prem + risk * state.prefTp1R).toFixed(d)),
+          tp3: Number((prem + risk * state.prefTp3R).toFixed(d)),
+          chg: live.chg,
+          rvol: live.rvol || 1.6,
+          cur: '$',
+          time: ts,
+        });
+      });
+
+      state.recentSignals.OPTIONS = optSigs.slice(0, 10);
+      renderRecentSignals();
+      renderReadyTradeBanner();
+    }
+
     async function fetchLiveNseOptionsSpot() {
       try {
         const resp = await fetch('/api/options/nse');
@@ -3314,6 +3408,7 @@
           liveNseOptionsSpot = data.items;
         }
       } catch (_) {}
+      seedOptionSignals();
       if (state.activeView === 'options') renderOptionsChain();
     }
 
@@ -3501,8 +3596,129 @@
       if (optionsMarketTab === 'NSE') fetchLiveNseOptionsSpot();
       else fetchLiveCryptoMarket(false).then(renderOptionsChain);
     });
+    seedOptionSignals();
     fetchLiveNseOptionsSpot();
     syncUsStockPerpsLive();
+
+    // Universal Search across Crypto, Stock Perps (.P), NSE India, US Stocks & Options
+    (function initGlobalSearch() {
+      const inp = document.getElementById('globalSymbolSearch');
+      const box = document.getElementById('globalSearchResults');
+      if (!inp || !box) return;
+
+      function buildCatalog() {
+        const rows = [];
+        ['CRYPTO', 'NSE', 'US'].forEach(mkt => {
+          (STOCK_DATA[mkt] || []).forEach(s => {
+            rows.push({ mkt, symbol: s.symbol, name: s.name || s.symbol, price: s.price, chg: s.chg || 0, cur: mkt === 'NSE' ? '₹' : '$', isOpt: false });
+          });
+        });
+        (state.recentSignals.OPTIONS || []).forEach(o => {
+          rows.push({ mkt: 'OPTIONS', symbol: o.symbol, name: `${o.side} · ${o.optMkt}`, price: o.entry, chg: o.chg || 0, cur: o.cur, isOpt: true, optObj: o });
+        });
+        return rows;
+      }
+
+      function renderResults() {
+        const q = inp.value.trim().toUpperCase();
+        if (!q) { box.classList.add('hidden'); return; }
+        const matches = buildCatalog().filter(r =>
+          r.symbol.toUpperCase().includes(q) || (r.name && r.name.toUpperCase().includes(q))
+        ).slice(0, 12);
+
+        let htmlRows = matches.map((r, idx) => `
+          <button data-sr-idx="${idx}" type="button" class="sr-pick-btn w-full text-left px-3 py-2 hover:bg-[#FFF8F0] flex items-center justify-between gap-2">
+            <div>
+              <div class="font-mono-num font-bold text-[#1C1917]">${r.symbol} <span class="text-[9px] px-1.5 py-0.5 rounded bg-[#F4EDE2] text-[#57534E]">${r.mkt}</span></div>
+              <div class="text-[10px] text-[#78716C] truncate max-w-[160px]">${r.name}</div>
+            </div>
+            <div class="text-right font-mono-num">
+              <div class="font-semibold text-[#1C1917]">${r.cur}${r.price}</div>
+              <div class="text-[10px] ${r.chg >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}">${r.chg >= 0 ? '+' : ''}${r.chg}%</div>
+            </div>
+          </button>
+        `).join('');
+
+        if (!matches.length) {
+          htmlRows = `<div class="px-3 py-2.5 text-[11px] text-[#78716C]">Press <b>Enter</b> to fetch <b>${q}</b> live from Binance!</div>`;
+        }
+        box.innerHTML = htmlRows;
+        box.classList.remove('hidden');
+
+        box.querySelectorAll('.sr-pick-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const pick = matches[parseInt(btn.dataset.srIdx, 10)];
+            box.classList.add('hidden');
+            inp.value = '';
+            if (!pick) return;
+            if (pick.isOpt && pick.optObj && typeof loadOptionToBroker === 'function') {
+              const o = pick.optObj;
+              loadOptionToBroker(o.symbol, o.side, o.optType, o.entry, o.lot, o.isNse);
+              return;
+            }
+            if (state.market !== pick.mkt) {
+              state.market = pick.mkt;
+              setMarketButtons(pick.mkt);
+              populateSymbolSelect();
+            }
+            loadStock(pick.symbol, state.activeView === 'broker' ? 'broker' : 'exit');
+            showToast(`Loaded ${pick.symbol} (${pick.mkt})`, 'success');
+          });
+        });
+      }
+
+      inp.addEventListener('input', renderResults);
+      inp.addEventListener('focus', renderResults);
+      inp.addEventListener('keydown', async (e) => {
+        if (e.key === 'Escape') { box.classList.add('hidden'); return; }
+        if (e.key === 'Enter') {
+          const q = inp.value.trim().toUpperCase();
+          if (!q) return;
+          const firstBtn = box.querySelector('.sr-pick-btn');
+          if (firstBtn) { firstBtn.click(); return; }
+          // On-demand live Binance lookup for any custom coin
+          const sym = q.endsWith('USDT') ? q : (q + 'USDT');
+          try {
+            const r = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${encodeURIComponent(sym)}`);
+            if (r.ok) {
+              const t = await r.json();
+              const px = parseFloat(t.lastPrice);
+              const chg = parseFloat(t.priceChangePercent) || 0;
+              if (px > 0) {
+                const card = {
+                  symbol: sym,
+                  name: `${sym} · Binance Live`,
+                  price: px,
+                  chg: Number(chg.toFixed(2)),
+                  rvol: 1.8,
+                  atr: Number((px * 0.015).toFixed(priceDecimals(px))),
+                  setup: chg >= 0 ? 'ORB Breakout' : 'ORB Breakdown',
+                  score: 85,
+                  rev: 'Binance Live',
+                  eps: '24/7 Spot/Perp',
+                  growth: `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}% 24h`,
+                  margin: 'Live Search',
+                  spark: [px * 0.99, px * 0.995, px]
+                };
+                STOCK_DATA.CRYPTO = [card, ...(STOCK_DATA.CRYPTO || []).filter(x => x.symbol !== sym)];
+                state.market = 'CRYPTO';
+                setMarketButtons('CRYPTO');
+                populateSymbolSelect();
+                loadStock(sym, 'exit');
+                box.classList.add('hidden');
+                inp.value = '';
+                showToast(`Fetched ${sym} live from Binance ($${px})!`, 'success');
+                return;
+              }
+            }
+          } catch (_) {}
+          showToast(`Symbol '${q}' not found on Binance or watchlists.`, 'error');
+        }
+      });
+      document.addEventListener('click', (e) => {
+        if (!inp.contains(e.target) && !box.contains(e.target)) box.classList.add('hidden');
+      });
+    })();
 
     const btnLoadCs = document.getElementById('btnLoadCsWallet');
     if (btnLoadCs) btnLoadCs.addEventListener('click', fetchCoinSwitchWallet);
