@@ -482,6 +482,7 @@ def execute_broker_order(payload):
                 "orderLinkId": f"dtp-{ts_base}",
                 **({"price": _fmt_px(price), "timeInForce": "GTC"} if order_type == "LIMIT" and price > 0 else {}),
                 **({"stopLoss": _fmt_px(stop_loss), "slTriggerBy": "LastPrice"} if auto_tpsl and stop_loss > 0 else {}),
+                **({"takeProfit": _fmt_px(take_profit3 or take_profit), "tpTriggerBy": "LastPrice"} if auto_tpsl and (take_profit3 > 0 or take_profit > 0) else {}),
             }
             code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
             if code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
@@ -501,10 +502,11 @@ def execute_broker_order(payload):
                         q2 = 0.0
                         q3 = 0.0
 
+                    # Native position takeProfit handles the final 25% runner (TP3),
+                    # while TP1 (40%) and TP2 (35%) book partial profits via reduceOnly Limit orders.
                     tp_legs = [
                         ("TP1", take_profit, q1),
                         ("TP2", take_profit2, q2),
-                        ("TP3", take_profit3, q3),
                     ]
                     for idx_tp, (lbl, tp_px, tp_q) in enumerate(tp_legs):
                         if tp_px > 0 and tp_q > 0:
