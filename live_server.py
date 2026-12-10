@@ -225,7 +225,7 @@ def execute_broker_order(payload):
     take_profit2 = float(payload.get("target2", 0) or 0)
     take_profit3 = float(payload.get("target3", 0) or 0)
     auto_tpsl = bool(payload.get("auto_tpsl", True))
-    leverage = max(1, min(20, int(payload.get("leverage", 5) or 5)))
+    leverage = max(1, min(200, int(payload.get("leverage", 5) or 5)))
     margin_type = str(payload.get("margin_type", "ISOLATED")).strip().upper()
     if margin_type not in ("ISOLATED", "CROSSED"):
         margin_type = "ISOLATED"

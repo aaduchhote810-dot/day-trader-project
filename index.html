@@ -289,6 +289,10 @@
           <input type="checkbox" data-flt="istGuard" class="accent-[#C84B28] w-3.5 h-3.5" />
           <span>IST Loss-Hour Block</span>
         </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#86EFAC] cursor-pointer">
+          <input type="checkbox" data-flt="obZone" checked class="accent-[#15803D] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#15803D]">Order-Block Zone Confirm</span>
+        </label>
       </div>
     </section>
 
@@ -652,7 +656,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v13 LIVE</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v15 LIVE</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -768,8 +772,15 @@
                 <option value="3">3x Moderate</option>
                 <option value="5" selected>5x Standard</option>
                 <option value="10">10x High</option>
-                <option value="15">15x High Risk</option>
-                <option value="20">20x Max</option>
+                <option value="15">15x High</option>
+                <option value="20">20x High</option>
+                <option value="25">25x Aggressive</option>
+                <option value="50">50x Very High</option>
+                <option value="75">75x Extreme</option>
+                <option value="100">100x Extreme</option>
+                <option value="125">125x Max BTC</option>
+                <option value="150">150x Ultra</option>
+                <option value="200">200x Max</option>
               </select>
             </label>
             <label class="space-y-1">
@@ -1113,7 +1124,7 @@
       prefMinRR: 1.5,
       prefMinRvol: 1.5,
       prefMinSlPct: 0.45,
-      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false },
+      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true },
       deferredInstallPrompt: null
     };
 
@@ -1182,22 +1193,77 @@
       } catch (_) {}
     }
 
-    function sendNativeNotification(kind, title, body) {
+    function extractNotifSymbol(text) {
+      const str = String(text || '');
+      const m = str.match(/\b([A-Z0-9]{2,14}USDT(?:\.P)?|[A-Z0-9]{2,12}\.NS)\b/);
+      if (m) return m[1];
+      for (const mkt of ['CRYPTO', 'NSE', 'US']) {
+        const hit = (STOCK_DATA[mkt] || []).find(s => str.includes(s.symbol));
+        if (hit) return hit.symbol;
+      }
+      return null;
+    }
+
+    function jumpToExecuteSymbol(sym) {
+      if (sym) {
+        let targetMkt = state.market;
+        if (sym.includes('USDT')) targetMkt = 'CRYPTO';
+        else if (sym.endsWith('.NS')) targetMkt = 'NSE';
+        else if ((STOCK_DATA.US || []).some(s => s.symbol === sym)) targetMkt = 'US';
+        if (targetMkt !== state.market && typeof setMarketButtons === 'function') {
+          state.market = targetMkt;
+          setMarketButtons(targetMkt);
+          populateSymbolSelect();
+        }
+        loadStock(sym, 'broker');
+      } else {
+        setView('broker');
+      }
+      setTimeout(() => {
+        const inp = document.getElementById('brokerConfirmInput');
+        if (inp) {
+          inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          inp.focus();
+          inp.classList.add('ring-2', 'ring-[#22C55E]');
+          setTimeout(() => inp.classList.remove('ring-2', 'ring-[#22C55E]'), 1600);
+        }
+      }, 120);
+    }
+
+    function sendNativeNotification(kind, title, body, sym = null) {
       if (!state.browserAlertsEnabled) return;
       playAlertBeep(kind);
       try {
         if ('Notification' in window && Notification.permission === 'granted') {
-          new Notification(title, { body });
+          const n = new Notification(title, { body });
+          n.onclick = () => {
+            window.focus();
+            jumpToExecuteSymbol(sym);
+            n.close();
+          };
         }
       } catch (_) {}
     }
 
     function addNotification(kind, badge, title, detail, pushNative = true) {
       const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      state.notifications.unshift({ id: `n-${Date.now()}-${Math.random()}`, kind, badge, title, detail, ts });
+      const sym = extractNotifSymbol(title) || extractNotifSymbol(detail);
+      state.notifications.unshift({ id: `n-${Date.now()}-${Math.random()}`, kind, badge, title, detail, ts, sym });
       if (state.notifications.length > 40) state.notifications.pop();
       renderNotifications();
-      if (pushNative) sendNativeNotification(kind, `[${badge}] ${title}`, detail);
+      if (pushNative) sendNativeNotification(kind, `[${badge}] ${title}`, detail, sym);
+    }
+
+    function passesOrderBlockGate(s, isBuy) {
+      if (!s || !s.price) return false;
+      const pts = Array.isArray(s.spark) && s.spark.length >= 4 ? s.spark : [s.price * 0.99, s.price];
+      const obBase = isBuy ? Math.min(...pts) : Math.max(...pts);
+      const atr = Math.max(s.atr || 0, s.price * 0.008);
+      const distFromOb = Math.abs(s.price - obBase);
+      const dirAligned = isBuy ? (s.price > obBase && s.chg >= 0.4) : (s.price < obBase && s.chg <= -0.4);
+      const volumeConfirmed = (s.rvol || 0) >= 1.3;
+      const notOverextended = distFromOb <= atr * 4.2;
+      return dirAligned && volumeConfirmed && notOverextended;
     }
 
     function seedRecentSignalsForMarket(mkt) {
@@ -1212,6 +1278,7 @@
         if (f.supertrend && ((s.setup === 'ORB Breakout' && s.chg <= 0) || (s.setup === 'ORB Breakdown' && s.chg >= 0))) return false;
         if (f.adx && s.score < 80) return false;
         if (f.squeeze && s.rvol < 2.0) return false;
+        if (f.obZone && !passesOrderBlockGate(s, s.setup !== 'ORB Breakdown')) return false;
         return true;
       }).slice(0, 8).map(s => {
         const isBuy = s.setup !== 'ORB Breakdown';
@@ -1410,17 +1477,24 @@
       }
       box.innerHTML = filtered.map(n => {
         const cls = n.kind === 'TP' ? 'bg-[#DCFCE7] text-[#15803D]' : n.kind === 'SL' ? 'bg-[#FEE2E2] text-[#DC2626]' : 'bg-[#FEF3C7] text-[#B45309]';
+        const symAttr = n.sym ? `data-exec-sym="${n.sym}"` : '';
         return `
-          <div class="p-2.5 rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] space-y-0.5">
+          <div ${symAttr} class="notif-exec-card cursor-pointer p-2.5 rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] hover:border-[#C84B28] hover:bg-[#FFF8F0] transition-colors space-y-0.5">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${cls}">${n.badge}</span>
-              <span class="text-[10px] font-mono-num text-[#78716C]">${n.ts}</span>
+              <div class="flex items-center gap-1.5">
+                ${n.sym ? '<span class="text-[9px] font-mono-num font-semibold text-[#C84B28]">Execute →</span>' : ''}
+                <span class="text-[10px] font-mono-num text-[#78716C]">${n.ts}</span>
+              </div>
             </div>
             <div class="text-xs font-semibold text-[#1C1917]">${n.title}</div>
             <div class="text-[11px] text-[#57534E]">${n.detail}</div>
           </div>
         `;
       }).join('');
+      box.querySelectorAll('.notif-exec-card').forEach(el => {
+        el.addEventListener('click', () => jumpToExecuteSymbol(el.dataset.execSym || null));
+      });
     }
 
     function evaluateStrictSignal() {
@@ -2227,6 +2301,10 @@
       if (f.supertrend) checks.push({ rule: 'Supertrend Direction (MTF v12)', ok: stOk, detail: stOk ? 'Trend Aligned' : 'Counter-Trend' });
       if (f.adx) checks.push({ rule: 'ADX Strong Trend (>25)', ok: adxOk, detail: st ? `Score ${st.score}/100` : '—' });
       if (f.squeeze) checks.push({ rule: 'Volatility Squeeze Release', ok: sqzOk, detail: sqzOk ? 'Squeeze Fired' : 'No Squeeze' });
+      if (f.obZone) {
+        const obOk = passesOrderBlockGate(st, state.side === 'BUY');
+        checks.push({ rule: 'Order-Block Demand/Supply Zone', ok: obOk, detail: obOk ? (state.side === 'BUY' ? 'Bullish Demand OB' : 'Bearish Supply OB') : 'No Valid OB Zone' });
+      }
       if (f.minSl) checks.push({ rule: `Min SL >= ${state.prefMinSlPct}% (Fee-Killer Guard)`, ok: slDistPct >= state.prefMinSlPct, detail: `${slDistPct.toFixed(2)}% SL dist` });
       if (f.istGuard) {
         const istHr = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
@@ -3106,6 +3184,44 @@
         balEl.innerHTML = '<span class="text-[#78716C] text-[11px]">Live CoinSwitch PRO wallet connects on your Render server.</span>';
       }
     }
+    // Fast 4-second real-time TP/SL monitor for OPEN positions
+    async function pollOpenPositionsLive() {
+      const openOrds = (state.orders || []).filter(o => o.status === 'OPEN');
+      if (!openOrds.length) return;
+      const cryptoSyms = [...new Set(openOrds.filter(o => o.symbol && o.symbol.includes('USDT')).map(o => o.symbol))];
+      if (!cryptoSyms.length) return;
+      let anyUpdated = false;
+      await Promise.all(cryptoSyms.map(async (sym) => {
+        try {
+          const clean = sym.replace('.P', '');
+          const url = sym.endsWith('.P')
+            ? `https://fapi.binance.com/fapi/v1/ticker/price?symbol=${encodeURIComponent(clean)}`
+            : `https://api.binance.com/api/v3/ticker/price?symbol=${encodeURIComponent(clean)}`;
+          const r = await fetch(url);
+          if (!r.ok) return;
+          const d = await r.json();
+          const px = parseFloat(d.price);
+          if (!Number.isFinite(px) || px <= 0) return;
+          const card = (STOCK_DATA.CRYPTO || []).find(s => s.symbol === sym);
+          if (card) { card.price = px; anyUpdated = true; }
+        } catch (_) {}
+      }));
+      if (anyUpdated) {
+        const beforeOpen = openOrds.length;
+        const beforeHits = openOrds.reduce((acc, o) => acc + (o.tp1Hit ? 1 : 0) + (o.tp2Hit ? 1 : 0) + (o.tp3Hit ? 1 : 0), 0);
+        checkOpenPositionsAgainstLivePrices();
+        renderOpenPositionsSidebar();
+        renderBroker();
+        const afterOpen = (state.orders || []).filter(o => o.status === 'OPEN').length;
+        const afterHits = (state.orders || []).reduce((acc, o) => acc + (o.tp1Hit ? 1 : 0) + (o.tp2Hit ? 1 : 0) + (o.tp3Hit ? 1 : 0), 0);
+        if (afterOpen !== beforeOpen || afterHits !== beforeHits) {
+          if (typeof fetchCoinSwitchWallet === 'function') fetchCoinSwitchWallet();
+          if (typeof fetchBinanceWallet === 'function') fetchBinanceWallet();
+        }
+      }
+    }
+    setInterval(pollOpenPositionsLive, 4000);
+
     const btnLoadCs = document.getElementById('btnLoadCsWallet');
     if (btnLoadCs) btnLoadCs.addEventListener('click', fetchCoinSwitchWallet);
     fetchCoinSwitchWallet();
@@ -3358,7 +3474,7 @@
       state.timeframe = '15m';
       state.prefTp1R = 1.5; state.prefTp2R = 2.5; state.prefTp3R = 4.0;
       state.prefMinRR = 1.5; state.prefMinRvol = 1.5; state.prefMinSlPct = 0.45;
-      state.filters = { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false };
+      state.filters = { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true };
       saveUserPrefs();
       syncPrefsToUI();
       recalcThreeTPs();
