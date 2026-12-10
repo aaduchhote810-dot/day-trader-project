@@ -22,7 +22,13 @@ PARENT_DIR = os.path.dirname(ROOT_DIR)
 
 
 def _http_json(url, method="GET", headers=None, data=None, timeout=12):
-    req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    hdrs = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "application/json",
+    }
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
@@ -168,6 +174,13 @@ def get_brokers_status():
                 "market": "CRYPTO",
                 "connected": cs_ok,
                 "mode": "LIVE",
+                "env_vars": ["COINSWITCH_API_KEY", "COINSWITCH_API_SECRET"],
+            },
+            "coinswitch_hft": {
+                "label": "CoinSwitch PRO HFT",
+                "market": "CRYPTO",
+                "connected": cs_ok,
+                "mode": "HFT LIVE",
                 "env_vars": ["COINSWITCH_API_KEY", "COINSWITCH_API_SECRET"],
             },
             "coinswitch_futures": {
@@ -387,8 +400,8 @@ def execute_broker_order(payload):
             }
         return 400, {"ok": False, "broker": "dhan", "error": res.get("errorMessage") or str(res), "raw": res}
 
-    # 5. COINSWITCH PRO SPOT & FUTURES (India Crypto — Ed25519 signing)
-    if broker in ("coinswitch", "coinswitch_futures"):
+    # 5. COINSWITCH PRO HFT, SPOT & FUTURES (India Crypto — Ed25519 signing)
+    if broker in ("coinswitch", "coinswitch_futures", "coinswitch_hft"):
         api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
         api_secret = os.environ.get("COINSWITCH_API_SECRET", "").strip()
         if not api_key or not api_secret:
@@ -402,11 +415,11 @@ def execute_broker_order(payload):
 
         priv = ed25519.Ed25519PrivateKey.from_private_bytes(bytes.fromhex(api_secret))
 
-        def cs_post(path, body_obj):
+        def cs_post(path, body_obj, base_url="https://coinswitch.co"):
             ep = str(int(time.time() * 1000))
             sig = priv.sign(("POST" + path + ep).encode("utf-8")).hex()
             return _http_json(
-                f"https://coinswitch.co{path}",
+                f"{base_url}{path}",
                 method="POST",
                 headers={
                     "Content-Type": "application/json",
@@ -416,6 +429,41 @@ def execute_broker_order(payload):
                 },
                 data=json.dumps(body_obj).encode("utf-8"),
             )
+
+        if broker == "coinswitch_hft":
+            hft_sym = symbol.replace(".P", "").replace("/", "").upper()
+            if not hft_sym.endswith("USDT"):
+                hft_sym = hft_sym + "USDT"
+            # Step A: Set HFT Leverage on dma.coinswitch.co
+            cs_post("/v5/position/set-leverage", {
+                "category": "linear",
+                "symbol": hft_sym,
+                "buyLeverage": str(leverage),
+                "sellLeverage": str(leverage),
+            }, base_url="https://dma.coinswitch.co")
+            # Step B: Place HFT Order on dma.coinswitch.co
+            hft_body = {
+                "category": "linear",
+                "symbol": hft_sym,
+                "side": "Buy" if side == "BUY" else "Sell",
+                "orderType": "Limit" if order_type == "LIMIT" else "Market",
+                "qty": f"{qty:.6f}".rstrip("0").rstrip("."),
+                "orderLinkId": f"dtp-{int(time.time() * 1000)}",
+                **({"price": f"{price:.6f}".rstrip("0").rstrip("."), "timeInForce": "GTC"} if order_type == "LIMIT" and price > 0 else {}),
+            }
+            code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
+            if code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+                r_obj = res.get("result", {}) or {}
+                return 200, {
+                    "ok": True,
+                    "broker": "coinswitch_hft",
+                    "mode": f"HFT LIVE ({leverage}x)",
+                    "order_id": str(r_obj.get("orderId") or r_obj.get("orderLinkId") or ""),
+                    "status": "SUBMITTED",
+                    "raw": res,
+                }
+            err_msg = (res.get("retMsg") or res.get("message") or str(res)) if isinstance(res, dict) else str(res)
+            return 400, {"ok": False, "broker": "coinswitch_hft", "error": err_msg, "raw": res}
 
         if broker == "coinswitch_futures":
             fut_sym = symbol.replace(".P", "").replace("/", "").upper()
@@ -535,41 +583,85 @@ def get_coinswitch_wallet():
     except ImportError:
         return 400, {"ok": False, "error": "Set Render Build Command to 'pip install cryptography' to enable CoinSwitch PRO."}
 
-    path = "/trade/api/v2/user/portfolio"
-    ep = str(int(time.time() * 1000))
     try:
         priv = ed25519.Ed25519PrivateKey.from_private_bytes(bytes.fromhex(api_secret))
-        sig = priv.sign(("GET" + path + ep).encode("utf-8")).hex()
     except Exception as e:
         return 400, {"ok": False, "error": f"Invalid CoinSwitch Secret Key format (must be hex): {e}"}
 
-    code, res = _http_json(
-        f"https://coinswitch.co{path}",
-        method="GET",
-        headers={
-            "Content-Type": "application/json",
-            "X-AUTH-SIGNATURE": sig,
-            "X-AUTH-APIKEY": api_key,
-            "X-AUTH-EPOCH": ep,
-        },
-    )
-    if code != 200:
-        return 400, {"ok": False, "error": res.get("message") or res.get("error") or str(res)}
+    def cs_get(path, base_url="https://coinswitch.co"):
+        ep = str(int(time.time() * 1000))
+        decoded_path = urllib.parse.unquote_plus(path)
+        sig = priv.sign(("GET" + decoded_path + ep).encode("utf-8")).hex()
+        return _http_json(
+            f"{base_url}{path}",
+            method="GET",
+            headers={
+                "Content-Type": "application/json",
+                "X-AUTH-SIGNATURE": sig,
+                "X-AUTH-APIKEY": api_key,
+                "X-AUTH-EPOCH": ep,
+            },
+        )
 
-    raw_list = res.get("data", []) if isinstance(res, dict) else []
     holdings = []
-    for item in raw_list:
-        main_b = float(item.get("main_balance", 0) or 0)
-        blk_b = float(item.get("blocked_balance_order", 0) or 0)
-        if main_b + blk_b > 0:
-            holdings.append({
-                "asset": str(item.get("currency", "")).upper(),
-                "free": main_b,
-                "locked": blk_b,
-                "inr_value": float(item.get("current_value", 0) or 0),
-            })
-    holdings.sort(key=lambda x: (0 if x["asset"] in ("INR", "USDT") else 1, -x["inr_value"], -x["free"]))
-    return 200, {"ok": True, "mode": "LIVE", "holdings": holdings[:16]}
+    hft_positions = []
+    errors = []
+
+    # 1. Try HFT Wallet Balance (dma.coinswitch.co)
+    for hft_path in ("/v5/account/wallet-balance?accountType=UNIFIED", "/v5/account/wallet-balance"):
+        c_hft, r_hft = cs_get(hft_path, base_url="https://dma.coinswitch.co")
+        if c_hft == 200 and isinstance(r_hft, dict) and int(r_hft.get("retCode", -1)) == 0:
+            res_obj = r_hft.get("result", {}) or {}
+            acct_list = res_obj.get("list", []) if isinstance(res_obj, dict) else []
+            for acct in acct_list:
+                tot_eq = float(acct.get("totalEquity", 0) or 0)
+                avail = float(acct.get("totalAvailableBalance", 0) or 0)
+                if tot_eq > 0 or avail > 0:
+                    holdings.append({"asset": "HFT EQUITY", "free": tot_eq, "locked": max(0.0, tot_eq - avail), "inr_value": 0, "tag": "HFT"})
+                for coin in acct.get("coin", []) or []:
+                    bal = float(coin.get("walletBalance", 0) or coin.get("availableToWithdraw", 0) or 0)
+                    if bal > 0:
+                        holdings.append({"asset": f"HFT {str(coin.get('coin','')).upper()}", "free": bal, "locked": 0.0, "inr_value": 0, "tag": "HFT"})
+            break
+        elif c_hft != 200:
+            errors.append(f"HFT wallet: {r_hft.get('retMsg') or r_hft.get('message') or r_hft.get('raw') or c_hft}")
+
+    # 2. Fetch HFT Open Positions
+    c_pos, r_pos = cs_get("/v5/position/list?category=linear", base_url="https://dma.coinswitch.co")
+    if c_pos == 200 and isinstance(r_pos, dict) and int(r_pos.get("retCode", -1)) == 0:
+        for p in (r_pos.get("result", {}) or {}).get("list", []) or []:
+            sz = float(p.get("size", 0) or 0)
+            if sz > 0:
+                hft_positions.append({
+                    "symbol": p.get("symbol", ""),
+                    "side": p.get("side", ""),
+                    "size": sz,
+                    "entry": p.get("avgPrice", ""),
+                    "leverage": p.get("leverage", ""),
+                    "pnl": p.get("unrealisedPnl", "0"),
+                })
+
+    # 3. Also fetch Spot Portfolio (coinswitch.co)
+    c_sp, r_sp = cs_get("/trade/api/v2/user/portfolio", base_url="https://coinswitch.co")
+    if c_sp == 200 and isinstance(r_sp, dict):
+        for item in r_sp.get("data", []) or []:
+            main_b = float(item.get("main_balance", 0) or 0)
+            blk_b = float(item.get("blocked_balance_order", 0) or 0)
+            if main_b + blk_b > 0:
+                holdings.append({
+                    "asset": str(item.get("currency", "")).upper(),
+                    "free": main_b,
+                    "locked": blk_b,
+                    "inr_value": float(item.get("current_value", 0) or 0),
+                    "tag": "SPOT",
+                })
+    elif c_sp != 200:
+        errors.append(f"Spot wallet: {r_sp.get('message') or r_sp.get('raw') or c_sp}")
+
+    if not holdings and not hft_positions and errors:
+        return 400, {"ok": False, "error": " | ".join(errors)}
+
+    return 200, {"ok": True, "mode": "HFT + SPOT LIVE", "holdings": holdings[:16], "positions": hft_positions[:10]}
 
 
 class LiveDeskHandler(SimpleHTTPRequestHandler):
