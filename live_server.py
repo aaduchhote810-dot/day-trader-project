@@ -194,6 +194,22 @@ def get_brokers_status():
     }
 
 
+def _format_exchange_qty(qty, price):
+    """Snap quantity to exchange-safe step size so Binance / CoinSwitch HFT never reject decimals."""
+    q = float(qty or 0)
+    p = float(price or 0)
+    if p >= 1000:
+        step, dec = 0.001, 3
+    elif p >= 100:
+        step, dec = 0.01, 2
+    elif p >= 10:
+        step, dec = 0.1, 1
+    else:
+        return str(max(1, int(round(q))))
+    snapped = max(step, round(int(q / step) * step, dec))
+    return f"{snapped:.{dec}f}".rstrip("0").rstrip(".")
+
+
 def execute_broker_order(payload):
     if str(payload.get("confirm", "")).strip().upper() != "YES":
         return 400, {"ok": False, "error": "Human confirmation 'YES' is required."}
@@ -206,6 +222,9 @@ def execute_broker_order(payload):
     price = float(payload.get("price", 0) or 0)
     stop_loss = float(payload.get("stop", 0) or 0)
     take_profit = float(payload.get("target", 0) or 0)
+    take_profit2 = float(payload.get("target2", 0) or 0)
+    take_profit3 = float(payload.get("target3", 0) or 0)
+    auto_tpsl = bool(payload.get("auto_tpsl", True))
     leverage = max(1, min(20, int(payload.get("leverage", 5) or 5)))
     margin_type = str(payload.get("margin_type", "ISOLATED")).strip().upper()
     if margin_type not in ("ISOLATED", "CROSSED"):
@@ -231,7 +250,7 @@ def execute_broker_order(payload):
             "symbol": clean_sym,
             "side": side,
             "type": "LIMIT" if order_type == "LIMIT" else "MARKET",
-            "quantity": f"{qty:.6f}".rstrip("0").rstrip("."),
+            "quantity": _format_exchange_qty(qty, price),
             "timestamp": int(time.time() * 1000),
             "recvWindow": 5000,
         }
@@ -434,6 +453,14 @@ def execute_broker_order(payload):
             hft_sym = symbol.replace(".P", "").replace("/", "").upper()
             if not hft_sym.endswith("USDT"):
                 hft_sym = hft_sym + "USDT"
+
+            def _fmt_px(v):
+                if v >= 1000: return f"{v:.2f}"
+                if v >= 10: return f"{v:.3f}"
+                if v >= 1: return f"{v:.4f}"
+                if v >= 0.01: return f"{v:.5f}"
+                return f"{v:.7f}"
+
             # Step A: Set HFT Leverage on dma.coinswitch.co
             cs_post("/v5/position/set-leverage", {
                 "category": "linear",
@@ -441,25 +468,75 @@ def execute_broker_order(payload):
                 "buyLeverage": str(leverage),
                 "sellLeverage": str(leverage),
             }, base_url="https://dma.coinswitch.co")
-            # Step B: Place HFT Order on dma.coinswitch.co
+
+            # Step B: Place Entry Order with native Stop Loss attached
+            entry_qty_str = _format_exchange_qty(qty, price)
+            entry_qty_num = float(entry_qty_str)
+            ts_base = int(time.time() * 1000)
             hft_body = {
                 "category": "linear",
                 "symbol": hft_sym,
                 "side": "Buy" if side == "BUY" else "Sell",
                 "orderType": "Limit" if order_type == "LIMIT" else "Market",
-                "qty": f"{qty:.6f}".rstrip("0").rstrip("."),
-                "orderLinkId": f"dtp-{int(time.time() * 1000)}",
-                **({"price": f"{price:.6f}".rstrip("0").rstrip("."), "timeInForce": "GTC"} if order_type == "LIMIT" and price > 0 else {}),
+                "qty": entry_qty_str,
+                "orderLinkId": f"dtp-{ts_base}",
+                **({"price": _fmt_px(price), "timeInForce": "GTC"} if order_type == "LIMIT" and price > 0 else {}),
+                **({"stopLoss": _fmt_px(stop_loss), "slTriggerBy": "LastPrice"} if auto_tpsl and stop_loss > 0 else {}),
             }
             code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
             if code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
                 r_obj = res.get("result", {}) or {}
+                exit_side = "Sell" if side == "BUY" else "Buy"
+                bracket_summary = {"sl": "ATTACHED" if (auto_tpsl and stop_loss > 0) else "OFF", "tps": []}
+
+                # Step C: Place 3 automatic Reduce-Only Take-Profit Limit orders (40% TP1, 35% TP2, 25% TP3)
+                if auto_tpsl:
+                    q1 = float(_format_exchange_qty(entry_qty_num * 0.40, price))
+                    q2 = float(_format_exchange_qty(entry_qty_num * 0.35, price))
+                    q3 = max(0.0, round(entry_qty_num - q1 - q2, 6))
+                    q3 = float(_format_exchange_qty(q3, price)) if q3 > 0 else 0.0
+                    # Guard against sum exceeding entry_qty_num on small integer qtys
+                    if q1 + q2 + q3 > entry_qty_num:
+                        q1 = entry_qty_num
+                        q2 = 0.0
+                        q3 = 0.0
+
+                    tp_legs = [
+                        ("TP1", take_profit, q1),
+                        ("TP2", take_profit2, q2),
+                        ("TP3", take_profit3, q3),
+                    ]
+                    for idx_tp, (lbl, tp_px, tp_q) in enumerate(tp_legs):
+                        if tp_px > 0 and tp_q > 0:
+                            tp_body = {
+                                "category": "linear",
+                                "symbol": hft_sym,
+                                "side": exit_side,
+                                "orderType": "Limit",
+                                "qty": _format_exchange_qty(tp_q, price),
+                                "price": _fmt_px(tp_px),
+                                "timeInForce": "GTC",
+                                "reduceOnly": True,
+                                "orderLinkId": f"dtp-{ts_base}-{lbl.lower()}-{idx_tp}",
+                            }
+                            tc, tr = cs_post("/v5/order/create", tp_body, base_url="https://dma.coinswitch.co")
+                            ok_tp = tc in (200, 201) and isinstance(tr, dict) and int(tr.get("retCode", -1)) == 0
+                            bracket_summary["tps"].append({
+                                "leg": lbl,
+                                "ok": ok_tp,
+                                "price": _fmt_px(tp_px),
+                                "qty": _format_exchange_qty(tp_q, price),
+                                "order_id": str((tr.get("result") or {}).get("orderId", "")) if ok_tp else "",
+                                "err": "" if ok_tp else str(tr.get("retMsg") if isinstance(tr, dict) else tr),
+                            })
+
                 return 200, {
                     "ok": True,
                     "broker": "coinswitch_hft",
                     "mode": f"HFT LIVE ({leverage}x)",
                     "order_id": str(r_obj.get("orderId") or r_obj.get("orderLinkId") or ""),
                     "status": "SUBMITTED",
+                    "bracket": bracket_summary,
                     "raw": res,
                 }
             err_msg = (res.get("retMsg") or res.get("message") or str(res)) if isinstance(res, dict) else str(res)
@@ -481,7 +558,7 @@ def execute_broker_order(payload):
                 "symbol": fut_sym,
                 "side": side,
                 "order_type": "LIMIT" if order_type == "LIMIT" else "MARKET",
-                "quantity": qty,
+                "quantity": float(_format_exchange_qty(qty, price)),
                 **({"price": price} if order_type == "LIMIT" and price > 0 else {}),
             }
             code, res = cs_post("/trade/api/v2/futures/order", body)

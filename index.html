@@ -652,7 +652,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v10 LIVE</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v12 LIVE</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -781,6 +781,14 @@
             </label>
           </div>
 
+          <label class="block space-y-1 text-xs">
+            <span class="text-[11px] text-[#78716C]">Custom Order Qty <span class="opacity-75">(optional — leave blank for auto size)</span></span>
+            <input id="brokerCustomQty" type="number" step="any" min="0" placeholder="Auto (e.g. 2 for NEAR, 0.001 for BTC)" class="w-full font-mono-num text-xs bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5" />
+          </label>
+          <label class="flex items-center gap-2 text-[11px] font-medium text-[#1C1917] bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg px-2.5 py-2 cursor-pointer">
+            <input id="brokerAutoTpSl" type="checkbox" checked class="accent-[#15803D]" />
+            <span>Auto-place <strong>SL + TP1 (40%) + TP2 (35%) + TP3 (25%)</strong> on Exchange</span>
+          </label>
           <div id="brokerTicketSummary" class="space-y-2 text-xs bg-[#FBF7F0] p-3.5 rounded-xl border border-[#E5DAC8]"></div>
 
           <div class="space-y-2">
@@ -2170,7 +2178,8 @@
 
     // --- 6. Risk & Budget ---
     function computeSizingAndRisk() {
-      const capital = Math.max(1000, parseFloat(document.getElementById('cfgCapital').value) || 500000);
+      const rawCap = parseFloat(document.getElementById('cfgCapital').value);
+      const capital = Math.max(1, Number.isFinite(rawCap) && rawCap > 0 ? rawCap : 500000);
       const maxRiskPct = Math.max(0.1, parseFloat(document.getElementById('cfgRiskPct').value) || 1.0);
       const maxPosPct = Math.max(5, parseFloat(document.getElementById('cfgMaxPosPct').value) || 25);
       const bufferPct = Math.max(0, parseFloat(document.getElementById('cfgBufferPct').value) || 15);
@@ -2178,16 +2187,23 @@
       const deployable = capital * (1 - bufferPct / 100);
       const maxPosVal = capital * (maxPosPct / 100);
       const maxRiskAmt = capital * (maxRiskPct / 100);
-      const riskPerShare = Math.max(0.01, Math.abs(state.entry - state.stop));
-      const rewardPerShare = Math.max(0.01, Math.abs(state.target - state.entry));
+      const riskPerShare = Math.max(0.000001, Math.abs(state.entry - state.stop));
+      const rewardPerShare = Math.max(0.000001, Math.abs(state.target - state.entry));
       const rr = rewardPerShare / riskPerShare;
 
       const rawQtyByRisk = maxRiskAmt / riskPerShare;
-      const rawQtyByCap = Math.min(deployable, maxPosVal) / Math.max(0.0001, state.entry);
+      const rawQtyByCap = Math.min(deployable, maxPosVal) / Math.max(0.000001, state.entry);
+      const rawQty = Math.min(rawQtyByRisk, rawQtyByCap);
       const isCrypto = state.market === 'CRYPTO';
-      const qty = isCrypto
-        ? Number(Math.max(0.0001, Math.min(rawQtyByRisk, rawQtyByCap)).toFixed(4))
-        : Math.max(1, Math.floor(Math.min(rawQtyByRisk, rawQtyByCap)));
+      let qty;
+      if (isCrypto) {
+        if (state.entry >= 1000) qty = Number(Math.max(0.001, Math.floor(rawQty * 1000) / 1000).toFixed(3));
+        else if (state.entry >= 100) qty = Number(Math.max(0.01, Math.floor(rawQty * 100) / 100).toFixed(2));
+        else if (state.entry >= 10) qty = Number(Math.max(0.1, Math.floor(rawQty * 10) / 10).toFixed(1));
+        else qty = Math.max(1, Math.floor(rawQty));
+      } else {
+        qty = Math.max(1, Math.floor(rawQty));
+      }
       const posVal = qty * state.entry;
       const maxLoss = qty * riskPerShare;
       const targetProfit = qty * rewardPerShare;
@@ -3109,6 +3125,8 @@
       const orderType = (document.getElementById('brokerOrderType') || {}).value || 'MARKET';
       const leverage = parseInt((document.getElementById('brokerLeverage') || {}).value || '5', 10);
       const marginType = (document.getElementById('brokerMarginType') || {}).value || 'ISOLATED';
+      const customQtyVal = parseFloat((document.getElementById('brokerCustomQty') || {}).value || '');
+      const execQty = (Number.isFinite(customQtyVal) && customQtyVal > 0) ? customQtyVal : r.qty;
       let orderId = `PAPER-${String(state.orders.length + 1).padStart(4, '0')}`;
 
       if (route !== 'paper') {
@@ -3124,10 +3142,13 @@
               symbol: state.symbol,
               side: state.side,
               order_type: orderType,
-              qty: r.qty,
+              qty: execQty,
               price: state.entry,
               stop: state.stop,
               target: state.target,
+              target2: state.target2,
+              target3: state.target3,
+              auto_tpsl: Boolean((document.getElementById('brokerAutoTpSl') || {}).checked),
               leverage: leverage,
               margin_type: marginType,
               confirm: 'YES'
@@ -3141,7 +3162,9 @@
             return;
           }
           orderId = `${route.toUpperCase()}-${res.order_id || Date.now()}`;
-          showToast(`Live ${route.toUpperCase()} order placed (${res.mode}): #${res.order_id}`, 'success');
+          const tpPlaced = (res.bracket && res.bracket.tps) ? res.bracket.tps.filter(x => x.ok).map(x => x.leg).join('/') : '';
+          const bracketNote = tpPlaced ? ` · Exchange SL + ${tpPlaced} armed!` : '';
+          showToast(`Live ${route.toUpperCase()} order placed (${res.mode}): #${res.order_id}${bracketNote}`, 'success');
           if (route.startsWith('binance')) fetchBinanceWallet();
           if (route.startsWith('coinswitch')) fetchCoinSwitchWallet();
         } catch (err) {
@@ -3156,7 +3179,7 @@
         market: state.market,
         symbol: state.symbol,
         side: state.side,
-        qty: r.qty,
+        qty: execQty,
         entry: state.entry,
         stop: state.stop,
         target: state.target,
