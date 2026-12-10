@@ -171,7 +171,7 @@
           <span class="opacity-80 font-mono-num">08</span> Order-Block Flow
         </button>
         <button data-view="winstats" type="button" class="step-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-[#2563EB]/60 bg-[#EFF6FF] text-[#1D4ED8]">
-          <span class="opacity-80 font-mono-num">09</span> Win-Stats &amp; Graph
+          <span class="opacity-80 font-mono-num">09</span> Live Positions &amp; Graph
         </button>
         <button data-view="options" type="button" class="step-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-[#C84B28]/50 bg-[#FFF7ED] text-[#9A3412]">
           <span class="opacity-80 font-mono-num">10</span> Options (CE/PE)
@@ -706,7 +706,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v29 FINAL · 1-TRADE GUARD + P&amp;L ALERTS</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v30 FINAL · LIVE COINSWITCH POSITIONS + GRAPH</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -1027,55 +1027,55 @@
     </section>
 
 
-    <!-- VIEW 9: WIN-STATS AUDIT & EQUITY GROWTH GRAPH ($ on X-axis, Date on Y-axis) -->
+    <!-- VIEW 9: LIVE COINSWITCH PRO OPEN POSITIONS & REAL-TIME WALLET GROWTH GRAPH -->
     <section id="view-winstats" class="hidden space-y-4">
       <div class="card p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DAC8] pb-3">
           <div>
             <div class="flex items-center gap-2">
-              <span class="text-xs font-mono-num text-[#1D4ED8] font-bold">/trader-winstats · MTF v12.7 Full Audit</span>
-              <span id="wsVerdictBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309]">⏳ COLLECTING TRADES</span>
+              <span class="text-xs font-mono-num text-[#15803D] font-bold">/trader-live-positions · CoinSwitch PRO Sync</span>
+              <span id="wsVerdictBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]">● LIVE SYNC (10s)</span>
             </div>
-            <h2 class="text-xl font-semibold mt-0.5">Live Win-Stats Audit &amp; Dollar Growth Curve</h2>
-            <p class="text-xs text-[#78716C]">Real Net-of-Fee (0.16% RT) accuracy tracker synced with your CoinSwitch HFT wallet &amp; closed trades.</p>
+            <h2 class="text-xl font-semibold mt-0.5">Live CoinSwitch PRO Positions &amp; Wallet Equity Graph</h2>
+            <p class="text-xs text-[#78716C]">Real-time open coins from your CoinSwitch PRO app with TP1/TP2/TP3 &amp; SL hit ticks, live unrealized P&amp;L, and live wallet graph.</p>
           </div>
           <div class="flex items-center gap-2">
             <div class="px-3 py-1.5 rounded-xl bg-[#F0FDF4] border border-[#86EFAC] text-right">
               <span class="text-[10px] text-[#166534] block font-semibold">OVERALL ACCURACY</span>
               <span id="wsBigAccuracy" class="font-mono-num font-bold text-lg text-[#15803D]">—%</span>
             </div>
-            <button id="btnRefreshWinStats" type="button" class="px-3 py-2 rounded-lg bg-[#1C1917] hover:bg-[#C84B28] text-white text-xs font-bold">Refresh Audit</button>
+            <button id="btnRefreshWinStats" type="button" class="px-3 py-2 rounded-lg bg-[#1C1917] hover:bg-[#C84B28] text-white text-xs font-bold">Refresh Live</button>
           </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <!-- Dollar Growth Graph: X-axis = $ Profit/Equity, Y-axis = Date -->
+          <!-- Live Wallet Growth Graph: X-axis = $ Wallet Equity / Profit, Y-axis = Date -->
           <div class="rounded-2xl border border-[#E5DAC8] bg-[#0B1117] p-4 space-y-2 text-white">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-2">
               <div>
-                <h3 class="text-sm font-semibold text-[#4ADE80]">Cumulative Equity / Profit Growth ($)</h3>
-                <p class="text-[11px] text-[#94A3B8]">X-Axis: Profit / Equity ($) · Y-Axis: Date &amp; Time</p>
+                <h3 class="text-sm font-semibold text-[#4ADE80]">Live CoinSwitch PRO Wallet Growth ($)</h3>
+                <p class="text-[11px] text-[#94A3B8]">X-Axis: Live Wallet Equity ($) · Y-Axis: Date &amp; Time</p>
               </div>
-              <span id="wsGraphSummary" class="text-[11px] font-mono-num px-2 py-0.5 rounded bg-white/10 text-[#4ADE80]">+$0.00</span>
+              <span id="wsGraphSummary" class="text-[11px] font-mono-num px-2.5 py-1 rounded bg-white/10 text-[#4ADE80] font-bold">Wallet $0.00</span>
             </div>
             <div class="w-full h-72 relative">
               <canvas id="winStatsEquityCanvas" class="w-full h-full"></canvas>
             </div>
           </div>
 
-          <!-- Full MTF v12.7 9-Rule Win-Stats Table -->
-          <div class="rounded-2xl border border-[#E5DAC8] bg-white overflow-hidden">
-            <div class="px-4 py-2.5 bg-[#1D4ED8] text-white flex items-center justify-between text-xs font-mono-num font-bold">
-              <span>MTF v12.7 WIN-STATS AUDIT (9 RULES)</span>
-              <span id="wsPassedCount">0 / 9 Passed</span>
+          <!-- Live CoinSwitch PRO Open Positions Table with Dynamic Green/Red Overall P&L Header -->
+          <div class="rounded-2xl border border-[#E5DAC8] bg-white overflow-hidden flex flex-col">
+            <div id="livePosOverallBar" class="px-4 py-2.5 bg-[#15803D] text-white flex items-center justify-between text-xs font-mono-num font-bold transition-colors">
+              <span id="livePosHeaderLeft">COINSWITCH PRO OPEN POSITIONS (0)</span>
+              <span id="livePosOverallPnl">OVERALL LIVE P&amp;L: +$0.00</span>
             </div>
-            <div class="overflow-x-auto">
+            <div class="overflow-x-auto flex-1">
               <table class="w-full text-xs font-mono-num">
                 <thead class="bg-[#FBF7F0] text-[#78716C] border-b border-[#E5DAC8]">
                   <tr>
-                    <th class="text-left px-3 py-2">Metric</th>
-                    <th class="text-right px-3 py-2">Actual</th>
-                    <th class="text-right px-3 py-2">Target / Status</th>
+                    <th class="text-left px-3 py-2">Coin / Side</th>
+                    <th class="text-center px-2 py-2">TP1 / TP2 / TP3 / SL</th>
+                    <th class="text-right px-3 py-2">Unrealized P&amp;L</th>
                   </tr>
                 </thead>
                 <tbody id="winStatsTableBody" class="divide-y divide-[#F0E8DA]"></tbody>
@@ -3591,7 +3591,18 @@
           outHtml += data.positions.map(p => `<div class="px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE]"><span class="font-bold text-[#1D4ED8]">HFT POS ${p.symbol}</span> ${p.side} ×${p.size} (${p.leverage}x) · PnL ${p.pnl}</div>`).join('');
         }
         state.hftOpenSymbols = liveSyms;
+        state.hftPositions = Array.isArray(data.positions) ? data.positions : [];
+        const liveUpl = Number(data.hft_unrealized_pnl || 0);
+        const liveEq = Number(data.hft_equity || 0);
+        state.hftLiveOpenPnl = Number.isFinite(liveUpl) ? liveUpl : 0;
+        if (liveEq > 0) state.hftEquity = liveEq;
+        if (typeof recordEquityPoint === 'function') {
+          const graphVal = liveEq > 0 ? liveEq : (Number(state.realizedPnl || 0) + state.hftLiveOpenPnl);
+          recordEquityPoint(graphVal);
+        }
         balEl.innerHTML = outHtml;
+        if (typeof updateDeskProfitStrip === 'function') updateDeskProfitStrip();
+        if (typeof renderWinStatsView === 'function') renderWinStatsView();
       } catch (_) {
         modeEl.textContent = 'PREVIEW MODE';
         balEl.innerHTML = '<span class="text-[#78716C] text-[11px]">Live CoinSwitch PRO wallet connects on your Render server.</span>';
@@ -3795,6 +3806,7 @@
     // === v25 LIVE COINSWITCH HFT P&L SYNC + OVERALL ACCURACY + WIN-STATS ($ X-Axis vs Date Y-Axis) ===
     state.hftLiveOpenPnl = null;
     state.hftOpenSymbols = new Set();
+    state.hftPositions = [];
     state.hftEquity = null;
     state.optionsWalletBal = null;
     state.equityCurve = (function loadEq() {
@@ -3811,11 +3823,16 @@
     function recordEquityPoint(usdVal) {
       const now = new Date();
       const dt = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ' + now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
-      const last = state.equityCurve[state.equityCurve.length - 1];
       const val = Number(Number(usdVal || 0).toFixed(2));
-      if (!last || Math.abs(last.usd - val) >= 0.01 || state.equityCurve.length < 2) {
+      if (!Number.isFinite(val)) return;
+      // If first live CoinSwitch wallet balance arrives after a $0 placeholder, rebase curve to real wallet equity
+      if (val > 5 && state.equityCurve.length <= 2 && state.equityCurve.every(p => Math.abs(p.usd) < 0.01)) {
+        state.equityCurve = [{ dt, usd: val }];
+      }
+      const last = state.equityCurve[state.equityCurve.length - 1];
+      if (!last || Math.abs(last.usd - val) >= 0.01 || last.dt !== dt || state.equityCurve.length < 2) {
         state.equityCurve.push({ dt, usd: val });
-        if (state.equityCurve.length > 60) state.equityCurve.shift();
+        if (state.equityCurve.length > 80) state.equityCurve.shift();
         try { localStorage.setItem('dt_v25_equity_log', JSON.stringify(state.equityCurve)); } catch (_) {}
       }
     }
@@ -3842,80 +3859,160 @@
 
     function renderWinStatsView() {
       const closed = (state.orders || []).filter(o => o.status !== 'OPEN');
-      const n = closed.length;
-      const tp1Cnt = closed.filter(o => o.tp1Hit).length;
-      const tp2Cnt = closed.filter(o => o.tp2Hit).length;
-      const tp3Cnt = closed.filter(o => o.tp3Hit).length;
       const wins = closed.filter(o => Number(o.pnl || 0) > 0);
-      const losses = closed.filter(o => Number(o.pnl || 0) < 0);
-      const netWR = n > 0 ? (wins.length / n) * 100 : 0;
-      const tp1Pct = n > 0 ? (tp1Cnt / n) * 100 : 0;
-      const tp2Pct = n > 0 ? (tp2Cnt / n) * 100 : 0;
-      const tp3Pct = n > 0 ? (tp3Cnt / n) * 100 : 0;
-      const winSum = wins.reduce((a, o) => a + Number(o.pnl || 0), 0);
-      const losSum = losses.reduce((a, o) => a + Math.abs(Number(o.pnl || 0)), 0);
-      const netPF = losSum > 0 ? (winSum / losSum) : (winSum > 0 ? 99 : 0);
-      const totalNetUsd = Number(state.realizedPnl || 0) + (state.hftLiveOpenPnl || 0);
-      const riskUnit = Math.max(0.5, Number((document.getElementById('autoTradeUsd') || {}).value || 20) * (Number((document.getElementById('autoMaxLossPct') || {}).value || 15) / 100));
-      const totalNetR = totalNetUsd / riskUnit;
-      const netAvgR = n > 0 ? (Number(state.realizedPnl || 0) / riskUnit) / n : 0;
+      const netWR = closed.length > 0 ? (wins.length / closed.length) * 100 : 0;
 
-      // Peak-to-trough drawdown in R
-      let cum = 0, peak = 0, maxDd = 0;
-      closed.slice().reverse().forEach(o => {
-        cum += Number(o.pnl || 0) / riskUnit;
-        if (cum > peak) peak = cum;
-        if (peak - cum > maxDd) maxDd = peak - cum;
-      });
+      const livePositions = Array.isArray(state.hftPositions) ? state.hftPositions : [];
+      const sumOpenUpl = livePositions.reduce((acc, p) => acc + Number(p.pnl || 0), 0);
+      const overallLivePnl = (state.hftLiveOpenPnl !== null && Number.isFinite(state.hftLiveOpenPnl))
+        ? Number(state.hftLiveOpenPnl)
+        : sumOpenUpl;
+      const isProfit = overallLivePnl >= 0;
 
-      const rules = [
-        { name: 'Closed Trades (Sample)', val: `${n} trades`, tgt: '≥ 15', ok: n >= 15 },
-        { name: 'TP1 Hit Rate (30%)', val: n ? `${tp1Pct.toFixed(1)}% (${tp1Cnt}/${n})` : '—', tgt: '≥ 62%', ok: n > 0 && tp1Pct >= 62 },
-        { name: 'TP2 Hit Rate (40%)', val: n ? `${tp2Pct.toFixed(1)}% (${tp2Cnt}/${n})` : '—', tgt: '≥ 35%', ok: n > 0 && tp2Pct >= 35 },
-        { name: 'TP3 Runner Rate (30%)', val: n ? `${tp3Pct.toFixed(1)}% (${tp3Cnt}/${n})` : '—', tgt: 'Runner Bonus', ok: true },
-        { name: 'Overall Net Accuracy', val: n ? `${netWR.toFixed(1)}% (${wins.length}W/${losses.length}L)` : '—', tgt: '≥ 55%', ok: n > 0 && netWR >= 55 },
-        { name: 'Real Net Avg R / Trade', val: n ? `${netAvgR >= 0 ? '+' : ''}${netAvgR.toFixed(2)}R` : '—', tgt: '≥ +0.06R', ok: n > 0 && netAvgR >= 0.06 },
-        { name: 'Real Net Profit Factor', val: n ? (losSum > 0 ? netPF.toFixed(2) : (winSum > 0 ? '∞' : '0.00')) : '—', tgt: '≥ 1.25', ok: n > 0 && netPF >= 1.25 },
-        { name: 'Total Net Return ($ / R)', val: `${totalNetUsd >= 0 ? '+' : '-'}$${Math.abs(totalNetUsd).toFixed(2)} (${totalNetR >= 0 ? '+' : ''}${totalNetR.toFixed(1)}R)`, tgt: '≥ +2.0R', ok: totalNetR >= 2.0 },
-        { name: 'Max Drawdown (R)', val: `-${maxDd.toFixed(1)}R`, tgt: '≤ -15.0R', ok: maxDd <= 15.0 },
-      ];
-      const passed = rules.filter(r => r.ok).length;
-
+      // Update top accuracy badge & live sync badge
       const bigAcc = document.getElementById('wsBigAccuracy');
-      if (bigAcc) bigAcc.textContent = n > 0 ? `${netWR.toFixed(1)}%` : '—%';
-      const pCnt = document.getElementById('wsPassedCount');
-      if (pCnt) pCnt.textContent = `${passed} / 9 Passed`;
+      if (bigAcc) bigAcc.textContent = closed.length > 0 ? `${netWR.toFixed(1)}%` : '—%';
+
       const vBadge = document.getElementById('wsVerdictBadge');
       if (vBadge) {
-        if (n < 15) {
-          vBadge.textContent = `⏳ COLLECTING (${n}/15 Trades)`;
-          vBadge.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309]';
-        } else if (passed === 9) {
-          vBadge.textContent = '✅ APPROVED (9/9 Win-Stats Passed)';
-          vBadge.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]';
-        } else {
-          vBadge.textContent = `⚠️ CHECK (${passed}/9 Passed)`;
-          vBadge.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626]';
-        }
+        vBadge.textContent = livePositions.length > 0
+          ? `● LIVE COINSWITCH PRO (${livePositions.length} OPEN)`
+          : '● LIVE COINSWITCH PRO SYNC (10s)';
+        vBadge.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]';
       }
+
+      // Dynamic Green / Red Overall P&L Header Bar right above the table
+      const bar = document.getElementById('livePosOverallBar');
+      const leftHdr = document.getElementById('livePosHeaderLeft');
+      const pnlHdr = document.getElementById('livePosOverallPnl');
+      if (bar) {
+        bar.className = `px-4 py-2.5 ${isProfit ? 'bg-[#15803D]' : 'bg-[#DC2626]'} text-white flex items-center justify-between text-xs font-mono-num font-bold transition-colors`;
+      }
+      if (leftHdr) leftHdr.textContent = `COINSWITCH PRO OPEN POSITIONS (${livePositions.length})`;
+      if (pnlHdr) {
+        pnlHdr.textContent = `${isProfit ? 'OVERALL PROFIT' : 'OVERALL LOSS'}: ${isProfit ? '+' : '-'}$${Math.abs(overallLivePnl).toFixed(2)}`;
+      }
+
+      // Update live wallet graph header badge
       const gSum = document.getElementById('wsGraphSummary');
-      if (gSum) gSum.textContent = `${totalNetUsd >= 0 ? '+' : '-'}$${Math.abs(totalNetUsd).toFixed(2)} Net`;
+      if (gSum) {
+        const eqStr = (state.hftEquity && state.hftEquity > 0) ? `Wallet $${Number(state.hftEquity).toFixed(2)} · ` : '';
+        gSum.textContent = `${eqStr}${isProfit ? '+' : '-'}$${Math.abs(overallLivePnl).toFixed(2)} Live`;
+        gSum.className = `text-[11px] font-mono-num px-2.5 py-1 rounded bg-white/10 font-bold ${isProfit ? 'text-[#4ADE80]' : 'text-[#F87171]'}`;
+      }
+
+      const tickPill = (label, hit, isSl) => {
+        if (hit && isSl) return `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-[#DC2626] text-white font-bold text-[10px]">${label} ✓</span>`;
+        if (hit) return `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-[#15803D] text-white font-bold text-[10px]">${label} ✓</span>`;
+        return `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-[#F4EDE2] text-[#78716C] text-[10px]">${label}</span>`;
+      };
 
       const tbody = document.getElementById('winStatsTableBody');
       if (tbody) {
-        tbody.innerHTML = rules.map(r => `
-          <tr>
-            <td class="px-3 py-2 text-[#1C1917] font-medium">${r.name}</td>
-            <td class="px-3 py-2 text-right font-bold ${r.ok ? 'text-[#15803D]' : 'text-[#44403C]'}">${r.val}</td>
-            <td class="px-3 py-2 text-right ${r.ok ? 'text-[#15803D]' : 'text-[#DC2626]'}">${r.tgt} ${r.ok ? '✅' : '❌'}</td>
-          </tr>
-        `).join('');
+        const rows = [];
+        livePositions.forEach(p => {
+          const normSym = String(p.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+          const sideUpper = String(p.side || '').toUpperCase();
+          const isLong = sideUpper === 'BUY' || sideUpper === 'LONG';
+          const entryPx = Number(p.entry || 0);
+          const markPx = Number(p.mark || entryPx || 0);
+          const upl = Number(p.pnl || 0);
+          const uplPos = upl >= 0;
+
+          // Match with desk order to read exact TP1/TP2/TP3/SL hits
+          const deskOrd = (state.orders || []).find(o => String(o.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === normSym && o.status === 'OPEN')
+            || (state.orders || []).find(o => String(o.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === normSym);
+
+          let tp1Hit = Boolean(deskOrd && deskOrd.tp1Hit);
+          let tp2Hit = Boolean(deskOrd && deskOrd.tp2Hit);
+          let tp3Hit = Boolean(deskOrd && deskOrd.tp3Hit);
+          let slHit = Boolean(deskOrd && (deskOrd.status === 'SL HIT' || deskOrd.status === 'TRAIL SL'));
+
+          // Live mark-price check against desk levels OR CoinSwitch TP/SL levels
+          if (markPx > 0 && entryPx > 0) {
+            const t1 = deskOrd && deskOrd.target ? Number(deskOrd.target) : (p.takeProfit > 0 ? entryPx + (p.takeProfit - entryPx) * 0.4 : 0);
+            const t2 = deskOrd && deskOrd.target2 ? Number(deskOrd.target2) : (p.takeProfit > 0 ? entryPx + (p.takeProfit - entryPx) * 0.7 : 0);
+            const t3 = deskOrd && deskOrd.target3 ? Number(deskOrd.target3) : Number(p.takeProfit || 0);
+            const slPx = deskOrd && deskOrd.stop ? Number(deskOrd.stop) : Number(p.stopLoss || 0);
+            if (isLong) {
+              if (t1 > 0 && markPx >= t1) tp1Hit = true;
+              if (t2 > 0 && markPx >= t2) tp2Hit = true;
+              if (t3 > 0 && markPx >= t3) tp3Hit = true;
+              if (slPx > 0 && markPx <= slPx && !tp1Hit) slHit = true;
+            } else {
+              if (t1 > 0 && markPx <= t1) tp1Hit = true;
+              if (t2 > 0 && markPx <= t2) tp2Hit = true;
+              if (t3 > 0 && markPx <= t3) tp3Hit = true;
+              if (slPx > 0 && markPx >= slPx && !tp1Hit) slHit = true;
+            }
+          }
+
+          rows.push(`
+            <tr class="hover:bg-[#FBF7F0]">
+              <td class="px-3 py-2.5">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-bold text-[#1C1917]">${normSym}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isLong ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${sideUpper}</span>
+                  ${p.leverage ? `<span class="text-[10px] text-[#1D4ED8] font-bold">${p.leverage}x</span>` : ''}
+                </div>
+                <div class="text-[10px] text-[#78716C] mt-0.5">Qty ${p.size} · Entry $${entryPx.toFixed(entryPx < 1 ? 5 : 2)}${markPx ? ` → Live $${markPx.toFixed(markPx < 1 ? 5 : 2)}` : ''}</div>
+              </td>
+              <td class="px-2 py-2.5 text-center">
+                <div class="flex flex-wrap items-center justify-center gap-1">
+                  ${tickPill('TP1', tp1Hit, false)}
+                  ${tickPill('TP2', tp2Hit, false)}
+                  ${tickPill('TP3', tp3Hit, false)}
+                  ${tickPill('SL', slHit, true)}
+                </div>
+              </td>
+              <td class="px-3 py-2.5 text-right font-bold text-sm ${uplPos ? 'text-[#15803D]' : 'text-[#DC2626]'}">
+                ${uplPos ? '+' : '-'}$${Math.abs(upl).toFixed(2)}
+                <div class="text-[10px] font-normal text-[#78716C]">Live Unrealized</div>
+              </td>
+            </tr>
+          `);
+        });
+
+        // Also show recently closed desk trades (TP3 / SL hits) below open positions so user sees completed ticks
+        const recentClosed = closed.filter(o => o.market === 'CRYPTO').slice(0, 5);
+        recentClosed.forEach(o => {
+          const pnlVal = Number(o.pnl || 0);
+          const pos = pnlVal >= 0;
+          const slHit = o.status === 'SL HIT' || o.status === 'TRAIL SL';
+          rows.push(`
+            <tr class="bg-[#FAF7F2] opacity-85">
+              <td class="px-3 py-2">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-bold text-[#44403C]">${o.symbol}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#E7E5E4] text-[#44403C]">CLOSED</span>
+                </div>
+                <div class="text-[10px] text-[#78716C]">${o.side} · Entry $${o.entry}</div>
+              </td>
+              <td class="px-2 py-2 text-center">
+                <div class="flex flex-wrap items-center justify-center gap-1">
+                  ${tickPill('TP1', Boolean(o.tp1Hit), false)}
+                  ${tickPill('TP2', Boolean(o.tp2Hit), false)}
+                  ${tickPill('TP3', Boolean(o.tp3Hit), false)}
+                  ${tickPill('SL', slHit, true)}
+                </div>
+              </td>
+              <td class="px-3 py-2 text-right font-bold ${pos ? 'text-[#15803D]' : 'text-[#DC2626]'}">
+                ${pos ? '+' : '-'}$${Math.abs(pnlVal).toFixed(2)}
+                <div class="text-[10px] font-normal text-[#78716C]">Booked</div>
+              </td>
+            </tr>
+          `);
+        });
+
+        tbody.innerHTML = rows.length
+          ? rows.join('')
+          : `<tr><td colspan="3" class="px-4 py-8 text-center text-[#78716C]">No open positions on CoinSwitch PRO right now. Live positions will appear here automatically every 10s.</td></tr>`;
       }
 
       drawWinStatsEquityGraph();
     }
 
-    // Draws Profit/Equity ($) on X-Axis and Date/Time on Y-Axis (exact user specification)
+    // Draws Live CoinSwitch Wallet Equity ($) on X-Axis and Date/Time on Y-Axis
     function drawWinStatsEquityGraph() {
       const canvas = document.getElementById('winStatsEquityCanvas');
       if (!canvas) return;
@@ -3931,25 +4028,31 @@
       ctx.fillStyle = '#0B1117';
       ctx.fillRect(0, 0, W, H);
 
+      const fallbackVal = (state.hftEquity && state.hftEquity > 0)
+        ? Number(state.hftEquity)
+        : Number((Number(state.realizedPnl || 0) + (state.hftLiveOpenPnl || 0)).toFixed(2));
       const pts = (state.equityCurve && state.equityCurve.length >= 2)
         ? state.equityCurve
-        : [{ dt: 'Start', usd: 0 }, { dt: 'Now', usd: Number((Number(state.realizedPnl || 0) + (state.hftLiveOpenPnl || 0)).toFixed(2)) }];
+        : [{ dt: 'Start', usd: fallbackVal }, { dt: 'Now', usd: fallbackVal }];
 
-      const padL = 78, padR = 20, padT = 18, padB = 34;
+      const padL = 78, padR = 22, padT = 18, padB = 34;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
 
       const vals = pts.map(p => p.usd);
-      let minX = Math.min(0, ...vals);
-      let maxX = Math.max(10, ...vals);
-      if (maxX - minX < 1) { maxX += 5; minX -= 5; }
-      const rangeX = maxX - minX;
+      let minX = Math.min(...vals);
+      let maxX = Math.max(...vals);
+      const span = maxX - minX;
+      const padVal = span < 1 ? Math.max(2, Math.abs(maxX) * 0.01) : span * 0.15;
+      minX -= padVal;
+      maxX += padVal;
+      const rangeX = Math.max(0.01, maxX - minX);
 
-      const xOf = (usd) => padL + ((usd - minX) / rangeX) * plotW;
-      const yOf = (idx) => padT + plotH - (pts.length > 1 ? (idx / (pts.length - 1)) * plotH : plotH / 2);
+      const xOf = (v) => padL + ((v - minX) / rangeX) * plotW;
+      const yOf = (i) => padT + plotH - (i / Math.max(1, pts.length - 1)) * plotH;
 
-      // Vertical grid lines ($ on X-axis)
-      ctx.strokeStyle = 'rgba(148,163,184,0.18)';
+      // Vertical grid + $ labels on X-axis
+      ctx.strokeStyle = 'rgba(148,163,184,0.16)';
       ctx.lineWidth = 1;
       ctx.font = '10px ui-monospace, monospace';
       ctx.fillStyle = '#94A3B8';
@@ -3958,17 +4061,18 @@
         const v = minX + (rangeX * i) / 4;
         const x = xOf(v);
         ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
-        ctx.fillText((v >= 0 ? '+$' : '-$') + Math.abs(v).toFixed(1), x, H - 14);
+        ctx.fillText((v < 0 ? '-$' : '$') + Math.abs(v).toFixed(1), x, H - 14);
       }
 
-      // Zero line
-      const zx = xOf(0);
-      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      // Baseline reference line (starting wallet value)
+      const baseVal = pts[0].usd;
+      const bx = xOf(baseVal);
+      ctx.strokeStyle = 'rgba(255,255,255,0.32)';
       ctx.setLineDash([4, 3]);
-      ctx.beginPath(); ctx.moveTo(zx, padT); ctx.lineTo(zx, padT + plotH); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx, padT); ctx.lineTo(bx, padT + plotH); ctx.stroke();
       ctx.setLineDash([]);
 
-      // Horizontal grid + Date labels on Y-axis
+      // Horizontal grid + Date/Time labels on Y-axis
       ctx.textAlign = 'right';
       const stepY = Math.max(1, Math.floor((pts.length - 1) / 4));
       for (let i = 0; i < pts.length; i += stepY) {
@@ -3976,17 +4080,18 @@
         ctx.strokeStyle = 'rgba(148,163,184,0.12)';
         ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
         ctx.fillStyle = '#CBD5E1';
-        ctx.fillText(pts[i].dt.slice(0, 12), padL - 6, y + 3);
+        ctx.fillText(String(pts[i].dt || '').slice(0, 12), padL - 6, y + 3);
       }
       if ((pts.length - 1) % stepY !== 0) {
         const lastY = yOf(pts.length - 1);
         ctx.fillStyle = '#4ADE80';
-        ctx.fillText(pts[pts.length - 1].dt.slice(0, 12), padL - 6, lastY + 3);
+        ctx.fillText(String(pts[pts.length - 1].dt || '').slice(0, 12), padL - 6, lastY + 3);
       }
 
-      // Draw Equity Curve
+      // Draw Live Wallet Curve (Green when growing / in profit, Red when down)
       const lastVal = pts[pts.length - 1].usd;
-      ctx.strokeStyle = lastVal >= 0 ? '#4ADE80' : '#F87171';
+      const liveUp = (state.hftLiveOpenPnl !== null ? state.hftLiveOpenPnl >= 0 : lastVal >= baseVal);
+      ctx.strokeStyle = liveUp ? '#4ADE80' : '#F87171';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       pts.forEach((p, idx) => {
@@ -3998,17 +4103,16 @@
       // Points
       pts.forEach((p, idx) => {
         const x = xOf(p.usd), y = yOf(idx);
-        ctx.fillStyle = p.usd >= 0 ? '#4ADE80' : '#F87171';
+        ctx.fillStyle = p.usd >= baseVal ? '#4ADE80' : '#F87171';
         ctx.beginPath(); ctx.arc(x, y, idx === pts.length - 1 ? 4.5 : 2.5, 0, Math.PI * 2); ctx.fill();
       });
 
-      // Axis Titles
+      // Axis Title
       ctx.fillStyle = '#94A3B8';
       ctx.textAlign = 'center';
-      ctx.fillText('Profit / Growth ($)', padL + plotW / 2, H - 2);
+      ctx.fillText('Live CoinSwitch Wallet Equity ($)', padL + plotW / 2, H - 2);
     }
 
-    
     // === v26 DEDICATED COINSWITCH PRO OPTIONS WALLET & OPTIONS BROKER CONTROLLER ===
     
     const optAutoExecState = { armed: false, inFlight: false, cooldowns: {}, openCount: 0 };

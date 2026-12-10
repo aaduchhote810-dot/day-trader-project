@@ -967,20 +967,30 @@ def get_coinswitch_wallet():
     if options_wallet_bal > 0:
         holdings.append({"asset": "OPTIONS MARGIN", "free": options_wallet_bal, "locked": 0.0, "inr_value": 0, "tag": "OPTIONS"})
 
-    # 2. Fetch HFT Open Linear Futures Positions (+ sum exact unrealisedPnl)
+    # 2. Fetch HFT Open Linear Futures Positions (+ live markPrice, TP/SL & exact unrealisedPnl sum)
     c_pos, r_pos = cs_get("/v5/position/list?category=linear", base_url="https://dma.coinswitch.co")
+    sum_pos_upl = 0.0
     if c_pos == 200 and isinstance(r_pos, dict) and int(r_pos.get("retCode", -1)) == 0:
         for p in (r_pos.get("result", {}) or {}).get("list", []) or []:
             sz = float(p.get("size", 0) or 0)
             if sz > 0:
+                upl_val = float(p.get("unrealisedPnl", 0) or 0)
+                sum_pos_upl += upl_val
                 hft_positions.append({
                     "symbol": p.get("symbol", ""),
                     "side": p.get("side", ""),
                     "size": sz,
-                    "entry": p.get("avgPrice", ""),
+                    "entry": float(p.get("avgPrice", 0) or 0),
+                    "mark": float(p.get("markPrice", 0) or p.get("avgPrice", 0) or 0),
                     "leverage": p.get("leverage", ""),
-                    "pnl": p.get("unrealisedPnl", "0"),
+                    "pnl": round(upl_val, 4),
+                    "takeProfit": float(p.get("takeProfit", 0) or 0),
+                    "stopLoss": float(p.get("stopLoss", 0) or 0),
+                    "liqPrice": float(p.get("liqPrice", 0) or 0),
+                    "positionValue": float(p.get("positionValue", 0) or 0),
                 })
+    if hft_positions and hft_unrealized_pnl == 0.0:
+        hft_unrealized_pnl = round(sum_pos_upl, 6)
 
     # 3. Also fetch Spot Portfolio (coinswitch.co)
     c_sp, r_sp = cs_get("/trade/api/v2/user/portfolio", base_url="https://coinswitch.co")
