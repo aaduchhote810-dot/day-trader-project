@@ -489,23 +489,70 @@ def execute_broker_order(payload):
                 if v >= 0.01: return f"{v:.5f}"
                 return f"{v:.7f}"
 
-            # Step A: Auto-detect exact maxLeverage on CoinSwitch HFT if leverage=='MAX'
+            # Step A: Auto-detect exact MAX leverage on CoinSwitch HFT (signed instruments-info + tier probe)
+            def cs_get_hft(path):
+                ep = str(int(time.time() * 1000))
+                sig = _coinswitch_sign("GET", path, ep, cs_sec)
+                return _http_json(
+                    f"https://dma.coinswitch.co{path}",
+                    method="GET",
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-AUTH-SIGNATURE": sig,
+                        "X-AUTH-APIKEY": cs_key,
+                        "X-AUTH-EPOCH": ep,
+                    },
+                )
+
             if use_max_lev:
-                ic, ir = _http_json(f"https://dma.coinswitch.co/v5/market/instruments-info?category=linear&symbol={urllib.parse.quote(hft_sym)}")
-                if ic == 200 and isinstance(ir, dict):
-                    lst = (ir.get("result") or {}).get("list") or []
-                    if lst:
-                        mx = (lst[0].get("leverageFilter") or {}).get("maxLeverage")
-                        try:
-                            leverage = max(1, min(200, int(float(mx))))
-                        except Exception:
-                            leverage = 20
-            cs_post("/v5/position/set-leverage", {
-                "category": "linear",
-                "symbol": hft_sym,
-                "buyLeverage": str(leverage),
-                "sellLeverage": str(leverage),
-            }, base_url="https://dma.coinswitch.co")
+                detected_max = None
+                for inst_path in (
+                    f"/v5/market/instruments-info?category=linear&symbol={urllib.parse.quote(hft_sym)}",
+                    f"/v5/market/instruments-info?category=linear",
+                ):
+                    ic, ir = cs_get_hft(inst_path)
+                    if ic == 200 and isinstance(ir, dict):
+                        lst = (ir.get("result") or {}).get("list") or []
+                        match = next((x for x in lst if str(x.get("symbol", "")).upper() == hft_sym), lst[0] if (len(lst) == 1) else None)
+                        if match:
+                            mx = (match.get("leverageFilter") or {}).get("maxLeverage") or match.get("maxLeverage")
+                            if mx:
+                                try:
+                                    detected_max = max(1, min(200, int(float(mx))))
+                                    break
+                                except Exception:
+                                    pass
+                if detected_max:
+                    leverage = detected_max
+                    cs_post("/v5/position/set-leverage", {
+                        "category": "linear",
+                        "symbol": hft_sym,
+                        "buyLeverage": str(leverage),
+                        "sellLeverage": str(leverage),
+                    }, base_url="https://dma.coinswitch.co")
+                else:
+                    # Probe CoinSwitch's highest accepted leverage tier for this exact coin (e.g. 125x BTC, 100x SOL/ETH, 75x/50x/25x alts)
+                    major_coins = {"BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"}
+                    tiers = [125, 100, 75, 50, 25, 20, 10] if hft_sym == "BTCUSDT" else ([100, 75, 50, 25, 20, 10] if hft_sym in major_coins else [75, 50, 25, 20, 10])
+                    leverage = 20
+                    for cand_lev in tiers:
+                        lc, lr = cs_post("/v5/position/set-leverage", {
+                            "category": "linear",
+                            "symbol": hft_sym,
+                            "buyLeverage": str(cand_lev),
+                            "sellLeverage": str(cand_lev),
+                        }, base_url="https://dma.coinswitch.co")
+                        ret_code = int((lr or {}).get("retCode", -1)) if isinstance(lr, dict) else -1
+                        if lc == 200 and ret_code in (0, 110043):
+                            leverage = cand_lev
+                            break
+            else:
+                cs_post("/v5/position/set-leverage", {
+                    "category": "linear",
+                    "symbol": hft_sym,
+                    "buyLeverage": str(leverage),
+                    "sellLeverage": str(leverage),
+                }, base_url="https://dma.coinswitch.co")
 
             # Step B: Place Entry Order with native Stop Loss attached
             entry_qty_str = _format_exchange_qty(qty, price)
@@ -722,9 +769,14 @@ def get_coinswitch_wallet():
 
     holdings = []
     hft_positions = []
+    hft_option_positions = []
+    hft_unrealized_pnl = 0.0
+    hft_equity = 0.0
+    hft_wallet_balance = 0.0
+    options_wallet_bal = 0.0
     errors = []
 
-    # 1. Try HFT Wallet Balance (dma.coinswitch.co)
+    # 1. Try HFT Unified Wallet Balance (Futures + Options shared margin on dma.coinswitch.co)
     for hft_path in ("/v5/account/wallet-balance?accountType=UNIFIED", "/v5/account/wallet-balance"):
         c_hft, r_hft = cs_get(hft_path, base_url="https://dma.coinswitch.co")
         if c_hft == 200 and isinstance(r_hft, dict) and int(r_hft.get("retCode", -1)) == 0:
@@ -732,18 +784,39 @@ def get_coinswitch_wallet():
             acct_list = res_obj.get("list", []) if isinstance(res_obj, dict) else []
             for acct in acct_list:
                 tot_eq = float(acct.get("totalEquity", 0) or 0)
+                tot_wb = float(acct.get("totalWalletBalance", 0) or 0)
                 avail = float(acct.get("totalAvailableBalance", 0) or 0)
+                perp_upl = float(acct.get("totalPerpUPL", 0) or 0)
+                hft_equity = tot_eq
+                hft_wallet_balance = tot_wb
+                if perp_upl != 0:
+                    hft_unrealized_pnl = perp_upl
+                elif tot_eq > 0 and tot_wb > 0:
+                    hft_unrealized_pnl = round(tot_eq - tot_wb, 6)
                 if tot_eq > 0 or avail > 0:
                     holdings.append({"asset": "HFT EQUITY", "free": tot_eq, "locked": max(0.0, tot_eq - avail), "inr_value": 0, "tag": "HFT"})
                 for coin in acct.get("coin", []) or []:
                     bal = float(coin.get("walletBalance", 0) or coin.get("availableToWithdraw", 0) or 0)
                     if bal > 0:
                         holdings.append({"asset": f"HFT {str(coin.get('coin','')).upper()}", "free": bal, "locked": 0.0, "inr_value": 0, "tag": "HFT"})
+                        if str(coin.get("coin", "")).upper() == "USDT":
+                            options_wallet_bal = avail if avail > 0 else bal
             break
         elif c_hft != 200:
             errors.append(f"HFT wallet: {r_hft.get('retMsg') or r_hft.get('message') or r_hft.get('raw') or c_hft}")
 
-    # 2. Fetch HFT Open Positions
+    # 1b. Try dedicated CoinSwitch PRO Options Wallet (if separate from Unified HFT)
+    c_optw, r_optw = cs_get("/v5/account/wallet-balance?accountType=OPTION", base_url="https://dma.coinswitch.co")
+    if c_optw == 200 and isinstance(r_optw, dict) and int(r_optw.get("retCode", -1)) == 0:
+        olst = (r_optw.get("result") or {}).get("list") or []
+        for oa in olst:
+            oeq = float(oa.get("totalEquity", 0) or oa.get("totalAvailableBalance", 0) or 0)
+            if oeq > 0:
+                options_wallet_bal = oeq
+    if options_wallet_bal > 0:
+        holdings.append({"asset": "OPTIONS MARGIN", "free": options_wallet_bal, "locked": 0.0, "inr_value": 0, "tag": "OPTIONS"})
+
+    # 2. Fetch HFT Open Linear Futures Positions (+ sum exact unrealisedPnl)
     c_pos, r_pos = cs_get("/v5/position/list?category=linear", base_url="https://dma.coinswitch.co")
     if c_pos == 200 and isinstance(r_pos, dict) and int(r_pos.get("retCode", -1)) == 0:
         for p in (r_pos.get("result", {}) or {}).get("list", []) or []:

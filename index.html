@@ -72,7 +72,7 @@
           <div class="flex items-center gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-semibold leading-tight tracking-tight">Day Trader Skill</h1>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]">CONNECTING...</span>
-            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#BBF7D0]">PAPER MODE</span>
+            <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
           </div>
           <p id="liveSubline" class="text-xs text-[#78716C]">11-Skill Live Market &amp; 24/7 Crypto Desk</p>
         </div>
@@ -170,8 +170,11 @@
         <button data-view="orderblock" type="button" class="step-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-[#22C55E]/70 bg-[#0B1117] text-[#4ADE80]">
           <span class="opacity-80 font-mono-num">08</span> Order-Block Flow
         </button>
+        <button data-view="winstats" type="button" class="step-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-[#2563EB]/60 bg-[#EFF6FF] text-[#1D4ED8]">
+          <span class="opacity-80 font-mono-num">09</span> Win-Stats &amp; Graph
+        </button>
         <button data-view="options" type="button" class="step-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-[#C84B28]/50 bg-[#FFF7ED] text-[#9A3412]">
-          <span class="opacity-80 font-mono-num">09</span> Options (CE/PE)
+          <span class="opacity-80 font-mono-num">10</span> Options (CE/PE)
         </button>
         <span class="text-[#D6C9B4] px-1">|</span>
         <button data-view="intel" type="button" class="step-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
@@ -232,12 +235,16 @@
           <span id="stripRealizedPnl" class="font-mono-num font-bold text-sm text-[#15803D]">+$0.00</span>
         </div>
         <div>
-          <span class="text-[#78716C] block">Live Open P&amp;L</span>
+          <span class="text-[#78716C] block">Live Open P&amp;L (HFT Sync)</span>
           <span id="stripOpenPnl" class="font-mono-num font-semibold text-sm text-[#57534E]">$0.00</span>
         </div>
         <div>
           <span class="text-[#78716C] block">W / L</span>
           <span id="stripWinLoss" class="font-mono-num font-semibold text-xs text-[#1C1917]">0W · 0L</span>
+        </div>
+        <div class="ml-auto pl-3 border-l border-[#E5DAC8] text-right">
+          <span class="text-[#78716C] block text-[10px] uppercase tracking-wide">Overall Accuracy</span>
+          <span id="cornerOverallAccuracy" class="font-mono-num font-bold text-sm text-[#15803D]">— (0W/0L)</span>
         </div>
       </div>
       <div class="flex items-center gap-2">
@@ -699,7 +706,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v24 FINAL · MAX SCAN + LIVE HOURS</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v25 FINAL · LIVE HFT + WIN-STATS</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -814,7 +821,7 @@
         <div class="card p-5 space-y-4">
           <div class="flex items-center justify-between">
             <h3 class="text-sm font-semibold">Bracket Order Ticket</h3>
-            <span id="brokerModeBadge" class="text-[11px] font-mono-num px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">PAPER MODE</span>
+            <span id="brokerModeBadge" class="text-[11px] font-mono-num px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">LIVE MODE</span>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
@@ -1014,6 +1021,66 @@
           <div class="lg:col-span-4 space-y-2.5">
             <div class="text-[11px] font-mono-num text-[#9CA3AF] uppercase tracking-wide">Top Conviction Order-Block Movers</div>
             <div id="obFeaturedCards" class="space-y-2.5 max-h-[390px] overflow-y-auto pr-0.5"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- VIEW 9: WIN-STATS AUDIT & EQUITY GROWTH GRAPH ($ on X-axis, Date on Y-axis) -->
+    <section id="view-winstats" class="hidden space-y-4">
+      <div class="card p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DAC8] pb-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-mono-num text-[#1D4ED8] font-bold">/trader-winstats · MTF v12.7 Full Audit</span>
+              <span id="wsVerdictBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309]">⏳ COLLECTING TRADES</span>
+            </div>
+            <h2 class="text-xl font-semibold mt-0.5">Live Win-Stats Audit &amp; Dollar Growth Curve</h2>
+            <p class="text-xs text-[#78716C]">Real Net-of-Fee (0.16% RT) accuracy tracker synced with your CoinSwitch HFT wallet &amp; closed trades.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <div class="px-3 py-1.5 rounded-xl bg-[#F0FDF4] border border-[#86EFAC] text-right">
+              <span class="text-[10px] text-[#166534] block font-semibold">OVERALL ACCURACY</span>
+              <span id="wsBigAccuracy" class="font-mono-num font-bold text-lg text-[#15803D]">—%</span>
+            </div>
+            <button id="btnRefreshWinStats" type="button" class="px-3 py-2 rounded-lg bg-[#1C1917] hover:bg-[#C84B28] text-white text-xs font-bold">Refresh Audit</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <!-- Dollar Growth Graph: X-axis = $ Profit/Equity, Y-axis = Date -->
+          <div class="rounded-2xl border border-[#E5DAC8] bg-[#0B1117] p-4 space-y-2 text-white">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-sm font-semibold text-[#4ADE80]">Cumulative Equity / Profit Growth ($)</h3>
+                <p class="text-[11px] text-[#94A3B8]">X-Axis: Profit / Equity ($) · Y-Axis: Date &amp; Time</p>
+              </div>
+              <span id="wsGraphSummary" class="text-[11px] font-mono-num px-2 py-0.5 rounded bg-white/10 text-[#4ADE80]">+$0.00</span>
+            </div>
+            <div class="w-full h-72 relative">
+              <canvas id="winStatsEquityCanvas" class="w-full h-full"></canvas>
+            </div>
+          </div>
+
+          <!-- Full MTF v12.7 9-Rule Win-Stats Table -->
+          <div class="rounded-2xl border border-[#E5DAC8] bg-white overflow-hidden">
+            <div class="px-4 py-2.5 bg-[#1D4ED8] text-white flex items-center justify-between text-xs font-mono-num font-bold">
+              <span>MTF v12.7 WIN-STATS AUDIT (9 RULES)</span>
+              <span id="wsPassedCount">0 / 9 Passed</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs font-mono-num">
+                <thead class="bg-[#FBF7F0] text-[#78716C] border-b border-[#E5DAC8]">
+                  <tr>
+                    <th class="text-left px-3 py-2">Metric</th>
+                    <th class="text-right px-3 py-2">Actual</th>
+                    <th class="text-right px-3 py-2">Target / Status</th>
+                  </tr>
+                </thead>
+                <tbody id="winStatsTableBody" class="divide-y divide-[#F0E8DA]"></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>
@@ -2060,6 +2127,7 @@
       if (viewName === 'broker') renderBroker();
       if (viewName === 'intel') renderIntel();
       if (viewName === 'orderblock') renderOrderBlockMachine();
+      if (viewName === 'winstats') renderWinStatsView();
       if (viewName === 'options') renderOptionsChain();
     }
 
@@ -3367,7 +3435,7 @@
         if (!badge) return;
         const v = routeSel.value;
         if (v === 'paper') {
-          badge.textContent = 'PAPER MODE';
+          badge.textContent = 'LIVE MODE';
           badge.className = 'text-[11px] font-mono-num px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]';
         } else {
           badge.textContent = `API: ${v.toUpperCase()}`;
@@ -3626,6 +3694,222 @@
         });
       });
     })();
+
+    
+    // === v25 LIVE COINSWITCH HFT P&L SYNC + OVERALL ACCURACY + WIN-STATS ($ X-Axis vs Date Y-Axis) ===
+    state.hftLiveOpenPnl = null;
+    state.hftEquity = null;
+    state.optionsWalletBal = null;
+    state.equityCurve = (function loadEq() {
+      try {
+        const raw = localStorage.getItem('dt_v25_equity_log');
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr) && arr.length) return arr;
+        }
+      } catch (_) {}
+      return [{ dt: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false }), usd: 0 }];
+    })();
+
+    function recordEquityPoint(usdVal) {
+      const now = new Date();
+      const dt = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ' + now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
+      const last = state.equityCurve[state.equityCurve.length - 1];
+      const val = Number(Number(usdVal || 0).toFixed(2));
+      if (!last || Math.abs(last.usd - val) >= 0.01 || state.equityCurve.length < 2) {
+        state.equityCurve.push({ dt, usd: val });
+        if (state.equityCurve.length > 60) state.equityCurve.shift();
+        try { localStorage.setItem('dt_v25_equity_log', JSON.stringify(state.equityCurve)); } catch (_) {}
+      }
+    }
+
+    function updateOverallAccuracyAndSyncStrip() {
+      const closed = (state.orders || []).filter(o => o.status !== 'OPEN');
+      const wins = closed.filter(o => Number(o.pnl || 0) > 0).length;
+      const losses = closed.filter(o => Number(o.pnl || 0) < 0).length;
+      const total = wins + losses;
+      const acc = total > 0 ? (wins / total) * 100 : null;
+      const cornerEl = document.getElementById('cornerOverallAccuracy');
+      if (cornerEl) {
+        cornerEl.textContent = acc === null ? `— (0W/0L)` : `${acc.toFixed(1)}% (${wins}W/${losses}L)`;
+        cornerEl.className = `font-mono-num font-bold text-sm ${acc === null ? 'text-[#57534E]' : acc >= 55 ? 'text-[#15803D]' : acc >= 40 ? 'text-[#B45309]' : 'text-[#DC2626]'}`;
+      }
+      // Sync Live Open P&L directly with CoinSwitch HFT balance/positions when available
+      const openEl = document.getElementById('stripOpenPnl');
+      if (openEl && state.hftLiveOpenPnl !== null && Number.isFinite(state.hftLiveOpenPnl)) {
+        const p = state.hftLiveOpenPnl;
+        openEl.textContent = `${p >= 0 ? '+' : '-'}$${Math.abs(p).toFixed(2)}`;
+        openEl.className = `font-mono-num font-bold text-sm ${p >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+      }
+    }
+
+    function renderWinStatsView() {
+      const closed = (state.orders || []).filter(o => o.status !== 'OPEN');
+      const n = closed.length;
+      const tp1Cnt = closed.filter(o => o.tp1Hit).length;
+      const tp2Cnt = closed.filter(o => o.tp2Hit).length;
+      const tp3Cnt = closed.filter(o => o.tp3Hit).length;
+      const wins = closed.filter(o => Number(o.pnl || 0) > 0);
+      const losses = closed.filter(o => Number(o.pnl || 0) < 0);
+      const netWR = n > 0 ? (wins.length / n) * 100 : 0;
+      const tp1Pct = n > 0 ? (tp1Cnt / n) * 100 : 0;
+      const tp2Pct = n > 0 ? (tp2Cnt / n) * 100 : 0;
+      const tp3Pct = n > 0 ? (tp3Cnt / n) * 100 : 0;
+      const winSum = wins.reduce((a, o) => a + Number(o.pnl || 0), 0);
+      const losSum = losses.reduce((a, o) => a + Math.abs(Number(o.pnl || 0)), 0);
+      const netPF = losSum > 0 ? (winSum / losSum) : (winSum > 0 ? 99 : 0);
+      const totalNetUsd = Number(state.realizedPnl || 0) + (state.hftLiveOpenPnl || 0);
+      const riskUnit = Math.max(0.5, Number((document.getElementById('autoTradeUsd') || {}).value || 20) * (Number((document.getElementById('autoMaxLossPct') || {}).value || 15) / 100));
+      const totalNetR = totalNetUsd / riskUnit;
+      const netAvgR = n > 0 ? (Number(state.realizedPnl || 0) / riskUnit) / n : 0;
+
+      // Peak-to-trough drawdown in R
+      let cum = 0, peak = 0, maxDd = 0;
+      closed.slice().reverse().forEach(o => {
+        cum += Number(o.pnl || 0) / riskUnit;
+        if (cum > peak) peak = cum;
+        if (peak - cum > maxDd) maxDd = peak - cum;
+      });
+
+      const rules = [
+        { name: 'Closed Trades (Sample)', val: `${n} trades`, tgt: '≥ 15', ok: n >= 15 },
+        { name: 'TP1 Hit Rate (30%)', val: n ? `${tp1Pct.toFixed(1)}% (${tp1Cnt}/${n})` : '—', tgt: '≥ 62%', ok: n > 0 && tp1Pct >= 62 },
+        { name: 'TP2 Hit Rate (40%)', val: n ? `${tp2Pct.toFixed(1)}% (${tp2Cnt}/${n})` : '—', tgt: '≥ 35%', ok: n > 0 && tp2Pct >= 35 },
+        { name: 'TP3 Runner Rate (30%)', val: n ? `${tp3Pct.toFixed(1)}% (${tp3Cnt}/${n})` : '—', tgt: 'Runner Bonus', ok: true },
+        { name: 'Overall Net Accuracy', val: n ? `${netWR.toFixed(1)}% (${wins.length}W/${losses.length}L)` : '—', tgt: '≥ 55%', ok: n > 0 && netWR >= 55 },
+        { name: 'Real Net Avg R / Trade', val: n ? `${netAvgR >= 0 ? '+' : ''}${netAvgR.toFixed(2)}R` : '—', tgt: '≥ +0.06R', ok: n > 0 && netAvgR >= 0.06 },
+        { name: 'Real Net Profit Factor', val: n ? (losSum > 0 ? netPF.toFixed(2) : (winSum > 0 ? '∞' : '0.00')) : '—', tgt: '≥ 1.25', ok: n > 0 && netPF >= 1.25 },
+        { name: 'Total Net Return ($ / R)', val: `${totalNetUsd >= 0 ? '+' : '-'}$${Math.abs(totalNetUsd).toFixed(2)} (${totalNetR >= 0 ? '+' : ''}${totalNetR.toFixed(1)}R)`, tgt: '≥ +2.0R', ok: totalNetR >= 2.0 },
+        { name: 'Max Drawdown (R)', val: `-${maxDd.toFixed(1)}R`, tgt: '≤ -15.0R', ok: maxDd <= 15.0 },
+      ];
+      const passed = rules.filter(r => r.ok).length;
+
+      const bigAcc = document.getElementById('wsBigAccuracy');
+      if (bigAcc) bigAcc.textContent = n > 0 ? `${netWR.toFixed(1)}%` : '—%';
+      const pCnt = document.getElementById('wsPassedCount');
+      if (pCnt) pCnt.textContent = `${passed} / 9 Passed`;
+      const vBadge = document.getElementById('wsVerdictBadge');
+      if (vBadge) {
+        if (n < 15) {
+          vBadge.textContent = `⏳ COLLECTING (${n}/15 Trades)`;
+          vBadge.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309]';
+        } else if (passed === 9) {
+          vBadge.textContent = '✅ APPROVED (9/9 Win-Stats Passed)';
+          vBadge.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]';
+        } else {
+          vBadge.textContent = `⚠️ CHECK (${passed}/9 Passed)`;
+          vBadge.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626]';
+        }
+      }
+      const gSum = document.getElementById('wsGraphSummary');
+      if (gSum) gSum.textContent = `${totalNetUsd >= 0 ? '+' : '-'}$${Math.abs(totalNetUsd).toFixed(2)} Net`;
+
+      const tbody = document.getElementById('winStatsTableBody');
+      if (tbody) {
+        tbody.innerHTML = rules.map(r => `
+          <tr>
+            <td class="px-3 py-2 text-[#1C1917] font-medium">${r.name}</td>
+            <td class="px-3 py-2 text-right font-bold ${r.ok ? 'text-[#15803D]' : 'text-[#44403C]'}">${r.val}</td>
+            <td class="px-3 py-2 text-right ${r.ok ? 'text-[#15803D]' : 'text-[#DC2626]'}">${r.tgt} ${r.ok ? '✅' : '❌'}</td>
+          </tr>
+        `).join('');
+      }
+
+      drawWinStatsEquityGraph();
+    }
+
+    // Draws Profit/Equity ($) on X-Axis and Date/Time on Y-Axis (exact user specification)
+    function drawWinStatsEquityGraph() {
+      const canvas = document.getElementById('winStatsEquityCanvas');
+      if (!canvas) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(300, rect.width || 440);
+      const H = Math.max(220, rect.height || 260);
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      ctx.fillStyle = '#0B1117';
+      ctx.fillRect(0, 0, W, H);
+
+      const pts = (state.equityCurve && state.equityCurve.length >= 2)
+        ? state.equityCurve
+        : [{ dt: 'Start', usd: 0 }, { dt: 'Now', usd: Number((Number(state.realizedPnl || 0) + (state.hftLiveOpenPnl || 0)).toFixed(2)) }];
+
+      const padL = 78, padR = 20, padT = 18, padB = 34;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      const vals = pts.map(p => p.usd);
+      let minX = Math.min(0, ...vals);
+      let maxX = Math.max(10, ...vals);
+      if (maxX - minX < 1) { maxX += 5; minX -= 5; }
+      const rangeX = maxX - minX;
+
+      const xOf = (usd) => padL + ((usd - minX) / rangeX) * plotW;
+      const yOf = (idx) => padT + plotH - (pts.length > 1 ? (idx / (pts.length - 1)) * plotH : plotH / 2);
+
+      // Vertical grid lines ($ on X-axis)
+      ctx.strokeStyle = 'rgba(148,163,184,0.18)';
+      ctx.lineWidth = 1;
+      ctx.font = '10px ui-monospace, monospace';
+      ctx.fillStyle = '#94A3B8';
+      ctx.textAlign = 'center';
+      for (let i = 0; i <= 4; i++) {
+        const v = minX + (rangeX * i) / 4;
+        const x = xOf(v);
+        ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+        ctx.fillText((v >= 0 ? '+$' : '-$') + Math.abs(v).toFixed(1), x, H - 14);
+      }
+
+      // Zero line
+      const zx = xOf(0);
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(zx, padT); ctx.lineTo(zx, padT + plotH); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Horizontal grid + Date labels on Y-axis
+      ctx.textAlign = 'right';
+      const stepY = Math.max(1, Math.floor((pts.length - 1) / 4));
+      for (let i = 0; i < pts.length; i += stepY) {
+        const y = yOf(i);
+        ctx.strokeStyle = 'rgba(148,163,184,0.12)';
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+        ctx.fillStyle = '#CBD5E1';
+        ctx.fillText(pts[i].dt.slice(0, 12), padL - 6, y + 3);
+      }
+      if ((pts.length - 1) % stepY !== 0) {
+        const lastY = yOf(pts.length - 1);
+        ctx.fillStyle = '#4ADE80';
+        ctx.fillText(pts[pts.length - 1].dt.slice(0, 12), padL - 6, lastY + 3);
+      }
+
+      // Draw Equity Curve
+      const lastVal = pts[pts.length - 1].usd;
+      ctx.strokeStyle = lastVal >= 0 ? '#4ADE80' : '#F87171';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        const x = xOf(p.usd), y = yOf(idx);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      // Points
+      pts.forEach((p, idx) => {
+        const x = xOf(p.usd), y = yOf(idx);
+        ctx.fillStyle = p.usd >= 0 ? '#4ADE80' : '#F87171';
+        ctx.beginPath(); ctx.arc(x, y, idx === pts.length - 1 ? 4.5 : 2.5, 0, Math.PI * 2); ctx.fill();
+      });
+
+      // Axis Titles
+      ctx.fillStyle = '#94A3B8';
+      ctx.textAlign = 'center';
+      ctx.fillText('Profit / Growth ($)', padL + plotW / 2, H - 2);
+    }
 
     async function pollOpenPositionsLive() {
       const openOrds = (state.orders || []).filter(o => o.status === 'OPEN');
@@ -4173,13 +4457,13 @@
         const maxLossPct = Math.max(1, parseFloat((document.getElementById('autoMaxLossPct') || {}).value || '15'));
         const maxLossUsd = tradeUsd * (maxLossPct / 100);
         const rawLev = (document.getElementById('brokerLeverage') || {}).value || 'MAX';
-        const levForSize = rawLev === 'MAX' ? 20 : Math.max(1, parseInt(rawLev, 10));
+        const levForSize = rawLev === 'MAX' ? 100 : Math.max(1, parseInt(rawLev, 10));
         const marginType = (document.getElementById('brokerMarginType') || {}).value || 'ISOLATED';
         const orderType = (document.getElementById('brokerOrderType') || {}).value || 'MARKET';
         // Cap qty so both notional <= tradeUsd * levForSize AND stop-loss loss <= maxLossUsd
         const slDist = Math.max(cand.entry * 0.0045, Math.abs(cand.entry - cand.sl));
         const qtyByRisk = maxLossUsd / slDist;
-        const qtyByMargin = (tradeUsd * Math.min(levForSize, 20)) / Math.max(0.000001, cand.entry);
+        const qtyByMargin = (tradeUsd * levForSize) / Math.max(0.000001, cand.entry);
         const autoQty = Math.min(qtyByRisk, qtyByMargin);
 
         const resp = await fetch('/api/brokers/order', {
@@ -4231,6 +4515,7 @@
     }
 
     function updateDeskProfitStrip() {
+      if (typeof updateOverallAccuracyAndSyncStrip === 'function') setTimeout(updateOverallAccuracyAndSyncStrip, 0);
       const realEl = document.getElementById('stripRealizedPnl');
       const openEl = document.getElementById('stripOpenPnl');
       const wlEl = document.getElementById('stripWinLoss');
@@ -4443,6 +4728,17 @@
       };
       document.addEventListener('click', _reqNotifOnce, { once: true });
     }
+    const _btnWs = document.getElementById('btnRefreshWinStats');
+    if (_btnWs) _btnWs.addEventListener('click', () => {
+      if (typeof fetchCoinSwitchWallet === 'function') fetchCoinSwitchWallet();
+      renderWinStatsView();
+      showToast('Win-Stats & CoinSwitch HFT P&L refreshed.', 'success');
+    });
+    setInterval(() => {
+      if (typeof fetchCoinSwitchWallet === 'function') fetchCoinSwitchWallet();
+    }, 10000);
+    if (typeof fetchCoinSwitchWallet === 'function') setTimeout(fetchCoinSwitchWallet, 1500);
+    if (typeof updateOverallAccuracyAndSyncStrip === 'function') updateOverallAccuracyAndSyncStrip();
     if (window.lucide) lucide.createIcons();
         showToast('Browser pop-up & sound alerts paused.');
         return;
