@@ -706,7 +706,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v25 FINAL · LIVE HFT + WIN-STATS</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v27 FINAL · AUTO FUTURES + OPTIONS</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -1120,6 +1120,90 @@
           </label>
           <span id="optSourceStatus" class="text-[11px] font-mono-num px-2.5 py-1 rounded-full bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0]">Live Spot Synced</span>
         </div>
+
+
+      <!-- DEDICATED COINSWITCH PRO OPTIONS WALLET & OPTIONS BROKER HUB -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- 1. Live CoinSwitch PRO Options Wallet -->
+        <div class="card p-4 space-y-3 border-2 border-[#C84B28]/30 bg-[#FFFDF9]">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-[#1C1917]">Live CoinSwitch PRO Options Wallet</h3>
+              <p class="text-[11px] text-[#78716C]">Connected directly to CoinSwitch PRO Options Margin &amp; Open Option Positions.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="optWalletBadge" class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#FEF3C7] text-[#B45309]">CONNECTING...</span>
+              <button id="btnRefreshOptWallet" type="button" class="px-2.5 py-1 rounded-lg bg-[#1C1917] hover:bg-[#C84B28] text-white text-[11px] font-bold">Refresh Options Wallet</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-xs font-mono-num">
+            <div class="p-2.5 rounded-xl bg-[#FBF7F0] border border-[#E5DAC8]">
+              <span class="text-[10px] text-[#78716C] block">Options Equity</span>
+              <span id="optWalletEquity" class="font-bold text-sm text-[#1C1917]">$0.00</span>
+            </div>
+            <div class="p-2.5 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0]">
+              <span class="text-[10px] text-[#166534] block">Available Margin</span>
+              <span id="optWalletAvail" class="font-bold text-sm text-[#15803D]">$0.00</span>
+            </div>
+            <div class="p-2.5 rounded-xl bg-[#FBF7F0] border border-[#E5DAC8]">
+              <span class="text-[10px] text-[#78716C] block">Options Open P&amp;L</span>
+              <span id="optWalletPnl" class="font-bold text-sm text-[#15803D]">+$0.00</span>
+            </div>
+          </div>
+          <div id="optOpenPositionsList" class="text-[11px] font-mono-num text-[#78716C] bg-[#FBF7F0] rounded-lg p-2.5">
+            No open CoinSwitch Option positions right now.
+          </div>
+        </div>
+
+        <!-- 2. Dedicated Options Broker Settings & Execution Ticket -->
+        <div class="card p-4 space-y-3 border-2 border-[#1C1917]/15 bg-[#FFFDF9]">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-[#1C1917]">Dedicated Options Broker Settings &amp; Ticket</h3>
+              <p class="text-[11px] text-[#78716C]">Separate from Futures — routes Crypto Options to CoinSwitch Options Wallet &amp; NSE CE/PE to Dhan/Zerodha.</p>
+            </div>
+            <span class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#DC2626] text-white">OPTIONS LIVE</span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono-num">
+            <label class="space-y-1 col-span-2">
+              <span class="text-[10px] text-[#78716C]">Options Broker</span>
+              <select id="optBrokerRoute" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5 text-xs">
+                <option value="coinswitch_options" selected>CoinSwitch PRO Options Wallet</option>
+                <option value="dhan">Dhan (NSE Options CE/PE)</option>
+                <option value="zerodha">Zerodha Kite (NSE CE/PE)</option>
+              </select>
+            </label>
+            <label class="space-y-1">
+              <span class="text-[10px] text-[#78716C]">Premium / Trade ($)</span>
+              <input id="optTradeUsd" type="number" min="5" step="5" value="20" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[10px] text-[#78716C]">Option SL (%)</span>
+              <input id="optSlPct" type="number" min="10" max="80" step="5" value="35" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
+            </label>
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-[#FBF7F0] border border-[#E5DAC8] grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-num">
+            <div><span class="text-[#78716C] block text-[10px]">Selected Contract</span><b id="optTickSym">BTC-CALL-ATM</b></div>
+            <div><span class="text-[#78716C] block text-[10px]">Action / Premium</span><b id="optTickPrice" class="text-[#15803D]">BUY @ $0.00</b></div>
+            <div><span class="text-[#78716C] block text-[10px]">Stop Loss (35%)</span><b id="optTickSl" class="text-[#DC2626]">$0.00</b></div>
+            <div><span class="text-[#78716C] block text-[10px]">Target (2.5x)</span><b id="optTickTp" class="text-[#15803D]">$0.00</b></div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="optConfirmInput" type="text" placeholder="TYPE YES" class="w-28 font-mono-num text-xs uppercase bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5" />
+            <button id="btnExecOptionOrder" type="button" class="flex-1 py-1.5 px-3 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold">Execute Option on CoinSwitch Wallet</button>
+          </div>
+          <div class="pt-2 border-t border-[#E5DAC8] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2">
+              <span id="optAutoExecBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#FEE2E2] text-[#DC2626] animate-pulse">OPTIONS AUTO-EXEC: ON</span>
+              <span class="text-[11px] text-[#78716C] font-mono-num">Max 2 Open · 15m Cooldown · CoinSwitch Options</span>
+            </div>
+            <button id="btnToggleOptAutoExec" type="button" class="px-3 py-1 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold">STOP Options Auto-Exec</button>
+          </div>
+        </div>
+      </div>
 
         <div id="optionsChainGrid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
       </div>
@@ -2031,6 +2115,7 @@
         }
         seedRecentSignalsForMarket('CRYPTO');
         if (typeof maybeAutoExecuteCryptoSignals === 'function') maybeAutoExecuteCryptoSignals(state.recentSignals.CRYPTO);
+        if (typeof maybeAutoExecuteOptionSignals === 'function') maybeAutoExecuteOptionSignals();
         checkLiveOrdersAgainstPrices();
         populateTickerSelect();
         renderAll();
@@ -2128,7 +2213,7 @@
       if (viewName === 'intel') renderIntel();
       if (viewName === 'orderblock') renderOrderBlockMachine();
       if (viewName === 'winstats') renderWinStatsView();
-      if (viewName === 'options') renderOptionsChain();
+      if (viewName === 'options') { renderOptionsChain(); if (typeof fetchCoinSwitchOptionsWallet === 'function') fetchCoinSwitchOptionsWallet(); }
     }
 
     function loadStock(symbol, jumpToView = null) {
@@ -3911,6 +3996,220 @@
       ctx.fillText('Profit / Growth ($)', padL + plotW / 2, H - 2);
     }
 
+    
+    // === v26 DEDICATED COINSWITCH PRO OPTIONS WALLET & OPTIONS BROKER CONTROLLER ===
+    
+    const optAutoExecState = { armed: true, inFlight: false, cooldowns: {}, openCount: 0 };
+
+    async function maybeAutoExecuteOptionSignals() {
+      if (!optAutoExecState.armed || optAutoExecState.inFlight) return;
+      if (typeof isDailyCircuitBreakerTripped === 'function' && isDailyCircuitBreakerTripped()) return;
+      const optSigs = (state.recentSignals.OPTIONS || []).filter(s => s.market === 'OPTIONS' && !String(s.symbol || '').includes('NIFTY') && !String(s.symbol || '').includes('SENSEX') && !String(s.symbol || '').includes('.NS'));
+      if (!optSigs.length) return;
+      if (optAutoExecState.openCount >= 2) return;
+      const now = Date.now();
+      const cand = optSigs.find(s => !optAutoExecState.cooldowns[s.symbol] || (now - optAutoExecState.cooldowns[s.symbol] > 15 * 60 * 1000));
+      if (!cand) return;
+
+      optAutoExecState.inFlight = true;
+      optAutoExecState.cooldowns[cand.symbol] = now;
+      try {
+        const tradeUsd = Math.max(5, parseFloat((document.getElementById('optTradeUsd') || {}).value || '20'));
+        const slPct = Math.max(10, parseFloat((document.getElementById('optSlPct') || {}).value || '35')) / 100;
+        const prem = Math.max(0.01, Number(cand.entry || 10));
+        const qty = Number(Math.max(0.01, tradeUsd / prem).toFixed(3));
+        const slPx = Number((prem * (1 - slPct)).toFixed(prem < 1 ? 4 : 2));
+        const tp1Px = Number((prem * 1.5).toFixed(prem < 1 ? 4 : 2));
+        const tp3Px = Number((prem * 2.5).toFixed(prem < 1 ? 4 : 2));
+        const broker = (document.getElementById('optBrokerRoute') || {}).value || 'coinswitch_options';
+
+        const resp = await fetch('/api/brokers/order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            broker,
+            symbol: cand.symbol,
+            side: 'BUY',
+            order_type: 'MARKET',
+            qty,
+            price: prem,
+            stop: slPx,
+            target: tp1Px,
+            target3: tp3Px,
+            confirm: 'YES'
+          })
+        });
+        const res = await resp.json();
+        if (resp.ok && res.ok) {
+          optAutoExecState.openCount += 1;
+          addNotification('SIGNAL', 'OPT AUTO', `${cand.symbol} Auto-Executed (${res.mode})`, `Premium $${prem} · SL $${slPx} (-${Math.round(slPct*100)}%) · TP $${tp3Px}`);
+          if (typeof fetchCoinSwitchOptionsWallet === 'function') fetchCoinSwitchOptionsWallet();
+        } else {
+          addNotification('SL', 'OPT SKIP', `${cand.symbol} option auto-order skipped`, res.error || 'Exchange rejected option order');
+        }
+      } catch (_) {} finally {
+        optAutoExecState.inFlight = false;
+      }
+    }
+
+    (function initOptAutoExecToggle() {
+      const btn = document.getElementById('btnToggleOptAutoExec');
+      const badge = document.getElementById('optAutoExecBadge');
+      if (!btn || !badge) return;
+      btn.addEventListener('click', () => {
+        optAutoExecState.armed = !optAutoExecState.armed;
+        if (optAutoExecState.armed) {
+          badge.textContent = 'OPTIONS AUTO-EXEC: ON';
+          badge.className = 'text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#FEE2E2] text-[#DC2626] animate-pulse';
+          btn.textContent = 'STOP Options Auto-Exec';
+          btn.className = 'px-3 py-1 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold';
+          showToast('Crypto Options Auto-Execute ARMED on CoinSwitch Options Wallet.', 'success');
+        } else {
+          badge.textContent = 'OPTIONS AUTO-EXEC: OFF';
+          badge.className = 'text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#F4EDE2] text-[#57534E]';
+          btn.textContent = 'Arm Options Auto-Exec';
+          btn.className = 'px-3 py-1 rounded-lg bg-[#1C1917] hover:bg-[#C84B28] text-white text-[11px] font-bold';
+          showToast('Crypto Options Auto-Execute paused.', 'info');
+        }
+      });
+    })();
+
+    const optTicketState = {
+      symbol: 'BTC-CALL-ATM',
+      side: 'BUY',
+      premium: 0,
+      sl: 0,
+      tp1: 0,
+      tp3: 0,
+      qty: 0.01,
+      market: 'CRYPTO'
+    };
+
+    async function fetchCoinSwitchOptionsWallet() {
+      const badge = document.getElementById('optWalletBadge');
+      const eqEl = document.getElementById('optWalletEquity');
+      const avEl = document.getElementById('optWalletAvail');
+      const pnlEl = document.getElementById('optWalletPnl');
+      const posEl = document.getElementById('optOpenPositionsList');
+      if (!badge) return;
+      try {
+        const resp = await fetch('/api/brokers/coinswitch/options-wallet');
+        const d = await resp.json();
+        if (!resp.ok || !d.ok) {
+          badge.textContent = 'NOT READY';
+          badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626]';
+          if (posEl) posEl.textContent = d.error || 'CoinSwitch PRO keys not configured on Render.';
+          return;
+        }
+        badge.textContent = d.wallet_mode || 'OPTIONS LIVE';
+        badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]';
+        if (eqEl) eqEl.textContent = `$${Number(d.options_equity || 0).toFixed(2)}`;
+        if (avEl) avEl.textContent = `$${Number(d.options_available || 0).toFixed(2)}`;
+        const upl = Number(d.options_unrealized_pnl || 0);
+        if (pnlEl) {
+          pnlEl.textContent = `${upl >= 0 ? '+' : '-'}$${Math.abs(upl).toFixed(2)}`;
+          pnlEl.className = `font-bold text-sm ${upl >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+        }
+        const positions = d.positions || [];
+        if (posEl) {
+          if (!positions.length) {
+            posEl.innerHTML = `<span class="text-[#15803D] font-semibold">Connected (${d.wallet_mode})</span> · No open Option positions yet.`;
+          } else {
+            posEl.innerHTML = positions.map(p => `
+              <div class="flex items-center justify-between py-1 border-b border-[#E5DAC8] last:border-0">
+                <span><b>${p.side}</b> ${p.symbol} ×${p.size} @ $${Number(p.entry).toFixed(2)}</span>
+                <span class="${Number(p.pnl) >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'} font-bold">${Number(p.pnl) >= 0 ? '+' : '-'}$${Math.abs(Number(p.pnl)).toFixed(2)}</span>
+              </div>
+            `).join('');
+          }
+        }
+      } catch (_) {
+        badge.textContent = 'OFFLINE';
+      }
+    }
+
+    function loadOptionIntoDedicatedTicket(contractSym, side, premium, sl, tp1, tp3, isNse) {
+      const slPct = Math.max(10, parseFloat((document.getElementById('optSlPct') || {}).value || '35')) / 100;
+      const tradeUsd = Math.max(5, parseFloat((document.getElementById('optTradeUsd') || {}).value || '20'));
+      const premNum = Math.max(0.01, Number(premium || 0));
+      const calcSl = Number((premNum * (1 - slPct)).toFixed(premNum < 1 ? 4 : 2));
+      const calcTp = Number((tp3 || premNum * 2.5).toFixed(premNum < 1 ? 4 : 2));
+      optTicketState.symbol = contractSym;
+      optTicketState.side = side || 'BUY';
+      optTicketState.premium = premNum;
+      optTicketState.sl = calcSl;
+      optTicketState.tp1 = Number((tp1 || premNum * 1.5).toFixed(premNum < 1 ? 4 : 2));
+      optTicketState.tp3 = calcTp;
+      optTicketState.qty = Number(Math.max(0.01, tradeUsd / premNum).toFixed(3));
+      optTicketState.market = isNse ? 'NSE' : 'CRYPTO';
+
+      const curS = isNse ? '₹' : '$';
+      const elSym = document.getElementById('optTickSym');
+      const elPx = document.getElementById('optTickPrice');
+      const elSl = document.getElementById('optTickSl');
+      const elTp = document.getElementById('optTickTp');
+      const routeSel = document.getElementById('optBrokerRoute');
+      if (routeSel) routeSel.value = isNse ? 'dhan' : 'coinswitch_options';
+      if (elSym) elSym.textContent = contractSym;
+      if (elPx) elPx.textContent = `BUY ×${optTicketState.qty} @ ${curS}${premNum}`;
+      if (elSl) elSl.textContent = `${curS}${calcSl}`;
+      if (elTp) elTp.textContent = `${curS}${calcTp}`;
+      const confInp = document.getElementById('optConfirmInput');
+      if (confInp) { confInp.focus(); confInp.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      showToast(`Loaded ${contractSym} into Dedicated Options Ticket.`, 'success');
+    }
+
+    (function initDedicatedOptionsDesk() {
+      const refBtn = document.getElementById('btnRefreshOptWallet');
+      if (refBtn) refBtn.addEventListener('click', () => {
+        fetchCoinSwitchOptionsWallet();
+        showToast('Refreshing CoinSwitch PRO Options Wallet...', 'info');
+      });
+      const execBtn = document.getElementById('btnExecOptionOrder');
+      if (execBtn) execBtn.addEventListener('click', async () => {
+        const conf = ((document.getElementById('optConfirmInput') || {}).value || '').trim().toUpperCase();
+        if (conf !== 'YES') {
+          showToast('Type YES in the Options Ticket box to execute.', 'error');
+          return;
+        }
+        const broker = (document.getElementById('optBrokerRoute') || {}).value || 'coinswitch_options';
+        execBtn.disabled = true;
+        execBtn.textContent = 'Sending to Options Wallet...';
+        try {
+          const resp = await fetch('/api/brokers/order', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              broker,
+              symbol: optTicketState.symbol,
+              side: 'BUY',
+              order_type: 'MARKET',
+              qty: optTicketState.qty,
+              price: optTicketState.premium,
+              stop: optTicketState.sl,
+              target: optTicketState.tp1,
+              target3: optTicketState.tp3,
+              confirm: 'YES'
+            })
+          });
+          const res = await resp.json();
+          if (resp.ok && res.ok) {
+            document.getElementById('optConfirmInput').value = '';
+            showToast(`Option Executed on ${broker.toUpperCase()}! Order ID: ${res.order_id}`, 'success');
+            addNotification('SIGNAL', 'OPT LIVE', `${optTicketState.symbol} Executed`, `Premium $${optTicketState.premium} · SL $${optTicketState.sl} · TP $${optTicketState.tp3}`);
+            fetchCoinSwitchOptionsWallet();
+          } else {
+            showToast(res.error || 'Option order rejected by exchange.', 'error');
+          }
+        } catch (e) {
+          showToast('Network error sending option order.', 'error');
+        } finally {
+          execBtn.disabled = false;
+          execBtn.textContent = 'Execute Option on CoinSwitch Wallet';
+        }
+      });
+    })();
+
     async function pollOpenPositionsLive() {
       const openOrds = (state.orders || []).filter(o => o.status === 'OPEN');
       if (!openOrds.length) return;
@@ -4738,6 +5037,7 @@
       if (typeof fetchCoinSwitchWallet === 'function') fetchCoinSwitchWallet();
     }, 10000);
     if (typeof fetchCoinSwitchWallet === 'function') setTimeout(fetchCoinSwitchWallet, 1500);
+    if (typeof fetchCoinSwitchOptionsWallet === 'function') setTimeout(fetchCoinSwitchOptionsWallet, 2000);
     if (typeof updateOverallAccuracyAndSyncStrip === 'function') updateOverallAccuracyAndSyncStrip();
     if (window.lucide) lucide.createIcons();
         showToast('Browser pop-up & sound alerts paused.');

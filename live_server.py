@@ -477,6 +477,48 @@ def execute_broker_order(payload):
                 data=json.dumps(body_obj).encode("utf-8"),
             )
 
+        if broker == "coinswitch_options":
+            cs_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+            cs_sec = os.environ.get("COINSWITCH_SECRET_KEY", "").strip()
+            if not cs_key or not cs_sec:
+                return 400, {"ok": False, "error": "COINSWITCH_API_KEY / COINSWITCH_SECRET_KEY not set on Render."}
+            opt_sym = symbol.upper().replace(" ", "-")
+            opt_side = "Buy" if side in ("BUY", "BUY CALL", "BUY CE", "BUY PUT", "BUY PE") else "Sell"
+            opt_body = {
+                "category": "option",
+                "symbol": opt_sym,
+                "side": opt_side,
+                "orderType": "Limit" if order_type == "LIMIT" else "Market",
+                "qty": str(max(0.01, round(float(qty or 0.01), 3))),
+                "timeInForce": "GTC" if order_type == "LIMIT" else "IOC",
+                "orderLinkId": f"dtopt-{int(time.time() * 1000)}",
+            }
+            if order_type == "LIMIT" and price > 0:
+                opt_body["price"] = str(round(price, 4))
+            if stop_loss > 0:
+                opt_body["stopLoss"] = str(round(stop_loss, 4))
+            if take_profit > 0:
+                opt_body["takeProfit"] = str(round(take_profit, 4))
+            ep = str(int(time.time() * 1000))
+            body_bytes = json.dumps(opt_body, separators=(",", ":")).encode("utf-8")
+            sig = _coinswitch_sign("POST", "/v5/order/create", ep, cs_sec, body_str=body_bytes.decode("utf-8"))
+            oc, ores = _http_json(
+                "https://dma.coinswitch.co/v5/order/create",
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "X-AUTH-SIGNATURE": sig,
+                    "X-AUTH-APIKEY": cs_key,
+                    "X-AUTH-EPOCH": ep,
+                },
+                data=body_bytes,
+            )
+            if oc == 200 and isinstance(ores, dict) and int(ores.get("retCode", -1)) == 0:
+                oid = (ores.get("result") or {}).get("orderId") or opt_body["orderLinkId"]
+                return 200, {"ok": True, "broker": "coinswitch_options", "mode": "OPTIONS LIVE", "order_id": oid, "raw": ores}
+            err_msg = (ores.get("retMsg") or ores.get("message") or str(ores)) if isinstance(ores, dict) else str(ores)
+            return 400, {"ok": False, "error": f"CoinSwitch Options API error ({oc}): {err_msg}", "raw": ores}
+
         if broker == "coinswitch_hft":
             hft_sym = symbol.replace(".P", "").replace("/", "").upper()
             if not hft_sym.endswith("USDT"):
@@ -926,6 +968,99 @@ def handle_tv_webhook(payload):
     return 200, {"ok": True, "event": event, "symbol": raw_sym, "logged": True}
 
 
+
+def get_coinswitch_options_wallet():
+    """Fetches CoinSwitch PRO Options Wallet balance, open option positions, and open option orders."""
+    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    secret_key = os.environ.get("COINSWITCH_SECRET_KEY", "").strip()
+    if not api_key or not secret_key:
+        return 200, {"ok": False, "error": "CoinSwitch PRO keys not set in Render Environment Variables."}
+
+    def cs_opt_get(path, base_url="https://dma.coinswitch.co"):
+        ep = str(int(time.time() * 1000))
+        sig = _coinswitch_sign("GET", path, ep, secret_key)
+        return _http_json(
+            f"{base_url}{path}",
+            method="GET",
+            headers={
+                "Content-Type": "application/json",
+                "X-AUTH-SIGNATURE": sig,
+                "X-AUTH-APIKEY": api_key,
+                "X-AUTH-EPOCH": ep,
+            },
+        )
+
+    opt_equity = 0.0
+    opt_avail = 0.0
+    opt_upl = 0.0
+    wallet_mode = "NOT FOUND"
+    opt_positions = []
+    opt_orders = []
+    errors = []
+
+    # 1. Try dedicated OPTION accountType first, then UNIFIED (CoinSwitch PRO HFT shared Futures+Options margin)
+    for acct_type in ("OPTION", "UNIFIED"):
+        code, res = cs_opt_get(f"/v5/account/wallet-balance?accountType={acct_type}")
+        if code == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+            lst = (res.get("result") or {}).get("list") or []
+            for acct in lst:
+                eq = float(acct.get("totalEquity", 0) or 0)
+                av = float(acct.get("totalAvailableBalance", 0) or acct.get("totalWalletBalance", 0) or 0)
+                upl = float(acct.get("totalPerpUPL", 0) or 0)
+                if eq > 0 or av > 0:
+                    opt_equity = eq
+                    opt_avail = av
+                    opt_upl = upl
+                    wallet_mode = f"COINSWITCH {acct_type} OPTIONS"
+                    break
+            if opt_equity > 0 or opt_avail > 0:
+                break
+        elif code != 200:
+            errors.append(f"{acct_type}: {res.get('retMsg') or res.get('message') or code}")
+
+    # 2. Fetch Live Open Option Positions (category=option)
+    cp, rp = cs_opt_get("/v5/position/list?category=option")
+    if cp == 200 and isinstance(rp, dict) and int(rp.get("retCode", -1)) == 0:
+        for p in ((rp.get("result") or {}).get("list") or []):
+            sz = float(p.get("size", 0) or 0)
+            if sz > 0:
+                pnl = float(p.get("unrealisedPnl", 0) or 0)
+                opt_positions.append({
+                    "symbol": p.get("symbol", ""),
+                    "side": p.get("side", ""),
+                    "size": sz,
+                    "entry": float(p.get("avgPrice", 0) or 0),
+                    "mark": float(p.get("markPrice", 0) or 0),
+                    "pnl": pnl,
+                })
+        if opt_positions:
+            opt_upl = sum(p["pnl"] for p in opt_positions)
+
+    # 3. Fetch Live Open Option Orders
+    co, ro = cs_opt_get("/v5/order/realtime?category=option")
+    if co == 200 and isinstance(ro, dict) and int(ro.get("retCode", -1)) == 0:
+        for o in ((ro.get("result") or {}).get("list") or [])[:15]:
+            opt_orders.append({
+                "order_id": o.get("orderId", ""),
+                "symbol": o.get("symbol", ""),
+                "side": o.get("side", ""),
+                "qty": o.get("qty", ""),
+                "price": o.get("price", ""),
+                "status": o.get("orderStatus", ""),
+            })
+
+    return 200, {
+        "ok": True,
+        "wallet_mode": wallet_mode,
+        "options_equity": round(opt_equity, 4),
+        "options_available": round(opt_avail, 4),
+        "options_unrealized_pnl": round(opt_upl, 4),
+        "positions": opt_positions,
+        "open_orders": opt_orders,
+        "errors": errors,
+    }
+
+
 class LiveDeskHandler(SimpleHTTPRequestHandler):
     def _send_json(self, payload, status=200):
         body = json.dumps(payload).encode("utf-8")
@@ -992,6 +1127,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             sym = qs.get("symbol", ["BTCUSDT"])[0]
             st, payload = get_binance_account_and_orders(sym)
+            self._send_json(payload, status=st)
+            return
+        if parsed.path == "/api/brokers/coinswitch/options-wallet":
+            st, payload = get_coinswitch_options_wallet()
             self._send_json(payload, status=st)
             return
         if parsed.path == "/api/brokers/coinswitch/wallet":
