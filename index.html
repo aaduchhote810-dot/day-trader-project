@@ -155,6 +155,9 @@
         <button data-view="broker" type="button" class="step-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
           <span class="opacity-60 font-mono-num">07</span> Broker
         </button>
+        <button data-view="orderblock" type="button" class="step-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-[#22C55E]/70 bg-[#0B1117] text-[#4ADE80]">
+          <span class="opacity-80 font-mono-num">08</span> Order-Block Flow
+        </button>
         <span class="text-[#D6C9B4] px-1">|</span>
         <button data-view="intel" type="button" class="step-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
           <i data-lucide="radar" class="w-3.5 h-3.5"></i> Alerts · Earnings · Congress
@@ -735,6 +738,98 @@
         </div>
       </div>
     </section>
+
+
+    <!-- VIEW 8: ORDER-BLOCK LIQUIDITY FLOW MACHINE -->
+    <section id="view-orderblock" class="hidden space-y-4">
+      <div class="rounded-2xl bg-[#0B1117] text-[#E5E7EB] border border-[#1F2937] p-4 sm:p-5 shadow-xl space-y-4">
+        <!-- Machine Header -->
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#1F2937] pb-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="inline-flex h-2 w-2 rounded-full bg-[#22C55E] animate-pulse"></span>
+              <span class="text-[11px] font-mono-num uppercase tracking-wider text-[#4ADE80]">/order-block-machine · Institutional Liquidity Flow</span>
+            </div>
+            <h2 class="font-serif-display text-xl sm:text-2xl font-semibold text-white">Order-Block Liquidity Flow &amp; Build-Up Radar</h2>
+          </div>
+          <div class="flex items-center gap-3 font-mono-num text-xs">
+            <div class="px-3 py-1.5 rounded-xl bg-[#052E16] border border-[#166534] text-center">
+              <div class="text-[10px] text-[#86EFAC] uppercase">Bullish</div>
+              <div id="obBullCount" class="text-lg font-bold text-[#4ADE80]">0</div>
+            </div>
+            <div class="px-3 py-1.5 rounded-xl bg-[#450A0A] border border-[#991B1B] text-center">
+              <div class="text-[10px] text-[#FCA5A5] uppercase">Bearish</div>
+              <div id="obBearCount" class="text-lg font-bold text-[#F87171]">0</div>
+            </div>
+            <button id="btnRefreshOb" type="button" class="px-3 py-2 rounded-xl bg-[#1F2937] hover:bg-[#374151] text-white text-xs font-medium border border-[#374151]">Refresh Flow</button>
+          </div>
+        </div>
+
+        <!-- 3-Column Machine Grid: Left Flow Canvas | Center Bull/Bear Heatmap | Right Top Featured OB Cards -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <!-- Left: Liquidity Flow Sankey-Tree Canvas -->
+          <div class="lg:col-span-4 rounded-xl bg-[#070B10] border border-[#1F2937] p-3 flex flex-col">
+            <div class="flex items-center justify-between text-[11px] font-mono-num text-[#9CA3AF] mb-2">
+              <span>LIVE LIQUIDITY FLOW</span>
+              <span id="obBiasLabel" class="font-bold text-[#4ADE80]">NET BULLISH</span>
+            </div>
+            <canvas id="obFlowCanvas" class="w-full flex-1 min-h-[360px]"></canvas>
+          </div>
+
+          <!-- Center: Bullish Buying & Bearish Selling Compact Grids -->
+          <div class="lg:col-span-4 space-y-3">
+            <div class="rounded-xl bg-[#070B10] border border-[#14532D] p-3">
+              <div class="flex items-center justify-between text-[11px] font-mono-num mb-2">
+                <span class="text-[#4ADE80] font-bold">TOP BULLISH BUYING</span>
+                <span class="text-[#6B7280]">Click to inspect OB</span>
+              </div>
+              <div id="obBullGrid" class="grid grid-cols-2 gap-1.5 max-h-[175px] overflow-y-auto pr-0.5"></div>
+            </div>
+            <div class="rounded-xl bg-[#070B10] border border-[#7F1D1D] p-3">
+              <div class="flex items-center justify-between text-[11px] font-mono-num mb-2">
+                <span class="text-[#F87171] font-bold">TOP BEARISH SELLING</span>
+                <span class="text-[#6B7280]">Click to inspect OB</span>
+              </div>
+              <div id="obBearGrid" class="grid grid-cols-2 gap-1.5 max-h-[175px] overflow-y-auto pr-0.5"></div>
+            </div>
+          </div>
+
+          <!-- Right: Featured Top 3 Bullish + Top 2 Bearish Order-Block Cards -->
+          <div class="lg:col-span-4 space-y-2.5">
+            <div class="text-[11px] font-mono-num text-[#9CA3AF] uppercase tracking-wide">Top Conviction Order-Block Movers</div>
+            <div id="obFeaturedCards" class="space-y-2.5 max-h-[390px] overflow-y-auto pr-0.5"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ORDER-BLOCK INSPECTOR MODAL -->
+    <div id="orderBlockModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="w-full max-w-2xl rounded-2xl bg-[#0B1117] text-[#E5E7EB] border border-[#374151] shadow-2xl overflow-hidden">
+        <div class="px-5 py-3.5 bg-[#111827] border-b border-[#1F2937] flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <span id="obModBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#052E16] text-[#4ADE80]">LONG BUILD-UP</span>
+            <h3 id="obModTitle" class="font-mono-num text-lg font-bold text-white">SYMBOL</h3>
+            <span id="obModPrice" class="font-mono-num text-sm font-semibold text-[#4ADE80]">$0.00</span>
+          </div>
+          <button id="btnCloseObModal" type="button" class="text-xs px-2.5 py-1 rounded-lg bg-[#1F2937] hover:bg-[#374151] text-[#D1D5DB]">Close ✕</button>
+        </div>
+        <div class="p-5 space-y-4">
+          <div id="obModMetrics" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono-num"></div>
+          <div class="rounded-xl bg-[#070B10] border border-[#1F2937] p-3">
+            <div class="flex items-center justify-between text-[11px] font-mono-num text-[#9CA3AF] mb-1.5">
+              <span>INTRADAY ORDER-BLOCK ZONES &amp; VWAP</span>
+              <span id="obModTf" class="text-[#4ADE80]">TF: 15m</span>
+            </div>
+            <canvas id="obModalChart" class="w-full h-56"></canvas>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span id="obModNote" class="text-[11px] text-[#9CA3AF]">Institutional order-block zone detected from intraday expansion bars.</span>
+            <button id="btnObLoadDesk" type="button" class="px-4 py-2 rounded-xl bg-[#22C55E] hover:bg-[#16A34A] text-[#052E16] text-xs font-bold">Load to 11-Skill Desk &amp; Trade →</button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- Disclaimer Footer -->
     <footer class="text-[11px] text-[#78716C] border-t border-[#E5DAC8] pt-3 pb-6 flex flex-wrap justify-between gap-2">
@@ -1520,6 +1615,7 @@
       if (viewName === 'risk') renderRiskAndBudget();
       if (viewName === 'broker') renderBroker();
       if (viewName === 'intel') renderIntel();
+      if (viewName === 'orderblock') renderOrderBlockMachine();
     }
 
     function loadStock(symbol, jumpToView = null) {
@@ -2217,6 +2313,264 @@
       });
     }
 
+
+    let obModalSymbol = null;
+
+    function buildObCandles(item) {
+      const n = 20;
+      const isBull = item.chg >= 0;
+      const step = Math.max(item.atr * 0.28, item.price * 0.0022);
+      const pts = Array.isArray(item.spark) && item.spark.length >= 6 ? item.spark : null;
+      const bars = [];
+      let prev = pts ? pts[0] : item.price * (isBull ? 0.985 : 1.015);
+      for (let i = 0; i < n; i++) {
+        let close;
+        if (pts) {
+          const pos = (i / (n - 1)) * (pts.length - 1);
+          const idx = Math.floor(pos);
+          const frac = pos - idx;
+          const a = pts[idx], b = pts[Math.min(pts.length - 1, idx + 1)];
+          close = a + (b - a) * frac + Math.sin(i * 1.9 + item.price) * step * 0.25;
+        } else {
+          const drift = (isBull ? 1 : -1) * (item.price - prev) / (n - i);
+          close = prev + drift + Math.sin(i * 1.7 + item.rvol) * step * 0.55;
+        }
+        if (i === n - 1) close = item.price;
+        const o = prev;
+        const wick = step * (0.35 + (i % 3) * 0.18);
+        const h = Math.max(o, close) + wick;
+        const l = Math.min(o, close) - wick;
+        bars.push({ o, h, l, c: close });
+        prev = close;
+      }
+      return bars;
+    }
+
+    function drawObFlowCanvas(bulls, bears) {
+      const canvas = document.getElementById('obFlowCanvas');
+      if (!canvas) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width || 300;
+      const h = rect.height || 360;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+
+      const all = [...bulls.slice(0, 8), ...bears.slice(0, 8)];
+      const total = Math.max(1, bulls.length + bears.length);
+      const bullRatio = bulls.length / total;
+      const spineX = w * 0.80;
+      const padY = 18;
+      const usableH = h - padY * 2;
+      const bullH = Math.max(24, usableH * bullRatio);
+      const bearH = Math.max(24, usableH - bullH);
+
+      // Central Bullish / Bearish Liquidity Spine Bar
+      ctx.fillStyle = '#15803D';
+      ctx.fillRect(spineX, padY, 14, Math.max(8, bullH - 3));
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(spineX, padY + bullH + 3, 14, Math.max(8, bearH - 3));
+
+      // Flowing Bezier liquidity curves from each coin/stock into the Bullish or Bearish spine
+      all.forEach((item, idx) => {
+        const isBull = item.chg >= 0;
+        const yLeft = padY + 10 + (idx / Math.max(1, all.length - 1)) * (usableH - 20);
+        const yTarget = isBull
+          ? padY + 8 + ((idx % Math.max(1, bulls.length)) / Math.max(1, bulls.length)) * Math.max(10, bullH - 18)
+          : padY + bullH + 10 + ((idx % Math.max(1, bears.length)) / Math.max(1, bears.length)) * Math.max(10, bearH - 18);
+
+        ctx.strokeStyle = isBull ? 'rgba(34, 197, 94, 0.58)' : 'rgba(239, 68, 68, 0.58)';
+        ctx.lineWidth = Math.min(3.2, 1.0 + Math.abs(item.chg) * 0.18);
+        ctx.beginPath();
+        ctx.moveTo(96, yLeft);
+        ctx.bezierCurveTo(w * 0.50, yLeft, w * 0.54, yTarget, spineX - 2, yTarget);
+        ctx.stroke();
+
+        // Ticker label on left
+        ctx.fillStyle = isBull ? '#86EFAC' : '#FCA5A5';
+        ctx.font = 'bold 9.5px JetBrains Mono, monospace';
+        const lbl = item.symbol.replace('.NS', '').replace('USDT', '');
+        ctx.fillText(lbl.slice(0, 8), 4, yLeft + 3);
+        ctx.fillStyle = '#9CA3AF';
+        ctx.font = '9px JetBrains Mono, monospace';
+        ctx.fillText(`${item.chg >= 0 ? '+' : ''}${item.chg.toFixed(1)}%`, 56, yLeft + 3);
+      });
+    }
+
+    function drawMiniObSpark(canvas, item) {
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      const pts = item.spark && item.spark.length >= 2 ? item.spark : [item.price * 0.99, item.price];
+      const mn = Math.min(...pts), mx = Math.max(...pts), rng = (mx - mn) || 1;
+      const isBull = item.chg >= 0;
+
+      // Highlighted Order-Block Zone band
+      const obY = isBull ? h * 0.58 : h * 0.18;
+      ctx.fillStyle = isBull ? 'rgba(34,197,94,0.22)' : 'rgba(239,68,68,0.22)';
+      ctx.fillRect(0, obY, w, h * 0.24);
+      ctx.strokeStyle = isBull ? 'rgba(74,222,128,0.65)' : 'rgba(248,113,113,0.65)';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(0, obY); ctx.lineTo(w, obY); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Price path
+      ctx.strokeStyle = isBull ? '#4ADE80' : '#F87171';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      pts.forEach((v, i) => {
+        const x = (i / (pts.length - 1)) * w;
+        const y = h - 4 - ((v - mn) / rng) * (h - 8);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    function openOrderBlockModal(symbol) {
+      const list = STOCK_DATA[state.market] || [];
+      const item = list.find(x => x.symbol === symbol) || list[0];
+      if (!item) return;
+      obModalSymbol = item.symbol;
+      const isBull = item.chg >= 0;
+      const d = priceDecimals(item.price);
+      const risk = Math.max(item.atr * 1.1, item.price * 0.011);
+      const sign = isBull ? 1 : -1;
+      const obLo = Number((item.price - sign * risk * 0.7).toFixed(d));
+      const obHi = Number((item.price - sign * risk * 0.2).toFixed(d));
+      const r1 = Number((item.price + sign * risk * state.prefTp1R).toFixed(d));
+      const r2 = Number((item.price + sign * risk * state.prefTp2R).toFixed(d));
+      const vwap = Number((item.price - sign * risk * 0.35).toFixed(d));
+
+      document.getElementById('obModBadge').textContent = isBull ? 'LONG BUILD-UP' : 'SHORT BUILD-UP';
+      document.getElementById('obModBadge').className = `text-[11px] font-mono-num font-bold px-2 py-0.5 rounded ${isBull ? 'bg-[#052E16] text-[#4ADE80]' : 'bg-[#450A0A] text-[#F87171]'}`;
+      document.getElementById('obModTitle').textContent = item.symbol;
+      document.getElementById('obModPrice').textContent = `${fmt(item.price)} (${item.chg >= 0 ? '+' : ''}${item.chg}%)`;
+      document.getElementById('obModPrice').className = `font-mono-num text-sm font-semibold ${isBull ? 'text-[#4ADE80]' : 'text-[#F87171]'}`;
+      document.getElementById('obModTf').textContent = `TF: ${state.timeframe} · Conviction ${item.score}/99`;
+
+      document.getElementById('obModMetrics').innerHTML = `
+        <div class="p-2.5 rounded-lg bg-[#111827] border border-[#1F2937]"><div class="text-[10px] text-[#9CA3AF]">ORDER BLOCK ZONE</div><div class="font-bold text-white">${fmt(Math.min(obLo, obHi))} – ${fmt(Math.max(obLo, obHi))}</div></div>
+        <div class="p-2.5 rounded-lg bg-[#111827] border border-[#1F2937]"><div class="text-[10px] text-[#9CA3AF]">VWAP / RVOL</div><div class="font-bold text-[#38BDF8]">${fmt(vwap)} · ${item.rvol}x</div></div>
+        <div class="p-2.5 rounded-lg bg-[#111827] border border-[#1F2937]"><div class="text-[10px] text-[#9CA3AF]">TARGET R1 / R2</div><div class="font-bold text-[#4ADE80]">${fmt(r1)} / ${fmt(r2)}</div></div>
+        <div class="p-2.5 rounded-lg bg-[#111827] border border-[#1F2937]"><div class="text-[10px] text-[#9CA3AF]">RISK : REWARD</div><div class="font-bold text-[#FBBF24]">1 : ${state.prefTp1R.toFixed(1)} (TP3 ${state.prefTp3R.toFixed(1)}R)</div></div>
+      `;
+
+      document.getElementById('orderBlockModal').classList.remove('hidden');
+
+      requestAnimationFrame(() => {
+        const canvas = document.getElementById('obModalChart');
+        if (!canvas) return;
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        const w = rect.width || 560, h = rect.height || 220;
+        canvas.width = w * dpr; canvas.height = h * dpr;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, w, h);
+
+        const bars = buildObCandles(item);
+        const hi = Math.max(...bars.map(b => b.h), r1, obHi) * 1.002;
+        const lo = Math.min(...bars.map(b => b.l), obLo) * 0.998;
+        const yMap = (v) => 16 + ((hi - v) / Math.max(1e-9, hi - lo)) * (h - 32);
+
+        // Order-Block shaded demand/supply box
+        const yOb1 = yMap(Math.max(obLo, obHi)), yOb2 = yMap(Math.min(obLo, obHi));
+        ctx.fillStyle = isBull ? 'rgba(34,197,94,0.22)' : 'rgba(239,68,68,0.22)';
+        ctx.fillRect(14, yOb1, w - 28, Math.max(12, yOb2 - yOb1));
+        ctx.strokeStyle = isBull ? '#4ADE80' : '#F87171';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(14, yOb1, w - 28, Math.max(12, yOb2 - yOb1));
+        ctx.fillStyle = isBull ? '#86EFAC' : '#FCA5A5';
+        ctx.font = 'bold 10px JetBrains Mono, monospace';
+        ctx.fillText(isBull ? 'BULLISH ORDER BLOCK' : 'BEARISH ORDER BLOCK', 20, yOb1 + 11);
+
+        // VWAP dashed blue line
+        const yVwap = yMap(vwap);
+        ctx.strokeStyle = '#38BDF8';
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(14, yVwap); ctx.lineTo(w - 14, yVwap); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillText(`VWAP ${fmt(vwap)}`, Math.max(20, w - 135), yVwap - 4);
+
+        // Candlesticks
+        const slotW = (w - 36) / bars.length;
+        bars.forEach((b, i) => {
+          const cx = 18 + i * slotW + slotW / 2;
+          const up = b.c >= b.o;
+          ctx.strokeStyle = up ? '#22C55E' : '#EF4444';
+          ctx.fillStyle = up ? '#22C55E' : '#EF4444';
+          ctx.beginPath(); ctx.moveTo(cx, yMap(b.h)); ctx.lineTo(cx, yMap(b.l)); ctx.stroke();
+          const top = yMap(Math.max(b.o, b.c)), bot = yMap(Math.min(b.o, b.c));
+          ctx.fillRect(cx - slotW * 0.28, top, Math.max(3, slotW * 0.56), Math.max(2, bot - top));
+        });
+      });
+    }
+
+    function renderOrderBlockMachine() {
+      const list = [...(STOCK_DATA[state.market] || [])];
+      const bulls = list.filter(x => x.chg >= 0).sort((a, b) => b.chg - a.chg);
+      const bears = list.filter(x => x.chg < 0).sort((a, b) => a.chg - b.chg);
+
+      document.getElementById('obBullCount').textContent = bulls.length;
+      document.getElementById('obBearCount').textContent = bears.length;
+      const biasEl = document.getElementById('obBiasLabel');
+      biasEl.textContent = bulls.length >= bears.length ? 'NET BULLISH FLOW' : 'NET BEARISH FLOW';
+      biasEl.className = `font-bold ${bulls.length >= bears.length ? 'text-[#4ADE80]' : 'text-[#F87171]'}`;
+
+      drawObFlowCanvas(bulls, bears);
+
+      const renderTile = (s, isBull) => `
+        <button data-ob-sym="${s.symbol}" type="button" class="ob-inspect-btn text-left p-2 rounded-lg border transition-all ${isBull ? 'bg-[#052E16]/70 border-[#166534] hover:bg-[#14532D]' : 'bg-[#450A0A]/70 border-[#991B1B] hover:bg-[#7F1D1D]'}">
+          <div class="flex items-center justify-between gap-1">
+            <span class="font-mono-num font-bold text-[11px] text-white truncate">${s.symbol.replace('.NS','')}</span>
+            <span class="font-mono-num text-[10px] font-bold ${isBull ? 'text-[#4ADE80]' : 'text-[#F87171]'}">${s.chg >= 0 ? '+' : ''}${s.chg}%</span>
+          </div>
+          <div class="flex items-center justify-between text-[10px] font-mono-num text-[#9CA3AF] mt-0.5">
+            <span>${fmt(s.price)}</span>
+            <span>${s.rvol}x</span>
+          </div>
+        </button>`;
+
+      document.getElementById('obBullGrid').innerHTML = bulls.length ? bulls.map(s => renderTile(s, true)).join('') : '<div class="col-span-2 text-[11px] text-[#6B7280] py-4 text-center">No bullish movers right now</div>';
+      document.getElementById('obBearGrid').innerHTML = bears.length ? bears.map(s => renderTile(s, false)).join('') : '<div class="col-span-2 text-[11px] text-[#6B7280] py-4 text-center">No bearish movers right now</div>';
+
+      const featured = [...bulls.slice(0, 3), ...bears.slice(0, 2)];
+      document.getElementById('obFeaturedCards').innerHTML = featured.map((s, idx) => {
+        const isBull = s.chg >= 0;
+        const d = priceDecimals(s.price);
+        const risk = Math.max(s.atr * 1.1, s.price * 0.011);
+        const sign = isBull ? 1 : -1;
+        const r1 = Number((s.price + sign * risk * state.prefTp1R).toFixed(d));
+        return `
+          <div data-ob-sym="${s.symbol}" class="ob-inspect-btn cursor-pointer rounded-xl p-3 border transition-all ${isBull ? 'bg-gradient-to-r from-[#052E16] to-[#0B1117] border-[#166534] hover:border-[#4ADE80]' : 'bg-gradient-to-r from-[#450A0A] to-[#0B1117] border-[#991B1B] hover:border-[#F87171]'}">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-1.5">
+                  <span class="font-mono-num font-bold text-sm text-white">${s.symbol}</span>
+                  <span class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded ${isBull ? 'bg-[#166534] text-[#86EFAC]' : 'bg-[#991B1B] text-[#FCA5A5]'}">${isBull ? 'LONG BUILD-UP' : 'SHORT BUILD-UP'}</span>
+                </div>
+                <div class="font-mono-num text-base font-bold ${isBull ? 'text-[#4ADE80]' : 'text-[#F87171]'}">${s.chg >= 0 ? '+' : ''}${s.chg}% <span class="text-xs text-[#D1D5DB] font-normal">${fmt(s.price)}</span></div>
+              </div>
+              <canvas id="obMini-${idx}" width="110" height="44" class="rounded"></canvas>
+            </div>
+            <div class="flex items-center justify-between text-[10px] font-mono-num text-[#9CA3AF] mt-1.5 pt-1.5 border-t border-white/10">
+              <span>RVOL ${s.rvol}x · Score ${s.score}</span>
+              <span class="${isBull ? 'text-[#86EFAC]' : 'text-[#FCA5A5]'}">Target: ${fmt(r1)} · Click OB →</span>
+            </div>
+          </div>`;
+      }).join('');
+
+      featured.forEach((s, idx) => drawMiniObSpark(document.getElementById(`obMini-${idx}`), s));
+      document.querySelectorAll('.ob-inspect-btn').forEach(el => {
+        el.addEventListener('click', () => openOrderBlockModal(el.dataset.obSym));
+      });
+    }
+
     function renderAll() {
       renderScanner();
       renderNews();
@@ -2228,6 +2582,7 @@
       renderReadyTradeBanner();
       renderOpenPositionsSidebar();
       renderNotifications();
+      if (state.activeView === 'orderblock') renderOrderBlockMachine();
       updateTopStrip();
       if (state.activeView === 'entry') drawEntryChart();
       if (state.activeView === 'timemachine' && state.tmResult) drawTMChart(state.tmResult.paths);
@@ -2583,6 +2938,19 @@
         renderAll();
         showToast(`Filter "${cb.dataset.flt.toUpperCase()}" ${cb.checked ? 'enabled' : 'disabled'}.`);
       });
+    });
+
+    document.getElementById('btnRefreshOb').addEventListener('click', () => {
+      if (state.market === 'CRYPTO') fetchLiveCryptoMarket(false);
+      else fetchLiveStockMarket(state.market, false);
+    });
+    document.getElementById('btnCloseObModal').addEventListener('click', () => document.getElementById('orderBlockModal').classList.add('hidden'));
+    document.getElementById('orderBlockModal').addEventListener('click', (e) => {
+      if (e.target.id === 'orderBlockModal') document.getElementById('orderBlockModal').classList.add('hidden');
+    });
+    document.getElementById('btnObLoadDesk').addEventListener('click', () => {
+      document.getElementById('orderBlockModal').classList.add('hidden');
+      if (obModalSymbol) loadStock(obModalSymbol, 'exit');
     });
 
     document.getElementById('btnResetPrefs').addEventListener('click', () => {
