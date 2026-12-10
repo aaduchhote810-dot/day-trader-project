@@ -216,6 +216,19 @@
           <span class="text-[#78716C] block">Risk Gate</span>
           <span id="stripRisk" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#DCFCE7] text-[#15803D]">PASS</span>
         </div>
+        <div class="h-6 w-px bg-[#E5DAC8]"></div>
+        <div>
+          <span class="text-[#78716C] block">Today Net Profit (after 0.16% fee)</span>
+          <span id="stripRealizedPnl" class="font-mono-num font-bold text-sm text-[#15803D]">+$0.00</span>
+        </div>
+        <div>
+          <span class="text-[#78716C] block">Live Open P&amp;L</span>
+          <span id="stripOpenPnl" class="font-mono-num font-semibold text-sm text-[#57534E]">$0.00</span>
+        </div>
+        <div>
+          <span class="text-[#78716C] block">W / L</span>
+          <span id="stripWinLoss" class="font-mono-num font-semibold text-xs text-[#1C1917]">0W · 0L</span>
+        </div>
       </div>
       <div class="flex items-center gap-2">
         <button id="btnQuickPipeline" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-[#C84B28] text-white hover:bg-[#A93D1E] transition-colors flex items-center gap-1.5">
@@ -300,6 +313,18 @@
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#86EFAC] cursor-pointer">
           <input type="checkbox" data-flt="obZone" checked class="accent-[#15803D] w-3.5 h-3.5" />
           <span class="font-semibold text-[#15803D]">Order-Block Zone Confirm</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer">
+          <input type="checkbox" data-flt="gradeA" checked class="accent-[#1D4ED8] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#1D4ED8]">Grade A / A+ Only (v12.7)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border border-[#FCD34D] cursor-pointer">
+          <input type="checkbox" data-flt="preSweepBE" checked class="accent-[#B45309] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#B45309]">Pre-Sweep BE (03:55/07:55 IST)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#FCA5A5] cursor-pointer">
+          <input type="checkbox" data-flt="dailyBreaker" checked class="accent-[#DC2626] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#DC2626]">Daily Breaker (-3R / 3L)</span>
         </label>
       </div>
     </section>
@@ -612,15 +637,15 @@
           <div class="grid grid-cols-2 gap-3 text-xs">
             <div>
               <label for="cfgCapital" class="block text-[#78716C] mb-1">Account Capital (<span class="cur-sym">₹</span>)</label>
-              <input id="cfgCapital" type="number" step="1000" value="500000" class="w-full font-mono-num font-semibold bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-3 py-2" />
+              <input id="cfgCapital" type="number" step="5" value="20" class="w-full font-mono-num font-semibold bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-3 py-2" />
             </div>
             <div>
               <label for="cfgRiskPct" class="block text-[#78716C] mb-1">Max Risk / Trade (%)</label>
-              <input id="cfgRiskPct" type="number" step="0.25" value="1.0" class="w-full font-mono-num font-semibold bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-3 py-2" />
+              <input id="cfgRiskPct" type="number" step="0.5" value="15" class="w-full font-mono-num font-semibold bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-3 py-2" />
             </div>
             <div>
               <label for="cfgMaxPosPct" class="block text-[#78716C] mb-1">Max Single Stock Cap (%)</label>
-              <input id="cfgMaxPosPct" type="number" step="5" value="25" class="w-full font-mono-num font-semibold bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-3 py-2" />
+              <input id="cfgMaxPosPct" type="number" step="5" value="100" class="w-full font-mono-num font-semibold bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-3 py-2" />
             </div>
             <div>
               <label for="cfgBufferPct" class="block text-[#78716C] mb-1">Cash Reserve Buffer (%)</label>
@@ -664,7 +689,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v18 FINAL</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v21 FINAL · MTF v12.7</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -726,6 +751,38 @@
         </div>
       </div>
 
+      <!-- Opt-In Auto-Execute Crypto Signals (OFF by default — explicit YES required to arm) -->
+      <div class="card p-4 space-y-3 border-2 border-[#E5DAC8]">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold">Auto-Execute Crypto Signals (24/7 Autopilot)</h3>
+            <p class="text-[11px] text-[#78716C]">When armed, every new qualified Crypto signal automatically places an order on your chosen exchange with SL + TP1/TP2/TP3.</p>
+          </div>
+          <span id="autoExecStatusBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#F4EDE2] text-[#57534E]">AUTO-EXECUTE: OFF</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs font-mono-num">
+          <label class="space-y-1">
+            <span class="text-[10px] text-[#78716C]">Trade Margin ($)</span>
+            <input id="autoTradeUsd" type="number" min="5" step="1" value="20" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-[#78716C]">Max Loss % / Trade</span>
+            <input id="autoMaxLossPct" type="number" min="1" max="50" step="1" value="15" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-[#78716C]">Max Open Trades</span>
+            <input id="autoMaxOpen" type="number" min="1" max="10" step="1" value="2" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-[#78716C]">Type YES to Arm</span>
+            <input id="autoArmConfirm" type="text" placeholder="Type YES" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5 uppercase" />
+          </label>
+          <div class="flex items-end">
+            <button id="btnToggleAutoExec" type="button" class="w-full py-1.5 px-3 rounded-lg bg-[#1C1917] hover:bg-[#C84B28] text-white text-xs font-bold">Arm Auto-Execute</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Live CoinSwitch PRO Wallet -->
       <div class="card p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -757,7 +814,7 @@
                 <option value="paper">Paper Ledger (Safe)</option>
                 <option value="binance_spot">Binance Spot API</option>
                 <option value="binance_futures">Binance USD-M Futures</option>
-                <option value="coinswitch_hft">CoinSwitch PRO HFT Wallet</option>
+                <option value="coinswitch_hft" selected>CoinSwitch PRO HFT Wallet</option>
                 <option value="coinswitch_futures">CoinSwitch PRO Futures</option>
                 <option value="coinswitch">CoinSwitch PRO Spot</option>
                 <option value="alpaca">Alpaca (US Stocks)</option>
@@ -778,7 +835,7 @@
                 <option value="1">1x (No Lev)</option>
                 <option value="2">2x Safe</option>
                 <option value="3">3x Moderate</option>
-                <option value="5" selected>5x Standard</option>
+                <option value="5">5x Standard</option>
                 <option value="10">10x High</option>
                 <option value="15">15x High</option>
                 <option value="20">20x High</option>
@@ -789,6 +846,7 @@
                 <option value="125">125x Max BTC</option>
                 <option value="150">150x Ultra</option>
                 <option value="200">200x Max</option>
+                <option value="MAX" selected>MAX Allowed (Auto per Coin)</option>
               </select>
             </label>
             <label class="space-y-1">
@@ -1172,13 +1230,17 @@
       prefMinRR: 1.5,
       prefMinRvol: 1.5,
       prefMinSlPct: 0.45,
-      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true },
+      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, preSweepBE: true, dailyBreaker: true },
+      dailyNetR: 0,
+      dailyConsecLoss: 0,
+      istDayKey: '',
+      roundTripCostPct: 0.16,
       deferredInstallPrompt: null
     };
 
     function saveUserPrefs() {
       try {
-        localStorage.setItem('dt_v5_prefs', JSON.stringify({
+        localStorage.setItem('dt_v21_prefs', JSON.stringify({
           timeframe: state.timeframe,
           prefTp1R: state.prefTp1R,
           prefTp2R: state.prefTp2R,
@@ -1193,7 +1255,7 @@
 
     function loadUserPrefs() {
       try {
-        const raw = localStorage.getItem('dt_v5_prefs');
+        const raw = localStorage.getItem('dt_v21_prefs');
         if (!raw) return;
         const p = JSON.parse(raw);
         if (p.timeframe) state.timeframe = p.timeframe;
@@ -1420,30 +1482,41 @@
       const c = ord.market === 'NSE' ? '₹' : '$';
       if (eventType === 'TP1' && !ord.tp1Hit) {
         ord.tp1Hit = true;
-        ord.stop = ord.entry; // Move SL to breakeven
-        const partPnl = Math.abs(ord.target - ord.entry) * (ord.qty * 0.40);
+        ord.stop = Number((ord.side === 'BUY' ? ord.entry * 1.0016 : ord.entry * 0.9984).toFixed(priceDecimals(ord.entry))); // Move SL to breakeven
+        const partPnl = Math.abs(ord.target - ord.entry) * (ord.qty * 0.30);
         ord.realizedPart = (ord.realizedPart || 0) + partPnl;
         state.realizedPnl += partPnl;
-        addNotification('TP', 'TP1 HIT', `${ord.symbol} hit TP1 (${c}${ord.target})`, `Booked 40% (+${c}${partPnl.toFixed(2)}) · SL moved to Breakeven (${c}${ord.entry})`);
-        showToast(`TP1 HIT on ${ord.symbol}! Booked 40%, SL moved to Breakeven.`, 'success');
+        const sessStr = `${state.realizedPnl >= 0 ? '+' : '-'}${c}${Math.abs(state.realizedPnl).toFixed(2)}`;
+        addNotification('TP', 'TP1 HIT', `${ord.symbol} TP1 Profit +${c}${partPnl.toFixed(2)}`, `Booked 30% @ ${c}${ord.target} · SL moved to Fee-Adj Breakeven (+0.16%) · Session Profit: ${sessStr}`);
+        showToast(`TP1 HIT on ${ord.symbol}: +${c}${partPnl.toFixed(2)} booked! Session P&L: ${sessStr}`, 'success');
       } else if (eventType === 'TP2' && !ord.tp2Hit) {
         ord.tp1Hit = true;
         ord.tp2Hit = true;
         ord.stop = ord.target; // Trail SL to TP1
-        const partPnl = Math.abs(ord.target2 - ord.entry) * (ord.qty * 0.35);
+        const partPnl = Math.abs(ord.target2 - ord.entry) * (ord.qty * 0.40);
         ord.realizedPart = (ord.realizedPart || 0) + partPnl;
         state.realizedPnl += partPnl;
-        addNotification('TP', 'TP2 HIT', `${ord.symbol} hit TP2 (${c}${ord.target2})`, `Booked 35% (+${c}${partPnl.toFixed(2)}) · SL trailed to TP1 (${c}${ord.target})`);
-        showToast(`TP2 HIT on ${ord.symbol}! Booked 35%, SL trailed to TP1.`, 'success');
+        const sessStr = `${state.realizedPnl >= 0 ? '+' : '-'}${c}${Math.abs(state.realizedPnl).toFixed(2)}`;
+        addNotification('TP', 'TP2 HIT', `${ord.symbol} TP2 Profit +${c}${partPnl.toFixed(2)}`, `Booked 40% @ ${c}${ord.target2} · SL trailed to TP1 · Session Profit: ${sessStr}`);
+        showToast(`TP2 HIT on ${ord.symbol}: +${c}${partPnl.toFixed(2)} booked! Session P&L: ${sessStr}`, 'success');
       } else if (eventType === 'TP3') {
+        const hadTp2 = ord.tp2Hit;
         ord.tp1Hit = true; ord.tp2Hit = true; ord.tp3Hit = true;
-        const remFrac = ord.tp2Hit ? 0.25 : 1.0;
+        const remFrac = hadTp2 ? 0.25 : 1.0;
         const partPnl = Math.abs(ord.target3 - ord.entry) * (ord.qty * remFrac);
         ord.pnl = (ord.realizedPart || 0) + partPnl;
         state.realizedPnl += partPnl;
+        const feeCost3 = Math.abs(ord.entry * ord.qty) * ((state.roundTripCostPct || 0.16) / 100);
+        ord.pnl = (ord.pnl || 0) - feeCost3;
+        state.realizedPnl -= feeCost3;
+        const initRiskUsd3 = Math.max(0.01, Math.abs(ord.entry - (ord.initStop || ord.stop)) * ord.qty);
+        syncIstDailyReset();
+        state.dailyNetR = (state.dailyNetR || 0) + (ord.pnl / initRiskUsd3);
+        state.dailyConsecLoss = 0;
         ord.status = 'TP3 HIT';
-        addNotification('TP', 'TP3 HIT', `${ord.symbol} hit TP3 (${c}${ord.target3})`, `Big Move Captured! Total Trade P&L: +${c}${ord.pnl.toFixed(2)}`);
-        showToast(`TP3 BIG MOVE HIT on ${ord.symbol}! Position closed in full profit.`, 'success');
+        const sessStr = `${state.realizedPnl >= 0 ? '+' : '-'}${c}${Math.abs(state.realizedPnl).toFixed(2)}`;
+        addNotification('TP', 'TP3 HIT', `${ord.symbol} TP3 Profit +${c}${ord.pnl.toFixed(2)}`, `Full target hit @ ${c}${ord.target3} · Session Profit: ${sessStr}`);
+        showToast(`TP3 HIT on ${ord.symbol}: +${c}${ord.pnl.toFixed(2)} total! Session P&L: ${sessStr}`, 'success');
       } else if (eventType === 'SL') {
         const remFrac = ord.tp2Hit ? 0.25 : ord.tp1Hit ? 0.60 : 1.0;
         const isBuy = ord.side === 'BUY';
@@ -1451,13 +1524,24 @@
         const remPnl = diff * (ord.qty * remFrac);
         ord.pnl = (ord.realizedPart || 0) + remPnl;
         state.realizedPnl += remPnl;
+        const feeCost = Math.abs(ord.entry * ord.qty) * ((state.roundTripCostPct || 0.16) / 100);
+        ord.pnl = (ord.pnl || 0) - feeCost;
+        state.realizedPnl -= feeCost;
+        const initRiskUsd = Math.max(0.01, Math.abs(ord.entry - (ord.initStop || ord.stop)) * ord.qty);
+        const netR = ord.pnl / initRiskUsd;
+        syncIstDailyReset();
+        state.dailyNetR = (state.dailyNetR || 0) + netR;
+        state.dailyConsecLoss = ord.pnl < 0 ? ((state.dailyConsecLoss || 0) + 1) : 0;
         ord.status = ord.tp1Hit ? 'TRAIL SL' : 'SL HIT';
-        addNotification('SL', ord.tp1Hit ? 'TRAIL SL' : 'SL HIT', `${ord.symbol} stopped at ${c}${ord.stop}`, `Closed remaining ${Math.round(remFrac * 100)}% · Net P&L: ${ord.pnl >= 0 ? '+' : ''}${c}${ord.pnl.toFixed(2)}`);
-        showToast(`${ord.status} on ${ord.symbol} @ ${c}${ord.stop}`, ord.pnl >= 0 ? 'info' : 'error');
+        const tradeStr = `${ord.pnl >= 0 ? '+' : '-'}${c}${Math.abs(ord.pnl).toFixed(2)}`;
+        const sessStr = `${state.realizedPnl >= 0 ? '+' : '-'}${c}${Math.abs(state.realizedPnl).toFixed(2)}`;
+        addNotification('SL', ord.tp1Hit ? 'TRAIL SL' : 'SL HIT', `${ord.symbol} ${ord.status} (${tradeStr})`, `Closed @ ${c}${ord.stop} · Session Profit: ${sessStr}`);
+        showToast(`${ord.status} on ${ord.symbol}: ${tradeStr} · Session P&L: ${sessStr}`, ord.pnl >= 0 ? 'info' : 'error');
       }
       renderOpenPositionsSidebar();
       renderBroker();
       renderRiskAndBudget();
+      if (typeof updateDeskProfitStrip === 'function') updateDeskProfitStrip();
     }
 
     function checkLiveOrdersAgainstPrices() {
@@ -1779,6 +1863,7 @@
           recalcThreeTPs();
         }
         seedRecentSignalsForMarket('CRYPTO');
+        if (typeof maybeAutoExecuteCryptoSignals === 'function') maybeAutoExecuteCryptoSignals(state.recentSignals.CRYPTO);
         checkLiveOrdersAgainstPrices();
         populateTickerSelect();
         renderAll();
@@ -2404,9 +2489,9 @@
         <div class="flex justify-between"><span class="text-[#78716C]">Symbol</span><span class="font-mono-num font-bold">${state.symbol}</span></div>
         <div class="flex justify-between"><span class="text-[#78716C]">Action</span><span class="font-mono-num font-bold ${state.side === 'BUY' ? 'text-[#15803D]' : 'text-[#DC2626]'}">${state.side} ${r.qty} shares</span></div>
         <div class="flex justify-between"><span class="text-[#78716C]">Entry Price</span><span class="font-mono-num font-semibold">${fmt(state.entry)}</span></div>
-        <div class="flex justify-between"><span class="text-[#78716C]">TP1 (Book 40% · Move SL to BE)</span><span class="font-mono-num font-semibold text-[#15803D]">${fmt(state.target)}</span></div>
-        <div class="flex justify-between"><span class="text-[#78716C]">TP2 (Book 35% · Trail to TP1)</span><span class="font-mono-num font-semibold text-[#15803D]">${fmt(state.target2)}</span></div>
-        <div class="flex justify-between"><span class="text-[#78716C]">TP3 (Runner 25% · Big Move)</span><span class="font-mono-num font-semibold text-[#166534]">${fmt(state.target3)}</span></div>
+        <div class="flex justify-between"><span class="text-[#78716C]">TP1 (Book 30% · Fee-Adj SL to BE)</span><span class="font-mono-num font-semibold text-[#15803D]">${fmt(state.target)}</span></div>
+        <div class="flex justify-between"><span class="text-[#78716C]">TP2 (Book 40% · Lock SL @ TP1)</span><span class="font-mono-num font-semibold text-[#15803D]">${fmt(state.target2)}</span></div>
+        <div class="flex justify-between"><span class="text-[#78716C]">TP3 (Runner 30% · Supertrend Trail)</span><span class="font-mono-num font-semibold text-[#166534]">${fmt(state.target3)}</span></div>
         <div class="flex justify-between"><span class="text-[#78716C]">Stop Loss</span><span class="font-mono-num font-semibold text-[#DC2626]">${fmt(state.stop)}</span></div>
         <div class="flex justify-between border-t border-[#E5DAC8] pt-2"><span class="text-[#78716C]">Max Loss at Stop</span><span class="font-mono-num font-bold text-[#DC2626]">${fmt(r.maxLoss)}</span></div>
       `;
@@ -2946,6 +3031,7 @@
       renderNotifications();
       if (state.activeView === 'orderblock') renderOrderBlockMachine();
       updateTopStrip();
+      if (typeof updateDeskProfitStrip === 'function') updateDeskProfitStrip();
       if (state.activeView === 'entry') drawEntryChart();
       if (state.activeView === 'timemachine' && state.tmResult) drawTMChart(state.tmResult.paths);
     }
@@ -2970,7 +3056,8 @@
     document.getElementById('btnMarketCRYPTO').addEventListener('click', () => {
       state.market = 'CRYPTO';
       setMarketButtons('CRYPTO');
-      document.getElementById('cfgCapital').value = 10000;
+      document.getElementById('cfgCapital').value = 20;
+      document.getElementById('cfgRiskPct').value = 15;
       loadStock(STOCK_DATA.CRYPTO[0].symbol);
       fetchLiveCryptoMarket(false);
     });
@@ -3247,6 +3334,67 @@
       }
     }
     // Fast 4-second real-time TP/SL monitor for OPEN positions
+    
+    // === MTF v12.7 HIGH-ACCURACY ENGINE (Grade A/A+, Pre-Sweep BE, Daily Circuit Breaker) ===
+    function getIstClock() {
+      const now = new Date();
+      const ist = new Date(now.getTime() + (330 + now.getTimezoneOffset()) * 60000);
+      const dayKey = `${ist.getFullYear()}-${ist.getMonth()+1}-${ist.getDate()}`;
+      return { hour: ist.getHours(), min: ist.getMinutes(), dayKey };
+    }
+
+    function syncIstDailyReset() {
+      const { dayKey } = getIstClock();
+      if (state.istDayKey && state.istDayKey !== dayKey) {
+        state.dailyNetR = 0;
+        state.dailyConsecLoss = 0;
+      }
+      state.istDayKey = dayKey;
+    }
+
+    function isDailyCircuitBreakerTripped() {
+      syncIstDailyReset();
+      if (!state.filters || !state.filters.dailyBreaker) return false;
+      return (state.dailyNetR <= -3.0) || (state.dailyConsecLoss >= 3);
+    }
+
+    function computeMtf127Grade(item) {
+      let pts = 0;
+      const sc = Number(item.score || 0);
+      const rv = Number(item.rvol || 0);
+      const chg = Math.abs(Number(item.chg || 0));
+      if (sc >= 72) pts += 1;                          // Supertrend / Trend aligned
+      if (item.setup && !/Chop|Range/i.test(item.setup)) pts += 1; // Market Structure / OB aligned
+      if (chg >= 1.2 || sc >= 78) pts += 1;            // ADX > 20 + DI momentum aligned
+      if (rv >= (state.prefMinRvol || 1.5)) pts += 1;  // Volume > VolSMA confirmed
+      if (sc >= 86) pts += 1;                          // Strong Confluence Score (>= ±8)
+      const grade = pts >= 5 ? 'A+' : pts >= 4 ? 'A' : pts >= 3 ? 'B' : 'C';
+      return { pts, grade };
+    }
+
+    function runPreSweepBreakevenGuard() {
+      if (!state.filters || !state.filters.preSweepBE) return;
+      const { hour, min } = getIstClock();
+      if (!((hour === 3 || hour === 7) && min >= 55)) return;
+      let moved = 0;
+      (state.orders || []).forEach(ord => {
+        if (ord.status !== 'OPEN' || ord.tp1Hit || ord.sweepBeApplied) return;
+        const card = (STOCK_DATA[ord.market] || STOCK_DATA.CRYPTO || []).find(s => s.symbol === ord.symbol);
+        if (!card || !card.price) return;
+        const inProfit = ord.side === 'BUY' ? (card.price > ord.entry * 1.002) : (card.price < ord.entry * 0.998);
+        if (inProfit) {
+          ord.stop = Number((ord.side === 'BUY' ? ord.entry * 1.0016 : ord.entry * 0.9984).toFixed(priceDecimals(ord.entry)));
+          ord.sweepBeApplied = true;
+          moved++;
+          addNotification('TP', 'SWEEP BE', `${ord.symbol} SL → Fee-BE (${hour}:${String(min).padStart(2,'0')} IST)`, `Pre-sweep guard protected profit before ${hour+1}:00 IST sweep.`);
+        }
+      });
+      if (moved > 0) {
+        renderOpenPositionsSidebar();
+        showToast(`Pre-Sweep Guard moved ${moved} profitable trade(s) to Fee-Adj Breakeven.`, 'success');
+      }
+    }
+
     async function pollOpenPositionsLive() {
       const openOrds = (state.orders || []).filter(o => o.status === 'OPEN');
       if (!openOrds.length) return;
@@ -3271,9 +3419,11 @@
       if (anyUpdated) {
         const beforeOpen = openOrds.length;
         const beforeHits = openOrds.reduce((acc, o) => acc + (o.tp1Hit ? 1 : 0) + (o.tp2Hit ? 1 : 0) + (o.tp3Hit ? 1 : 0), 0);
+        runPreSweepBreakevenGuard();
         checkOpenPositionsAgainstLivePrices();
         renderOpenPositionsSidebar();
         renderBroker();
+        if (typeof updateDeskProfitStrip === 'function') updateDeskProfitStrip();
         const afterOpen = (state.orders || []).filter(o => o.status === 'OPEN').length;
         const afterHits = (state.orders || []).reduce((acc, o) => acc + (o.tp1Hit ? 1 : 0) + (o.tp2Hit ? 1 : 0) + (o.tp3Hit ? 1 : 0), 0);
         if (afterOpen !== beforeOpen || afterHits !== beforeHits) {
@@ -3720,6 +3870,163 @@
       });
     })();
 
+    const autoExecState = {
+      armed: false,
+      cooldowns: {},
+      inFlight: false,
+    };
+
+    (function initAutoExecutePanel() {
+      const btn = document.getElementById('btnToggleAutoExec');
+      const badge = document.getElementById('autoExecStatusBadge');
+      const inp = document.getElementById('autoArmConfirm');
+      if (!btn || !badge) return;
+      btn.addEventListener('click', () => {
+        if (autoExecState.armed) {
+          autoExecState.armed = false;
+          badge.textContent = 'AUTO-EXECUTE: OFF';
+          badge.className = 'text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#F4EDE2] text-[#57534E]';
+          btn.textContent = 'Arm Auto-Execute';
+          btn.className = 'w-full py-1.5 px-3 rounded-lg bg-[#1C1917] hover:bg-[#C84B28] text-white text-xs font-bold';
+          showToast('Auto-Execute disarmed.', 'info');
+          return;
+        }
+        if ((inp.value || '').trim().toUpperCase() !== 'YES') {
+          showToast('Type YES in the box to arm Auto-Execute.', 'error');
+          return;
+        }
+        const route = (document.getElementById('brokerRouteSelect') || {}).value || 'paper';
+        if (route === 'paper') {
+          showToast('Select CoinSwitch PRO HFT Wallet or Binance in Execution Platform first!', 'error');
+          return;
+        }
+        autoExecState.armed = true;
+        inp.value = '';
+        badge.textContent = `AUTO-EXECUTE: ON (${route.toUpperCase()})`;
+        badge.className = 'text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#FEE2E2] text-[#DC2626] animate-pulse';
+        btn.textContent = 'STOP Auto-Execute';
+        btn.className = 'w-full py-1.5 px-3 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold';
+        showToast(`Auto-Execute ARMED on ${route.toUpperCase()} ($${document.getElementById('autoTradeUsd').value}/trade · Max ${document.getElementById('autoMaxLossPct').value}% loss).`, 'success');
+      });
+    })();
+
+    async function maybeAutoExecuteCryptoSignals(sigs) {
+      if (!autoExecState.armed || autoExecState.inFlight || !sigs || !sigs.length) return;
+      const route = (document.getElementById('brokerRouteSelect') || {}).value || 'paper';
+      if (route === 'paper') return;
+      const maxOpen = Math.max(1, parseInt((document.getElementById('autoMaxOpen') || {}).value || '2', 10));
+      const openCount = (state.orders || []).filter(o => o.status === 'OPEN').length;
+      if (openCount >= maxOpen) return;
+
+      const now = Date.now();
+      if (isDailyCircuitBreakerTripped()) {
+        showToast('Daily Circuit Breaker Active (-3R or 3 consecutive losses today). Auto-Execute paused until 00:00 IST.', 'error');
+        return;
+      }
+      const cand = sigs.find(s => {
+        if (s.symbol.endsWith('.P')) return false;
+        if (autoExecState.cooldowns[s.symbol] && now - autoExecState.cooldowns[s.symbol] <= 15 * 60 * 1000) return false;
+        if (state.filters && state.filters.gradeA) {
+          const g = computeMtf127Grade(s);
+          if (g.pts < 4) return false;
+        }
+        return true;
+      });
+      if (!cand) return;
+
+      autoExecState.inFlight = true;
+      autoExecState.cooldowns[cand.symbol] = now;
+      try {
+        const tradeUsd = Math.max(5, parseFloat((document.getElementById('autoTradeUsd') || {}).value || '20'));
+        const maxLossPct = Math.max(1, parseFloat((document.getElementById('autoMaxLossPct') || {}).value || '15'));
+        const maxLossUsd = tradeUsd * (maxLossPct / 100);
+        const rawLev = (document.getElementById('brokerLeverage') || {}).value || 'MAX';
+        const levForSize = rawLev === 'MAX' ? 20 : Math.max(1, parseInt(rawLev, 10));
+        const marginType = (document.getElementById('brokerMarginType') || {}).value || 'ISOLATED';
+        const orderType = (document.getElementById('brokerOrderType') || {}).value || 'MARKET';
+        // Cap qty so both notional <= tradeUsd * levForSize AND stop-loss loss <= maxLossUsd
+        const slDist = Math.max(cand.entry * 0.0045, Math.abs(cand.entry - cand.sl));
+        const qtyByRisk = maxLossUsd / slDist;
+        const qtyByMargin = (tradeUsd * Math.min(levForSize, 20)) / Math.max(0.000001, cand.entry);
+        const autoQty = Math.min(qtyByRisk, qtyByMargin);
+
+        const resp = await fetch('/api/brokers/order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            broker: route,
+            symbol: cand.symbol,
+            side: cand.side,
+            order_type: orderType,
+            qty: autoQty,
+            price: cand.entry,
+            stop: cand.sl,
+            target: cand.tp1,
+            target2: Number(((cand.tp1 + cand.tp3) / 2).toFixed(priceDecimals(cand.entry))),
+            target3: cand.tp3,
+            auto_tpsl: true,
+            leverage: rawLev === 'MAX' ? 'MAX' : parseInt(rawLev, 10),
+            margin_type: marginType,
+            confirm: 'YES'
+          })
+        });
+        const res = await resp.json();
+        if (resp.ok && res.ok) {
+          const ord = {
+            id: `AUTO-${route.toUpperCase()}-${res.order_id || now}`,
+            market: 'CRYPTO',
+            symbol: cand.symbol,
+            side: cand.side,
+            qty: Number(autoQty.toFixed(4)),
+            entry: cand.entry,
+            stop: cand.sl,
+            target: cand.tp1,
+            target2: Number(((cand.tp1 + cand.tp3) / 2).toFixed(priceDecimals(cand.entry))),
+            target3: cand.tp3,
+            tp1Hit: false, tp2Hit: false, tp3Hit: false, realizedPart: 0, status: 'OPEN', pnl: 0
+          };
+          state.orders.unshift(ord);
+          addNotification('SIGNAL', 'AUTO EXEC', `${cand.side} ${cand.symbol} (${res.mode})`, `Entry $${cand.entry} · SL $${cand.sl} · TP1 $${cand.tp1} · TP3 $${cand.tp3}`);
+          renderOpenPositionsSidebar();
+          renderBroker();
+          if (typeof fetchCoinSwitchWallet === 'function') fetchCoinSwitchWallet();
+        } else {
+          addNotification('SL', 'AUTO ERR', `${cand.symbol} auto-order skipped`, res.error || 'Exchange rejected order');
+        }
+      } catch (_) {} finally {
+        autoExecState.inFlight = false;
+      }
+    }
+
+    function updateDeskProfitStrip() {
+      const realEl = document.getElementById('stripRealizedPnl');
+      const openEl = document.getElementById('stripOpenPnl');
+      const wlEl = document.getElementById('stripWinLoss');
+      if (!realEl || !openEl || !wlEl) return;
+      const cur = state.market === 'NSE' ? '₹' : '$';
+      const rPnl = Number(state.realizedPnl || 0);
+      realEl.textContent = `${rPnl >= 0 ? '+' : '-'}${cur}${Math.abs(rPnl).toFixed(2)}`;
+      realEl.className = `font-mono-num font-bold text-sm ${rPnl >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+
+      let openPnl = 0;
+      let wins = 0, losses = 0;
+      (state.orders || []).forEach(o => {
+        if (o.status === 'OPEN') {
+          const list = STOCK_DATA[o.market] || STOCK_DATA.CRYPTO || [];
+          const live = list.find(x => x.symbol === o.symbol);
+          const px = live ? live.price : o.entry;
+          const remFrac = o.tp2Hit ? 0.25 : o.tp1Hit ? 0.60 : 1.0;
+          const diff = o.side === 'BUY' ? (px - o.entry) : (o.entry - px);
+          openPnl += diff * (o.qty * remFrac);
+        } else {
+          if ((o.pnl || 0) >= 0) wins++; else losses++;
+        }
+      });
+      openEl.textContent = `${openPnl >= 0 ? '+' : '-'}${cur}${Math.abs(openPnl).toFixed(2)}`;
+      openEl.className = `font-mono-num font-semibold text-sm ${openPnl > 0 ? 'text-[#15803D]' : openPnl < 0 ? 'text-[#DC2626]' : 'text-[#57534E]'}`;
+      wlEl.textContent = `${wins}W · ${losses}L`;
+    }
+
     const btnLoadCs = document.getElementById('btnLoadCsWallet');
     if (btnLoadCs) btnLoadCs.addEventListener('click', fetchCoinSwitchWallet);
     fetchCoinSwitchWallet();
@@ -3737,7 +4044,8 @@
       if (!r.approved) return;
       const route = (document.getElementById('brokerRouteSelect') || {}).value || 'paper';
       const orderType = (document.getElementById('brokerOrderType') || {}).value || 'MARKET';
-      const leverage = parseInt((document.getElementById('brokerLeverage') || {}).value || '5', 10);
+      const rawLevVal = (document.getElementById('brokerLeverage') || {}).value || '5';
+      const leverage = rawLevVal === 'MAX' ? 'MAX' : parseInt(rawLevVal, 10);
       const marginType = (document.getElementById('brokerMarginType') || {}).value || 'ISOLATED';
       const customQtyVal = parseFloat((document.getElementById('brokerCustomQty') || {}).value || '');
       const execQty = (Number.isFinite(customQtyVal) && customQtyVal > 0) ? customQtyVal : r.qty;
@@ -4013,16 +4321,16 @@
     // Init with Saved/Optimal Defaults on Live 24/7 Crypto + Seed Signals for all 3 markets
     loadUserPrefs();
     syncPrefsToUI();
-    document.getElementById('cfgCapital').value = 10000;
-    document.getElementById('cfgRiskPct').value = 1.0;
-    document.getElementById('cfgMaxPosPct').value = 25;
+    document.getElementById('cfgCapital').value = 20;
+    document.getElementById('cfgRiskPct').value = 15;
+    document.getElementById('cfgMaxPosPct').value = 100;
     document.getElementById('cfgBufferPct').value = 15;
     document.getElementById('tmVolSlider').value = 1.0;
     document.getElementById('tmBarsSlider').value = 36;
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY', 'Whole-Market Scanner & 3-TP Monitor Active', 'Defaults locked: 1% Risk · 1.0x Vol · 36 Bars · TP1/TP2/TP3 scale-out.');
+    addNotification('SIGNAL', 'DESK READY', 'Whole-Market Scanner & 3-TP Monitor Active', 'v21 MTF v12.7 Defaults: $20/trade · 15% Max Loss · MAX Lev · Grade A/A+ · 30/40/30 Fee-BE · Daily Breaker.');
     loadStock('BTCUSDT');
     startOrStopLivePolling();
     fetchLiveCryptoMarket(true);

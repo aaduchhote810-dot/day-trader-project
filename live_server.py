@@ -225,7 +225,9 @@ def execute_broker_order(payload):
     take_profit2 = float(payload.get("target2", 0) or 0)
     take_profit3 = float(payload.get("target3", 0) or 0)
     auto_tpsl = bool(payload.get("auto_tpsl", True))
-    leverage = max(1, min(200, int(payload.get("leverage", 5) or 5)))
+    raw_lev = str(payload.get("leverage", "5")).strip().upper()
+    use_max_lev = raw_lev == "MAX"
+    leverage = 20 if use_max_lev else max(1, min(200, int(raw_lev or 5)))
     margin_type = str(payload.get("margin_type", "ISOLATED")).strip().upper()
     if margin_type not in ("ISOLATED", "CROSSED"):
         margin_type = "ISOLATED"
@@ -463,7 +465,17 @@ def execute_broker_order(payload):
                 if v >= 0.01: return f"{v:.5f}"
                 return f"{v:.7f}"
 
-            # Step A: Set HFT Leverage on dma.coinswitch.co
+            # Step A: Auto-detect exact maxLeverage on CoinSwitch HFT if leverage=='MAX'
+            if use_max_lev:
+                ic, ir = _http_json(f"https://dma.coinswitch.co/v5/market/instruments-info?category=linear&symbol={urllib.parse.quote(hft_sym)}")
+                if ic == 200 and isinstance(ir, dict):
+                    lst = (ir.get("result") or {}).get("list") or []
+                    if lst:
+                        mx = (lst[0].get("leverageFilter") or {}).get("maxLeverage")
+                        try:
+                            leverage = max(1, min(200, int(float(mx))))
+                        except Exception:
+                            leverage = 20
             cs_post("/v5/position/set-leverage", {
                 "category": "linear",
                 "symbol": hft_sym,
@@ -492,10 +504,10 @@ def execute_broker_order(payload):
                 exit_side = "Sell" if side == "BUY" else "Buy"
                 bracket_summary = {"sl": "ATTACHED" if (auto_tpsl and stop_loss > 0) else "OFF", "tps": []}
 
-                # Step C: Place 3 automatic Reduce-Only Take-Profit Limit orders (40% TP1, 35% TP2, 25% TP3)
+                # Step C: Place automatic Reduce-Only Take-Profit Limit orders (MTF v12.7: 30% TP1, 40% TP2, 30% TP3 Runner)
                 if auto_tpsl:
-                    q1 = float(_format_exchange_qty(entry_qty_num * 0.40, price))
-                    q2 = float(_format_exchange_qty(entry_qty_num * 0.35, price))
+                    q1 = float(_format_exchange_qty(entry_qty_num * 0.30, price))
+                    q2 = float(_format_exchange_qty(entry_qty_num * 0.40, price))
                     q3 = max(0.0, round(entry_qty_num - q1 - q2, 6))
                     q3 = float(_format_exchange_qty(q3, price)) if q3 > 0 else 0.0
                     # Guard against sum exceeding entry_qty_num on small integer qtys
@@ -504,8 +516,8 @@ def execute_broker_order(payload):
                         q2 = 0.0
                         q3 = 0.0
 
-                    # Native position takeProfit handles the final 25% runner (TP3),
-                    # while TP1 (40%) and TP2 (35%) book partial profits via reduceOnly Limit orders.
+                    # Native position takeProfit handles the final 30% runner (TP3),
+                    # while TP1 (30%) and TP2 (40%) book partial profits via reduceOnly Limit orders.
                     tp_legs = [
                         ("TP1", take_profit, q1),
                         ("TP2", take_profit2, q2),
@@ -745,6 +757,78 @@ def get_coinswitch_wallet():
     return 200, {"ok": True, "mode": "HFT + SPOT LIVE", "holdings": holdings[:16], "positions": hft_positions[:10]}
 
 
+
+TV_WEBHOOK_LOG = []
+
+
+def handle_tv_webhook(payload):
+    """Receives TradingView MTF v12.7 f_alertJson / f_exitJson webhooks and routes to CoinSwitch HFT."""
+    expected_secret = os.environ.get("WEBHOOK_SECRET", "AlphaTrade2026").strip()
+    incoming_secret = str(payload.get("secret", "")).strip()
+    if expected_secret and incoming_secret != expected_secret:
+        return 403, {"ok": False, "error": "Invalid webhook secret."}
+
+    event = str(payload.get("event", "ENTRY")).upper()
+    raw_sym = str(payload.get("symbol", "")).upper().replace(".P", "").replace("BINANCE:", "").replace("COINSWITCH:", "")
+    if not raw_sym:
+        return 400, {"ok": False, "error": "Missing symbol in webhook payload."}
+
+    entry_log = {
+        "time": int(time.time()),
+        "event": event,
+        "symbol": raw_sym,
+        "side": str(payload.get("side", "")).upper(),
+        "entry": payload.get("entry") or payload.get("price"),
+        "sl": payload.get("sl") or payload.get("new_sl"),
+        "tp1": payload.get("tp1"),
+        "tp2": payload.get("tp2"),
+        "tp3": payload.get("tp3"),
+        "action": payload.get("action", ""),
+    }
+
+    if event == "ENTRY":
+        side = str(payload.get("side", "BUY")).upper()
+        entry_px = float(payload.get("entry") or 0)
+        sl_px = float(payload.get("sl") or 0)
+        tp1_px = float(payload.get("tp1") or 0)
+        tp2_px = float(payload.get("tp2") or 0)
+        tp3_px = float(payload.get("tp3") or 0)
+        trade_usd = float(os.environ.get("AUTO_TRADE_USD", "20"))
+        max_loss_pct = float(os.environ.get("AUTO_MAX_LOSS_PCT", "15"))
+        max_loss_usd = trade_usd * (max_loss_pct / 100.0)
+        sl_dist = max(entry_px * 0.0045, abs(entry_px - sl_px)) if entry_px > 0 else 0
+        qty_by_risk = (max_loss_usd / sl_dist) if sl_dist > 0 else 0
+        qty_by_margin = (trade_usd * 20.0 / entry_px) if entry_px > 0 else 0
+        calc_qty = min(qty_by_risk, qty_by_margin) if (qty_by_risk > 0 and qty_by_margin > 0) else 0
+
+        order_payload = {
+            "broker": os.environ.get("TV_DEFAULT_BROKER", "coinswitch_hft"),
+            "symbol": raw_sym,
+            "side": side,
+            "order_type": "MARKET",
+            "qty": calc_qty,
+            "price": entry_px,
+            "stop": sl_px,
+            "target": tp1_px,
+            "target2": tp2_px,
+            "target3": tp3_px,
+            "auto_tpsl": True,
+            "leverage": os.environ.get("TV_DEFAULT_LEVERAGE", "MAX"),
+            "margin_type": "ISOLATED",
+            "confirm": "YES",
+        }
+        st, res = execute_broker_order(order_payload)
+        entry_log["result"] = res
+        TV_WEBHOOK_LOG.insert(0, entry_log)
+        del TV_WEBHOOK_LOG[30:]
+        return st, {"ok": res.get("ok", False), "event": event, "symbol": raw_sym, "execution": res}
+
+    # Exit / Trail events (TP1_HIT, TP2_HIT, TP3_RUNNER, TRAIL_UPDATE, SL_HIT) logged cleanly
+    TV_WEBHOOK_LOG.insert(0, entry_log)
+    del TV_WEBHOOK_LOG[30:]
+    return 200, {"ok": True, "event": event, "symbol": raw_sym, "logged": True}
+
+
 class LiveDeskHandler(SimpleHTTPRequestHandler):
     def _send_json(self, payload, status=200):
         body = json.dumps(payload).encode("utf-8")
@@ -797,6 +881,12 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", str(len(sw)))
             self.end_headers()
             self.wfile.write(sw)
+            return
+        if parsed.path == "/api/webhook/recent":
+            self._send_json({"ok": True, "items": TV_WEBHOOK_LOG[:20]})
+            return
+        if parsed.path == "/health":
+            self._send_json({"ok": True, "status": "alive", "ts": int(time.time())})
             return
         if parsed.path == "/api/brokers/status":
             self._send_json(get_brokers_status())
@@ -894,6 +984,17 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/webhook/tv":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                return
+            status, result = handle_tv_webhook(payload)
+            self._send_json(result, status=status)
+            return
         if parsed.path == "/api/brokers/order":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
