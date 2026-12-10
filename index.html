@@ -254,33 +254,109 @@
       </div>
     </section>
 
-    <!-- INSTITUTIONAL A+ ONLY CONFLUENCE ENGINE (6/6 LOCKED PILLARS) -->
-    <section class="card p-4 space-y-2.5 bg-[#FFFDF9]">
+    <!-- CUSTOM RISK:REWARD & CHECK/UNCHECK COIN SELECTION FILTERS (MTF v12 + INSTITUTIONAL A+ SNIPER) -->
+    <section class="card p-4 space-y-3 bg-[#FFFDF9]">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="px-2 py-0.5 rounded-full bg-[#15803D] text-white text-[10px] font-mono-num font-bold">A+ ONLY · 6/6 LOCKED</span>
-          <h3 class="text-xs font-bold uppercase tracking-wide text-[#1C1917]">Institutional Sniper Confluence Engine (5m / 15m Real Candle Verified)</h3>
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wide text-[#C84B28]">Custom Risk:Reward &amp; Institutional A+ Selection Filters (Check / Uncheck)</h3>
+          <p class="text-[11px] text-[#78716C]">Applies to BOTH 5m &amp; 15m (AUTO Best-TF) — Toggle any MTF v12.7 or Institutional A+ indicator (EMA, VWAP, RSI, MACD) live</p>
         </div>
-        <span class="text-[11px] font-mono-num font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-0.5 rounded-full">15% Max-Loss Auto-Leverage · Structure + ATR SL</span>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+            <span class="text-[#78716C]">TP1 R:</span>
+            <input id="prefTp1R" type="number" step="0.1" min="0.5" max="10" value="1.6" class="w-12 font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none" />
+          </label>
+          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+            <span class="text-[#78716C]">TP2 R:</span>
+            <input id="prefTp2R" type="number" step="0.1" min="1.0" max="15" value="2.8" class="w-12 font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none" />
+          </label>
+          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+            <span class="text-[#78716C]">TP3 R:</span>
+            <input id="prefTp3R" type="number" step="0.1" min="1.5" max="25" value="4.5" class="w-12 font-mono-num font-bold bg-transparent text-[#166534] focus:outline-none" />
+          </label>
+          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+            <span class="text-[#78716C]">Min R:R:</span>
+            <input id="prefMinRR" type="number" step="0.1" min="1.0" max="10" value="1.6" class="w-12 font-mono-num font-bold bg-transparent text-[#1C1917] focus:outline-none" />
+          </label>
+          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+            <span class="text-[#78716C]">RVOL≥</span>
+            <input id="prefMinRvol" type="number" step="0.1" min="1.0" max="5.0" value="1.6" class="w-11 font-mono-num font-bold bg-transparent text-[#C84B28] focus:outline-none" />
+          </label>
+          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+            <span class="text-[#78716C]">MinSL%:</span>
+            <input id="prefMinSlPct" type="number" step="0.05" min="0.0" max="5.0" value="0.55" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
+          </label>
+          <button id="btnResetPrefs" type="button" class="text-[11px] font-medium px-2.5 py-1 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Reset</button>
+        </div>
       </div>
-      <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 text-[11px] font-mono-num">
-        <div class="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] font-semibold">✓ EMA 20 / 50 Trend</div>
-        <div class="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] font-semibold">✓ Session VWAP Align</div>
-        <div class="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] font-semibold">✓ Clean Breakout Close</div>
-        <div class="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] font-semibold">✓ Volume ≥ 1.6x Avg</div>
-        <div class="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] font-semibold">✓ RSI 14 Momentum</div>
-        <div class="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] font-semibold">✓ MACD Expansion</div>
-      </div>
-      <!-- Hidden locked institutional R:R & safety defaults for internal engine bindings -->
-      <div class="hidden">
-        <input id="prefTp1R" type="number" value="1.6" />
-        <input id="prefTp2R" type="number" value="2.8" />
-        <input id="prefTp3R" type="number" value="4.5" />
-        <input id="prefMinRR" type="number" value="1.6" />
-        <input id="prefMinRvol" type="number" value="1.8" />
-        <input id="prefMinSlPct" type="number" value="0.55" />
-        <button id="btnResetPrefs" type="button"></button>
-        <div id="filterCheckboxesGrid"></div>
+
+      <div id="filterCheckboxesGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="orb" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>5m / 15m ORB Breakout</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="obv" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>OBV Trend / Break</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="rvol" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>Volume Surge ≥1.6x</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="supertrend" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>Supertrend Align</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="adx" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>ADX Strong (&gt;25)</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="squeeze" class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>BB-Keltner Squeeze</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="minSl" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>Min SL ≥ 0.55% (Fee)</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="minRR" checked class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>Enforce Min R:R</span>
+        </label>
+        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
+          <input type="checkbox" data-flt="istGuard" class="accent-[#C84B28] w-3.5 h-3.5" />
+          <span>IST Loss-Hour Block</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#86EFAC] cursor-pointer">
+          <input type="checkbox" data-flt="obZone" checked class="accent-[#15803D] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#15803D]">Order-Block Zone Confirm</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border border-[#FCD34D] cursor-pointer">
+          <input type="checkbox" data-flt="preSweepBE" checked class="accent-[#B45309] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#B45309]">Pre-Sweep BE (03:55/07:55 IST)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#FCA5A5] cursor-pointer">
+          <input type="checkbox" data-flt="dailyBreaker" checked class="accent-[#DC2626] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#DC2626]">Daily Breaker (-3R / 3L)</span>
+        </label>
+
+        <!-- Institutional A+ Sniper Toggle Controls -->
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#15803D] border border-[#166534] text-white cursor-pointer">
+          <input type="checkbox" data-flt="gradeAPlusOnly" checked class="accent-[#DCFCE7] w-3.5 h-3.5" />
+          <span class="font-bold">A+ Only (Institutional Sniper)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer">
+          <input type="checkbox" data-flt="instEma" checked class="accent-[#1D4ED8] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#1D4ED8]">EMA 20 / 50 Trend Stack</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer">
+          <input type="checkbox" data-flt="instVwap" checked class="accent-[#1D4ED8] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#1D4ED8]">Session VWAP Align</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer">
+          <input type="checkbox" data-flt="instRsiMacd" checked class="accent-[#1D4ED8] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#1D4ED8]">RSI 14 + MACD Confirm</span>
+        </label>
       </div>
     </section>
 
@@ -644,7 +720,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v35 FINAL · INSTITUTIONAL A+ SNIPER</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v36 FINAL · A+ INSTITUTIONAL TOGGLES</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -1360,7 +1436,7 @@
       prefMinRR: 1.5,
       prefMinRvol: 1.5,
       prefMinSlPct: 0.45,
-      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, preSweepBE: true, dailyBreaker: true },
+      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: true, instVwap: true, instRsiMacd: true, preSweepBE: true, dailyBreaker: true },
       dailyNetR: 0,
       dailyConsecLoss: 0,
       istDayKey: '',
@@ -1593,9 +1669,9 @@
           time: state.lastLiveSync || 'Live Scan'
         };
       });
-      // Strict A+ ONLY Gate: hide all non-A+ setups from live signals
-      const aPlusOnly = sigs.filter(s => s.grade === 'A+');
-      state.recentSignals[mkt] = aPlusOnly;
+      // Respect A+ Only toggle: when checked ON, hide non-A+ setups; when unchecked, allow A/A+ setups
+      const onlyAPlus = state.filters ? (state.filters.gradeAPlusOnly !== false) : true;
+      state.recentSignals[mkt] = onlyAPlus ? sigs.filter(s => s.grade === 'A+') : sigs;
       if (state.browserAlertsEnabled) {
         sigs.forEach(s => {
           const allowDir = state.directionFilter === 'BOTH' || (state.directionFilter === 'LONG_ONLY' && s.side === 'BUY') || (state.directionFilter === 'SHORT_ONLY' && s.side === 'SELL');
@@ -3623,7 +3699,7 @@
       const sym = String(cand.symbol || '').toUpperCase();
       if (!sym || sym.endsWith('.P')) return null;
       const tf = cand.bestTf === '5m' ? '5m' : '15m';
-      const cacheKey = `${sym}:${tf}`;
+      const _f = state.filters || {}; const cacheKey = `${sym}:${tf}:${_f.instEma!==false?1:0}${_f.instVwap!==false?1:0}${_f.instRsiMacd!==false?1:0}${_f.orb!==false?1:0}${_f.rvol!==false?1:0}`;
       const now = Date.now();
       const cached = instKlineCache.get(cacheKey);
       if (cached && (now - cached.ts < 45000)) return cached.result;
@@ -3701,8 +3777,15 @@
         const p5_rsi = isBuy ? (rsi >= 52 && rsi <= 73) : (rsi >= 27 && rsi <= 48);
         const p6_macd = isBuy ? (histNow > 0 && histNow >= histPrev) : (histNow < 0 && histNow <= histPrev);
 
+        const flt = state.filters || {};
+        const reqChecks = [];
+        if (flt.instEma !== false) reqChecks.push(p1_ema);
+        if (flt.instVwap !== false) reqChecks.push(p2_vwap);
+        if (flt.orb !== false) reqChecks.push(p3_break);
+        if (flt.rvol !== false) reqChecks.push(p4_vol);
+        if (flt.instRsiMacd !== false) { reqChecks.push(p5_rsi); reqChecks.push(p6_macd); }
         const passedPts = [p1_ema, p2_vwap, p3_break, p4_vol, p5_rsi, p6_macd].filter(Boolean).length;
-        const isAPlus = passedPts === 6;
+        const isAPlus = reqChecks.length ? reqChecks.every(Boolean) : (passedPts >= 4);
 
         // Clean Structure + 0.5x ATR Stop Loss (min 0.55% fee-killer guard, max 2.5% cap)
         const swingLow6 = Math.min(...lows.slice(iLast - 5, iLast + 1));
@@ -3739,12 +3822,13 @@
       if (!rawCands.length) return;
       const verified = [];
       const checks = await Promise.all(rawCands.map(async c => ({ c, v: await verifyInstitutionalAPlusCrypto(c) })));
+      const strictAPlus = state.filters ? (state.filters.gradeAPlusOnly !== false) : true;
       checks.forEach(({ c, v }) => {
-        if (v && v.isAPlus) {
+        if (v && (strictAPlus ? v.isAPlus : v.pts >= 4)) {
           verified.push({
             ...c,
-            grade: 'A+',
-            gradePts: 6,
+            grade: v.isAPlus ? 'A+' : v.grade,
+            gradePts: v.pts,
             instVerified: true,
             entry: v.entry,
             sl: v.sl,
@@ -5020,8 +5104,9 @@
         const sKey = makeSetupKey(s);
         if (autoExecState.executedSetupKeys && autoExecState.executedSetupKeys.has(sKey)) return false;
         if (autoExecState.cooldowns[s.symbol] && now - autoExecState.cooldowns[s.symbol] <= 15 * 60 * 1000) return false;
-        // STRICT A+ ONLY (6/6 institutional candle pillars verified)
-        if (!s.instVerified || s.grade !== 'A+') return false;
+        // Respect A+ Only Institutional Sniper toggle (ON by default)
+        const strictAPlus = state.filters ? (state.filters.gradeAPlusOnly !== false) : true;
+        if (strictAPlus && (!s.instVerified || s.grade !== 'A+')) return false;
         return true;
       });
       if (!cand) return;
