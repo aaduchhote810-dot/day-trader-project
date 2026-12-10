@@ -45,6 +45,16 @@ _MARKET_CACHE = {}
 PARENT_DIR = os.path.dirname(ROOT_DIR)
 
 
+
+def _coinswitch_sign(method, path, epoch, api_secret, body_str=""):
+    """Signs a CoinSwitch PRO Ed25519 request using METHOD + decoded_path + epoch."""
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    priv = ed25519.Ed25519PrivateKey.from_private_bytes(bytes.fromhex(api_secret.strip()))
+    decoded_path = urllib.parse.unquote_plus(path)
+    msg = (str(method).upper() + decoded_path + str(epoch)).encode("utf-8")
+    return priv.sign(msg).hex()
+
+
 def _http_json(url, method="GET", headers=None, data=None, timeout=12):
     hdrs = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
