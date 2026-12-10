@@ -8,6 +8,7 @@ import concurrent.futures
 import hashlib
 import hmac
 import json
+import math
 import os
 import time
 import urllib.error
@@ -655,24 +656,39 @@ def execute_broker_order(payload):
                     },
                 )
 
+            # Fetch CoinSwitch HFT exact instrument rules (maxLeverage + lotSizeFilter qtyStep/minOrderQty)
+            detected_max = None
+            hft_qty_step = None
+            hft_min_qty = None
+            hft_min_notional = 5.0
+            for inst_path in (
+                f"/v5/market/instruments-info?category=linear&symbol={urllib.parse.quote(hft_sym)}",
+                f"/v5/market/instruments-info?category=linear",
+            ):
+                ic, ir = cs_get_hft(inst_path)
+                if ic == 200 and isinstance(ir, dict):
+                    lst = (ir.get("result") or {}).get("list") or []
+                    match = next((x for x in lst if str(x.get("symbol", "")).upper() == hft_sym), lst[0] if (len(lst) == 1) else None)
+                    if match:
+                        mx = (match.get("leverageFilter") or {}).get("maxLeverage") or match.get("maxLeverage")
+                        if mx:
+                            try:
+                                detected_max = max(1, min(200, int(float(mx))))
+                            except Exception:
+                                pass
+                        lf = match.get("lotSizeFilter") or {}
+                        try:
+                            if lf.get("qtyStep"):
+                                hft_qty_step = float(lf.get("qtyStep"))
+                            if lf.get("minOrderQty"):
+                                hft_min_qty = float(lf.get("minOrderQty"))
+                            if lf.get("minNotionalValue"):
+                                hft_min_notional = max(5.0, float(lf.get("minNotionalValue")))
+                        except Exception:
+                            pass
+                        break
+
             if use_max_lev:
-                detected_max = None
-                for inst_path in (
-                    f"/v5/market/instruments-info?category=linear&symbol={urllib.parse.quote(hft_sym)}",
-                    f"/v5/market/instruments-info?category=linear",
-                ):
-                    ic, ir = cs_get_hft(inst_path)
-                    if ic == 200 and isinstance(ir, dict):
-                        lst = (ir.get("result") or {}).get("list") or []
-                        match = next((x for x in lst if str(x.get("symbol", "")).upper() == hft_sym), lst[0] if (len(lst) == 1) else None)
-                        if match:
-                            mx = (match.get("leverageFilter") or {}).get("maxLeverage") or match.get("maxLeverage")
-                            if mx:
-                                try:
-                                    detected_max = max(1, min(200, int(float(mx))))
-                                    break
-                                except Exception:
-                                    pass
                 if detected_max:
                     leverage = detected_max
                     cs_post("/v5/position/set-leverage", {
@@ -705,22 +721,81 @@ def execute_broker_order(payload):
                     "sellLeverage": str(leverage),
                 }, base_url="https://dma.coinswitch.co")
 
-            # Step B: Place Entry Order with native Stop Loss attached
-            entry_qty_str = _format_exchange_qty(qty, price)
+            # Helper: snap any quantity cleanly to CoinSwitch HFT's exact lotSizeFilter qtyStep & minOrderQty
+            known_steps = {
+                "BTCUSDT": (0.001, 0.001),
+                "ETHUSDT": (0.01, 0.01),
+                "BNBUSDT": (0.01, 0.01),
+                "SOLUSDT": (0.1, 0.1),
+                "XRPUSDT": (1.0, 1.0),
+                "DOGEUSDT": (1.0, 1.0),
+            }
+            if not hft_qty_step or hft_qty_step <= 0:
+                if hft_sym in known_steps:
+                    hft_qty_step, fallback_min = known_steps[hft_sym]
+                    hft_min_qty = hft_min_qty or fallback_min
+                elif price >= 5000:
+                    hft_qty_step, hft_min_qty = 0.001, (hft_min_qty or 0.001)
+                elif price >= 200:
+                    hft_qty_step, hft_min_qty = 0.01, (hft_min_qty or 0.01)
+                elif price >= 10:
+                    hft_qty_step, hft_min_qty = 0.1, (hft_min_qty or 0.1)
+                else:
+                    hft_qty_step, hft_min_qty = 1.0, (hft_min_qty or 1.0)
+            if not hft_min_qty or hft_min_qty <= 0:
+                hft_min_qty = hft_qty_step
+
+            def _snap_hft_qty(raw_q, step_val, min_q, enforce_min=True):
+                step_val = max(1e-8, float(step_val))
+                step_str = f"{step_val:.8f}".rstrip("0").rstrip(".")
+                dec = len(step_str.split(".")[1]) if "." in step_str else 0
+                snapped = math.floor((float(raw_q) + 1e-12) / step_val) * step_val
+                if enforce_min and snapped < min_q:
+                    snapped = min_q
+                if enforce_min and price > 0 and (snapped * price) < hft_min_notional:
+                    needed = math.ceil((hft_min_notional / price) / step_val) * step_val
+                    snapped = max(snapped, needed)
+                return str(int(round(snapped))) if dec == 0 else f"{snapped:.{dec}f}"
+
+            # Step B: If fixed_margin_usd is supplied, size exact qty = (fixed_margin_usd * real_leverage) / price
+            fixed_margin_usd = float(payload.get("fixed_margin_usd") or 0)
+            if fixed_margin_usd > 0 and price > 0:
+                qty = (fixed_margin_usd * max(1, int(leverage))) / price
+
+            # Place Entry Order with native Stop Loss attached (with auto-step fallback if exchange still says Qty invalid)
+            entry_qty_str = _snap_hft_qty(qty, hft_qty_step, hft_min_qty, enforce_min=True)
             entry_qty_num = float(entry_qty_str)
             ts_base = int(time.time() * 1000)
-            hft_body = {
-                "category": "linear",
-                "symbol": hft_sym,
-                "side": "Buy" if side == "BUY" else "Sell",
-                "orderType": "Limit" if order_type == "LIMIT" else "Market",
-                "qty": entry_qty_str,
-                "orderLinkId": f"dtp-{ts_base}",
-                **({"price": _fmt_px(price), "timeInForce": "GTC"} if order_type == "LIMIT" and price > 0 else {}),
-                **({"stopLoss": _fmt_px(stop_loss), "slTriggerBy": "LastPrice"} if auto_tpsl and stop_loss > 0 else {}),
-                **({"takeProfit": _fmt_px(take_profit3 or take_profit), "tpTriggerBy": "LastPrice"} if auto_tpsl and (take_profit3 > 0 or take_profit > 0) else {}),
-            }
+
+            def _build_hft_entry(q_str, suffix=""):
+                return {
+                    "category": "linear",
+                    "symbol": hft_sym,
+                    "side": "Buy" if side == "BUY" else "Sell",
+                    "orderType": "Limit" if order_type == "LIMIT" else "Market",
+                    "qty": q_str,
+                    "orderLinkId": f"dtp-{ts_base}{suffix}",
+                    **({"price": _fmt_px(price), "timeInForce": "GTC"} if order_type == "LIMIT" and price > 0 else {}),
+                    **({"stopLoss": _fmt_px(stop_loss), "slTriggerBy": "LastPrice"} if auto_tpsl and stop_loss > 0 else {}),
+                    **({"takeProfit": _fmt_px(take_profit3 or take_profit), "tpTriggerBy": "LastPrice"} if auto_tpsl and (take_profit3 > 0 or take_profit > 0) else {}),
+                }
+
+            hft_body = _build_hft_entry(entry_qty_str)
             code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
+            # Auto-retry coarser qtyStep (e.g. 0.01 -> 0.1 -> 1) if CoinSwitch ever rejects with "Qty invalid"
+            retry_steps = [s for s in (0.01, 0.1, 1.0, 10.0) if s > hft_qty_step]
+            r_idx = 0
+            while not (code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0) and r_idx < len(retry_steps):
+                err_txt = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
+                if "qty" not in err_txt and "lot" not in err_txt and "quantity" not in err_txt:
+                    break
+                hft_qty_step = retry_steps[r_idx]
+                hft_min_qty = max(hft_min_qty, hft_qty_step)
+                entry_qty_str = _snap_hft_qty(qty, hft_qty_step, hft_min_qty, enforce_min=True)
+                entry_qty_num = float(entry_qty_str)
+                hft_body = _build_hft_entry(entry_qty_str, suffix=f"-r{r_idx+1}")
+                code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
+                r_idx += 1
             if code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
                 r_obj = res.get("result", {}) or {}
                 exit_side = "Sell" if side == "BUY" else "Buy"
@@ -728,10 +803,11 @@ def execute_broker_order(payload):
 
                 # Step C: Place automatic Reduce-Only Take-Profit Limit orders (MTF v12.7: 30% TP1, 40% TP2, 30% TP3 Runner)
                 if auto_tpsl:
-                    q1 = float(_format_exchange_qty(entry_qty_num * 0.30, price))
-                    q2 = float(_format_exchange_qty(entry_qty_num * 0.40, price))
-                    q3 = max(0.0, round(entry_qty_num - q1 - q2, 6))
-                    q3 = float(_format_exchange_qty(q3, price)) if q3 > 0 else 0.0
+                    q1_str = _snap_hft_qty(entry_qty_num * 0.30, hft_qty_step, hft_min_qty, enforce_min=False)
+                    q2_str = _snap_hft_qty(entry_qty_num * 0.40, hft_qty_step, hft_min_qty, enforce_min=False)
+                    q1 = float(q1_str)
+                    q2 = float(q2_str)
+                    q3 = max(0.0, round(entry_qty_num - q1 - q2, 8))
                     # Guard against sum exceeding entry_qty_num on small integer qtys
                     if q1 + q2 + q3 > entry_qty_num:
                         q1 = entry_qty_num
@@ -751,7 +827,7 @@ def execute_broker_order(payload):
                                 "symbol": hft_sym,
                                 "side": exit_side,
                                 "orderType": "Limit",
-                                "qty": _format_exchange_qty(tp_q, price),
+                                "qty": _snap_hft_qty(tp_q, hft_qty_step, hft_min_qty, enforce_min=False),
                                 "price": _fmt_px(tp_px),
                                 "timeInForce": "GTC",
                                 "reduceOnly": True,
@@ -763,7 +839,7 @@ def execute_broker_order(payload):
                                 "leg": lbl,
                                 "ok": ok_tp,
                                 "price": _fmt_px(tp_px),
-                                "qty": _format_exchange_qty(tp_q, price),
+                                "qty": _snap_hft_qty(tp_q, hft_qty_step, hft_min_qty, enforce_min=False),
                                 "order_id": str((tr.get("result") or {}).get("orderId", "")) if ok_tp else "",
                                 "err": "" if ok_tp else str(tr.get("retMsg") if isinstance(tr, dict) else tr),
                             })
@@ -967,28 +1043,57 @@ def get_coinswitch_wallet():
     if options_wallet_bal > 0:
         holdings.append({"asset": "OPTIONS MARGIN", "free": options_wallet_bal, "locked": 0.0, "inr_value": 0, "tag": "OPTIONS"})
 
-    # 2. Fetch HFT Open Linear Futures Positions (+ live markPrice, TP/SL & exact unrealisedPnl sum)
-    c_pos, r_pos = cs_get("/v5/position/list?category=linear", base_url="https://dma.coinswitch.co")
+    # 2. Fetch EVERY HFT Open Linear Futures Position (settleCoin=USDT&limit=200 + cursor pagination + fallback)
     sum_pos_upl = 0.0
-    if c_pos == 200 and isinstance(r_pos, dict) and int(r_pos.get("retCode", -1)) == 0:
-        for p in (r_pos.get("result", {}) or {}).get("list", []) or []:
-            sz = float(p.get("size", 0) or 0)
-            if sz > 0:
-                upl_val = float(p.get("unrealisedPnl", 0) or 0)
-                sum_pos_upl += upl_val
-                hft_positions.append({
-                    "symbol": p.get("symbol", ""),
-                    "side": p.get("side", ""),
-                    "size": sz,
-                    "entry": float(p.get("avgPrice", 0) or 0),
-                    "mark": float(p.get("markPrice", 0) or p.get("avgPrice", 0) or 0),
-                    "leverage": p.get("leverage", ""),
-                    "pnl": round(upl_val, 4),
-                    "takeProfit": float(p.get("takeProfit", 0) or 0),
-                    "stopLoss": float(p.get("stopLoss", 0) or 0),
-                    "liqPrice": float(p.get("liqPrice", 0) or 0),
-                    "positionValue": float(p.get("positionValue", 0) or 0),
-                })
+    seen_pos_keys = set()
+    for base_pos_path in (
+        "/v5/position/list?category=linear&settleCoin=USDT&limit=200",
+        "/v5/position/list?category=linear&limit=200",
+    ):
+        cursor = ""
+        got_any_page = False
+        for _ in range(5):
+            q_path = f"{base_pos_path}&cursor={urllib.parse.quote(cursor)}" if cursor else base_pos_path
+            c_pos, r_pos = cs_get(q_path, base_url="https://dma.coinswitch.co")
+            if not (c_pos == 200 and isinstance(r_pos, dict) and int(r_pos.get("retCode", -1)) == 0):
+                break
+            got_any_page = True
+            res_p = r_pos.get("result", {}) or {}
+            for p in res_p.get("list", []) or []:
+                sz = float(p.get("size", 0) or 0)
+                if sz > 0:
+                    sym_p = str(p.get("symbol", "")).upper()
+                    side_p = str(p.get("side", "")).upper()
+                    pk = f"{sym_p}:{side_p}"
+                    if pk in seen_pos_keys:
+                        continue
+                    seen_pos_keys.add(pk)
+                    upl_val = float(p.get("unrealisedPnl", 0) or 0)
+                    sum_pos_upl += upl_val
+                    pos_val = float(p.get("positionValue", 0) or 0)
+                    lev_num = float(p.get("leverage", 1) or 1)
+                    pos_im = float(p.get("positionIM", 0) or 0)
+                    if pos_im <= 0 and pos_val > 0 and lev_num > 0:
+                        pos_im = pos_val / lev_num
+                    hft_positions.append({
+                        "symbol": sym_p,
+                        "side": side_p,
+                        "size": sz,
+                        "entry": float(p.get("avgPrice", 0) or 0),
+                        "mark": float(p.get("markPrice", 0) or p.get("avgPrice", 0) or 0),
+                        "leverage": p.get("leverage", ""),
+                        "pnl": round(upl_val, 4),
+                        "margin": round(pos_im, 2),
+                        "takeProfit": float(p.get("takeProfit", 0) or 0),
+                        "stopLoss": float(p.get("stopLoss", 0) or 0),
+                        "liqPrice": float(p.get("liqPrice", 0) or 0),
+                        "positionValue": round(pos_val, 2),
+                    })
+            cursor = str(res_p.get("nextPageCursor") or "").strip()
+            if not cursor:
+                break
+        if got_any_page and hft_positions:
+            break
     if hft_positions and hft_unrealized_pnl == 0.0:
         hft_unrealized_pnl = round(sum_pos_upl, 6)
 

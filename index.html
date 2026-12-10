@@ -706,7 +706,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v30 FINAL · LIVE COINSWITCH POSITIONS + GRAPH</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v32 FINAL · AUTO-SCALING MARGIN + ALL HFT POSITIONS</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -779,8 +779,8 @@
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs font-mono-num">
           <label class="space-y-1">
-            <span class="text-[10px] text-[#78716C]">Trade Margin ($)</span>
-            <input id="autoTradeUsd" type="number" min="5" step="1" value="20" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
+            <span class="text-[10px] text-[#78716C]">Fixed Margin ($) · Auto-Tier</span>
+            <input id="autoTradeUsd" type="number" min="5" step="1" value="35" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5 font-bold text-[#15803D]" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Max Loss % / Trade</span>
@@ -797,6 +797,9 @@
           <div class="flex items-end">
             <button id="btnToggleAutoExec" type="button" class="w-full py-1.5 px-3 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold">STOP Auto-Execute</button>
           </div>
+        </div>
+        <div id="autoMarginTierInfo" class="text-[11px] font-mono-num px-3 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534]">
+          Auto-Scaling Fixed Margin: $25 (&lt;$500) · $35 ($500–$999) · $45 ($1k–$1.5k) · $55 ($1.5k–$2k) · +$10 every +$500 (scales up &amp; down live with HFT wallet)
         </div>
       </div>
 
@@ -2217,7 +2220,7 @@
       if (viewName === 'broker') renderBroker();
       if (viewName === 'intel') renderIntel();
       if (viewName === 'orderblock') renderOrderBlockMachine();
-      if (viewName === 'winstats') renderWinStatsView();
+      if (viewName === 'winstats') { renderWinStatsView(); if (typeof fetchCoinSwitchWallet === 'function') fetchCoinSwitchWallet(); }
       if (viewName === 'options') { renderOptionsChain(); if (typeof fetchCoinSwitchOptionsWallet === 'function') fetchCoinSwitchOptionsWallet(); }
     }
 
@@ -3539,7 +3542,7 @@
       const modeEl = document.getElementById('binanceWalletMode');
       if (!balEl || !ordEl) return;
       const sym = (state.symbol && state.symbol.includes('USDT')) ? state.symbol : 'BTCUSDT';
-      modeEl.textContent = 'LOADING...';
+      if (modeEl) modeEl.textContent = 'LOADING...';
       try {
         const resp = await fetch(`/api/brokers/binance/account?symbol=${encodeURIComponent(sym)}`);
         const data = await resp.json();
@@ -3566,7 +3569,7 @@
     async function fetchCoinSwitchWallet() {
       const balEl = document.getElementById('csBalancesGrid');
       const modeEl = document.getElementById('csWalletMode');
-      if (!balEl || !modeEl) return;
+      // Always sync live HFT wallet & positions even if broker tab elements are hidden
       modeEl.textContent = 'LOADING...';
       try {
         const resp = await fetch('/api/brokers/coinswitch/wallet');
@@ -3595,7 +3598,18 @@
         const liveUpl = Number(data.hft_unrealized_pnl || 0);
         const liveEq = Number(data.hft_equity || 0);
         state.hftLiveOpenPnl = Number.isFinite(liveUpl) ? liveUpl : 0;
-        if (liveEq > 0) state.hftEquity = liveEq;
+        if (liveEq > 0) {
+          state.hftEquity = liveEq;
+          const tierMargin = computeWalletMarginTier(liveEq);
+          const mInp = document.getElementById('autoTradeUsd');
+          if (mInp) mInp.value = String(tierMargin);
+          const tierEl = document.getElementById('autoMarginTierInfo');
+          if (tierEl) {
+            const nextThreshold = liveEq < 500 ? 500 : (Math.floor(liveEq / 500) + 1) * 500;
+            const nextMargin = computeWalletMarginTier(nextThreshold);
+            tierEl.textContent = `Live HFT Wallet $${liveEq.toFixed(2)} → Fixed Margin: $${tierMargin}/trade · Next Tier: $${nextMargin}/trade @ $${nextThreshold.toLocaleString()} (auto-scales up & down)`;
+          }
+        }
         if (typeof recordEquityPoint === 'function') {
           const graphVal = liveEq > 0 ? liveEq : (Number(state.realizedPnl || 0) + state.hftLiveOpenPnl);
           recordEquityPoint(graphVal);
@@ -3807,6 +3821,13 @@
     state.hftLiveOpenPnl = null;
     state.hftOpenSymbols = new Set();
     state.hftPositions = [];
+    function computeWalletMarginTier(walletUsd) {
+      const w = Number(walletUsd || 0);
+      if (!Number.isFinite(w) || w <= 0) return 35;
+      if (w < 250) return 15;
+      if (w < 500) return 25;
+      return 35 + Math.floor((w - 500) / 500) * 10;
+    }
     state.hftEquity = null;
     state.optionsWalletBal = null;
     state.equityCurve = (function loadEq() {
@@ -3955,7 +3976,7 @@
                   <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isLong ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${sideUpper}</span>
                   ${p.leverage ? `<span class="text-[10px] text-[#1D4ED8] font-bold">${p.leverage}x</span>` : ''}
                 </div>
-                <div class="text-[10px] text-[#78716C] mt-0.5">Qty ${p.size} · Entry $${entryPx.toFixed(entryPx < 1 ? 5 : 2)}${markPx ? ` → Live $${markPx.toFixed(markPx < 1 ? 5 : 2)}` : ''}</div>
+                <div class="text-[10px] text-[#78716C] mt-0.5">${p.margin ? `Margin $${Number(p.margin).toFixed(2)} · ` : ''}Qty ${p.size} · Entry $${entryPx.toFixed(entryPx < 1 ? 5 : 2)}${markPx ? ` → Live $${markPx.toFixed(markPx < 1 ? 5 : 2)}` : ''}</div>
               </td>
               <td class="px-2 py-2.5 text-center">
                 <div class="flex flex-wrap items-center justify-center gap-1">
@@ -4892,18 +4913,18 @@
       autoExecState.inFlight = true;
       autoExecState.cooldowns[cand.symbol] = now;
       try {
-        const tradeUsd = Math.max(5, parseFloat((document.getElementById('autoTradeUsd') || {}).value || '20'));
-        const maxLossPct = Math.max(1, parseFloat((document.getElementById('autoMaxLossPct') || {}).value || '15'));
-        const maxLossUsd = tradeUsd * (maxLossPct / 100);
+        const liveTierUsd = (state.hftEquity && state.hftEquity > 0)
+          ? computeWalletMarginTier(state.hftEquity)
+          : Math.max(5, parseFloat((document.getElementById('autoTradeUsd') || {}).value || '35'));
+        const tradeUsd = liveTierUsd;
+        const mInpSync = document.getElementById('autoTradeUsd');
+        if (mInpSync) mInpSync.value = String(tradeUsd);
         const rawLev = (document.getElementById('brokerLeverage') || {}).value || 'MAX';
-        const levForSize = rawLev === 'MAX' ? 100 : Math.max(1, parseInt(rawLev, 10));
+        const levForSize = rawLev === 'MAX' ? 50 : Math.max(1, parseInt(rawLev, 10));
         const marginType = (document.getElementById('brokerMarginType') || {}).value || 'ISOLATED';
         const orderType = (document.getElementById('brokerOrderType') || {}).value || 'MARKET';
-        // Cap qty so both notional <= tradeUsd * levForSize AND stop-loss loss <= maxLossUsd
-        const slDist = Math.max(cand.entry * 0.0045, Math.abs(cand.entry - cand.sl));
-        const qtyByRisk = maxLossUsd / slDist;
-        const qtyByMargin = (tradeUsd * levForSize) / Math.max(0.000001, cand.entry);
-        const autoQty = Math.min(qtyByRisk, qtyByMargin);
+        // Fixed Margin Sizing: exact tradeUsd margin × coin leverage (recomputed with exact detected leverage on server)
+        const autoQty = (tradeUsd * levForSize) / Math.max(0.000001, cand.entry);
 
         const resp = await fetch('/api/brokers/order', {
           method: 'POST',
@@ -4921,6 +4942,7 @@
             target3: cand.tp3,
             auto_tpsl: true,
             prevent_duplicate: true,
+            fixed_margin_usd: tradeUsd,
             leverage: rawLev === 'MAX' ? 'MAX' : parseInt(rawLev, 10),
             margin_type: marginType,
             confirm: 'YES'
