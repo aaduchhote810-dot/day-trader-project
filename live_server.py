@@ -164,7 +164,14 @@ def get_brokers_status():
                 "env_vars": ["ZERODHA_API_KEY", "ZERODHA_ACCESS_TOKEN"],
             },
             "coinswitch": {
-                "label": "CoinSwitch PRO (India Crypto)",
+                "label": "CoinSwitch PRO Spot",
+                "market": "CRYPTO",
+                "connected": cs_ok,
+                "mode": "LIVE",
+                "env_vars": ["COINSWITCH_API_KEY", "COINSWITCH_API_SECRET"],
+            },
+            "coinswitch_futures": {
+                "label": "CoinSwitch PRO Futures",
                 "market": "CRYPTO",
                 "connected": cs_ok,
                 "mode": "LIVE",
@@ -186,6 +193,10 @@ def execute_broker_order(payload):
     price = float(payload.get("price", 0) or 0)
     stop_loss = float(payload.get("stop", 0) or 0)
     take_profit = float(payload.get("target", 0) or 0)
+    leverage = max(1, min(20, int(payload.get("leverage", 5) or 5)))
+    margin_type = str(payload.get("margin_type", "ISOLATED")).strip().upper()
+    if margin_type not in ("ISOLATED", "CROSSED"):
+        margin_type = "ISOLATED"
 
     if side not in ("BUY", "SELL") or qty <= 0 or not symbol:
         return 400, {"ok": False, "error": "Invalid symbol, side, or quantity."}
@@ -221,6 +232,16 @@ def execute_broker_order(payload):
 
         if broker == "binance_futures":
             host = "https://testnet.binancefuture.com" if is_testnet else "https://fapi.binance.com"
+            # Set Margin Type (ISOLATED / CROSSED) and Leverage before order
+            for path_ep, extra in [
+                ("/fapi/v1/marginType", {"symbol": clean_sym, "marginType": margin_type}),
+                ("/fapi/v1/leverage", {"symbol": clean_sym, "leverage": leverage}),
+            ]:
+                extra["timestamp"] = int(time.time() * 1000)
+                extra["recvWindow"] = 5000
+                eqs = urllib.parse.urlencode(extra)
+                esig = hmac.new(api_secret.encode("utf-8"), eqs.encode("utf-8"), hashlib.sha256).hexdigest()
+                _http_json(f"{host}{path_ep}?{eqs}&signature={esig}", method="POST", headers={"X-MBX-APIKEY": api_key, "User-Agent": "DayTraderPro/9.0"})
             endpoint = f"{host}/fapi/v1/order?{full_qs}"
         else:
             host = "https://testnet.binance.vision" if is_testnet else "https://api.binance.com"
@@ -366,8 +387,8 @@ def execute_broker_order(payload):
             }
         return 400, {"ok": False, "broker": "dhan", "error": res.get("errorMessage") or str(res), "raw": res}
 
-    # 5. COINSWITCH PRO (India Crypto — Ed25519 signing)
-    if broker == "coinswitch":
+    # 5. COINSWITCH PRO SPOT & FUTURES (India Crypto — Ed25519 signing)
+    if broker in ("coinswitch", "coinswitch_futures"):
         api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
         api_secret = os.environ.get("COINSWITCH_API_SECRET", "").strip()
         if not api_key or not api_secret:
@@ -377,43 +398,68 @@ def execute_broker_order(payload):
         try:
             from cryptography.hazmat.primitives.asymmetric import ed25519
         except ImportError:
-            return 400, {"ok": False, "error": "CoinSwitch PRO uses Ed25519 signing. Change Render Build Command to 'pip install cryptography' to activate CoinSwitch PRO."}
+            return 400, {"ok": False, "error": "CoinSwitch PRO uses Ed25519 signing. Change Render Build Command to 'pip install cryptography'."}
 
-        base_coin = symbol.replace("USDT.P", "").replace("USDT", "").lower()
-        body = {
-            "side": side.lower(),
-            "symbol": f"{base_coin}/inr",
-            "type": "limit" if order_type == "LIMIT" else "market",
-            "quantity": qty,
-            "exchange": "coinswitchx",
-            **({"price": price} if order_type == "LIMIT" and price > 0 else {}),
-        }
-        endpoint_path = "/trade/api/v2/order"
-        epoch_ms = str(int(time.time() * 1000))
-        msg = ("POST" + endpoint_path + epoch_ms).encode("utf-8")
         priv = ed25519.Ed25519PrivateKey.from_private_bytes(bytes.fromhex(api_secret))
-        sig_hex = priv.sign(msg).hex()
-        code, res = _http_json(
-            f"https://coinswitch.co{endpoint_path}",
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "X-AUTH-SIGNATURE": sig_hex,
-                "X-AUTH-APIKEY": api_key,
-                "X-AUTH-EPOCH": epoch_ms,
-            },
-            data=json.dumps(body).encode("utf-8"),
-        )
+
+        def cs_post(path, body_obj):
+            ep = str(int(time.time() * 1000))
+            sig = priv.sign(("POST" + path + ep).encode("utf-8")).hex()
+            return _http_json(
+                f"https://coinswitch.co{path}",
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "X-AUTH-SIGNATURE": sig,
+                    "X-AUTH-APIKEY": api_key,
+                    "X-AUTH-EPOCH": ep,
+                },
+                data=json.dumps(body_obj).encode("utf-8"),
+            )
+
+        if broker == "coinswitch_futures":
+            fut_sym = symbol.replace(".P", "").replace("/", "").upper()
+            if not fut_sym.endswith("USDT"):
+                fut_sym = fut_sym + "USDT"
+            # Step A: Update leverage on EXCHANGE_2
+            cs_post("/trade/api/v2/futures/leverage", {
+                "exchange": "EXCHANGE_2",
+                "symbol": fut_sym,
+                "leverage": leverage,
+            })
+            # Step B: Place Futures order
+            body = {
+                "exchange": "EXCHANGE_2",
+                "symbol": fut_sym,
+                "side": side,
+                "order_type": "LIMIT" if order_type == "LIMIT" else "MARKET",
+                "quantity": qty,
+                **({"price": price} if order_type == "LIMIT" and price > 0 else {}),
+            }
+            code, res = cs_post("/trade/api/v2/futures/order", body)
+        else:
+            base_coin = symbol.replace("USDT.P", "").replace("USDT", "").lower()
+            body = {
+                "side": side.lower(),
+                "symbol": f"{base_coin}/inr",
+                "type": "limit" if order_type == "LIMIT" else "market",
+                "quantity": qty,
+                "exchange": "coinswitchx",
+                **({"price": price} if order_type == "LIMIT" and price > 0 else {}),
+            }
+            code, res = cs_post("/trade/api/v2/order", body)
+
         if code in (200, 201):
+            data_obj = res.get("data", {}) if isinstance(res, dict) else {}
             return 200, {
                 "ok": True,
-                "broker": "coinswitch",
-                "mode": "LIVE",
-                "order_id": str(res.get("data", {}).get("order_id", "")),
+                "broker": broker,
+                "mode": f"LIVE ({leverage}x)" if broker == "coinswitch_futures" else "LIVE",
+                "order_id": str(data_obj.get("order_id", "")),
                 "status": "SUBMITTED",
                 "raw": res,
             }
-        return 400, {"ok": False, "broker": "coinswitch", "error": res.get("message") or str(res), "raw": res}
+        return 400, {"ok": False, "broker": broker, "error": res.get("message") or str(res), "raw": res}
 
     return 400, {"ok": False, "error": f"Unsupported broker: {broker}"}
 
@@ -478,6 +524,54 @@ def get_binance_account_and_orders(symbol="BTCUSDT"):
     }
 
 
+
+def get_coinswitch_wallet():
+    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    api_secret = os.environ.get("COINSWITCH_API_SECRET", "").strip()
+    if not api_key or not api_secret:
+        return 400, {"ok": False, "error": "CoinSwitch PRO keys not set in Render Environment Variables."}
+    try:
+        from cryptography.hazmat.primitives.asymmetric import ed25519
+    except ImportError:
+        return 400, {"ok": False, "error": "Set Render Build Command to 'pip install cryptography' to enable CoinSwitch PRO."}
+
+    path = "/trade/api/v2/user/portfolio"
+    ep = str(int(time.time() * 1000))
+    try:
+        priv = ed25519.Ed25519PrivateKey.from_private_bytes(bytes.fromhex(api_secret))
+        sig = priv.sign(("GET" + path + ep).encode("utf-8")).hex()
+    except Exception as e:
+        return 400, {"ok": False, "error": f"Invalid CoinSwitch Secret Key format (must be hex): {e}"}
+
+    code, res = _http_json(
+        f"https://coinswitch.co{path}",
+        method="GET",
+        headers={
+            "Content-Type": "application/json",
+            "X-AUTH-SIGNATURE": sig,
+            "X-AUTH-APIKEY": api_key,
+            "X-AUTH-EPOCH": ep,
+        },
+    )
+    if code != 200:
+        return 400, {"ok": False, "error": res.get("message") or res.get("error") or str(res)}
+
+    raw_list = res.get("data", []) if isinstance(res, dict) else []
+    holdings = []
+    for item in raw_list:
+        main_b = float(item.get("main_balance", 0) or 0)
+        blk_b = float(item.get("blocked_balance_order", 0) or 0)
+        if main_b + blk_b > 0:
+            holdings.append({
+                "asset": str(item.get("currency", "")).upper(),
+                "free": main_b,
+                "locked": blk_b,
+                "inr_value": float(item.get("current_value", 0) or 0),
+            })
+    holdings.sort(key=lambda x: (0 if x["asset"] in ("INR", "USDT") else 1, -x["inr_value"], -x["free"]))
+    return 200, {"ok": True, "mode": "LIVE", "holdings": holdings[:16]}
+
+
 class LiveDeskHandler(SimpleHTTPRequestHandler):
     def _send_json(self, payload, status=200):
         body = json.dumps(payload).encode("utf-8")
@@ -538,6 +632,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             sym = qs.get("symbol", ["BTCUSDT"])[0]
             st, payload = get_binance_account_and_orders(sym)
+            self._send_json(payload, status=st)
+            return
+        if parsed.path == "/api/brokers/coinswitch/wallet":
+            st, payload = get_coinswitch_wallet()
             self._send_json(payload, status=st)
             return
         if parsed.path == "/api/market":

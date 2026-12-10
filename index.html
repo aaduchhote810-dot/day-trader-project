@@ -652,7 +652,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v8 LIVE</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v9 LIVE</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -714,6 +714,23 @@
         </div>
       </div>
 
+      <!-- Live CoinSwitch PRO Wallet -->
+      <div class="card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold">Live CoinSwitch PRO Wallet</h3>
+            <p class="text-[11px] text-[#78716C]">Pulls your live INR, USDT &amp; Spot holdings directly from CoinSwitch PRO via Ed25519 API.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="csWalletMode" class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#F4EDE2] text-[#57534E]">NOT LOADED</span>
+            <button id="btnLoadCsWallet" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#1C1917] text-white hover:bg-[#44403C]">Refresh CoinSwitch Wallet</button>
+          </div>
+        </div>
+        <div id="csBalancesGrid" class="flex flex-wrap gap-2 text-xs font-mono-num">
+          <span class="text-[#78716C] text-[11px]">Click "Refresh CoinSwitch Wallet" to load your live CoinSwitch PRO holdings.</span>
+        </div>
+      </div>
+
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div class="card p-5 space-y-4">
           <div class="flex items-center justify-between">
@@ -728,10 +745,11 @@
                 <option value="paper">Paper Ledger (Safe)</option>
                 <option value="binance_spot">Binance Spot API</option>
                 <option value="binance_futures">Binance USD-M Futures</option>
+                <option value="coinswitch">CoinSwitch PRO Spot</option>
+                <option value="coinswitch_futures">CoinSwitch PRO Futures</option>
                 <option value="alpaca">Alpaca (US Stocks)</option>
                 <option value="dhan">Dhan (NSE India)</option>
                 <option value="zerodha">Zerodha Kite (NSE)</option>
-                <option value="coinswitch">CoinSwitch PRO</option>
               </select>
             </label>
             <label class="space-y-1">
@@ -739,6 +757,25 @@
               <select id="brokerOrderType" class="w-full font-mono-num text-xs bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5">
                 <option value="MARKET">MARKET (Instant)</option>
                 <option value="LIMIT">LIMIT (At Entry)</option>
+              </select>
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-[#78716C]">Futures Leverage</span>
+              <select id="brokerLeverage" class="w-full font-mono-num text-xs bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5">
+                <option value="1">1x (No Lev)</option>
+                <option value="2">2x Safe</option>
+                <option value="3">3x Moderate</option>
+                <option value="5" selected>5x Standard</option>
+                <option value="10">10x High</option>
+                <option value="15">15x High Risk</option>
+                <option value="20">20x Max</option>
+              </select>
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-[#78716C]">Futures Margin</span>
+              <select id="brokerMarginType" class="w-full font-mono-num text-xs bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5">
+                <option value="ISOLATED" selected>ISOLATED (Safe)</option>
+                <option value="CROSSED">CROSS Margin</option>
               </select>
             </label>
           </div>
@@ -3024,6 +3061,34 @@
       }
     }
 
+    async function fetchCoinSwitchWallet() {
+      const balEl = document.getElementById('csBalancesGrid');
+      const modeEl = document.getElementById('csWalletMode');
+      if (!balEl || !modeEl) return;
+      modeEl.textContent = 'LOADING...';
+      try {
+        const resp = await fetch('/api/brokers/coinswitch/wallet');
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          modeEl.textContent = 'NOT READY';
+          modeEl.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626]';
+          balEl.innerHTML = `<span class="text-[#DC2626] text-[11px]">${data.error || 'Could not reach CoinSwitch PRO API.'}</span>`;
+          return;
+        }
+        modeEl.textContent = 'COINSWITCH LIVE';
+        modeEl.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]';
+        balEl.innerHTML = (data.holdings && data.holdings.length)
+          ? data.holdings.map(h => `<div class="px-2.5 py-1.5 rounded-lg bg-[#FBF7F0] border border-[#E5DAC8]"><span class="font-bold text-[#1C1917]">${h.asset}</span> <span class="text-[#15803D]">${Number(h.free).toLocaleString(undefined,{maximumFractionDigits:6})}</span>${h.inr_value > 0 ? ` <span class="text-[#78716C] text-[10px]">(₹${Number(h.inr_value).toLocaleString(undefined,{maximumFractionDigits:2})})</span>` : ''}</div>`).join('')
+          : '<span class="text-[#78716C] text-[11px]">Zero balances found in CoinSwitch PRO wallet.</span>';
+      } catch (_) {
+        modeEl.textContent = 'PREVIEW MODE';
+        balEl.innerHTML = '<span class="text-[#78716C] text-[11px]">Live CoinSwitch PRO wallet connects on your Render server.</span>';
+      }
+    }
+    const btnLoadCs = document.getElementById('btnLoadCsWallet');
+    if (btnLoadCs) btnLoadCs.addEventListener('click', fetchCoinSwitchWallet);
+    fetchCoinSwitchWallet();
+
     const btnLoadBin = document.getElementById('btnLoadBinanceWallet');
     if (btnLoadBin) btnLoadBin.addEventListener('click', fetchBinanceWallet);
     fetchBinanceWallet();
@@ -3037,6 +3102,8 @@
       if (!r.approved) return;
       const route = (document.getElementById('brokerRouteSelect') || {}).value || 'paper';
       const orderType = (document.getElementById('brokerOrderType') || {}).value || 'MARKET';
+      const leverage = parseInt((document.getElementById('brokerLeverage') || {}).value || '5', 10);
+      const marginType = (document.getElementById('brokerMarginType') || {}).value || 'ISOLATED';
       let orderId = `PAPER-${String(state.orders.length + 1).padStart(4, '0')}`;
 
       if (route !== 'paper') {
@@ -3056,6 +3123,8 @@
               price: state.entry,
               stop: state.stop,
               target: state.target,
+              leverage: leverage,
+              margin_type: marginType,
               confirm: 'YES'
             })
           });
@@ -3069,6 +3138,7 @@
           orderId = `${route.toUpperCase()}-${res.order_id || Date.now()}`;
           showToast(`Live ${route.toUpperCase()} order placed (${res.mode}): #${res.order_id}`, 'success');
           if (route.startsWith('binance')) fetchBinanceWallet();
+          if (route.startsWith('coinswitch')) fetchCoinSwitchWallet();
         } catch (err) {
           btn.textContent = 'Execute';
           showToast('Live broker API requires your Render backend (live_server.py).', 'error');
