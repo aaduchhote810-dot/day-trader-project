@@ -689,7 +689,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v21 FINAL · MTF v12.7</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v22 FINAL · MTF v12.7</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -758,7 +758,7 @@
             <h3 class="text-sm font-semibold">Auto-Execute Crypto Signals (24/7 Autopilot)</h3>
             <p class="text-[11px] text-[#78716C]">When armed, every new qualified Crypto signal automatically places an order on your chosen exchange with SL + TP1/TP2/TP3.</p>
           </div>
-          <span id="autoExecStatusBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#F4EDE2] text-[#57534E]">AUTO-EXECUTE: OFF</span>
+          <span id="autoExecStatusBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#FEE2E2] text-[#DC2626] animate-pulse">AUTO-EXECUTE: ON (COINSWITCH_HFT)</span>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs font-mono-num">
           <label class="space-y-1">
@@ -771,14 +771,14 @@
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Max Open Trades</span>
-            <input id="autoMaxOpen" type="number" min="1" max="10" step="1" value="2" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
+            <input id="autoMaxOpen" type="number" min="1" max="10" step="1" value="5" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Type YES to Arm</span>
             <input id="autoArmConfirm" type="text" placeholder="Type YES" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5 uppercase" />
           </label>
           <div class="flex items-end">
-            <button id="btnToggleAutoExec" type="button" class="w-full py-1.5 px-3 rounded-lg bg-[#1C1917] hover:bg-[#C84B28] text-white text-xs font-bold">Arm Auto-Execute</button>
+            <button id="btnToggleAutoExec" type="button" class="w-full py-1.5 px-3 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold">STOP Auto-Execute</button>
           </div>
         </div>
       </div>
@@ -1220,7 +1220,7 @@
       notifFilter: 'ALL',
       recentSignals: { CRYPTO: [], NSE: [], US: [], OPTIONS: [] },
       notifications: [],
-      browserAlertsEnabled: false,
+      browserAlertsEnabled: true,
       audioCtx: null,
       seenSignalKeys: new Set(),
       timeframe: '15m',
@@ -3871,7 +3871,7 @@
     })();
 
     const autoExecState = {
-      armed: false,
+      armed: true,
       cooldowns: {},
       inFlight: false,
     };
@@ -3914,7 +3914,7 @@
       if (!autoExecState.armed || autoExecState.inFlight || !sigs || !sigs.length) return;
       const route = (document.getElementById('brokerRouteSelect') || {}).value || 'paper';
       if (route === 'paper') return;
-      const maxOpen = Math.max(1, parseInt((document.getElementById('autoMaxOpen') || {}).value || '2', 10));
+      const maxOpen = Math.max(1, parseInt((document.getElementById('autoMaxOpen') || {}).value || '5', 10));
       const openCount = (state.orders || []).filter(o => o.status === 'OPEN').length;
       if (openCount >= maxOpen) return;
 
@@ -4204,7 +4204,14 @@
         state.browserAlertsEnabled = false;
         btn.className = 'inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[#FDE68A] bg-[#FEF3C7] text-[#B45309] hover:bg-[#FDE68A] transition-colors';
         btn.innerHTML = '<i data-lucide="bell-off" class="w-3.5 h-3.5"></i><span>Alerts: OFF</span>';
-        if (window.lucide) lucide.createIcons();
+        if ('Notification' in window && Notification.permission === 'default') {
+      const _reqNotifOnce = () => {
+        Notification.requestPermission().catch(() => {});
+        document.removeEventListener('click', _reqNotifOnce);
+      };
+      document.addEventListener('click', _reqNotifOnce, { once: true });
+    }
+    if (window.lucide) lucide.createIcons();
         showToast('Browser pop-up & sound alerts paused.');
         return;
       }
@@ -4330,7 +4337,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY', 'Whole-Market Scanner & 3-TP Monitor Active', 'v21 MTF v12.7 Defaults: $20/trade · 15% Max Loss · MAX Lev · Grade A/A+ · 30/40/30 Fee-BE · Daily Breaker.');
+    addNotification('SIGNAL', 'DESK READY', 'Whole-Market Scanner & 3-TP Monitor Active', 'v22 MTF v12.7 Defaults: Auto-Exec ON (5 Max Open · $20/trade · 15% Max Loss · MAX Lev) · Alerts ON · Grade A/A+ · 30/40/30 Fee-BE.');
     loadStock('BTCUSDT');
     startOrStopLivePolling();
     fetchLiveCryptoMarket(true);
