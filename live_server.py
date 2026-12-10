@@ -200,6 +200,12 @@ def get_brokers_status():
                 "mode": "LIVE",
                 "env_vars": ["COINSWITCH_API_KEY", "COINSWITCH_API_SECRET"],
             },
+            "coinswitch_options": {
+                "label": "CoinSwitch PRO Options Wallet",
+                "configured": cs_ok,
+                "mode": "OPTIONS LIVE",
+                "env_vars": ["COINSWITCH_API_KEY", "COINSWITCH_API_SECRET"],
+            },
             "coinswitch_hft": {
                 "label": "CoinSwitch PRO HFT",
                 "market": "CRYPTO",
@@ -448,7 +454,7 @@ def execute_broker_order(payload):
         return 400, {"ok": False, "broker": "dhan", "error": res.get("errorMessage") or str(res), "raw": res}
 
     # 5. COINSWITCH PRO HFT, SPOT & FUTURES (India Crypto — Ed25519 signing)
-    if broker in ("coinswitch", "coinswitch_futures", "coinswitch_hft"):
+    if broker in ("coinswitch", "coinswitch_futures", "coinswitch_hft", "coinswitch_options"):
         api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
         api_secret = os.environ.get("COINSWITCH_API_SECRET", "").strip()
         if not api_key or not api_secret:
@@ -479,7 +485,7 @@ def execute_broker_order(payload):
 
         if broker == "coinswitch_options":
             cs_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
-            cs_sec = os.environ.get("COINSWITCH_SECRET_KEY", "").strip()
+            cs_sec = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
             if not cs_key or not cs_sec:
                 return 400, {"ok": False, "error": "COINSWITCH_API_KEY / COINSWITCH_SECRET_KEY not set on Render."}
             opt_sym = symbol.upper().replace(" ", "-")
@@ -508,7 +514,7 @@ def execute_broker_order(payload):
                 headers={
                     "Content-Type": "application/json",
                     "X-AUTH-SIGNATURE": sig,
-                    "X-AUTH-APIKEY": cs_key,
+                    "X-AUTH-APIKEY": api_key,
                     "X-AUTH-EPOCH": ep,
                 },
                 data=body_bytes,
@@ -534,14 +540,14 @@ def execute_broker_order(payload):
             # Step A: Auto-detect exact MAX leverage on CoinSwitch HFT (signed instruments-info + tier probe)
             def cs_get_hft(path):
                 ep = str(int(time.time() * 1000))
-                sig = _coinswitch_sign("GET", path, ep, cs_sec)
+                sig = _coinswitch_sign("GET", path, ep, api_secret)
                 return _http_json(
                     f"https://dma.coinswitch.co{path}",
                     method="GET",
                     headers={
                         "Content-Type": "application/json",
                         "X-AUTH-SIGNATURE": sig,
-                        "X-AUTH-APIKEY": cs_key,
+                        "X-AUTH-APIKEY": api_key,
                         "X-AUTH-EPOCH": ep,
                     },
                 )
@@ -972,7 +978,7 @@ def handle_tv_webhook(payload):
 def get_coinswitch_options_wallet():
     """Fetches CoinSwitch PRO Options Wallet balance, open option positions, and open option orders."""
     api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
-    secret_key = os.environ.get("COINSWITCH_SECRET_KEY", "").strip()
+    secret_key = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
     if not api_key or not secret_key:
         return 200, {"ok": False, "error": "CoinSwitch PRO keys not set in Render Environment Variables."}
 
