@@ -252,7 +252,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 class="text-xs font-bold uppercase tracking-wide text-[#C84B28]">Custom Risk:Reward &amp; Coin Selection Filters (Check / Uncheck)</h3>
-          <p class="text-[11px] text-[#78716C]">Pick which MTF v12 &amp; 11-Skill conditions a coin or stock must pass to trigger a trade</p>
+          <p class="text-[11px] text-[#78716C]">Applies to BOTH 5m &amp; 15m (AUTO Best-TF) — Pick which MTF v12.7 &amp; 11-Skill conditions a coin or stock must pass</p>
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
@@ -286,7 +286,7 @@
       <div id="filterCheckboxesGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
           <input type="checkbox" data-flt="orb" checked class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>5m ORB Breakout</span>
+          <span>5m / 15m ORB Breakout</span>
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
           <input type="checkbox" data-flt="obv" checked class="accent-[#C84B28] w-3.5 h-3.5" />
@@ -1278,7 +1278,7 @@
 
     function saveUserPrefs() {
       try {
-        localStorage.setItem('dt_v23_prefs', JSON.stringify({
+        localStorage.setItem('dt_v23b_prefs', JSON.stringify({
           timeframe: state.timeframe,
           prefTp1R: state.prefTp1R,
           prefTp2R: state.prefTp2R,
@@ -1293,7 +1293,7 @@
 
     function loadUserPrefs() {
       try {
-        const raw = localStorage.getItem('dt_v23_prefs');
+        const raw = localStorage.getItem('dt_v23b_prefs');
         if (!raw) return;
         const p = JSON.parse(raw);
         if (p.timeframe && p.timeframe !== '1h') state.timeframe = p.timeframe;
@@ -2486,7 +2486,7 @@
       const adxOk = st ? st.score >= 80 : false;
       const sqzOk = st ? st.rvol >= 2.0 : false;
       const checks = [];
-      if (f.orb) checks.push({ rule: '5m ORB + Momentum Signal', ok: hasConfirmedSignal, detail: hasConfirmedSignal ? `${state.signalStatus} confirmed` : 'WAIT — no breakout' });
+      if (f.orb) checks.push({ rule: '5m / 15m ORB + Momentum Signal', ok: hasConfirmedSignal, detail: hasConfirmedSignal ? `${state.signalStatus} confirmed` : 'WAIT — no breakout' });
       if (f.obv) checks.push({ rule: 'OBV Trend / Breakout (MTF v12)', ok: obvOk, detail: obvOk ? 'Aligned' : 'Diverging' });
       if (f.rvol) checks.push({ rule: `Volume Surge (RVOL >= ${state.prefMinRvol}x)`, ok: Boolean(st && st.rvol >= state.prefMinRvol), detail: st ? `${st.rvol}x RVOL` : '—' });
       if (f.supertrend) checks.push({ rule: 'Supertrend Direction (MTF v12)', ok: stOk, detail: stOk ? 'Trend Aligned' : 'Counter-Trend' });
