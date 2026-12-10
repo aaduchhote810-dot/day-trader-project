@@ -95,21 +95,28 @@
           <i data-lucide="radio" class="w-3.5 h-3.5 text-[#C84B28]"></i>
           <span class="hidden md:inline">Sync Live</span>
         </button>
-        <button id="btnEnableBrowserAlerts" type="button" class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[#FDE68A] bg-[#FEF3C7] text-[#B45309] hover:bg-[#FDE68A] transition-colors" title="Turn on desktop & mobile pop-up + sound alerts">
+        <button id="btnEnableBrowserAlerts" type="button" class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[#BBF7D0] bg-[#DCFCE7] text-[#15803D] hover:bg-[#BBF7D0] transition-colors" title="Desktop & mobile pop-up + sound alerts active">
           <i data-lucide="bell" class="w-3.5 h-3.5"></i>
-          <span>Alerts: OFF</span>
+          <span>Alerts: ON</span>
         </button>
         <button id="btnInstallPwa" type="button" class="hidden inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-[#C84B28] text-white hover:bg-[#A93D1E] transition-colors">
           <i data-lucide="download" class="w-3.5 h-3.5"></i>
           <span>Install App</span>
         </button>
 
-        <!-- Screening Timeframe Switcher -->
+        <!-- Screening Timeframe Switcher (AUTO Best 5m/15m, no 1h) -->
         <select id="timeframeSelect" aria-label="Screening Timeframe" class="text-xs font-mono-num font-semibold bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5 text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#C84B28]/30">
+          <option value="AUTO" selected>TF: AUTO (Best 5m/15m)</option>
           <option value="5m">TF: 5m</option>
-          <option value="15m" selected>TF: 15m</option>
-          <option value="1h">TF: 1h</option>
+          <option value="15m">TF: 15m</option>
         </select>
+
+        <!-- All Coins Live Trade Popup Button -->
+        <button id="btnOpenLiveTradesPopup" type="button" class="text-xs font-mono-num font-bold px-2.5 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white flex items-center gap-1.5 shadow-sm">
+          <span class="inline-block w-2 h-2 rounded-full bg-[#86EFAC] animate-ping"></span>
+          <span>Live Trades (5m/15m)</span>
+          <span id="livePopupCount" class="px-1.5 py-0.5 rounded bg-white/20 text-[10px]">0</span>
+        </button>
 
         <!-- Direction Filter -->
         <select id="directionFilterSelect" aria-label="Allowed Signal Direction" class="text-xs font-medium bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5 text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#C84B28]/30">
@@ -187,7 +194,10 @@
           <span class="inline-flex h-2.5 w-2.5 rounded-full bg-[#15803D] animate-ping"></span>
           <span id="readyBannerTitle" class="text-sm font-bold text-[#14532D]">YOU CAN TAKE TRADE — Ready Setups Found</span>
         </div>
-        <button id="btnDismissReadyBanner" type="button" class="text-xs font-medium px-2 py-0.5 rounded bg-white border border-[#BBF7D0] text-[#15803D] hover:bg-[#DCFCE7]">Hide</button>
+        <div class="flex items-center gap-1.5">
+          <button id="btnBannerOpenLivePopup" type="button" class="text-xs font-bold px-2.5 py-1 rounded bg-[#15803D] text-white hover:bg-[#166534]">Open All 5m/15m Popup</button>
+          <button id="btnDismissReadyBanner" type="button" class="text-xs font-medium px-2 py-0.5 rounded bg-white border border-[#BBF7D0] text-[#15803D] hover:bg-[#DCFCE7]">Hide</button>
+        </div>
       </div>
       <div id="readyTradeChips" class="flex flex-wrap gap-2"></div>
     </section>
@@ -689,7 +699,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v22 FINAL · MTF v12.7</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v23 FINAL · AUTO 5m/15m</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -1138,6 +1148,34 @@
   </aside>
   </div>
 
+
+  <!-- LIVE TRADE POPUP WINDOW (All Coins across 5m & 15m Timeframes) -->
+  <div id="liveTradesPopupModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-[#FFFDF9] border-2 border-[#15803D] rounded-2xl shadow-2xl w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden">
+      <div class="px-4 py-3 bg-[#14532D] text-white flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-[#4ADE80] animate-ping"></span>
+          <h2 class="text-sm sm:text-base font-bold">LIVE TRADE POPUP — All Qualified Coins (5m &amp; 15m Auto Best-TF)</h2>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="livePopupSummary" class="text-[11px] font-mono-num bg-white/15 px-2.5 py-1 rounded-full">Scanning 5m &amp; 15m...</span>
+          <button id="btnCloseLiveTradesPopup" type="button" class="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-bold">Close ✕</button>
+        </div>
+      </div>
+
+      <div class="px-4 py-2.5 bg-[#F0FDF4] border-b border-[#BBF7D0] flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-1.5 font-mono-num">
+          <button type="button" data-pop-tf="ALL" class="live-pop-tf-btn px-3 py-1 rounded-lg bg-[#14532D] text-white font-bold">All (5m + 15m)</button>
+          <button type="button" data-pop-tf="5m" class="live-pop-tf-btn px-3 py-1 rounded-lg bg-white border border-[#BBF7D0] text-[#14532D] font-semibold">5m Fast Scalp</button>
+          <button type="button" data-pop-tf="15m" class="live-pop-tf-btn px-3 py-1 rounded-lg bg-white border border-[#BBF7D0] text-[#14532D] font-semibold">15m Trend Swing</button>
+        </div>
+        <span class="text-[11px] text-[#166534] font-medium">Auto-Execute trades the best 5m/15m Grade A/A+ setups automatically · Click any coin to trade immediately.</span>
+      </div>
+
+      <div id="livePopupGrid" class="p-4 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+    </div>
+  </div>
+
   <script>
     // --- Dataset (Simulated Paper Desk Data for NSE & US) ---
     const STOCK_DATA = {
@@ -1223,7 +1261,7 @@
       browserAlertsEnabled: true,
       audioCtx: null,
       seenSignalKeys: new Set(),
-      timeframe: '15m',
+      timeframe: 'AUTO',
       prefTp1R: 1.5,
       prefTp2R: 2.5,
       prefTp3R: 4.0,
@@ -1240,7 +1278,7 @@
 
     function saveUserPrefs() {
       try {
-        localStorage.setItem('dt_v21_prefs', JSON.stringify({
+        localStorage.setItem('dt_v23_prefs', JSON.stringify({
           timeframe: state.timeframe,
           prefTp1R: state.prefTp1R,
           prefTp2R: state.prefTp2R,
@@ -1255,10 +1293,10 @@
 
     function loadUserPrefs() {
       try {
-        const raw = localStorage.getItem('dt_v21_prefs');
+        const raw = localStorage.getItem('dt_v23_prefs');
         if (!raw) return;
         const p = JSON.parse(raw);
-        if (p.timeframe) state.timeframe = p.timeframe;
+        if (p.timeframe && p.timeframe !== '1h') state.timeframe = p.timeframe;
         if (p.prefTp1R) state.prefTp1R = Number(p.prefTp1R);
         if (p.prefTp2R) state.prefTp2R = Number(p.prefTp2R);
         if (p.prefTp3R) state.prefTp3R = Number(p.prefTp3R);
@@ -1390,15 +1428,25 @@
         if (f.squeeze && s.rvol < 2.0) return false;
         if (f.obZone && !passesOrderBlockGate(s, s.setup !== 'ORB Breakdown')) return false;
         return true;
-      }).slice(0, 8).map(s => {
+      }).map(s => {
         const isBuy = s.setup !== 'ORB Breakdown';
         const d = (s.price > 0 && s.price < 0.0001) ? 8 : (s.price > 0 && s.price < 0.01) ? 6 : (s.price > 0 && s.price < 1) ? 5 : (mkt === 'CRYPTO' && s.price < 15) ? 4 : 2;
-        const risk = Math.max(s.atr * 1.1, s.price * 0.011);
+        // Auto-select Best Timeframe: 5m for high-velocity scalp breakouts, 15m for clean swing/trend
+        const autoBestTf = (Number(s.rvol || 0) >= 2.2 || Math.abs(Number(s.chg || 0)) >= 4.0) ? '5m' : '15m';
+        const bestTf = (state.timeframe === '5m' || state.timeframe === '15m') ? state.timeframe : autoBestTf;
+        const tfRiskMult = bestTf === '5m' ? 0.95 : 1.15;
+        const risk = Math.max(s.atr * tfRiskMult, s.price * 0.009);
         const sign = isBuy ? 1 : -1;
+        const gObj = typeof computeMtf127Grade === 'function' ? computeMtf127Grade(s) : { pts: 4, grade: 'A' };
         return {
           market: mkt,
           symbol: s.symbol,
           side: isBuy ? 'BUY' : 'SELL',
+          bestTf: bestTf,
+          bothTfs: (Number(s.rvol || 0) >= 2.0 && Number(s.score || 0) >= 84),
+          grade: gObj.grade,
+          gradePts: gObj.pts,
+          score: s.score || 80,
           entry: Number(s.price.toFixed(d)),
           sl: Number((s.price - sign * risk).toFixed(d)),
           tp1: Number((s.price + sign * risk * state.prefTp1R).toFixed(d)),
@@ -1428,6 +1476,7 @@
       const items = state.recentSignals[mkt] || [];
       const total = (state.recentSignals.CRYPTO || []).length + (state.recentSignals.NSE || []).length + (state.recentSignals.US || []).length + (state.recentSignals.OPTIONS || []).length;
       document.getElementById('recentSigCount').textContent = `${total} Active`;
+      if (typeof renderLiveTradesPopup === 'function') renderLiveTradesPopup();
       const box = document.getElementById('recentSignalsList');
       if (!items.length) {
         box.innerHTML = `<div class="text-[11px] text-[#78716C] text-center py-4 bg-[#FBF7F0] rounded-lg">No qualified ${mkt} signals right now.</div>`;
@@ -1726,7 +1775,7 @@
 
     async function fetchLiveStockMarket(mkt, silent = false) {
       try {
-        const resp = await fetch(`/api/market?market=${encodeURIComponent(mkt)}&interval=${encodeURIComponent(state.timeframe)}`);
+        const resp = await fetch(`/api/market?market=${encodeURIComponent(mkt)}&interval=${encodeURIComponent(getActiveApiInterval())}`);
         if (!resp.ok) throw new Error('No live backend');
         const data = await resp.json();
         if (data && Array.isArray(data.items) && data.items.length > 0 && data.live) {
@@ -1736,7 +1785,7 @@
           state.lastLiveSync = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
           updateLiveBadge(`LIVE · ${mkt} (${data.items.length})`, true);
           try {
-            const kr = await fetch(`/api/klines?symbol=${encodeURIComponent(state.symbol)}&interval=${encodeURIComponent(state.timeframe)}`);
+            const kr = await fetch(`/api/klines?symbol=${encodeURIComponent(state.symbol)}&interval=${encodeURIComponent(getActiveApiInterval())}`);
             if (kr.ok) {
               const kd = await kr.json();
               if (kd && Array.isArray(kd.bars) && kd.bars.length >= 6) {
@@ -1901,7 +1950,7 @@
       if (state.market !== 'CRYPTO') return;
       try {
         const cleanSym = symbol.replace('.P', '');
-        const resp = await fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(cleanSym)}&interval=${encodeURIComponent(state.timeframe)}&limit=24`);
+        const resp = await fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(cleanSym)}&interval=${encodeURIComponent(getActiveApiInterval())}&limit=24`);
         if (!resp.ok) return;
         const rows = await resp.json();
         if (Array.isArray(rows) && rows.length >= 10) {
@@ -2793,7 +2842,7 @@
     }
 
     async function fetchRealObCandles(symbol) {
-      const tf = state.timeframe || '15m';
+      const tf = getActiveApiInterval();
       // 1. Direct Binance live OHLCV for Crypto pairs
       if (state.market === 'CRYPTO' || symbol.includes('USDT')) {
         try {
@@ -3395,6 +3444,138 @@
       }
     }
 
+    
+    function getActiveApiInterval(symObj) {
+      if (state.timeframe === '5m') return '5m';
+      if (state.timeframe === '15m') return '15m';
+      // AUTO mode: pick 5m for high-velocity coins, 15m for trend coins
+      const s = symObj || (STOCK_DATA[state.market] || []).find(x => x.symbol === state.symbol);
+      if (s && (Number(s.rvol || 0) >= 2.2 || Math.abs(Number(s.chg || 0)) >= 4.0)) return '5m';
+      return '15m';
+    }
+
+    let livePopupFilterTf = 'ALL';
+
+    function renderLiveTradesPopup() {
+      const grid = document.getElementById('livePopupGrid');
+      const cntEl = document.getElementById('livePopupCount');
+      const sumEl = document.getElementById('livePopupSummary');
+      if (!grid) return;
+
+      // Gather ALL qualified signals across Crypto, NSE, US & Options with 5m / 15m tags
+      const allSigs = [
+        ...(state.recentSignals.CRYPTO || []),
+        ...(state.recentSignals.NSE || []),
+        ...(state.recentSignals.US || []),
+        ...(state.recentSignals.OPTIONS || [])
+      ];
+
+      // Build rows showing each coin in its best timeframe (and both 5m + 15m when strong on both)
+      const expanded = [];
+      allSigs.forEach(s => {
+        const tf = s.bestTf || '15m';
+        expanded.push({ ...s, displayTf: tf });
+        if (s.bothTfs) {
+          expanded.push({ ...s, displayTf: tf === '5m' ? '15m' : '5m', isSecondaryTf: true });
+        }
+      });
+
+      const filtered = livePopupFilterTf === 'ALL'
+        ? expanded
+        : expanded.filter(x => x.displayTf === livePopupFilterTf);
+
+      if (cntEl) cntEl.textContent = String(allSigs.length);
+      if (sumEl) {
+        const c5 = expanded.filter(x => x.displayTf === '5m').length;
+        const c15 = expanded.filter(x => x.displayTf === '15m').length;
+        sumEl.textContent = `${allSigs.length} Coins · ${c5} on 5m · ${c15} on 15m`;
+      }
+
+      if (!filtered.length) {
+        grid.innerHTML = '<div class="col-span-full text-center py-10 text-xs text-[#78716C]">No qualified 5m or 15m setups right now. Live scanner checks every 15 seconds automatically.</div>';
+        return;
+      }
+
+      grid.innerHTML = filtered.map(s => {
+        const isBuy = s.side === 'BUY' || s.side === 'BUY CE' || s.side === 'BUY CALL';
+        const tfBadge = s.displayTf === '5m'
+          ? '<span class="px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1D4ED8] font-bold text-[10px]">5m SCALP</span>'
+          : '<span class="px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] font-bold text-[10px]">15m SWING</span>';
+        const gradeBadge = `<span class="px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#15803D] font-bold text-[10px]">${s.grade || 'A'}</span>`;
+        return `
+          <div class="p-3 rounded-xl border ${isBuy ? 'border-[#86EFAC] bg-[#F0FDF4]/50' : 'border-[#FCA5A5] bg-[#FEF2F2]/50'} space-y-2 shadow-xs">
+            <div class="flex items-center justify-between gap-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="px-1.5 py-0.5 rounded font-mono-num text-[10px] font-bold ${isBuy ? 'bg-[#15803D] text-white' : 'bg-[#DC2626] text-white'}">${s.side}</span>
+                <span class="font-mono-num font-bold text-xs text-[#1C1917]">${s.symbol}</span>
+                ${tfBadge}
+                ${gradeBadge}
+              </div>
+              <span class="font-mono-num text-[11px] font-bold ${Number(s.chg || 0) >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}">${Number(s.chg || 0) >= 0 ? '+' : ''}${Number(s.chg || 0).toFixed(2)}%</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1 text-[11px] font-mono-num text-[#44403C]">
+              <div>Entry: <b>${s.cur}${s.entry}</b></div>
+              <div>SL: <b class="text-[#DC2626]">${s.cur}${s.sl}</b></div>
+              <div>TP1 (30%): <b class="text-[#15803D]">${s.cur}${s.tp1}</b></div>
+              <div>TP3 (30%): <b class="text-[#15803D]">${s.cur}${s.tp3}</b></div>
+            </div>
+            <div class="flex items-center justify-between pt-1 border-t border-[#E5DAC8]">
+              <span class="text-[10px] font-mono-num text-[#78716C]">RVOL ${Number(s.rvol || 1.5).toFixed(1)}x · ${s.market}</span>
+              <button type="button" data-pop-sym="${s.symbol}" data-pop-mkt="${s.market}" class="btn-pop-trade px-2.5 py-1 rounded-lg bg-[#1C1917] hover:bg-[#C84B28] text-white text-[10px] font-bold">Trade Now →</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('.btn-pop-trade').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const sym = btn.getAttribute('data-pop-sym');
+          const mkt = btn.getAttribute('data-pop-mkt');
+          const modal = document.getElementById('liveTradesPopupModal');
+          if (modal) modal.classList.add('hidden');
+          if (mkt && mkt !== 'OPTIONS' && mkt !== state.market) {
+            state.market = mkt;
+            setMarketButtons(mkt);
+          }
+          if (sym) loadStock(sym);
+          setActiveView('broker');
+          setTimeout(() => {
+            const inp = document.getElementById('brokerConfirmInput');
+            if (inp) { inp.focus(); inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+          }, 120);
+        });
+      });
+    }
+
+    (function initLiveTradesPopup() {
+      const openBtn = document.getElementById('btnOpenLiveTradesPopup');
+      const bannerBtn = document.getElementById('btnBannerOpenLivePopup');
+      const closeBtn = document.getElementById('btnCloseLiveTradesPopup');
+      const modal = document.getElementById('liveTradesPopupModal');
+      const openFn = () => {
+        renderLiveTradesPopup();
+        if (modal) modal.classList.remove('hidden');
+      };
+      if (openBtn) openBtn.addEventListener('click', openFn);
+      if (bannerBtn) bannerBtn.addEventListener('click', openFn);
+      if (closeBtn && modal) closeBtn.addEventListener('click', () => modal.classList.add('hidden'));
+      if (modal) {
+        modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
+      }
+      document.querySelectorAll('.live-pop-tf-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          livePopupFilterTf = b.getAttribute('data-pop-tf') || 'ALL';
+          document.querySelectorAll('.live-pop-tf-btn').forEach(x => {
+            const active = x === b;
+            x.className = active
+              ? 'live-pop-tf-btn px-3 py-1 rounded-lg bg-[#14532D] text-white font-bold'
+              : 'live-pop-tf-btn px-3 py-1 rounded-lg bg-white border border-[#BBF7D0] text-[#14532D] font-semibold';
+          });
+          renderLiveTradesPopup();
+        });
+      });
+    })();
+
     async function pollOpenPositionsLive() {
       const openOrds = (state.orders || []).filter(o => o.status === 'OPEN');
       if (!openOrds.length) return;
@@ -3448,7 +3629,7 @@
 
     async function syncUsStockPerpsLive() {
       try {
-        const resp = await fetch('/api/market?market=US&interval=' + encodeURIComponent(state.timeframe || '15m'));
+        const resp = await fetch('/api/market?market=US&interval=' + encodeURIComponent(getActiveApiInterval()));
         if (!resp.ok) return;
         const data = await resp.json();
         if (!data || !Array.isArray(data.items)) return;
@@ -4284,7 +4465,7 @@
     });
 
     document.getElementById('btnResetPrefs').addEventListener('click', () => {
-      state.timeframe = '15m';
+      state.timeframe = 'AUTO';
       state.prefTp1R = 1.5; state.prefTp2R = 2.5; state.prefTp3R = 4.0;
       state.prefMinRR = 1.5; state.prefMinRvol = 1.5; state.prefMinSlPct = 0.45;
       state.filters = { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true };
@@ -4337,7 +4518,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY', 'Whole-Market Scanner & 3-TP Monitor Active', 'v22 MTF v12.7 Defaults: Auto-Exec ON (5 Max Open · $20/trade · 15% Max Loss · MAX Lev) · Alerts ON · Grade A/A+ · 30/40/30 Fee-BE.');
+    addNotification('SIGNAL', 'DESK READY', 'Whole-Market Scanner & 3-TP Monitor Active', 'v23 AUTO 5m/15m Defaults: Best-TF Auto-Select (no 1h) · All-Coins Live Trade Popup · Auto-Exec ON (5 Max · $20 · 15% Loss · MAX Lev) · Alerts ON.');
     loadStock('BTCUSDT');
     startOrStopLivePolling();
     fetchLiveCryptoMarket(true);
