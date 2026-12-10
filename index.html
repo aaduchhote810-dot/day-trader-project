@@ -649,22 +649,105 @@
 
     <!-- VIEW 7: PAPER BROKER -->
     <section id="view-broker" class="hidden space-y-4">
-      <div>
-        <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper Execution with Human YES Gate</div>
-        <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Paper Ledger</h2>
+      <div class="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v8 LIVE</span></h2>
+        </div>
+        <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
+      </div>
+
+      <!-- Connected Broker & Exchange API Hub -->
+      <div class="card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold">Direct Execution API Platforms</h3>
+            <p class="text-[11px] text-[#78716C]">Keys live safely in Render Environment Variables (never stored in browser or GitHub). Every order requires your explicit YES.</p>
+          </div>
+          <span id="brokerLiveLockBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#FEF3C7] text-[#B45309]">SAFETY LOCK: PAPER / TESTNET ONLY</span>
+        </div>
+        <div id="brokerHubGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs"></div>
+        <details class="text-[11px] bg-[#FBF7F0] border border-[#E5DAC8] rounded-xl p-2.5">
+          <summary class="cursor-pointer font-semibold text-[#C84B28]">How to connect Binance, Alpaca, Dhan, Zerodha or CoinSwitch PRO in Render</summary>
+          <div class="mt-2 space-y-1 text-[#57534E] font-mono-num text-[10px]">
+            <div><strong>Binance Spot / Futures:</strong> BINANCE_API_KEY, BINANCE_API_SECRET, BINANCE_TESTNET=true (set false for live)</div>
+            <div><strong>Alpaca (US Stocks):</strong> ALPACA_API_KEY, ALPACA_API_SECRET, ALPACA_PAPER=true</div>
+            <div><strong>Dhan (NSE India):</strong> DHAN_CLIENT_ID, DHAN_ACCESS_TOKEN</div>
+            <div><strong>Zerodha Kite (NSE India):</strong> ZERODHA_API_KEY, ZERODHA_ACCESS_TOKEN</div>
+            <div><strong>CoinSwitch PRO:</strong> COINSWITCH_API_KEY, COINSWITCH_API_SECRET (Build Cmd: pip install cryptography)</div>
+            <div class="text-[#B45309] pt-1"><strong>Unlock Real Money Orders:</strong> Add LIVE_TRADING_ENABLED=true in Render Environment tab.</div>
+          </div>
+        </details>
+      </div>
+
+      <!-- Live Binance Wallet & Order History -->
+      <div class="card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold">Live Binance Wallet &amp; Order History</h3>
+            <p id="binanceWalletSubtitle" class="text-[11px] text-[#78716C]">Shows your real Binance Testnet or Live spot balances and last 10 orders for the active coin.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="binanceWalletMode" class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#F4EDE2] text-[#57534E]">NOT LOADED</span>
+            <button id="btnLoadBinanceWallet" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#1C1917] text-white hover:bg-[#44403C]">Refresh Binance Wallet</button>
+          </div>
+        </div>
+        <div id="binanceBalancesGrid" class="flex flex-wrap gap-2 text-xs font-mono-num">
+          <span class="text-[#78716C] text-[11px]">Click "Refresh Binance Wallet" to load balances from your connected Binance key.</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-[#E5DAC8] text-[#78716C]">
+                <th class="py-1.5 pr-2">Binance Order ID</th>
+                <th class="py-1.5 pr-2">Symbol</th>
+                <th class="py-1.5 pr-2">Side / Type</th>
+                <th class="py-1.5 pr-2">Qty</th>
+                <th class="py-1.5 pr-2">Price</th>
+                <th class="py-1.5 text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody id="binanceOrdersBody" class="divide-y divide-[#F4EDE2] font-mono-num text-[11px]">
+              <tr><td colspan="6" class="py-2 text-[#78716C]">No Binance orders loaded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div class="card p-5 space-y-4">
           <div class="flex items-center justify-between">
             <h3 class="text-sm font-semibold">Bracket Order Ticket</h3>
-            <span class="text-[11px] font-mono-num px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">PAPER ONLY</span>
+            <span id="brokerModeBadge" class="text-[11px] font-mono-num px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">PAPER MODE</span>
           </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            <label class="space-y-1">
+              <span class="text-[11px] text-[#78716C]">Execution Platform</span>
+              <select id="brokerRouteSelect" class="w-full font-mono-num text-xs bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5">
+                <option value="paper">Paper Ledger (Safe)</option>
+                <option value="binance_spot">Binance Spot API</option>
+                <option value="binance_futures">Binance USD-M Futures</option>
+                <option value="alpaca">Alpaca (US Stocks)</option>
+                <option value="dhan">Dhan (NSE India)</option>
+                <option value="zerodha">Zerodha Kite (NSE)</option>
+                <option value="coinswitch">CoinSwitch PRO</option>
+              </select>
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-[#78716C]">Order Type</span>
+              <select id="brokerOrderType" class="w-full font-mono-num text-xs bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5">
+                <option value="MARKET">MARKET (Instant)</option>
+                <option value="LIMIT">LIMIT (At Entry)</option>
+              </select>
+            </label>
+          </div>
+
           <div id="brokerTicketSummary" class="space-y-2 text-xs bg-[#FBF7F0] p-3.5 rounded-xl border border-[#E5DAC8]"></div>
 
           <div class="space-y-2">
             <label for="brokerConfirmInput" class="block text-xs font-medium text-[#57534E]">
-              Human Approval Required: type <span class="font-mono-num font-bold text-[#1C1917]">YES</span> to execute paper order
+              Human Approval Required: type <span class="font-mono-num font-bold text-[#1C1917]">YES</span> to execute order
             </label>
             <div class="flex gap-2">
               <input id="brokerConfirmInput" type="text" placeholder="Type YES" class="flex-1 font-mono-num text-xs bg-white border border-[#E5DAC8] rounded-lg px-3 py-2 uppercase" />
@@ -2430,36 +2513,120 @@
       ctx.stroke();
     }
 
-    function openOrderBlockModal(symbol) {
+    async function fetchRealObCandles(symbol) {
+      const tf = state.timeframe || '15m';
+      // 1. Direct Binance live OHLCV for Crypto pairs
+      if (state.market === 'CRYPTO' || symbol.includes('USDT')) {
+        try {
+          const cleanSym = symbol.replace('.P', '');
+          const isPerp = symbol.endsWith('.P');
+          const url = isPerp
+            ? `https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(cleanSym)}&interval=${tf}&limit=40`
+            : `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(cleanSym)}&interval=${tf}&limit=40`;
+          const resp = await fetch(url);
+          if (resp.ok) {
+            const rows = await resp.json();
+            if (Array.isArray(rows) && rows.length >= 8) {
+              return {
+                live: true,
+                source: 'BINANCE LIVE OHLC',
+                bars: rows.map(r => ({ t: r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] }))
+              };
+            }
+          }
+        } catch (_) {}
+      }
+      // 2. Backend live_server.py (/api/klines) for NSE, US Stocks, or Crypto fallback
+      try {
+        const resp = await fetch(`/api/klines?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(tf)}`);
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data && Array.isArray(data.bars) && data.bars.length >= 8) {
+            return {
+              live: data.source !== 'fallback',
+              source: data.source === 'binance_live' ? 'BINANCE LIVE OHLC' : 'EXCHANGE LIVE OHLC',
+              bars: data.bars.map(b => ({ o: +b.o, h: +b.h, l: +b.l, c: +b.c, v: +(b.v || 1) }))
+            };
+          }
+        }
+      } catch (_) {}
+      return { live: false, source: 'OFFLINE PREVIEW', bars: null };
+    }
+
+    function detectTrueOrderBlock(bars, isBull) {
+      // Compute real volume-weighted VWAP
+      let pvSum = 0, vSum = 0;
+      bars.forEach(b => {
+        const tp = (b.h + b.l + b.c) / 3;
+        const vol = Math.max(1e-6, b.v || 1);
+        pvSum += tp * vol;
+        vSum += vol;
+      });
+      const vwap = pvSum / Math.max(1e-9, vSum);
+
+      // Find strongest impulse displacement bar, then locate the last opposite candle immediately before it
+      const avgVol = vSum / Math.max(1, bars.length);
+      let bestScore = -1, bestIdx = Math.max(1, bars.length - 6);
+      for (let i = 2; i < bars.length - 1; i++) {
+        const b = bars[i];
+        const dirOk = isBull ? (b.c > b.o) : (b.c < b.o);
+        if (!dirOk) continue;
+        const body = Math.abs(b.c - b.o);
+        const volBoost = Math.min(3, (b.v || avgVol) / Math.max(1e-6, avgVol));
+        const sc = body * (0.7 + 0.3 * volBoost);
+        if (sc > bestScore) { bestScore = sc; bestIdx = i; }
+      }
+      // Walk backward up to 4 bars to find the true origin opposite candle
+      let obIdx = Math.max(0, bestIdx - 1);
+      for (let j = bestIdx - 1; j >= Math.max(0, bestIdx - 4); j--) {
+        const opp = isBull ? (bars[j].c < bars[j].o) : (bars[j].c > bars[j].o);
+        if (opp) { obIdx = j; break; }
+      }
+      const obBar = bars[obIdx];
+      return { vwap, obIdx, obLo: obBar.l, obHi: obBar.h, impulseIdx: bestIdx };
+    }
+
+    async function openOrderBlockModal(symbol) {
       const list = STOCK_DATA[state.market] || [];
       const item = list.find(x => x.symbol === symbol) || list[0];
       if (!item) return;
       obModalSymbol = item.symbol;
       const isBull = item.chg >= 0;
-      const d = priceDecimals(item.price);
-      const risk = Math.max(item.atr * 1.1, item.price * 0.011);
-      const sign = isBull ? 1 : -1;
-      const obLo = Number((item.price - sign * risk * 0.7).toFixed(d));
-      const obHi = Number((item.price - sign * risk * 0.2).toFixed(d));
-      const r1 = Number((item.price + sign * risk * state.prefTp1R).toFixed(d));
-      const r2 = Number((item.price + sign * risk * state.prefTp2R).toFixed(d));
-      const vwap = Number((item.price - sign * risk * 0.35).toFixed(d));
 
       document.getElementById('obModBadge').textContent = isBull ? 'LONG BUILD-UP' : 'SHORT BUILD-UP';
       document.getElementById('obModBadge').className = `text-[11px] font-mono-num font-bold px-2 py-0.5 rounded ${isBull ? 'bg-[#052E16] text-[#4ADE80]' : 'bg-[#450A0A] text-[#F87171]'}`;
       document.getElementById('obModTitle').textContent = item.symbol;
       document.getElementById('obModPrice').textContent = `${fmt(item.price)} (${item.chg >= 0 ? '+' : ''}${item.chg}%)`;
       document.getElementById('obModPrice').className = `font-mono-num text-sm font-semibold ${isBull ? 'text-[#4ADE80]' : 'text-[#F87171]'}`;
-      document.getElementById('obModTf').textContent = `TF: ${state.timeframe} · Conviction ${item.score}/99`;
+      document.getElementById('obModTf').textContent = `Fetching live ${state.timeframe} OHLC...`;
+      document.getElementById('orderBlockModal').classList.remove('hidden');
+
+      const fetched = await fetchRealObCandles(item.symbol);
+      const bars = fetched.bars || buildObCandles(item);
+      const lastPx = bars[bars.length - 1].c || item.price;
+      const detected = detectTrueOrderBlock(bars, isBull);
+
+      const d = priceDecimals(lastPx);
+      const obLo = Number(detected.obLo.toFixed(d));
+      const obHi = Number(detected.obHi.toFixed(d));
+      const vwap = Number(detected.vwap.toFixed(d));
+      const risk = Math.max(Math.abs(lastPx - (isBull ? obLo : obHi)), item.atr * 1.1, lastPx * 0.008);
+      const sign = isBull ? 1 : -1;
+      const r1 = Number((lastPx + sign * risk * state.prefTp1R).toFixed(d));
+      const r2 = Number((lastPx + sign * risk * state.prefTp2R).toFixed(d));
+
+      document.getElementById('obModPrice').textContent = `${fmt(lastPx)} (${item.chg >= 0 ? '+' : ''}${item.chg}%)`;
+      document.getElementById('obModTf').textContent = `${fetched.source} · ${state.timeframe} (${bars.length} bars)`;
+      document.getElementById('obModNote').textContent = fetched.live
+        ? `True swing Order Block auto-detected at candle #${detected.obIdx + 1} before impulsive breakout.`
+        : `Preview fallback (deploy on Render for live stock OHLC candles).`;
 
       document.getElementById('obModMetrics').innerHTML = `
-        <div class="p-2.5 rounded-lg bg-[#111827] border border-[#1F2937]"><div class="text-[10px] text-[#9CA3AF]">ORDER BLOCK ZONE</div><div class="font-bold text-white">${fmt(Math.min(obLo, obHi))} – ${fmt(Math.max(obLo, obHi))}</div></div>
-        <div class="p-2.5 rounded-lg bg-[#111827] border border-[#1F2937]"><div class="text-[10px] text-[#9CA3AF]">VWAP / RVOL</div><div class="font-bold text-[#38BDF8]">${fmt(vwap)} · ${item.rvol}x</div></div>
+        <div class="p-2.5 rounded-lg bg-[#111827] border border-[#1F2937]"><div class="text-[10px] text-[#9CA3AF]">SWING ORDER BLOCK</div><div class="font-bold text-white">${fmt(Math.min(obLo, obHi))} – ${fmt(Math.max(obLo, obHi))}</div></div>
+        <div class="p-2.5 rounded-lg bg-[#111827] border border-[#1F2937]"><div class="text-[10px] text-[#9CA3AF]">LIVE VWAP / RVOL</div><div class="font-bold text-[#38BDF8]">${fmt(vwap)} · ${item.rvol}x</div></div>
         <div class="p-2.5 rounded-lg bg-[#111827] border border-[#1F2937]"><div class="text-[10px] text-[#9CA3AF]">TARGET R1 / R2</div><div class="font-bold text-[#4ADE80]">${fmt(r1)} / ${fmt(r2)}</div></div>
         <div class="p-2.5 rounded-lg bg-[#111827] border border-[#1F2937]"><div class="text-[10px] text-[#9CA3AF]">RISK : REWARD</div><div class="font-bold text-[#FBBF24]">1 : ${state.prefTp1R.toFixed(1)} (TP3 ${state.prefTp3R.toFixed(1)}R)</div></div>
       `;
-
-      document.getElementById('orderBlockModal').classList.remove('hidden');
 
       requestAnimationFrame(() => {
         const canvas = document.getElementById('obModalChart');
@@ -2472,41 +2639,42 @@
         ctx.scale(dpr, dpr);
         ctx.clearRect(0, 0, w, h);
 
-        const bars = buildObCandles(item);
-        const hi = Math.max(...bars.map(b => b.h), r1, obHi) * 1.002;
-        const lo = Math.min(...bars.map(b => b.l), obLo) * 0.998;
+        const hi = Math.max(...bars.map(b => b.h), obHi) * 1.0015;
+        const lo = Math.min(...bars.map(b => b.l), obLo) * 0.9985;
         const yMap = (v) => 16 + ((hi - v) / Math.max(1e-9, hi - lo)) * (h - 32);
+        const slotW = (w - 36) / bars.length;
 
-        // Order-Block shaded demand/supply box
+        // Extend Order-Block shaded zone starting from the exact detected origin OB candle
+        const obStartX = 18 + detected.obIdx * slotW;
         const yOb1 = yMap(Math.max(obLo, obHi)), yOb2 = yMap(Math.min(obLo, obHi));
         ctx.fillStyle = isBull ? 'rgba(34,197,94,0.22)' : 'rgba(239,68,68,0.22)';
-        ctx.fillRect(14, yOb1, w - 28, Math.max(12, yOb2 - yOb1));
+        ctx.fillRect(obStartX, yOb1, w - 14 - obStartX, Math.max(10, yOb2 - yOb1));
         ctx.strokeStyle = isBull ? '#4ADE80' : '#F87171';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(14, yOb1, w - 28, Math.max(12, yOb2 - yOb1));
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(obStartX, yOb1, w - 14 - obStartX, Math.max(10, yOb2 - yOb1));
         ctx.fillStyle = isBull ? '#86EFAC' : '#FCA5A5';
-        ctx.font = 'bold 10px JetBrains Mono, monospace';
-        ctx.fillText(isBull ? 'BULLISH ORDER BLOCK' : 'BEARISH ORDER BLOCK', 20, yOb1 + 11);
+        ctx.font = 'bold 9.5px JetBrains Mono, monospace';
+        ctx.fillText(isBull ? 'DEMAND OB' : 'SUPPLY OB', Math.min(w - 88, obStartX + 6), Math.max(24, yOb1 + 10));
 
-        // VWAP dashed blue line
+        // Real VWAP dashed blue line
         const yVwap = yMap(vwap);
         ctx.strokeStyle = '#38BDF8';
         ctx.setLineDash([4, 4]);
         ctx.beginPath(); ctx.moveTo(14, yVwap); ctx.lineTo(w - 14, yVwap); ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = '#38BDF8';
-        ctx.fillText(`VWAP ${fmt(vwap)}`, Math.max(20, w - 135), yVwap - 4);
+        ctx.fillText(`VWAP ${fmt(vwap)}`, Math.max(20, w - 135), Math.max(14, yVwap - 4));
 
-        // Candlesticks
-        const slotW = (w - 36) / bars.length;
+        // Real Exchange Candlesticks
         bars.forEach((b, i) => {
           const cx = 18 + i * slotW + slotW / 2;
           const up = b.c >= b.o;
-          ctx.strokeStyle = up ? '#22C55E' : '#EF4444';
-          ctx.fillStyle = up ? '#22C55E' : '#EF4444';
+          const isObOrigin = i === detected.obIdx;
+          ctx.strokeStyle = isObOrigin ? '#FBBF24' : (up ? '#22C55E' : '#EF4444');
+          ctx.fillStyle = isObOrigin ? '#FBBF24' : (up ? '#22C55E' : '#EF4444');
           ctx.beginPath(); ctx.moveTo(cx, yMap(b.h)); ctx.lineTo(cx, yMap(b.l)); ctx.stroke();
           const top = yMap(Math.max(b.o, b.c)), bot = yMap(Math.min(b.o, b.c));
-          ctx.fillRect(cx - slotW * 0.28, top, Math.max(3, slotW * 0.56), Math.max(2, bot - top));
+          ctx.fillRect(cx - slotW * 0.28, top, Math.max(2.5, slotW * 0.56), Math.max(2, bot - top));
         });
       });
     }
@@ -2770,11 +2938,146 @@
     });
 
     document.getElementById('brokerConfirmInput').addEventListener('input', updateBrokerConfirmBtn);
-    document.getElementById('btnExecuteOrder').addEventListener('click', () => {
+    let brokerApiStatus = null;
+
+    async function fetchBrokerStatus() {
+      const grid = document.getElementById('brokerHubGrid');
+      const lockBadge = document.getElementById('brokerLiveLockBadge');
+      if (!grid) return;
+      const defaults = {
+        binance_spot: { label: 'Binance Spot', market: 'CRYPTO', connected: false, mode: 'TESTNET' },
+        binance_futures: { label: 'Binance Futures', market: 'CRYPTO', connected: false, mode: 'TESTNET' },
+        alpaca: { label: 'Alpaca US', market: 'US', connected: false, mode: 'PAPER API' },
+        dhan: { label: 'Dhan NSE', market: 'NSE', connected: false, mode: 'LIVE' },
+        zerodha: { label: 'Zerodha Kite', market: 'NSE', connected: false, mode: 'LIVE' },
+        coinswitch: { label: 'CoinSwitch PRO', market: 'CRYPTO', connected: false, mode: 'LIVE' },
+      };
+      let liveEnabled = false;
+      let brokers = defaults;
+      try {
+        const resp = await fetch('/api/brokers/status');
+        if (resp.ok) {
+          const data = await resp.json();
+          brokerApiStatus = data;
+          liveEnabled = !!data.live_trading_enabled;
+          if (data.brokers) brokers = data.brokers;
+        }
+      } catch (_) {}
+
+      if (lockBadge) {
+        lockBadge.textContent = liveEnabled ? 'LIVE TRADING UNLOCKED' : 'SAFETY LOCK: PAPER / TESTNET ONLY';
+        lockBadge.className = `text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full ${liveEnabled ? 'bg-[#FEE2E2] text-[#DC2626]' : 'bg-[#FEF3C7] text-[#B45309]'}`;
+      }
+      grid.innerHTML = Object.entries(brokers).map(([key, b]) => `
+        <div class="p-2.5 rounded-xl border ${b.connected ? 'bg-[#F0FDF4] border-[#86EFAC]' : 'bg-[#FBF7F0] border-[#E5DAC8]'}">
+          <div class="font-semibold text-[11px] truncate">${b.label}</div>
+          <div class="flex items-center justify-between mt-1 font-mono-num text-[10px]">
+            <span class="${b.connected ? 'text-[#15803D] font-bold' : 'text-[#78716C]'}">${b.connected ? 'CONNECTED' : 'NOT SET'}</span>
+            <span class="text-[#78716C]">${b.mode}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    const routeSel = document.getElementById('brokerRouteSelect');
+    if (routeSel) {
+      routeSel.addEventListener('change', () => {
+        const badge = document.getElementById('brokerModeBadge');
+        if (!badge) return;
+        const v = routeSel.value;
+        if (v === 'paper') {
+          badge.textContent = 'PAPER MODE';
+          badge.className = 'text-[11px] font-mono-num px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]';
+        } else {
+          badge.textContent = `API: ${v.toUpperCase()}`;
+          badge.className = 'text-[11px] font-mono-num px-2 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626] font-bold';
+        }
+      });
+    }
+    async function fetchBinanceWallet() {
+      const balEl = document.getElementById('binanceBalancesGrid');
+      const ordEl = document.getElementById('binanceOrdersBody');
+      const modeEl = document.getElementById('binanceWalletMode');
+      if (!balEl || !ordEl) return;
+      const sym = (state.symbol && state.symbol.includes('USDT')) ? state.symbol : 'BTCUSDT';
+      modeEl.textContent = 'LOADING...';
+      try {
+        const resp = await fetch(`/api/brokers/binance/account?symbol=${encodeURIComponent(sym)}`);
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          modeEl.textContent = 'DISCONNECTED';
+          modeEl.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626]';
+          balEl.innerHTML = `<span class="text-[#DC2626] text-[11px]">${data.error || 'Could not reach Binance API.'}</span>`;
+          return;
+        }
+        modeEl.textContent = `BINANCE ${data.mode}`;
+        modeEl.className = `text-[10px] font-mono-num font-bold px-2 py-0.5 rounded ${data.mode === 'TESTNET' ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}`;
+        balEl.innerHTML = (data.balances && data.balances.length)
+          ? data.balances.map(b => `<div class="px-2.5 py-1.5 rounded-lg bg-[#FBF7F0] border border-[#E5DAC8]"><span class="font-bold text-[#1C1917]">${b.asset}</span> <span class="text-[#15803D]">${Number(b.free).toLocaleString(undefined,{maximumFractionDigits:6})}</span>${b.locked > 0 ? ` <span class="text-[#78716C] text-[10px]">(locked ${b.locked})</span>` : ''}</div>`).join('')
+          : '<span class="text-[#78716C] text-[11px]">Zero balances found.</span>';
+        ordEl.innerHTML = (data.orders && data.orders.length)
+          ? data.orders.map(o => `<tr><td class="py-1.5 pr-2 font-bold">#${o.orderId}</td><td class="py-1.5 pr-2">${o.symbol}</td><td class="py-1.5 pr-2 ${o.side === 'BUY' ? 'text-[#15803D]' : 'text-[#DC2626]'} font-bold">${o.side} · ${o.type}</td><td class="py-1.5 pr-2">${o.qty}</td><td class="py-1.5 pr-2">${o.price}</td><td class="py-1.5 text-right font-bold">${o.status}</td></tr>`).join('')
+          : `<tr><td colspan="6" class="py-2 text-[#78716C]">No recent Binance orders for ${data.symbol}. Place a Testnet order below and click Refresh!</td></tr>`;
+      } catch (_) {
+        modeEl.textContent = 'PREVIEW MODE';
+        balEl.innerHTML = '<span class="text-[#78716C] text-[11px]">Live Binance wallet connects on your Render server.</span>';
+      }
+    }
+
+    const btnLoadBin = document.getElementById('btnLoadBinanceWallet');
+    if (btnLoadBin) btnLoadBin.addEventListener('click', fetchBinanceWallet);
+    fetchBinanceWallet();
+
+    const btnRefBrokers = document.getElementById('btnRefreshBrokers');
+    if (btnRefBrokers) btnRefBrokers.addEventListener('click', fetchBrokerStatus);
+    fetchBrokerStatus();
+
+    document.getElementById('btnExecuteOrder').addEventListener('click', async () => {
       const r = computeSizingAndRisk();
       if (!r.approved) return;
+      const route = (document.getElementById('brokerRouteSelect') || {}).value || 'paper';
+      const orderType = (document.getElementById('brokerOrderType') || {}).value || 'MARKET';
+      let orderId = `PAPER-${String(state.orders.length + 1).padStart(4, '0')}`;
+
+      if (route !== 'paper') {
+        const btn = document.getElementById('btnExecuteOrder');
+        btn.disabled = true;
+        btn.textContent = 'Sending...';
+        try {
+          const resp = await fetch('/api/brokers/order', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              broker: route,
+              symbol: state.symbol,
+              side: state.side,
+              order_type: orderType,
+              qty: r.qty,
+              price: state.entry,
+              stop: state.stop,
+              target: state.target,
+              confirm: 'YES'
+            })
+          });
+          const res = await resp.json();
+          btn.textContent = 'Execute';
+          if (!resp.ok || !res.ok) {
+            showToast(`Broker API Error: ${res.error || 'Could not place order.'}`, 'error');
+            addNotification('SL', 'API ERR', `${route.toUpperCase()} ${state.symbol}`, res.error || 'Order rejected by broker');
+            return;
+          }
+          orderId = `${route.toUpperCase()}-${res.order_id || Date.now()}`;
+          showToast(`Live ${route.toUpperCase()} order placed (${res.mode}): #${res.order_id}`, 'success');
+          if (route.startsWith('binance')) fetchBinanceWallet();
+        } catch (err) {
+          btn.textContent = 'Execute';
+          showToast('Live broker API requires your Render backend (live_server.py).', 'error');
+          return;
+        }
+      }
+
       const ord = {
-        id: `PAPER-${String(state.orders.length + 1).padStart(4, '0')}`,
+        id: orderId,
         market: state.market,
         symbol: state.symbol,
         side: state.side,
@@ -2793,10 +3096,10 @@
       };
       state.orders.unshift(ord);
       document.getElementById('brokerConfirmInput').value = '';
-      addNotification('SIGNAL', 'OPENED', `${ord.side} ${ord.symbol} ×${ord.qty} @ ${fmt(ord.entry)}`, `SL ${fmt(ord.stop)} · TP1 ${fmt(ord.target)} · TP2 ${fmt(ord.target2)} · TP3 ${fmt(ord.target3)}`);
+      addNotification('SIGNAL', route === 'paper' ? 'OPENED' : 'LIVE API', `${ord.side} ${ord.symbol} ×${ord.qty} @ ${fmt(ord.entry)}`, `SL ${fmt(ord.stop)} · TP1 ${fmt(ord.target)} · TP2 ${fmt(ord.target2)} · TP3 ${fmt(ord.target3)}`);
       renderOpenPositionsSidebar();
       renderBroker();
-      showToast(`Paper position ${ord.id} opened: ${ord.side} ${ord.qty} ${ord.symbol}`, 'success');
+      if (route === 'paper') showToast(`Paper position ${ord.id} opened: ${ord.side} ${ord.qty} ${ord.symbol}`, 'success');
     });
 
     document.getElementById('btnArmPlanAlerts').addEventListener('click', () => syncAlertsFromPlan(true));

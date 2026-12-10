@@ -1,19 +1,69 @@
 #!/usr/bin/env python3
-"""Live All-Markets Web Server (NSE India + US Stocks + 24/7 Crypto) — Zero pip install needed.
+"""Live All-Markets & Multi-Broker Execution Server (NSE India + US Stocks + 24/7 Crypto)
+Zero pip install needed (100% Python stdlib).
 Run locally:  py live_server.py
-Then open:    http://127.0.0.1:8080
-Deploy cloud: Render / Railway / Ubuntu VPS (reads PORT env var automatically).
+Deploy cloud: Render / Railway / Ubuntu VPS (reads PORT and broker API keys from Env Vars).
 """
 import concurrent.futures
+import hashlib
+import hmac
 import json
 import os
+import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 from trader_core import load_config, get_chart_data, compute_atr
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 PARENT_DIR = os.path.dirname(ROOT_DIR)
+
+
+def _http_json(url, method="GET", headers=None, data=None, timeout=12):
+    req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return resp.status, json.loads(raw) if raw.strip() else {}
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(raw)
+        except Exception:
+            parsed = {"raw": raw[:300]}
+        return e.code, parsed
+    except Exception as e:
+        return 0, {"error": str(e)}
+
+
+def fetch_binance_klines(symbol, interval="15m", limit=40):
+    clean = symbol.upper().replace(".P", "")
+    is_perp = symbol.upper().endswith(".P")
+    base = "https://fapi.binance.com/fapi/v1/klines" if is_perp else "https://api.binance.com/api/v3/klines"
+    qs = urllib.parse.urlencode({"symbol": clean, "interval": interval, "limit": limit})
+    status, data = _http_json(f"{base}?{qs}", headers={"User-Agent": "DayTraderPro/7.0"})
+    if status != 200 or not isinstance(data, list) or not data:
+        # Fallback to spot if perp endpoint fails
+        if is_perp:
+            status, data = _http_json(f"https://api.binance.com/api/v3/klines?{qs}", headers={"User-Agent": "DayTraderPro/7.0"})
+    if status != 200 or not isinstance(data, list):
+        return []
+    bars = []
+    for row in data:
+        try:
+            bars.append({
+                "t": int(row[0]),
+                "o": float(row[1]),
+                "h": float(row[2]),
+                "l": float(row[3]),
+                "c": float(row[4]),
+                "v": float(row[5]),
+            })
+        except Exception:
+            continue
+    return bars
 
 
 def fetch_stock_card(symbol, interval="15m"):
@@ -66,6 +116,368 @@ def fetch_stock_card(symbol, interval="15m"):
     }
 
 
+def get_brokers_status():
+    live_enabled = os.environ.get("LIVE_TRADING_ENABLED", "").strip().lower() == "true"
+    bin_ok = bool(os.environ.get("BINANCE_API_KEY") and os.environ.get("BINANCE_API_SECRET"))
+    bin_test = os.environ.get("BINANCE_TESTNET", "true").strip().lower() == "true"
+    alp_ok = bool(os.environ.get("ALPACA_API_KEY") and os.environ.get("ALPACA_API_SECRET"))
+    alp_paper = os.environ.get("ALPACA_PAPER", "true").strip().lower() == "true"
+    dhan_ok = bool(os.environ.get("DHAN_CLIENT_ID") and os.environ.get("DHAN_ACCESS_TOKEN"))
+    zd_ok = bool(os.environ.get("ZERODHA_API_KEY") and os.environ.get("ZERODHA_ACCESS_TOKEN"))
+    cs_ok = bool(os.environ.get("COINSWITCH_API_KEY") and os.environ.get("COINSWITCH_API_SECRET"))
+    return {
+        "live_trading_enabled": live_enabled,
+        "brokers": {
+            "binance_spot": {
+                "label": "Binance Spot",
+                "market": "CRYPTO",
+                "connected": bin_ok,
+                "mode": "TESTNET" if bin_test else "LIVE",
+                "env_vars": ["BINANCE_API_KEY", "BINANCE_API_SECRET", "BINANCE_TESTNET"],
+            },
+            "binance_futures": {
+                "label": "Binance USD-M Futures",
+                "market": "CRYPTO",
+                "connected": bin_ok,
+                "mode": "TESTNET" if bin_test else "LIVE",
+                "env_vars": ["BINANCE_API_KEY", "BINANCE_API_SECRET", "BINANCE_TESTNET"],
+            },
+            "alpaca": {
+                "label": "Alpaca (US Stocks)",
+                "market": "US",
+                "connected": alp_ok,
+                "mode": "PAPER API" if alp_paper else "LIVE",
+                "env_vars": ["ALPACA_API_KEY", "ALPACA_API_SECRET", "ALPACA_PAPER"],
+            },
+            "dhan": {
+                "label": "Dhan (NSE India)",
+                "market": "NSE",
+                "connected": dhan_ok,
+                "mode": "LIVE",
+                "env_vars": ["DHAN_CLIENT_ID", "DHAN_ACCESS_TOKEN"],
+            },
+            "zerodha": {
+                "label": "Zerodha Kite (NSE India)",
+                "market": "NSE",
+                "connected": zd_ok,
+                "mode": "LIVE",
+                "env_vars": ["ZERODHA_API_KEY", "ZERODHA_ACCESS_TOKEN"],
+            },
+            "coinswitch": {
+                "label": "CoinSwitch PRO (India Crypto)",
+                "market": "CRYPTO",
+                "connected": cs_ok,
+                "mode": "LIVE",
+                "env_vars": ["COINSWITCH_API_KEY", "COINSWITCH_API_SECRET"],
+            },
+        },
+    }
+
+
+def execute_broker_order(payload):
+    if str(payload.get("confirm", "")).strip().upper() != "YES":
+        return 400, {"ok": False, "error": "Human confirmation 'YES' is required."}
+
+    broker = str(payload.get("broker", "")).strip().lower()
+    symbol = str(payload.get("symbol", "")).strip().upper()
+    side = str(payload.get("side", "BUY")).strip().upper()
+    order_type = str(payload.get("order_type", "MARKET")).strip().upper()
+    qty = float(payload.get("qty", 0) or 0)
+    price = float(payload.get("price", 0) or 0)
+    stop_loss = float(payload.get("stop", 0) or 0)
+    take_profit = float(payload.get("target", 0) or 0)
+
+    if side not in ("BUY", "SELL") or qty <= 0 or not symbol:
+        return 400, {"ok": False, "error": "Invalid symbol, side, or quantity."}
+
+    live_enabled = os.environ.get("LIVE_TRADING_ENABLED", "").strip().lower() == "true"
+
+    # 1. BINANCE SPOT / USD-M FUTURES (Pure stdlib HMAC-SHA256)
+    if broker in ("binance_spot", "binance_futures"):
+        api_key = os.environ.get("BINANCE_API_KEY", "").strip()
+        api_secret = os.environ.get("BINANCE_API_SECRET", "").strip()
+        is_testnet = os.environ.get("BINANCE_TESTNET", "true").strip().lower() == "true"
+        if not api_key or not api_secret:
+            return 400, {"ok": False, "error": "Binance keys not set. Add BINANCE_API_KEY and BINANCE_API_SECRET in Render Environment Variables."}
+        if not is_testnet and not live_enabled:
+            return 403, {"ok": False, "error": "Safety lock active: set LIVE_TRADING_ENABLED=true in Render (or BINANCE_TESTNET=true to test safely)."}
+
+        clean_sym = symbol.replace(".P", "").replace("/", "")
+        params = {
+            "symbol": clean_sym,
+            "side": side,
+            "type": "LIMIT" if order_type == "LIMIT" else "MARKET",
+            "quantity": f"{qty:.6f}".rstrip("0").rstrip("."),
+            "timestamp": int(time.time() * 1000),
+            "recvWindow": 5000,
+        }
+        if params["type"] == "LIMIT" and price > 0:
+            params["price"] = f"{price:.8f}".rstrip("0").rstrip(".")
+            params["timeInForce"] = "GTC"
+
+        query_str = urllib.parse.urlencode(params)
+        sig = hmac.new(api_secret.encode("utf-8"), query_str.encode("utf-8"), hashlib.sha256).hexdigest()
+        full_qs = f"{query_str}&signature={sig}"
+
+        if broker == "binance_futures":
+            host = "https://testnet.binancefuture.com" if is_testnet else "https://fapi.binance.com"
+            endpoint = f"{host}/fapi/v1/order?{full_qs}"
+        else:
+            host = "https://testnet.binance.vision" if is_testnet else "https://api.binance.com"
+            endpoint = f"{host}/api/v3/order?{full_qs}"
+
+        code, res = _http_json(endpoint, method="POST", headers={"X-MBX-APIKEY": api_key, "User-Agent": "DayTraderPro/7.0"})
+        if code in (200, 201):
+            return 200, {
+                "ok": True,
+                "broker": broker,
+                "mode": "TESTNET" if is_testnet else "LIVE",
+                "order_id": str(res.get("orderId", "")),
+                "status": res.get("status", "SUBMITTED"),
+                "raw": res,
+            }
+        return 400, {"ok": False, "broker": broker, "error": res.get("msg") or res.get("error") or str(res), "raw": res}
+
+    # 2. ALPACA US STOCKS (Native Bracket Order with TP1 + SL)
+    if broker == "alpaca":
+        api_key = os.environ.get("ALPACA_API_KEY", "").strip()
+        api_secret = os.environ.get("ALPACA_API_SECRET", "").strip()
+        is_paper = os.environ.get("ALPACA_PAPER", "true").strip().lower() == "true"
+        if not api_key or not api_secret:
+            return 400, {"ok": False, "error": "Alpaca keys not set. Add ALPACA_API_KEY and ALPACA_API_SECRET in Render."}
+        if not is_paper and not live_enabled:
+            return 403, {"ok": False, "error": "Safety lock active: set LIVE_TRADING_ENABLED=true in Render (or ALPACA_PAPER=true)."}
+
+        host = "https://paper-api.alpaca.markets" if is_paper else "https://api.alpaca.markets"
+        body = {
+            "symbol": symbol.replace(".NS", ""),
+            "qty": str(max(1, int(round(qty)))),
+            "side": side.lower(),
+            "type": "limit" if order_type == "LIMIT" else "market",
+            "time_in_force": "day",
+        }
+        if body["type"] == "limit" and price > 0:
+            body["limit_price"] = str(round(price, 2))
+        if stop_loss > 0 and take_profit > 0:
+            body["order_class"] = "bracket"
+            body["take_profit"] = {"limit_price": str(round(take_profit, 2))}
+            body["stop_loss"] = {"stop_price": str(round(stop_loss, 2))}
+
+        code, res = _http_json(
+            f"{host}/v2/orders",
+            method="POST",
+            headers={
+                "APCA-API-KEY-ID": api_key,
+                "APCA-API-SECRET-KEY": api_secret,
+                "Content-Type": "application/json",
+            },
+            data=json.dumps(body).encode("utf-8"),
+        )
+        if code in (200, 201):
+            return 200, {
+                "ok": True,
+                "broker": "alpaca",
+                "mode": "PAPER API" if is_paper else "LIVE",
+                "order_id": str(res.get("id", "")),
+                "status": res.get("status", "accepted"),
+                "raw": res,
+            }
+        return 400, {"ok": False, "broker": "alpaca", "error": res.get("message") or str(res), "raw": res}
+
+    # 3. ZERODHA KITE CONNECT (NSE India)
+    if broker == "zerodha":
+        api_key = os.environ.get("ZERODHA_API_KEY", "").strip()
+        access_token = os.environ.get("ZERODHA_ACCESS_TOKEN", "").strip()
+        if not api_key or not access_token:
+            return 400, {"ok": False, "error": "Zerodha Kite keys not set. Add ZERODHA_API_KEY and ZERODHA_ACCESS_TOKEN in Render."}
+        if not live_enabled:
+            return 403, {"ok": False, "error": "Safety lock active: set LIVE_TRADING_ENABLED=true in Render to allow real NSE orders."}
+
+        form = urllib.parse.urlencode({
+            "tradingsymbol": symbol.replace(".NS", ""),
+            "exchange": "NSE",
+            "transaction_type": side,
+            "order_type": "LIMIT" if order_type == "LIMIT" else "MARKET",
+            "quantity": max(1, int(round(qty))),
+            "product": "MIS",
+            "validity": "DAY",
+            **({"price": round(price, 2)} if order_type == "LIMIT" and price > 0 else {}),
+        }).encode("utf-8")
+
+        code, res = _http_json(
+            "https://api.kite.trade/orders/regular",
+            method="POST",
+            headers={
+                "X-Kite-Version": "3",
+                "Authorization": f"token {api_key}:{access_token}",
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+            data=form,
+        )
+        if code == 200 and res.get("status") == "success":
+            return 200, {
+                "ok": True,
+                "broker": "zerodha",
+                "mode": "LIVE",
+                "order_id": str(res.get("data", {}).get("order_id", "")),
+                "status": "SUBMITTED",
+                "raw": res,
+            }
+        return 400, {"ok": False, "broker": "zerodha", "error": res.get("message") or str(res), "raw": res}
+
+    # 4. DHAN (NSE India)
+    if broker == "dhan":
+        client_id = os.environ.get("DHAN_CLIENT_ID", "").strip()
+        access_token = os.environ.get("DHAN_ACCESS_TOKEN", "").strip()
+        if not client_id or not access_token:
+            return 400, {"ok": False, "error": "Dhan keys not set. Add DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN in Render."}
+        if not live_enabled:
+            return 403, {"ok": False, "error": "Safety lock active: set LIVE_TRADING_ENABLED=true in Render to allow real NSE orders."}
+
+        body = {
+            "dhanClientId": client_id,
+            "transactionType": side,
+            "exchangeSegment": "NSE_EQ",
+            "productType": "INTRADAY",
+            "orderType": "LIMIT" if order_type == "LIMIT" else "MARKET",
+            "validity": "DAY",
+            "tradingSymbol": symbol.replace(".NS", ""),
+            "securityId": str(payload.get("security_id", "")),
+            "quantity": max(1, int(round(qty))),
+            "price": round(price, 2) if order_type == "LIMIT" else 0,
+        }
+        code, res = _http_json(
+            "https://api.dhan.co/v2/orders",
+            method="POST",
+            headers={
+                "access-token": access_token,
+                "Content-Type": "application/json",
+            },
+            data=json.dumps(body).encode("utf-8"),
+        )
+        if code in (200, 201):
+            return 200, {
+                "ok": True,
+                "broker": "dhan",
+                "mode": "LIVE",
+                "order_id": str(res.get("orderId", "")),
+                "status": res.get("orderStatus", "SUBMITTED"),
+                "raw": res,
+            }
+        return 400, {"ok": False, "broker": "dhan", "error": res.get("errorMessage") or str(res), "raw": res}
+
+    # 5. COINSWITCH PRO (India Crypto — Ed25519 signing)
+    if broker == "coinswitch":
+        api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+        api_secret = os.environ.get("COINSWITCH_API_SECRET", "").strip()
+        if not api_key or not api_secret:
+            return 400, {"ok": False, "error": "CoinSwitch PRO keys not set. Add COINSWITCH_API_KEY and COINSWITCH_API_SECRET in Render."}
+        if not live_enabled:
+            return 403, {"ok": False, "error": "Safety lock active: set LIVE_TRADING_ENABLED=true in Render."}
+        try:
+            from cryptography.hazmat.primitives.asymmetric import ed25519
+        except ImportError:
+            return 400, {"ok": False, "error": "CoinSwitch PRO uses Ed25519 signing. Change Render Build Command to 'pip install cryptography' to activate CoinSwitch PRO."}
+
+        base_coin = symbol.replace("USDT.P", "").replace("USDT", "").lower()
+        body = {
+            "side": side.lower(),
+            "symbol": f"{base_coin}/inr",
+            "type": "limit" if order_type == "LIMIT" else "market",
+            "quantity": qty,
+            "exchange": "coinswitchx",
+            **({"price": price} if order_type == "LIMIT" and price > 0 else {}),
+        }
+        endpoint_path = "/trade/api/v2/order"
+        epoch_ms = str(int(time.time() * 1000))
+        msg = ("POST" + endpoint_path + epoch_ms).encode("utf-8")
+        priv = ed25519.Ed25519PrivateKey.from_private_bytes(bytes.fromhex(api_secret))
+        sig_hex = priv.sign(msg).hex()
+        code, res = _http_json(
+            f"https://coinswitch.co{endpoint_path}",
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "X-AUTH-SIGNATURE": sig_hex,
+                "X-AUTH-APIKEY": api_key,
+                "X-AUTH-EPOCH": epoch_ms,
+            },
+            data=json.dumps(body).encode("utf-8"),
+        )
+        if code in (200, 201):
+            return 200, {
+                "ok": True,
+                "broker": "coinswitch",
+                "mode": "LIVE",
+                "order_id": str(res.get("data", {}).get("order_id", "")),
+                "status": "SUBMITTED",
+                "raw": res,
+            }
+        return 400, {"ok": False, "broker": "coinswitch", "error": res.get("message") or str(res), "raw": res}
+
+    return 400, {"ok": False, "error": f"Unsupported broker: {broker}"}
+
+
+
+def get_binance_account_and_orders(symbol="BTCUSDT"):
+    api_key = os.environ.get("BINANCE_API_KEY", "").strip()
+    api_secret = os.environ.get("BINANCE_API_SECRET", "").strip()
+    is_testnet = os.environ.get("BINANCE_TESTNET", "true").strip().lower() == "true"
+    if not api_key or not api_secret:
+        return 400, {"ok": False, "error": "Binance keys not set in Render Environment Variables."}
+
+    host = "https://testnet.binance.vision" if is_testnet else "https://api.binance.com"
+    headers = {"X-MBX-APIKEY": api_key, "User-Agent": "DayTraderPro/8.0"}
+
+    # 1. Fetch Account Balances
+    ts = int(time.time() * 1000)
+    qs_acc = urllib.parse.urlencode({"timestamp": ts, "recvWindow": 5000})
+    sig_acc = hmac.new(api_secret.encode("utf-8"), qs_acc.encode("utf-8"), hashlib.sha256).hexdigest()
+    code, acc = _http_json(f"{host}/api/v3/account?{qs_acc}&signature={sig_acc}", headers=headers)
+    if code != 200:
+        return 400, {"ok": False, "mode": "TESTNET" if is_testnet else "LIVE", "error": acc.get("msg") or acc.get("error") or str(acc)}
+
+    balances = []
+    for b in acc.get("balances", []):
+        free_v = float(b.get("free", 0) or 0)
+        locked_v = float(b.get("locked", 0) or 0)
+        if free_v + locked_v > 0:
+            balances.append({"asset": b["asset"], "free": free_v, "locked": locked_v})
+    # Sort USDT first, then largest free balance
+    balances.sort(key=lambda x: (0 if x["asset"] == "USDT" else 1, -x["free"]))
+
+    # 2. Fetch Recent Orders for active symbol
+    clean_sym = (symbol or "BTCUSDT").upper().replace(".P", "").replace("/", "")
+    if "USDT" not in clean_sym:
+        clean_sym = "BTCUSDT"
+    ts2 = int(time.time() * 1000)
+    qs_ord = urllib.parse.urlencode({"symbol": clean_sym, "limit": 10, "timestamp": ts2, "recvWindow": 5000})
+    sig_ord = hmac.new(api_secret.encode("utf-8"), qs_ord.encode("utf-8"), hashlib.sha256).hexdigest()
+    oc, ords = _http_json(f"{host}/api/v3/allOrders?{qs_ord}&signature={sig_ord}", headers=headers)
+    recent_orders = []
+    if oc == 200 and isinstance(ords, list):
+        for o in reversed(ords[-10:]):
+            recent_orders.append({
+                "orderId": str(o.get("orderId", "")),
+                "symbol": o.get("symbol", clean_sym),
+                "side": o.get("side", ""),
+                "type": o.get("type", ""),
+                "qty": o.get("executedQty") or o.get("origQty") or "0",
+                "price": o.get("price") or "MARKET",
+                "status": o.get("status", ""),
+                "time": int(o.get("time", 0) or 0),
+            })
+
+    return 200, {
+        "ok": True,
+        "mode": "TESTNET" if is_testnet else "LIVE",
+        "symbol": clean_sym,
+        "canTrade": bool(acc.get("canTrade", True)),
+        "balances": balances[:12],
+        "orders": recent_orders,
+    }
+
+
 class LiveDeskHandler(SimpleHTTPRequestHandler):
     def _send_json(self, payload, status=200):
         body = json.dumps(payload).encode("utf-8")
@@ -86,6 +498,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 data = open(idx, "rb").read()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
@@ -118,6 +531,15 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(sw)
             return
+        if parsed.path == "/api/brokers/status":
+            self._send_json(get_brokers_status())
+            return
+        if parsed.path == "/api/brokers/binance/account":
+            qs = urllib.parse.parse_qs(parsed.query)
+            sym = qs.get("symbol", ["BTCUSDT"])[0]
+            st, payload = get_binance_account_and_orders(sym)
+            self._send_json(payload, status=st)
+            return
         if parsed.path == "/api/market":
             qs = urllib.parse.parse_qs(parsed.query)
             mkt = (qs.get("market", ["NSE"])[0]).upper()
@@ -141,14 +563,39 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             interval = qs.get("interval", ["15m"])[0]
             if interval not in ("5m", "15m", "1h"):
                 interval = "15m"
+            if "USDT" in sym.upper():
+                bars = fetch_binance_klines(sym, interval=interval, limit=40)
+                self._send_json({
+                    "symbol": sym,
+                    "interval": interval,
+                    "source": "binance_live" if bars else "fallback",
+                    "bars": bars,
+                })
+                return
             rng = "30d" if interval == "1h" else "5d"
             data = get_chart_data(sym, range_str=rng, interval=interval, demo=False)
-            bars = data.get("bars", [])[-24:]
+            bars = data.get("bars", [])[-40:]
             self._send_json({
                 "symbol": sym,
+                "interval": interval,
                 "source": data.get("source", "yahoo_live"),
-                "bars": [{"o": b["open"], "h": b["high"], "l": b["low"], "c": b["close"]} for b in bars]
+                "bars": [{"o": b["open"], "h": b["high"], "l": b["low"], "c": b["close"], "v": b.get("volume", 1), "t": b.get("dt", "")} for b in bars]
             })
+            return
+        self.send_error(404, "Not Found")
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/brokers/order":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                return
+            status, result = execute_broker_order(payload)
+            self._send_json(result, status=status)
             return
         self.send_error(404, "Not Found")
 
@@ -157,8 +604,9 @@ if __name__ == "__main__":
     port = int(os.environ.get("PORT", "8080"))
     host = "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1"
     print(f"\n========================================================")
-    print(f"  DAY TRADER LIVE ALL-MARKETS SERVER RUNNING!")
+    print(f"  DAY TRADER LIVE ALL-MARKETS & BROKER SERVER RUNNING!")
     print(f"  Open in browser:  http://127.0.0.1:{port}")
     print(f"  Live Feeds:       NSE India + US Stocks + 24/7 Crypto")
+    print(f"  Brokers Ready:    Binance · Alpaca · Dhan · Zerodha · CoinSwitch")
     print(f"========================================================\n")
     ThreadingHTTPServer((host, port), LiveDeskHandler).serve_forever()
