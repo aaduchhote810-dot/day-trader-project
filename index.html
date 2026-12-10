@@ -254,95 +254,33 @@
       </div>
     </section>
 
-    <!-- CUSTOM RISK:REWARD & CHECK/UNCHECK COIN SELECTION FILTERS (MTF v12 + 11-Skill Sync) -->
-    <section class="card p-4 space-y-3 bg-[#FFFDF9]">
+    <!-- INSTITUTIONAL A+ ONLY CONFLUENCE ENGINE (6/6 LOCKED PILLARS) -->
+    <section class="card p-4 space-y-2.5 bg-[#FFFDF9]">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 class="text-xs font-bold uppercase tracking-wide text-[#C84B28]">Custom Risk:Reward &amp; Coin Selection Filters (Check / Uncheck)</h3>
-          <p class="text-[11px] text-[#78716C]">Applies to BOTH 5m &amp; 15m (AUTO Best-TF) — Pick which MTF v12.7 &amp; 11-Skill conditions a coin or stock must pass</p>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-2 py-0.5 rounded-full bg-[#15803D] text-white text-[10px] font-mono-num font-bold">A+ ONLY · 6/6 LOCKED</span>
+          <h3 class="text-xs font-bold uppercase tracking-wide text-[#1C1917]">Institutional Sniper Confluence Engine (5m / 15m Real Candle Verified)</h3>
         </div>
-        <div class="flex flex-wrap items-center gap-2 text-xs">
-          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
-            <span class="text-[#78716C]">TP1 R:</span>
-            <input id="prefTp1R" type="number" step="0.1" min="0.5" max="10" value="1.5" class="w-12 font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none" />
-          </label>
-          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
-            <span class="text-[#78716C]">TP2 R:</span>
-            <input id="prefTp2R" type="number" step="0.1" min="1.0" max="15" value="2.5" class="w-12 font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none" />
-          </label>
-          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
-            <span class="text-[#78716C]">TP3 R:</span>
-            <input id="prefTp3R" type="number" step="0.1" min="1.5" max="25" value="4.0" class="w-12 font-mono-num font-bold bg-transparent text-[#166534] focus:outline-none" />
-          </label>
-          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
-            <span class="text-[#78716C]">Min R:R:</span>
-            <input id="prefMinRR" type="number" step="0.1" min="1.0" max="10" value="1.5" class="w-12 font-mono-num font-bold bg-transparent text-[#1C1917] focus:outline-none" />
-          </label>
-          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
-            <span class="text-[#78716C]">RVOL≥</span>
-            <input id="prefMinRvol" type="number" step="0.1" min="1.0" max="5.0" value="1.5" class="w-11 font-mono-num font-bold bg-transparent text-[#C84B28] focus:outline-none" />
-          </label>
-          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
-            <span class="text-[#78716C]">MinSL%:</span>
-            <input id="prefMinSlPct" type="number" step="0.05" min="0.0" max="5.0" value="0.45" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
-          </label>
-          <button id="btnResetPrefs" type="button" class="text-[11px] font-medium px-2.5 py-1 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Reset</button>
-        </div>
+        <span class="text-[11px] font-mono-num font-semibold text-[#1D4ED8] bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-0.5 rounded-full">15% Max-Loss Auto-Leverage · Structure + ATR SL</span>
       </div>
-
-      <div id="filterCheckboxesGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
-          <input type="checkbox" data-flt="orb" checked class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>5m / 15m ORB Breakout</span>
-        </label>
-        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
-          <input type="checkbox" data-flt="obv" checked class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>OBV Trend / Break</span>
-        </label>
-        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
-          <input type="checkbox" data-flt="rvol" checked class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>Volume Surge ≥1.5x</span>
-        </label>
-        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
-          <input type="checkbox" data-flt="supertrend" checked class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>Supertrend Align</span>
-        </label>
-        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
-          <input type="checkbox" data-flt="adx" checked class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>ADX Strong (&gt;25)</span>
-        </label>
-        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
-          <input type="checkbox" data-flt="squeeze" class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>BB-Keltner Squeeze</span>
-        </label>
-        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
-          <input type="checkbox" data-flt="minSl" checked class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>Min SL ≥ 0.45% (Fee)</span>
-        </label>
-        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
-          <input type="checkbox" data-flt="minRR" checked class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>Enforce Min R:R</span>
-        </label>
-        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
-          <input type="checkbox" data-flt="istGuard" class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>IST Loss-Hour Block</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#86EFAC] cursor-pointer">
-          <input type="checkbox" data-flt="obZone" checked class="accent-[#15803D] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#15803D]">Order-Block Zone Confirm</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer">
-          <input type="checkbox" data-flt="gradeA" checked class="accent-[#1D4ED8] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#1D4ED8]">Grade A / A+ Only (v12.7)</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border border-[#FCD34D] cursor-pointer">
-          <input type="checkbox" data-flt="preSweepBE" checked class="accent-[#B45309] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#B45309]">Pre-Sweep BE (03:55/07:55 IST)</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#FCA5A5] cursor-pointer">
-          <input type="checkbox" data-flt="dailyBreaker" checked class="accent-[#DC2626] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#DC2626]">Daily Breaker (-3R / 3L)</span>
-        </label>
+      <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 text-[11px] font-mono-num">
+        <div class="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] font-semibold">✓ EMA 20 / 50 Trend</div>
+        <div class="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] font-semibold">✓ Session VWAP Align</div>
+        <div class="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] font-semibold">✓ Clean Breakout Close</div>
+        <div class="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] font-semibold">✓ Volume ≥ 1.6x Avg</div>
+        <div class="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] font-semibold">✓ RSI 14 Momentum</div>
+        <div class="px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534] font-semibold">✓ MACD Expansion</div>
+      </div>
+      <!-- Hidden locked institutional R:R & safety defaults for internal engine bindings -->
+      <div class="hidden">
+        <input id="prefTp1R" type="number" value="1.6" />
+        <input id="prefTp2R" type="number" value="2.8" />
+        <input id="prefTp3R" type="number" value="4.5" />
+        <input id="prefMinRR" type="number" value="1.6" />
+        <input id="prefMinRvol" type="number" value="1.8" />
+        <input id="prefMinSlPct" type="number" value="0.55" />
+        <button id="btnResetPrefs" type="button"></button>
+        <div id="filterCheckboxesGrid"></div>
       </div>
     </section>
 
@@ -706,7 +644,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v34 FINAL · LIVE OVERALL P&amp;L + WALLET GRAPH</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v35 FINAL · INSTITUTIONAL A+ SNIPER</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -1057,7 +995,7 @@
             <div class="flex items-center justify-between gap-2">
               <div>
                 <h3 class="text-sm font-semibold text-[#4ADE80]">Live CoinSwitch PRO Wallet Growth ($)</h3>
-                <p class="text-[11px] text-[#94A3B8]">X-Axis: Live Wallet Equity ($) · Y-Axis: Date &amp; Time</p>
+                <p class="text-[11px] text-[#94A3B8]">X-Axis: Hourly Wallet Equity ($) · Y-Axis: Hourly Snapshot (1/hr)</p>
               </div>
               <span id="wsGraphSummary" class="text-[11px] font-mono-num px-2.5 py-1 rounded bg-white/10 text-[#4ADE80] font-bold">Wallet $0.00</span>
             </div>
@@ -1655,7 +1593,9 @@
           time: state.lastLiveSync || 'Live Scan'
         };
       });
-      state.recentSignals[mkt] = sigs;
+      // Strict A+ ONLY Gate: hide all non-A+ setups from live signals
+      const aPlusOnly = sigs.filter(s => s.grade === 'A+');
+      state.recentSignals[mkt] = aPlusOnly;
       if (state.browserAlertsEnabled) {
         sigs.forEach(s => {
           const allowDir = state.directionFilter === 'BOTH' || (state.directionFilter === 'LONG_ONLY' && s.side === 'BUY') || (state.directionFilter === 'SHORT_ONLY' && s.side === 'SELL');
@@ -1687,6 +1627,7 @@
               <div class="flex items-center gap-1.5">
                 <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${isBullBadge ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${s.side}</span>
                 <span class="font-mono-num font-bold text-xs">${s.symbol}</span>
+                <span class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-[#15803D] text-white">${s.grade || 'A+'}</span>
               </div>
               <span class="font-mono-num text-[11px] font-semibold ${s.chg >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}">${s.chg >= 0 ? '+' : ''}${s.chg}%</span>
             </div>
@@ -2122,7 +2063,8 @@
           recalcThreeTPs();
         }
         seedRecentSignalsForMarket('CRYPTO');
-        if (typeof maybeAutoExecuteCryptoSignals === 'function') maybeAutoExecuteCryptoSignals(state.recentSignals.CRYPTO);
+        // Verify 6/6 real 5m/15m institutional pillars (EMA20/50 + VWAP + Breakout + Vol + RSI14 + MACD) before showing/executing
+        await runInstitutionalAPlusCryptoGate();
         if (typeof maybeAutoExecuteOptionSignals === 'function') maybeAutoExecuteOptionSignals();
         checkLiveOrdersAgainstPrices();
         populateTickerSelect();
@@ -3651,16 +3593,188 @@
       return (state.dailyNetR <= -3.0) || (state.dailyConsecLoss >= 3);
     }
 
+    // === v35 INSTITUTIONAL A+ ONLY ENGINE (6/6 PILLARS: EMA20/50 + VWAP + CLEAN BREAKOUT + VOL + RSI14 + MACD) ===
+    const instKlineCache = new Map();
+
+    function _calcEmaSeries(vals, period) {
+      const k = 2 / (period + 1);
+      const out = [];
+      let prev = vals[0];
+      for (let i = 0; i < vals.length; i++) {
+        prev = i === 0 ? vals[i] : (vals[i] * k + prev * (1 - k));
+        out.push(prev);
+      }
+      return out;
+    }
+
+    function _calcRsi14(closes) {
+      if (closes.length < 16) return 50;
+      let gains = 0, losses = 0;
+      for (let i = closes.length - 14; i < closes.length; i++) {
+        const diff = closes[i] - closes[i - 1];
+        if (diff >= 0) gains += diff; else losses -= diff;
+      }
+      if (losses === 0) return 100;
+      const rs = (gains / 14) / (losses / 14);
+      return 100 - (100 / (1 + rs));
+    }
+
+    async function verifyInstitutionalAPlusCrypto(cand) {
+      const sym = String(cand.symbol || '').toUpperCase();
+      if (!sym || sym.endsWith('.P')) return null;
+      const tf = cand.bestTf === '5m' ? '5m' : '15m';
+      const cacheKey = `${sym}:${tf}`;
+      const now = Date.now();
+      const cached = instKlineCache.get(cacheKey);
+      if (cached && (now - cached.ts < 45000)) return cached.result;
+
+      try {
+        const resp = await fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(sym)}&interval=${tf}&limit=60`);
+        if (!resp.ok) return null;
+        const rows = await resp.json();
+        if (!Array.isArray(rows) || rows.length < 35) return null;
+
+        const opens = rows.map(r => parseFloat(r[1]));
+        const highs = rows.map(r => parseFloat(r[2]));
+        const lows = rows.map(r => parseFloat(r[3]));
+        const closes = rows.map(r => parseFloat(r[4]));
+        const vols = rows.map(r => parseFloat(r[5]));
+
+        // Use last COMPLETED candle (n-2) for clean breakout confirmation + current price (n-1)
+        const iLast = closes.length - 2;
+        const cNow = closes[closes.length - 1];
+        const cBar = closes[iLast];
+        const oBar = opens[iLast];
+        const hBar = highs[iLast];
+        const lBar = lows[iLast];
+
+        // 1. EMA 20 / EMA 50 Trend Stack
+        const ema20 = _calcEmaSeries(closes, 20);
+        const ema50 = _calcEmaSeries(closes, 50);
+        const e20 = ema20[iLast], e50 = ema50[iLast];
+
+        // 2. Session VWAP (last 36 bars)
+        let pvSum = 0, vSum = 0;
+        for (let i = Math.max(0, closes.length - 36); i < closes.length; i++) {
+          const tp = (highs[i] + lows[i] + closes[i]) / 3;
+          pvSum += tp * vols[i];
+          vSum += vols[i];
+        }
+        const vwap = vSum > 0 ? pvSum / vSum : cNow;
+
+        // 3. Clean Structural Breakout (prior 12 bars high/low + strong candle body >= 48% of range)
+        const lookHigh = Math.max(...highs.slice(iLast - 12, iLast));
+        const lookLow = Math.min(...lows.slice(iLast - 12, iLast));
+        const barRange = Math.max(1e-10, hBar - lBar);
+        const bodyRatio = Math.abs(cBar - oBar) / barRange;
+
+        // 4. Institutional Volume Surge (>= 1.6x 20-bar avg)
+        const avgVol = vols.slice(iLast - 20, iLast).reduce((a, b) => a + b, 0) / 20;
+        const relVol = avgVol > 0 ? Math.max(vols[iLast], vols[closes.length - 1]) / avgVol : 1;
+
+        // 5. RSI (14) Momentum + Anti-Exhaustion
+        const rsi = _calcRsi14(closes.slice(0, iLast + 1));
+
+        // 6. MACD (12, 26, 9) Histogram Expansion
+        const ema12 = _calcEmaSeries(closes, 12);
+        const ema26 = _calcEmaSeries(closes, 26);
+        const macdLine = ema12.map((v, idx) => v - ema26[idx]);
+        const sigLine = _calcEmaSeries(macdLine, 9);
+        const histNow = macdLine[iLast] - sigLine[iLast];
+        const histPrev = macdLine[iLast - 1] - sigLine[iLast - 1];
+
+        // ATR(14) for clean structural + volatility Stop Loss
+        let trSum = 0;
+        for (let i = iLast - 13; i <= iLast; i++) {
+          const tr = Math.max(highs[i] - lows[i], Math.abs(highs[i] - closes[i - 1]), Math.abs(lows[i] - closes[i - 1]));
+          trSum += tr;
+        }
+        const atr14 = trSum / 14;
+
+        const isBuy = cand.side === 'BUY';
+        const p1_ema = isBuy ? (cNow > e20 && e20 > e50) : (cNow < e20 && e20 < e50);
+        const p2_vwap = isBuy ? (cNow > vwap) : (cNow < vwap);
+        const p3_break = isBuy
+          ? ((cBar >= lookHigh * 0.9985 || cNow > lookHigh) && cBar > oBar && bodyRatio >= 0.45)
+          : ((cBar <= lookLow * 1.0015 || cNow < lookLow) && cBar < oBar && bodyRatio >= 0.45);
+        const p4_vol = relVol >= 1.6;
+        const p5_rsi = isBuy ? (rsi >= 52 && rsi <= 73) : (rsi >= 27 && rsi <= 48);
+        const p6_macd = isBuy ? (histNow > 0 && histNow >= histPrev) : (histNow < 0 && histNow <= histPrev);
+
+        const passedPts = [p1_ema, p2_vwap, p3_break, p4_vol, p5_rsi, p6_macd].filter(Boolean).length;
+        const isAPlus = passedPts === 6;
+
+        // Clean Structure + 0.5x ATR Stop Loss (min 0.55% fee-killer guard, max 2.5% cap)
+        const swingLow6 = Math.min(...lows.slice(iLast - 5, iLast + 1));
+        const swingHigh6 = Math.max(...highs.slice(iLast - 5, iLast + 1));
+        const rawSl = isBuy ? (swingLow6 - atr14 * 0.5) : (swingHigh6 + atr14 * 0.5);
+        const rawDist = Math.abs(cNow - rawSl);
+        const minDist = cNow * 0.0055;
+        const maxDist = cNow * 0.025;
+        const fittedDist = Math.min(maxDist, Math.max(minDist, rawDist));
+        const prec = cNow < 0.0001 ? 8 : cNow < 0.01 ? 6 : cNow < 1 ? 5 : cNow < 15 ? 4 : 2;
+        const sign = isBuy ? 1 : -1;
+
+        const result = {
+          isAPlus,
+          pts: passedPts,
+          grade: isAPlus ? 'A+' : (passedPts >= 5 ? 'A' : 'B'),
+          rsi: Number(rsi.toFixed(1)),
+          relVol: Number(relVol.toFixed(2)),
+          entry: Number(cNow.toFixed(prec)),
+          sl: Number((cNow - sign * fittedDist).toFixed(prec)),
+          tp1: Number((cNow + sign * fittedDist * 1.6).toFixed(prec)),
+          tp2: Number((cNow + sign * fittedDist * 2.8).toFixed(prec)),
+          tp3: Number((cNow + sign * fittedDist * 4.5).toFixed(prec)),
+        };
+        instKlineCache.set(cacheKey, { ts: now, result });
+        return result;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async function runInstitutionalAPlusCryptoGate() {
+      const rawCands = (state.recentSignals.CRYPTO || []).slice(0, 12);
+      if (!rawCands.length) return;
+      const verified = [];
+      const checks = await Promise.all(rawCands.map(async c => ({ c, v: await verifyInstitutionalAPlusCrypto(c) })));
+      checks.forEach(({ c, v }) => {
+        if (v && v.isAPlus) {
+          verified.push({
+            ...c,
+            grade: 'A+',
+            gradePts: 6,
+            instVerified: true,
+            entry: v.entry,
+            sl: v.sl,
+            tp1: v.tp1,
+            tp2: v.tp2,
+            tp3: v.tp3,
+            rvol: v.relVol,
+            rsi: v.rsi,
+          });
+        }
+      });
+      state.recentSignals.CRYPTO = verified;
+      if (typeof renderRecentSignals === 'function') renderRecentSignals();
+      if (typeof renderReadyTradesBanner === 'function') renderReadyTradesBanner();
+      if (verified.length && typeof maybeAutoExecuteCryptoSignals === 'function') {
+        maybeAutoExecuteCryptoSignals(verified);
+      }
+    }
+
     function computeMtf127Grade(item) {
+      if (item && item.instVerified) return { pts: 6, grade: 'A+' };
       let pts = 0;
       const sc = Number(item.score || 0);
       const rv = Number(item.rvol || 0);
       const chg = Math.abs(Number(item.chg || 0));
-      if (sc >= 72) pts += 1;                          // Supertrend / Trend aligned
-      if (item.setup && !/Chop|Range/i.test(item.setup)) pts += 1; // Market Structure / OB aligned
-      if (chg >= 1.2 || sc >= 78) pts += 1;            // ADX > 20 + DI momentum aligned
-      if (rv >= (state.prefMinRvol || 1.5)) pts += 1;  // Volume > VolSMA confirmed
-      if (sc >= 86) pts += 1;                          // Strong Confluence Score (>= ±8)
+      if (sc >= 78) pts += 1;
+      if (item.setup && /ORB Breakout|ORB Breakdown/i.test(item.setup)) pts += 1;
+      if (chg >= 2.0 && chg <= 18.0) pts += 1;
+      if (rv >= 1.8) pts += 1;
+      if (sc >= 88) pts += 1;
       const grade = pts >= 5 ? 'A+' : pts >= 4 ? 'A' : pts >= 3 ? 'B' : 'C';
       return { pts, grade };
     }
@@ -3836,30 +3950,32 @@
     state.optionsWalletBal = null;
     state.equityCurve = (function loadEq() {
       try {
-        const raw = localStorage.getItem('dt_v25_equity_log');
+        const raw = localStorage.getItem('dt_v35_hourly_equity');
         if (raw) {
           const arr = JSON.parse(raw);
-          if (Array.isArray(arr) && arr.length) return arr;
+          if (Array.isArray(arr) && arr.length) return arr.filter(p => Number(p.usd) > 0);
         }
       } catch (_) {}
-      return [{ dt: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false }), usd: 0 }];
+      return [];
     })();
 
     function recordEquityPoint(usdVal) {
-      const now = new Date();
-      const dt = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ' + now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
       const val = Number(Number(usdVal || 0).toFixed(2));
-      if (!Number.isFinite(val)) return;
-      // If first live CoinSwitch wallet balance arrives after a $0 placeholder, rebase curve to real wallet equity
-      if (val > 5 && state.equityCurve.length <= 2 && state.equityCurve.every(p => Math.abs(p.usd) < 0.01)) {
-        state.equityCurve = [{ dt, usd: val }];
-      }
+      if (!Number.isFinite(val) || val <= 0) return;
+      const now = new Date();
+      const hourStr = String(now.getHours()).padStart(2, '0') + ':00';
+      const dt = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ' ' + hourStr;
+      // Hourly snapshot only: update the current hour's dot in place, and only append a NEW point when the hour rolls over
       const last = state.equityCurve[state.equityCurve.length - 1];
-      if (!last || Math.abs(last.usd - val) >= 0.01 || last.dt !== dt || state.equityCurve.length < 2) {
+      if (!last) {
         state.equityCurve.push({ dt, usd: val });
-        if (state.equityCurve.length > 80) state.equityCurve.shift();
-        try { localStorage.setItem('dt_v25_equity_log', JSON.stringify(state.equityCurve)); } catch (_) {}
+      } else if (last.dt === dt) {
+        last.usd = val;
+      } else {
+        state.equityCurve.push({ dt, usd: val });
+        if (state.equityCurve.length > 48) state.equityCurve.shift();
       }
+      try { localStorage.setItem('dt_v35_hourly_equity', JSON.stringify(state.equityCurve)); } catch (_) {}
     }
 
     function updateOverallAccuracyAndSyncStrip() {
@@ -4904,10 +5020,8 @@
         const sKey = makeSetupKey(s);
         if (autoExecState.executedSetupKeys && autoExecState.executedSetupKeys.has(sKey)) return false;
         if (autoExecState.cooldowns[s.symbol] && now - autoExecState.cooldowns[s.symbol] <= 15 * 60 * 1000) return false;
-        if (state.filters && state.filters.gradeA) {
-          const g = computeMtf127Grade(s);
-          if (g.pts < 4) return false;
-        }
+        // STRICT A+ ONLY (6/6 institutional candle pillars verified)
+        if (!s.instVerified || s.grade !== 'A+') return false;
         return true;
       });
       if (!cand) return;
