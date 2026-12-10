@@ -497,24 +497,92 @@ def execute_broker_order(payload):
             cs_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
             cs_sec = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
             if not cs_key or not cs_sec:
-                return 400, {"ok": False, "error": "COINSWITCH_API_KEY / COINSWITCH_SECRET_KEY not set on Render."}
-            opt_sym = symbol.upper().replace(" ", "-")
+                return 400, {"ok": False, "error": "COINSWITCH_API_KEY / COINSWITCH_API_SECRET not set on Render."}
+
+            raw_opt = symbol.upper().replace(" ", "-")
+            base_coin = "BTC"
+            for bc in ("BTC", "ETH", "SOL"):
+                if raw_opt.startswith(bc):
+                    base_coin = bc
+                    break
+            want_type = "Put" if ("-P" in raw_opt or "PUT" in raw_opt or "PE" in raw_opt) else "Call"
+
+            def cs_opt_get_live(path):
+                ep_g = str(int(time.time() * 1000))
+                sig_g = _coinswitch_sign("GET", path, ep_g, cs_sec)
+                return _http_json(
+                    f"https://dma.coinswitch.co{path}",
+                    method="GET",
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-AUTH-SIGNATURE": sig_g,
+                        "X-AUTH-APIKEY": cs_key,
+                        "X-AUTH-EPOCH": ep_g,
+                    },
+                )
+
+            ic, ir = cs_opt_get_live(f"/v5/market/instruments-info?category=option&baseCoin={base_coin}")
+            live_list = ((ir.get("result") or {}).get("list") or []) if (ic == 200 and isinstance(ir, dict)) else []
+            active_opts = [
+                x for x in live_list
+                if str(x.get("status", "Trading")).lower() in ("trading", "active", "")
+                and str(x.get("optionsType", "")).lower() == want_type.lower()
+            ]
+            if not active_opts:
+                return 400, {
+                    "ok": False,
+                    "error": f"CoinSwitch HFT API returned 0 live {base_coin} {want_type} option contracts (CoinSwitch HFT currently lists Linear Futures on dma.coinswitch.co; verify Options API access on your account).",
+                    "raw": ir,
+                }
+
+            spot_px = 0.0
+            sc, sr = _http_json(f"https://api.binance.com/api/v3/ticker/price?symbol={base_coin}USDT")
+            if sc == 200 and isinstance(sr, dict):
+                try:
+                    spot_px = float(sr.get("price", 0) or 0)
+                except Exception:
+                    spot_px = 0.0
+
+            def _opt_sort_key(item):
+                dlv = int(item.get("deliveryTime", 0) or 0)
+                parts = str(item.get("symbol", "")).split("-")
+                strike = 0.0
+                for p in parts:
+                    try:
+                        v = float(p)
+                        if v > 0:
+                            strike = v
+                    except Exception:
+                        pass
+                dist = abs(strike - spot_px) if (spot_px > 0 and strike > 0) else 0.0
+                return (dlv, dist)
+
+            now_ms = int(time.time() * 1000)
+            valid_exp = [x for x in active_opts if int(x.get("deliveryTime", 0) or 0) > now_ms + 7200 * 1000] or active_opts
+            min_dlv = min(int(x.get("deliveryTime", 0) or 0) for x in valid_exp)
+            nearest_exp = [x for x in valid_exp if int(x.get("deliveryTime", 0) or 0) == min_dlv]
+            nearest_exp.sort(key=_opt_sort_key)
+            chosen = nearest_exp[0]
+            opt_sym = str(chosen.get("symbol", "")).upper()
+
+            lf = chosen.get("lotSizeFilter") or {}
+            min_q = float(lf.get("minOrderQty", 0.01) or 0.01)
+            q_step = float(lf.get("qtyStep", 0.01) or 0.01)
+            req_q = max(min_q, float(qty or min_q))
+            snapped_q = max(min_q, round(round(req_q / q_step) * q_step, 4))
+
             opt_side = "Buy" if side in ("BUY", "BUY CALL", "BUY CE", "BUY PUT", "BUY PE") else "Sell"
             opt_body = {
                 "category": "option",
                 "symbol": opt_sym,
                 "side": opt_side,
                 "orderType": "Limit" if order_type == "LIMIT" else "Market",
-                "qty": str(max(0.01, round(float(qty or 0.01), 3))),
+                "qty": str(snapped_q),
                 "timeInForce": "GTC" if order_type == "LIMIT" else "IOC",
                 "orderLinkId": f"dtopt-{int(time.time() * 1000)}",
             }
             if order_type == "LIMIT" and price > 0:
                 opt_body["price"] = str(round(price, 4))
-            if stop_loss > 0:
-                opt_body["stopLoss"] = str(round(stop_loss, 4))
-            if take_profit > 0:
-                opt_body["takeProfit"] = str(round(take_profit, 4))
             ep = str(int(time.time() * 1000))
             body_bytes = json.dumps(opt_body, separators=(",", ":")).encode("utf-8")
             sig = _coinswitch_sign("POST", "/v5/order/create", ep, cs_sec, body_str=body_bytes.decode("utf-8"))
@@ -524,16 +592,16 @@ def execute_broker_order(payload):
                 headers={
                     "Content-Type": "application/json",
                     "X-AUTH-SIGNATURE": sig,
-                    "X-AUTH-APIKEY": api_key,
+                    "X-AUTH-APIKEY": cs_key,
                     "X-AUTH-EPOCH": ep,
                 },
                 data=body_bytes,
             )
             if oc == 200 and isinstance(ores, dict) and int(ores.get("retCode", -1)) == 0:
                 oid = (ores.get("result") or {}).get("orderId") or opt_body["orderLinkId"]
-                return 200, {"ok": True, "broker": "coinswitch_options", "mode": "OPTIONS LIVE", "order_id": oid, "raw": ores}
+                return 200, {"ok": True, "broker": "coinswitch_options", "mode": f"OPT LIVE ({opt_sym})", "order_id": oid, "symbol": opt_sym, "raw": ores}
             err_msg = (ores.get("retMsg") or ores.get("message") or str(ores)) if isinstance(ores, dict) else str(ores)
-            return 400, {"ok": False, "error": f"CoinSwitch Options API error ({oc}): {err_msg}", "raw": ores}
+            return 400, {"ok": False, "error": f"CoinSwitch Options API ({opt_sym}): {err_msg}", "raw": ores}
 
         if broker == "coinswitch_hft":
             hft_sym = symbol.replace(".P", "").replace("/", "").upper()
@@ -546,6 +614,31 @@ def execute_broker_order(payload):
                 if v >= 1: return f"{v:.4f}"
                 if v >= 0.01: return f"{v:.5f}"
                 return f"{v:.7f}"
+
+            # Step 0: LIVE EXCHANGE DUPLICATE GUARD — Never open the same coin twice on CoinSwitch PRO!
+            if payload.get("prevent_duplicate", True):
+                ep_d = str(int(time.time() * 1000))
+                p_chk = f"/v5/position/list?category=linear&symbol={urllib.parse.quote(hft_sym)}"
+                sig_d = _coinswitch_sign("GET", p_chk, ep_d, api_secret)
+                dc, dr = _http_json(
+                    f"https://dma.coinswitch.co{p_chk}",
+                    method="GET",
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-AUTH-SIGNATURE": sig_d,
+                        "X-AUTH-APIKEY": api_key,
+                        "X-AUTH-EPOCH": ep_d,
+                    },
+                )
+                if dc == 200 and isinstance(dr, dict) and int(dr.get("retCode", -1)) == 0:
+                    for pos_item in ((dr.get("result") or {}).get("list") or []):
+                        if str(pos_item.get("symbol", "")).upper() == hft_sym and float(pos_item.get("size", 0) or 0) > 0:
+                            return 409, {
+                                "ok": False,
+                                "duplicate": True,
+                                "broker": "coinswitch_hft",
+                                "error": f"{hft_sym} is ALREADY OPEN on CoinSwitch PRO (size {pos_item.get('size')}). Duplicate order blocked.",
+                            }
 
             # Step A: Auto-detect exact MAX leverage on CoinSwitch HFT (signed instruments-info + tier probe)
             def cs_get_hft(path):

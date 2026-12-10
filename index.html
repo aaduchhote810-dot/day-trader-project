@@ -706,7 +706,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v27 FINAL · AUTO FUTURES + OPTIONS</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v29 FINAL · 1-TRADE GUARD + P&amp;L ALERTS</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -1197,10 +1197,10 @@
           </div>
           <div class="pt-2 border-t border-[#E5DAC8] flex flex-wrap items-center justify-between gap-2 text-xs">
             <div class="flex items-center gap-2">
-              <span id="optAutoExecBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#FEE2E2] text-[#DC2626] animate-pulse">OPTIONS AUTO-EXEC: ON</span>
+              <span id="optAutoExecBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#F4EDE2] text-[#57534E]">OPTIONS AUTO-EXEC: OFF</span>
               <span class="text-[11px] text-[#78716C] font-mono-num">Max 2 Open · 15m Cooldown · CoinSwitch Options</span>
             </div>
-            <button id="btnToggleOptAutoExec" type="button" class="px-3 py-1 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold">STOP Options Auto-Exec</button>
+            <button id="btnToggleOptAutoExec" type="button" class="px-3 py-1 rounded-lg bg-[#1C1917] hover:bg-[#C84B28] text-white text-[11px] font-bold">Arm Options Auto-Exec</button>
           </div>
         </div>
       </div>
@@ -1730,8 +1730,8 @@
         ord.realizedPart = (ord.realizedPart || 0) + partPnl;
         state.realizedPnl += partPnl;
         const sessStr = `${state.realizedPnl >= 0 ? '+' : '-'}${c}${Math.abs(state.realizedPnl).toFixed(2)}`;
-        addNotification('TP', 'TP1 HIT', `${ord.symbol} TP1 Profit +${c}${partPnl.toFixed(2)}`, `Booked 30% @ ${c}${ord.target} · SL moved to Fee-Adj Breakeven (+0.16%) · Session Profit: ${sessStr}`);
-        showToast(`TP1 HIT on ${ord.symbol}: +${c}${partPnl.toFixed(2)} booked! Session P&L: ${sessStr}`, 'success');
+        addNotification('TP', 'TP1 HIT · PROFIT BOOKED', `${ord.symbol} Profit Booked +${c}${partPnl.toFixed(2)} (TP1)`, `Booked 30% @ ${c}${ord.target} · SL moved to Fee-Adj Breakeven (+0.16%) · Session P&L: ${sessStr}`);
+        showToast(`TP1 HIT on ${ord.symbol} — Profit Booked +${c}${partPnl.toFixed(2)}! Session P&L: ${sessStr}`, 'success');
       } else if (eventType === 'TP2' && !ord.tp2Hit) {
         ord.tp1Hit = true;
         ord.tp2Hit = true;
@@ -1740,8 +1740,8 @@
         ord.realizedPart = (ord.realizedPart || 0) + partPnl;
         state.realizedPnl += partPnl;
         const sessStr = `${state.realizedPnl >= 0 ? '+' : '-'}${c}${Math.abs(state.realizedPnl).toFixed(2)}`;
-        addNotification('TP', 'TP2 HIT', `${ord.symbol} TP2 Profit +${c}${partPnl.toFixed(2)}`, `Booked 40% @ ${c}${ord.target2} · SL trailed to TP1 · Session Profit: ${sessStr}`);
-        showToast(`TP2 HIT on ${ord.symbol}: +${c}${partPnl.toFixed(2)} booked! Session P&L: ${sessStr}`, 'success');
+        addNotification('TP', 'TP2 HIT · PROFIT BOOKED', `${ord.symbol} Profit Booked +${c}${partPnl.toFixed(2)} (TP2)`, `Booked 40% @ ${c}${ord.target2} · SL trailed to TP1 · Session P&L: ${sessStr}`);
+        showToast(`TP2 HIT on ${ord.symbol} — Profit Booked +${c}${partPnl.toFixed(2)}! Session P&L: ${sessStr}`, 'success');
       } else if (eventType === 'TP3') {
         const hadTp2 = ord.tp2Hit;
         ord.tp1Hit = true; ord.tp2Hit = true; ord.tp3Hit = true;
@@ -1757,9 +1757,11 @@
         state.dailyNetR = (state.dailyNetR || 0) + (ord.pnl / initRiskUsd3);
         state.dailyConsecLoss = 0;
         ord.status = 'TP3 HIT';
+        if (state.hftOpenSymbols) state.hftOpenSymbols.delete(String(ord.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
         const sessStr = `${state.realizedPnl >= 0 ? '+' : '-'}${c}${Math.abs(state.realizedPnl).toFixed(2)}`;
-        addNotification('TP', 'TP3 HIT', `${ord.symbol} TP3 Profit +${c}${ord.pnl.toFixed(2)}`, `Full target hit @ ${c}${ord.target3} · Session Profit: ${sessStr}`);
-        showToast(`TP3 HIT on ${ord.symbol}: +${c}${ord.pnl.toFixed(2)} total! Session P&L: ${sessStr}`, 'success');
+        const tp3Label = ord.pnl >= 0 ? `Profit Booked +${c}${Math.abs(ord.pnl).toFixed(2)}` : `Loss Booked -${c}${Math.abs(ord.pnl).toFixed(2)}`;
+        addNotification('TP', 'TP3 HIT · PROFIT BOOKED', `${ord.symbol} ${tp3Label} (TP3)`, `Full target hit @ ${c}${ord.target3} · Position Closed · Session P&L: ${sessStr}`);
+        showToast(`TP3 HIT on ${ord.symbol} — ${tp3Label}! Session P&L: ${sessStr}`, 'success');
       } else if (eventType === 'SL') {
         const remFrac = ord.tp2Hit ? 0.25 : ord.tp1Hit ? 0.60 : 1.0;
         const isBuy = ord.side === 'BUY';
@@ -1776,10 +1778,13 @@
         state.dailyNetR = (state.dailyNetR || 0) + netR;
         state.dailyConsecLoss = ord.pnl < 0 ? ((state.dailyConsecLoss || 0) + 1) : 0;
         ord.status = ord.tp1Hit ? 'TRAIL SL' : 'SL HIT';
+        if (state.hftOpenSymbols) state.hftOpenSymbols.delete(String(ord.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
         const tradeStr = `${ord.pnl >= 0 ? '+' : '-'}${c}${Math.abs(ord.pnl).toFixed(2)}`;
+        const bookedLabel = ord.pnl >= 0 ? `Profit Booked +${c}${Math.abs(ord.pnl).toFixed(2)}` : `Loss Booked -${c}${Math.abs(ord.pnl).toFixed(2)}`;
+        const badgeLbl = ord.pnl >= 0 ? (ord.tp1Hit ? 'TRAIL SL · PROFIT BOOKED' : 'SL HIT · PROFIT BOOKED') : 'SL HIT · LOSS BOOKED';
         const sessStr = `${state.realizedPnl >= 0 ? '+' : '-'}${c}${Math.abs(state.realizedPnl).toFixed(2)}`;
-        addNotification('SL', ord.tp1Hit ? 'TRAIL SL' : 'SL HIT', `${ord.symbol} ${ord.status} (${tradeStr})`, `Closed @ ${c}${ord.stop} · Session Profit: ${sessStr}`);
-        showToast(`${ord.status} on ${ord.symbol}: ${tradeStr} · Session P&L: ${sessStr}`, ord.pnl >= 0 ? 'info' : 'error');
+        addNotification('SL', badgeLbl, `${ord.symbol} ${bookedLabel} (${ord.status})`, `Closed @ ${c}${ord.stop} · Session P&L: ${sessStr}`);
+        showToast(`${ord.status} on ${ord.symbol} — ${bookedLabel} · Session P&L: ${sessStr}`, ord.pnl >= 0 ? 'info' : 'error');
       }
       renderOpenPositionsSidebar();
       renderBroker();
@@ -3577,9 +3582,15 @@
         let outHtml = (data.holdings && data.holdings.length)
           ? data.holdings.map(h => `<div class="px-2.5 py-1.5 rounded-lg bg-[#FBF7F0] border border-[#E5DAC8]"><span class="font-bold text-[#1C1917]">${h.asset}</span> <span class="text-[#15803D]">${Number(h.free).toLocaleString(undefined,{maximumFractionDigits:6})}</span>${h.inr_value > 0 ? ` <span class="text-[#78716C] text-[10px]">(₹${Number(h.inr_value).toLocaleString(undefined,{maximumFractionDigits:2})})</span>` : ''}</div>`).join('')
           : '<span class="text-[#78716C] text-[11px]">Connected — zero non-zero balances found.</span>';
+        const liveSyms = new Set();
         if (data.positions && data.positions.length) {
+          data.positions.forEach(p => {
+            const normSym = String(p.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+            if (normSym && Number(p.size || 0) > 0) liveSyms.add(normSym);
+          });
           outHtml += data.positions.map(p => `<div class="px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#BFDBFE]"><span class="font-bold text-[#1D4ED8]">HFT POS ${p.symbol}</span> ${p.side} ×${p.size} (${p.leverage}x) · PnL ${p.pnl}</div>`).join('');
         }
+        state.hftOpenSymbols = liveSyms;
         balEl.innerHTML = outHtml;
       } catch (_) {
         modeEl.textContent = 'PREVIEW MODE';
@@ -3783,6 +3794,7 @@
     
     // === v25 LIVE COINSWITCH HFT P&L SYNC + OVERALL ACCURACY + WIN-STATS ($ X-Axis vs Date Y-Axis) ===
     state.hftLiveOpenPnl = null;
+    state.hftOpenSymbols = new Set();
     state.hftEquity = null;
     state.optionsWalletBal = null;
     state.equityCurve = (function loadEq() {
@@ -3999,12 +4011,12 @@
     
     // === v26 DEDICATED COINSWITCH PRO OPTIONS WALLET & OPTIONS BROKER CONTROLLER ===
     
-    const optAutoExecState = { armed: true, inFlight: false, cooldowns: {}, openCount: 0 };
+    const optAutoExecState = { armed: false, inFlight: false, cooldowns: {}, openCount: 0 };
 
     async function maybeAutoExecuteOptionSignals() {
       if (!optAutoExecState.armed || optAutoExecState.inFlight) return;
       if (typeof isDailyCircuitBreakerTripped === 'function' && isDailyCircuitBreakerTripped()) return;
-      const optSigs = (state.recentSignals.OPTIONS || []).filter(s => s.market === 'OPTIONS' && !String(s.symbol || '').includes('NIFTY') && !String(s.symbol || '').includes('SENSEX') && !String(s.symbol || '').includes('.NS'));
+      const optSigs = (state.recentSignals.OPTIONS || []).filter(s => s.market === 'OPTIONS' && /^(BTC|ETH|SOL)/i.test(String(s.symbol || '')));
       if (!optSigs.length) return;
       if (optAutoExecState.openCount >= 2) return;
       const now = Date.now();
@@ -4688,6 +4700,7 @@
     const autoExecState = {
       armed: true,
       cooldowns: {},
+      executedSetupKeys: new Set(),
       inFlight: false,
     };
 
@@ -4738,8 +4751,29 @@
         showToast('Daily Circuit Breaker Active (-3R or 3 consecutive losses today). Auto-Execute paused until 00:00 IST.', 'error');
         return;
       }
+      // === v29 STRICT CRYPTO 1-ORDER-PER-COIN & 1-ORDER-PER-SETUP GUARD ===
+      const openDeskSyms = new Set(
+        (state.orders || [])
+          .filter(o => o.status === 'OPEN' && o.market === 'CRYPTO')
+          .map(o => String(o.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, ''))
+      );
+      const liveExchangeSyms = state.hftOpenSymbols instanceof Set ? state.hftOpenSymbols : new Set();
+
+      const makeSetupKey = (s) => {
+        const sym = String(s.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const slNum = Number(s.sl || 0).toFixed(4);
+        const side = String(s.side || 'BUY').toUpperCase();
+        return `${sym}:${side}:${slNum}`;
+      };
+
       const cand = sigs.find(s => {
         if (s.symbol.endsWith('.P')) return false;
+        const normSym = String(s.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        // Layer 1 & 2: Never open the same crypto coin twice while open on desk OR live CoinSwitch PRO
+        if (openDeskSyms.has(normSym) || liveExchangeSyms.has(normSym)) return false;
+        // Layer 3: Strictly 1 order per signal setup (only re-enter on a brand-new setup after close)
+        const sKey = makeSetupKey(s);
+        if (autoExecState.executedSetupKeys && autoExecState.executedSetupKeys.has(sKey)) return false;
         if (autoExecState.cooldowns[s.symbol] && now - autoExecState.cooldowns[s.symbol] <= 15 * 60 * 1000) return false;
         if (state.filters && state.filters.gradeA) {
           const g = computeMtf127Grade(s);
@@ -4749,6 +4783,8 @@
       });
       if (!cand) return;
 
+      const candNormSym = String(cand.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const candSetupKey = makeSetupKey(cand);
       autoExecState.inFlight = true;
       autoExecState.cooldowns[cand.symbol] = now;
       try {
@@ -4780,6 +4816,7 @@
             target2: Number(((cand.tp1 + cand.tp3) / 2).toFixed(priceDecimals(cand.entry))),
             target3: cand.tp3,
             auto_tpsl: true,
+            prevent_duplicate: true,
             leverage: rawLev === 'MAX' ? 'MAX' : parseInt(rawLev, 10),
             margin_type: marginType,
             confirm: 'YES'
@@ -4787,6 +4824,8 @@
         });
         const res = await resp.json();
         if (resp.ok && res.ok) {
+          if (state.hftOpenSymbols instanceof Set) state.hftOpenSymbols.add(candNormSym);
+          if (autoExecState.executedSetupKeys instanceof Set) autoExecState.executedSetupKeys.add(candSetupKey);
           const ord = {
             id: `AUTO-${route.toUpperCase()}-${res.order_id || now}`,
             market: 'CRYPTO',
@@ -4801,10 +4840,13 @@
             tp1Hit: false, tp2Hit: false, tp3Hit: false, realizedPart: 0, status: 'OPEN', pnl: 0
           };
           state.orders.unshift(ord);
-          addNotification('SIGNAL', 'AUTO EXEC', `${cand.side} ${cand.symbol} (${res.mode})`, `Entry $${cand.entry} · SL $${cand.sl} · TP1 $${cand.tp1} · TP3 $${cand.tp3}`);
+          addNotification('SIGNAL', 'AUTO EXEC', `${cand.side} ${cand.symbol} (${res.mode})`, `1-Order Guard Active · Entry $${cand.entry} · SL $${cand.sl} · TP1 $${cand.tp1} · TP3 $${cand.tp3}`);
           renderOpenPositionsSidebar();
           renderBroker();
           if (typeof fetchCoinSwitchWallet === 'function') fetchCoinSwitchWallet();
+        } else if (res && res.duplicate) {
+          if (state.hftOpenSymbols instanceof Set) state.hftOpenSymbols.add(candNormSym);
+          if (autoExecState.executedSetupKeys instanceof Set) autoExecState.executedSetupKeys.add(candSetupKey);
         } else {
           addNotification('SL', 'AUTO ERR', `${cand.symbol} auto-order skipped`, res.error || 'Exchange rejected order');
         }
