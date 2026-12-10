@@ -18,6 +18,30 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from trader_core import load_config, get_chart_data, compute_atr
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+NSE_FULL_UNIVERSE = [
+    "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "ICICIBANK.NS", "INFY.NS",
+    "SBIN.NS", "BHARTIARTL.NS", "ITC.NS", "LT.NS", "AXISBANK.NS",
+    "KOTAKBANK.NS", "BAJFINANCE.NS", "MARUTI.NS", "SUNPHARMA.NS", "TITAN.NS",
+    "TATAMOTORS.NS", "TATASTEEL.NS", "ADANIENT.NS", "ADANIPORTS.NS", "HAL.NS",
+    "BEL.NS", "WIPRO.NS", "HCLTECH.NS", "TECHM.NS", "ULTRACEMCO.NS",
+    "NTPC.NS", "POWERGRID.NS", "ONGC.NS", "COALINDIA.NS", "JSWSTEEL.NS",
+    "HINDALCO.NS", "M&M.NS", "BAJAJ-AUTO.NS", "EICHERMOT.NS", "TRENT.NS",
+    "ZOMATO.NS", "JIOFIN.NS", "DLF.NS", "INDIGO.NS", "IRCTC.NS",
+    "PFC.NS", "RECLTD.NS", "BHEL.NS", "BANKBARODA.NS", "PNB.NS",
+    "CANBK.NS", "VEDL.NS", "TVSMOTOR.NS", "DRREDDY.NS", "CIPLA.NS",
+]
+
+US_FULL_UNIVERSE = [
+    "NVDA", "TSLA", "AAPL", "MSFT", "AMZN", "META", "GOOGL", "AMD", "PLTR", "COIN",
+    "MSTR", "NFLX", "AVGO", "SMCI", "ARM", "MU", "INTC", "QCOM", "CRM", "ORCL",
+    "ADBE", "NOW", "SNOW", "UBER", "ABNB", "SHOP", "SQ", "PYPL", "HOOD", "SOFI",
+    "JPM", "BAC", "GS", "V", "MA", "UNH", "LLY", "JNJ", "XOM", "CVX",
+    "BA", "CAT", "GE", "DIS", "WMT", "COST", "HD", "MCD", "NKE", "RIVN",
+]
+
+_MARKET_CACHE = {}
+
 PARENT_DIR = os.path.dirname(ROOT_DIR)
 
 
@@ -942,18 +966,27 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             mkt = (qs.get("market", ["NSE"])[0]).upper()
             interval = qs.get("interval", ["15m"])[0]
-            if interval not in ("5m", "15m", "1h"):
+            if interval not in ("5m", "15m"):
                 interval = "15m"
+            cache_key = f"{mkt}:{interval}"
+            cached = _MARKET_CACHE.get(cache_key)
+            if cached and (time.time() - cached["ts"] < 45):
+                self._send_json(cached["data"])
+                return
             cfg = load_config()
-            syms = cfg["nse_watchlist"] if mkt == "NSE" else cfg["us_watchlist"]
+            base_syms = NSE_FULL_UNIVERSE if mkt == "NSE" else US_FULL_UNIVERSE
+            cfg_syms = cfg.get("nse_watchlist", []) if mkt == "NSE" else cfg.get("us_watchlist", [])
+            syms = list(dict.fromkeys(list(base_syms) + list(cfg_syms)))
             cards = []
-            with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
                 for res in ex.map(lambda s: fetch_stock_card(s, interval), syms):
                     if res:
                         cards.append(res)
             cards.sort(key=lambda x: x["score"], reverse=True)
             live_count = sum(1 for c in cards if c.get("source") == "yahoo_live")
-            self._send_json({"market": mkt, "live": live_count > 0, "count": len(cards), "items": cards})
+            payload_out = {"market": mkt, "live": live_count > 0, "count": len(cards), "items": cards}
+            _MARKET_CACHE[cache_key] = {"ts": time.time(), "data": payload_out}
+            self._send_json(payload_out)
             return
         if parsed.path == "/api/klines":
             qs = urllib.parse.parse_qs(parsed.query)

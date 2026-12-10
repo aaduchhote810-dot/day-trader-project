@@ -699,7 +699,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v23 FINAL · AUTO 5m/15m</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v24 FINAL · MAX SCAN + LIVE HOURS</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -1414,7 +1414,50 @@
       return dirAligned && volumeConfirmed && notOverextended;
     }
 
+    
+    // === REAL EXCHANGE MARKET-HOURS GATE (Never scan or signal closed markets) ===
+    function getMarketSessionInfo(mkt) {
+      const m = String(mkt || 'CRYPTO').toUpperCase();
+      if (m === 'CRYPTO') return { open: true, label: '24/7 LIVE' };
+      const now = new Date();
+      try {
+        if (m === 'NSE') {
+          const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false
+          }).formatToParts(now);
+          const wd = (parts.find(p => p.type === 'weekday') || {}).value || '';
+          const hh = parseInt((parts.find(p => p.type === 'hour') || {}).value || '0', 10);
+          const mm = parseInt((parts.find(p => p.type === 'minute') || {}).value || '0', 10);
+          const mins = hh * 60 + mm;
+          const isWeekday = !['Sat', 'Sun'].includes(wd);
+          const isOpen = isWeekday && mins >= (9 * 60 + 15) && mins <= (15 * 60 + 30);
+          return { open: isOpen, label: isOpen ? 'NSE OPEN' : 'NSE CLOSED (09:15–15:30 IST)' };
+        }
+        if (m === 'US') {
+          const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false
+          }).formatToParts(now);
+          const wd = (parts.find(p => p.type === 'weekday') || {}).value || '';
+          const hh = parseInt((parts.find(p => p.type === 'hour') || {}).value || '0', 10);
+          const mm = parseInt((parts.find(p => p.type === 'minute') || {}).value || '0', 10);
+          const mins = hh * 60 + mm;
+          const isWeekday = !['Sat', 'Sun'].includes(wd);
+          const isOpen = isWeekday && mins >= (9 * 60 + 30) && mins <= (16 * 60);
+          return { open: isOpen, label: isOpen ? 'US OPEN' : 'US CLOSED (09:30–16:00 ET)' };
+        }
+      } catch (_) {}
+      return { open: true, label: 'OPEN' };
+    }
+
+    function isMarketOpenNow(mkt) {
+      return getMarketSessionInfo(mkt).open;
+    }
+
     function seedRecentSignalsForMarket(mkt) {
+      if (!isMarketOpenNow(mkt)) {
+        state.recentSignals[mkt] = [];
+        return;
+      }
       const list = STOCK_DATA[mkt] || [];
       const curSym = mkt === 'NSE' ? '₹' : '$';
       const f = state.filters;
@@ -1479,7 +1522,7 @@
       if (typeof renderLiveTradesPopup === 'function') renderLiveTradesPopup();
       const box = document.getElementById('recentSignalsList');
       if (!items.length) {
-        box.innerHTML = `<div class="text-[11px] text-[#78716C] text-center py-4 bg-[#FBF7F0] rounded-lg">No qualified ${mkt} signals right now.</div>`;
+        box.innerHTML = `<div class="text-[11px] text-[#78716C] text-center py-4 bg-[#FBF7F0] rounded-lg">${!isMarketOpenNow(mkt) ? getMarketSessionInfo(mkt).label + " — scanning & trades paused until open." : "No qualified " + mkt + " signals right now."}</div>`;
         return;
       }
       box.innerHTML = items.map(s => {
@@ -1774,6 +1817,14 @@
     ];
 
     async function fetchLiveStockMarket(mkt, silent = false) {
+      const sess = getMarketSessionInfo(mkt);
+      if (!sess.open) {
+        state.recentSignals[mkt] = [];
+        updateLiveBadge(sess.label, false);
+        renderRecentSignals();
+        if (!silent) showToast(`${sess.label} — live scanning & signals paused until market opens.`, 'info');
+        return;
+      }
       try {
         const resp = await fetch(`/api/market?market=${encodeURIComponent(mkt)}&interval=${encodeURIComponent(getActiveApiInterval())}`);
         if (!resp.ok) throw new Error('No live backend');
@@ -1829,7 +1880,7 @@
           if (!r.symbol || !r.symbol.endsWith('USDT') || STABLE_SKIP.has(r.symbol)) return false;
           const qv = parseFloat(r.quoteVolume);
           const last = parseFloat(r.lastPrice);
-          return Number.isFinite(qv) && qv >= 5000000 && Number.isFinite(last) && last > 0;
+          return Number.isFinite(qv) && qv >= 500000 && Number.isFinite(last) && last > 0;
         });
         state.scannedTotalCount = usdtPairs.length;
 
@@ -1871,7 +1922,7 @@
             margin: nearHigh >= 0.7 ? 'Near High' : nearHigh <= 0.3 ? 'Near Low' : 'Mid Range',
             spark: [open, lo, mid1, mid2, mid3, last]
           };
-        }).sort((a, b) => b.score - a.score).slice(0, 12);
+        }).sort((a, b) => b.score - a.score).slice(0, 300);
 
         // Also attempt live Binance Futures (.P) perpetuals for any stock-crypto / major .P pairs
         let livePerps = [...STOCK_PERP_BASE];
@@ -1892,7 +1943,7 @@
         } catch (_) {}
 
         if (ranked.length >= 4) {
-          const combined = [...ranked.slice(0, 9), ...livePerps.slice(0, 6)];
+          const combined = [...ranked, ...livePerps];
           STOCK_DATA.CRYPTO = combined;
           if (!combined.some(x => x.symbol === state.symbol)) {
             state.symbol = combined[0].symbol;
@@ -4518,7 +4569,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY', 'Whole-Market Scanner & 3-TP Monitor Active', 'v23 AUTO 5m/15m Defaults: Best-TF Auto-Select (no 1h) · All-Coins Live Trade Popup · Auto-Exec ON (5 Max · $20 · 15% Loss · MAX Lev) · Alerts ON.');
+    addNotification('SIGNAL', 'DESK READY', 'Whole-Market Scanner & 3-TP Monitor Active', 'v24 MAX SCAN + LIVE HOURS: 300+ Crypto + 50 NSE + 50 US · Closed Markets Auto-Paused · AUTO 5m/15m · Auto-Exec ON (5 Max · $20 · 15% Loss).');
     loadStock('BTCUSDT');
     startOrStopLivePolling();
     fetchLiveCryptoMarket(true);
