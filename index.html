@@ -706,7 +706,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v32 FINAL · AUTO-SCALING MARGIN + ALL HFT POSITIONS</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v34 FINAL · LIVE OVERALL P&amp;L + WALLET GRAPH</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -799,7 +799,7 @@
           </div>
         </div>
         <div id="autoMarginTierInfo" class="text-[11px] font-mono-num px-3 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534]">
-          Auto-Scaling Fixed Margin: $25 (&lt;$500) · $35 ($500–$999) · $45 ($1k–$1.5k) · $55 ($1.5k–$2k) · +$10 every +$500 (scales up &amp; down live with HFT wallet)
+          Auto-Scaling Fixed Margin: $25 (&lt;$500) · $35 ($500–$999) · $45 ($1k–$1.5k) · $55 ($1.5k–$2k) · +$10/+$500 · Leverage auto-adjusted for exact 15% Max Loss (capped at CoinSwitch max)
         </div>
       </div>
 
@@ -3595,9 +3595,13 @@
         }
         state.hftOpenSymbols = liveSyms;
         state.hftPositions = Array.isArray(data.positions) ? data.positions : [];
-        const liveUpl = Number(data.hft_unrealized_pnl || 0);
+        const sumOpenPosUpl = state.hftPositions.reduce((acc, p) => acc + Number(p.pnl || 0), 0);
+        const apiUpl = Number(data.hft_unrealized_pnl);
+        const liveUpl = state.hftPositions.length > 0
+          ? sumOpenPosUpl
+          : (Number.isFinite(apiUpl) ? apiUpl : 0);
         const liveEq = Number(data.hft_equity || 0);
-        state.hftLiveOpenPnl = Number.isFinite(liveUpl) ? liveUpl : 0;
+        state.hftLiveOpenPnl = Number(liveUpl.toFixed(4));
         if (liveEq > 0) {
           state.hftEquity = liveEq;
           const tierMargin = computeWalletMarginTier(liveEq);
@@ -3607,7 +3611,7 @@
           if (tierEl) {
             const nextThreshold = liveEq < 500 ? 500 : (Math.floor(liveEq / 500) + 1) * 500;
             const nextMargin = computeWalletMarginTier(nextThreshold);
-            tierEl.textContent = `Live HFT Wallet $${liveEq.toFixed(2)} → Fixed Margin: $${tierMargin}/trade · Next Tier: $${nextMargin}/trade @ $${nextThreshold.toLocaleString()} (auto-scales up & down)`;
+            tierEl.textContent = `Live HFT Wallet $${liveEq.toFixed(2)} → Fixed Margin: $${tierMargin}/trade · Max Loss: 15% (Auto-Leverage) · Next Tier: $${nextMargin} @ $${nextThreshold.toLocaleString()}`;
           }
         }
         if (typeof recordEquityPoint === 'function') {
@@ -3885,9 +3889,9 @@
 
       const livePositions = Array.isArray(state.hftPositions) ? state.hftPositions : [];
       const sumOpenUpl = livePositions.reduce((acc, p) => acc + Number(p.pnl || 0), 0);
-      const overallLivePnl = (state.hftLiveOpenPnl !== null && Number.isFinite(state.hftLiveOpenPnl))
-        ? Number(state.hftLiveOpenPnl)
-        : sumOpenUpl;
+      const overallLivePnl = livePositions.length > 0
+        ? sumOpenUpl
+        : ((state.hftLiveOpenPnl !== null && Number.isFinite(state.hftLiveOpenPnl)) ? Number(state.hftLiveOpenPnl) : 0);
       const isProfit = overallLivePnl >= 0;
 
       // Update top accuracy badge & live sync badge
@@ -3911,7 +3915,7 @@
       }
       if (leftHdr) leftHdr.textContent = `COINSWITCH PRO OPEN POSITIONS (${livePositions.length})`;
       if (pnlHdr) {
-        pnlHdr.textContent = `${isProfit ? 'OVERALL PROFIT' : 'OVERALL LOSS'}: ${isProfit ? '+' : '-'}$${Math.abs(overallLivePnl).toFixed(2)}`;
+        pnlHdr.textContent = `${isProfit ? 'OVERALL UNREALIZED PROFIT' : 'OVERALL UNREALIZED LOSS'}: ${isProfit ? '+' : '-'}$${Math.abs(overallLivePnl).toFixed(2)}`;
       }
 
       // Update live wallet graph header badge
@@ -4919,12 +4923,14 @@
         const tradeUsd = liveTierUsd;
         const mInpSync = document.getElementById('autoTradeUsd');
         if (mInpSync) mInpSync.value = String(tradeUsd);
+        const maxLossPct = Math.max(1, Math.min(50, parseFloat((document.getElementById('autoMaxLossPct') || {}).value || '15')));
         const rawLev = (document.getElementById('brokerLeverage') || {}).value || 'MAX';
-        const levForSize = rawLev === 'MAX' ? 50 : Math.max(1, parseInt(rawLev, 10));
+        const slPct = Math.max(0.001, Math.abs(cand.entry - cand.sl) / Math.max(0.000001, cand.entry));
+        const riskLev = Math.max(1, Math.min(125, Math.floor((maxLossPct / 100) / slPct)));
         const marginType = (document.getElementById('brokerMarginType') || {}).value || 'ISOLATED';
         const orderType = (document.getElementById('brokerOrderType') || {}).value || 'MARKET';
-        // Fixed Margin Sizing: exact tradeUsd margin × coin leverage (recomputed with exact detected leverage on server)
-        const autoQty = (tradeUsd * levForSize) / Math.max(0.000001, cand.entry);
+        // Exact 15% Max-Loss Fixed Margin Sizing (server caps at CoinSwitch's max allowed leverage for this coin)
+        const autoQty = (tradeUsd * riskLev) / Math.max(0.000001, cand.entry);
 
         const resp = await fetch('/api/brokers/order', {
           method: 'POST',
@@ -4943,6 +4949,7 @@
             auto_tpsl: true,
             prevent_duplicate: true,
             fixed_margin_usd: tradeUsd,
+            max_loss_pct: maxLossPct,
             leverage: rawLev === 'MAX' ? 'MAX' : parseInt(rawLev, 10),
             margin_type: marginType,
             confirm: 'YES'

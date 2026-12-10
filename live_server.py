@@ -688,7 +688,37 @@ def execute_broker_order(payload):
                             pass
                         break
 
-            if use_max_lev:
+            # v33: Compute exact leverage for Max Loss % (default 15% of fixed margin), capped at CoinSwitch's max allowed leverage
+            max_loss_pct = float(payload.get("max_loss_pct") or 0)
+            target_risk_lev = None
+            if max_loss_pct > 0 and price > 0 and stop_loss > 0:
+                sl_pct = abs(price - stop_loss) / price
+                if sl_pct > 0.0001:
+                    # Loss at SL = Margin * Leverage * sl_pct <= Margin * (max_loss_pct / 100)
+                    # => Leverage <= (max_loss_pct / 100) / sl_pct
+                    target_risk_lev = max(1, min(125, int(math.floor((max_loss_pct / 100.0) / sl_pct))))
+
+            if target_risk_lev is not None:
+                # Cap ideal risk-based leverage at CoinSwitch's max allowed leverage for this coin
+                desired_lev = min(target_risk_lev, detected_max) if detected_max else target_risk_lev
+                # Build descending candidate list starting at desired_lev so if CoinSwitch allows less, we snap to max possible <= desired_lev
+                probe_cands = [desired_lev]
+                for step_l in (100, 75, 50, 40, 30, 25, 20, 15, 12, 10, 8, 5, 3, 2, 1):
+                    if step_l < desired_lev and step_l not in probe_cands:
+                        probe_cands.append(step_l)
+                leverage = 1
+                for cand_lev in probe_cands:
+                    lc, lr = cs_post("/v5/position/set-leverage", {
+                        "category": "linear",
+                        "symbol": hft_sym,
+                        "buyLeverage": str(cand_lev),
+                        "sellLeverage": str(cand_lev),
+                    }, base_url="https://dma.coinswitch.co")
+                    ret_code = int((lr or {}).get("retCode", -1)) if isinstance(lr, dict) else -1
+                    if lc == 200 and ret_code in (0, 110043):
+                        leverage = cand_lev
+                        break
+            elif use_max_lev:
                 if detected_max:
                     leverage = detected_max
                     cs_post("/v5/position/set-leverage", {
@@ -698,7 +728,6 @@ def execute_broker_order(payload):
                         "sellLeverage": str(leverage),
                     }, base_url="https://dma.coinswitch.co")
                 else:
-                    # Probe CoinSwitch's highest accepted leverage tier for this exact coin (e.g. 125x BTC, 100x SOL/ETH, 75x/50x/25x alts)
                     major_coins = {"BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"}
                     tiers = [125, 100, 75, 50, 25, 20, 10] if hft_sym == "BTCUSDT" else ([100, 75, 50, 25, 20, 10] if hft_sym in major_coins else [75, 50, 25, 20, 10])
                     leverage = 20
@@ -847,7 +876,7 @@ def execute_broker_order(payload):
                 return 200, {
                     "ok": True,
                     "broker": "coinswitch_hft",
-                    "mode": f"HFT LIVE ({leverage}x)",
+                    "mode": f"HFT LIVE ({leverage}x · {int(round(max_loss_pct))}% MaxLoss)" if max_loss_pct > 0 else f"HFT LIVE ({leverage}x)",
                     "order_id": str(r_obj.get("orderId") or r_obj.get("orderLinkId") or ""),
                     "status": "SUBMITTED",
                     "bracket": bracket_summary,
@@ -1117,7 +1146,17 @@ def get_coinswitch_wallet():
     if not holdings and not hft_positions and errors:
         return 400, {"ok": False, "error": " | ".join(errors)}
 
-    return 200, {"ok": True, "mode": "HFT + SPOT LIVE", "holdings": holdings[:16], "positions": hft_positions[:10]}
+    final_upl = round(sum_pos_upl, 4) if hft_positions else round(hft_unrealized_pnl, 4)
+    return 200, {
+        "ok": True,
+        "mode": "HFT + SPOT LIVE",
+        "holdings": holdings[:24],
+        "positions": hft_positions,
+        "hft_unrealized_pnl": final_upl,
+        "hft_equity": round(hft_equity, 4),
+        "hft_wallet_balance": round(hft_wallet_balance, 4),
+        "options_wallet_bal": round(options_wallet_bal, 4),
+    }
 
 
 
