@@ -1422,6 +1422,9 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             st, payload = get_coinswitch_recent_trades(days=max(1, min(7, days_n)), force=force_flag)
             self._send_json(payload, status=st)
             return
+        if parsed.path == "/api/settings/defaults":
+            self._send_json({"ok": True, "defaults": get_user_defaults()}, status=200)
+            return
         if parsed.path == "/api/options/nse":
             opt_syms = [
                 ("NIFTY", "^NSEI", 50, 75),
@@ -1527,6 +1530,17 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "coinswitch_listed_count": CLOUD_AUTOPILOT["coinswitch_listed_count"],
                 "recent_events": CLOUD_AUTOPILOT["recent_events"][:20],
             })
+            return
+        if parsed.path == "/api/settings/defaults":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                return
+            saved = save_user_defaults(payload)
+            self._send_json({"ok": True, "defaults": saved, "message": "Saved as Default & synced to 24/7 Cloud Bot."}, status=200)
             return
         if parsed.path == "/api/brokers/coinswitch/sync-live-sl":
             st, res = sync_all_open_positions_live_sl_now()
@@ -2053,6 +2067,70 @@ def get_coinswitch_daily_pnl(start_date="2026-11-11", force=False):
     }
 
 
+# === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
+USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
+DEFAULT_USER_SETTINGS = {
+    "filters": {
+        "orb": True, "obv": True, "rvol": True, "supertrend": True,
+        "adx": True, "squeeze": True, "minSl": True, "minRR": True,
+        "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
+        "gradeAPlusOnly": True, "instEma": True, "instVwap": True, "instRsiMacd": True,
+    },
+    "tp1R": 1.6, "tp2R": 2.8, "tp3R": 4.5, "minRR": 1.6, "minRvol": 1.6, "minSlPct": 0.55,
+    "budget": {"capital": 35, "riskPct": 15, "maxPosPct": 100, "bufferPct": 15},
+    "autoExec": {"marginUsd": 35, "maxLossPct": 15, "maxOpen": 20},
+    "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
+    "updated_at_ist": "",
+}
+_USER_DEFAULTS_STATE = json.loads(json.dumps(DEFAULT_USER_SETTINGS))
+try:
+    if os.path.exists(USER_DEFAULTS_FILE):
+        with open(USER_DEFAULTS_FILE, "r", encoding="utf-8") as _df:
+            _loaded = json.load(_df)
+            if isinstance(_loaded, dict):
+                for _k, _v in _loaded.items():
+                    if isinstance(_v, dict) and isinstance(_USER_DEFAULTS_STATE.get(_k), dict):
+                        _USER_DEFAULTS_STATE[_k].update(_v)
+                    else:
+                        _USER_DEFAULTS_STATE[_k] = _v
+except Exception:
+    pass
+
+
+def get_user_defaults():
+    return _USER_DEFAULTS_STATE
+
+
+def save_user_defaults(payload):
+    if not isinstance(payload, dict):
+        return _USER_DEFAULTS_STATE
+    for k in ("filters", "budget", "autoExec", "topBar"):
+        if isinstance(payload.get(k), dict):
+            _USER_DEFAULTS_STATE.setdefault(k, {}).update(payload[k])
+    for k in ("tp1R", "tp2R", "tp3R", "minRR", "minRvol", "minSlPct"):
+        if k in payload and payload[k] is not None:
+            try:
+                _USER_DEFAULTS_STATE[k] = float(payload[k])
+            except Exception:
+                pass
+    _USER_DEFAULTS_STATE["updated_at_ist"] = datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST")
+    # Sync directly into live 24/7 Cloud Autopilot settings
+    try:
+        ae = _USER_DEFAULTS_STATE.get("autoExec") or {}
+        if "maxOpen" in ae:
+            CLOUD_AUTOPILOT["max_open"] = max(1, min(50, int(float(ae["maxOpen"]))))
+        if "maxLossPct" in ae:
+            CLOUD_AUTOPILOT["max_loss_pct"] = max(1.0, min(50.0, float(ae["maxLossPct"])))
+    except Exception:
+        pass
+    try:
+        with open(USER_DEFAULTS_FILE, "w", encoding="utf-8") as _wf:
+            json.dump(_USER_DEFAULTS_STATE, _wf, indent=2)
+    except Exception:
+        pass
+    return _USER_DEFAULTS_STATE
+
+
 # === v39 TRUE 24/7 CLOUD AUTOPILOT ENGINE (ALL COINSWITCH PRO COINS + 20-ALERT REASON AUDIT) ===
 _CS_UNIVERSE_CACHE = {"ts": 0.0, "symbols": set()}
 
@@ -2300,40 +2378,51 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     hist_prev = macd_line[i_last - 1] - sig_line[i_last - 1]
     p10_macd = (hist_now > 0 and hist_now >= hist_prev) if is_buy else (hist_now < 0 and hist_now <= hist_prev)
 
-    checks = [
-        ("ORB Breakout", p1_orb),
-        ("OBV Trend", p2_obv),
-        (f"Vol {rel_vol:.1f}x<1.6x", p3_vol),
-        ("Supertrend", p4_supertrend),
-        (f"ADX {adx14:.0f}<22", p5_adx),
-        ("Order-Block", p6_ob),
-        ("EMA20/50", p7_ema),
-        ("VWAP", p8_vwap),
-        (f"RSI {rsi:.0f}", p9_rsi),
-        ("MACD", p10_macd),
+    ud = get_user_defaults()
+    fl = ud.get("filters") or {}
+    min_rvol_cfg = max(0.5, float(ud.get("minRvol") or 1.6))
+    p3_vol_dyn = rel_vol >= min_rvol_cfg
+    all_checks = [
+        ("orb", "ORB Breakout", p1_orb),
+        ("obv", "OBV Trend", p2_obv),
+        ("rvol", f"Vol {rel_vol:.1f}x<{min_rvol_cfg:.1f}x", p3_vol_dyn),
+        ("supertrend", "Supertrend", p4_supertrend),
+        ("adx", f"ADX {adx14:.0f}<22", p5_adx),
+        ("obZone", "Order-Block", p6_ob),
+        ("instEma", "EMA20/50", p7_ema),
+        ("instVwap", "VWAP", p8_vwap),
+        ("instRsiMacd", f"RSI {rsi:.0f}", p9_rsi),
+        ("instRsiMacd", "MACD", p10_macd),
     ]
-    failed = [name for name, ok in checks if not ok]
-    passed_cnt = 10 - len(failed)
+    active_checks = [(name, ok) for key, name, ok in all_checks if fl.get(key, True)]
+    if not active_checks:
+        active_checks = [("Order-Block", p6_ob)]
+    failed = [name for name, ok in active_checks if not ok]
+    passed_cnt = len(active_checks) - len(failed)
     if failed:
         return None, passed_cnt, failed
 
+    min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.55) / 100.0) if fl.get("minSl", True) else 0.002
+    tp1_r = max(0.5, float(ud.get("tp1R") or 1.6))
+    tp2_r = max(1.0, float(ud.get("tp2R") or 2.8))
+    tp3_r = max(1.5, float(ud.get("tp3R") or 4.5))
     sw_lo = min(lows[i_last - 5:i_last + 1])
     sw_hi = max(highs[i_last - 5:i_last + 1])
     raw_sl = (sw_lo - atr14 * 0.5) if is_buy else (sw_hi + atr14 * 0.5)
-    fitted_dist = min(c_now * 0.025, max(c_now * 0.0055, abs(c_now - raw_sl)))
+    fitted_dist = min(c_now * 0.025, max(c_now * min_sl_frac, abs(c_now - raw_sl)))
     sign = 1.0 if is_buy else -1.0
     return {
         "symbol": sym,
         "side": side,
         "entry": c_now,
         "sl": c_now - sign * fitted_dist,
-        "tp1": c_now + sign * fitted_dist * 1.6,
-        "tp2": c_now + sign * fitted_dist * 2.8,
-        "tp3": c_now + sign * fitted_dist * 4.5,
+        "tp1": c_now + sign * fitted_dist * tp1_r,
+        "tp2": c_now + sign * fitted_dist * tp2_r,
+        "tp3": c_now + sign * fitted_dist * tp3_r,
         "rvol": round(rel_vol, 2),
         "rsi": round(rsi, 1),
         "adx": round(adx14, 1),
-    }, 10, []
+    }, len(active_checks), []
 
 
 def _cs_fmt_sl_price(px):

@@ -140,6 +140,8 @@
           <span class="hidden sm:inline">Import Plan</span>
           <input id="importJsonInput" type="file" accept=".json" class="hidden" />
         </label>
+        <!-- Master Set All Desk Settings as Default (Syncs to 24/7 Render Cloud Bot) -->
+        <button id="btnMasterSaveDefaults" type="button" class="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white transition-colors" title="Save ALL desk filters, R:R, Budget &amp; Auto-Execute settings as permanent defaults (also syncs live to 24/7 Cloud Bot)">★ Set All Default</button>
       </div>
     </div>
 
@@ -286,7 +288,9 @@
             <span class="text-[#78716C]">MinSL%:</span>
             <input id="prefMinSlPct" type="number" step="0.05" min="0.0" max="5.0" value="0.55" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
           </label>
-          <button id="btnResetPrefs" type="button" class="text-[11px] font-medium px-2.5 py-1 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Reset</button>
+          <button id="btnSaveFilterDefault" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white" title="Lock current checkboxes &amp; R:R as your permanent default (syncs to 24/7 Cloud Bot)">Set as Default</button>
+          <button id="btnResetPrefs" type="button" class="text-[11px] font-medium px-2.5 py-1 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]" title="Restore your saved default">Reset Default</button>
+          <button id="btnFactoryResetPrefs" type="button" class="text-[10px] font-medium px-2 py-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626]" title="Restore original factory defaults">Factory</button>
         </div>
       </div>
 
@@ -664,7 +668,13 @@
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <!-- Budget Manager -->
         <div class="card p-5 space-y-4">
-          <h3 class="text-sm font-semibold">Budget Manager (/trader-budget)</h3>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold">Budget Manager (/trader-budget)</h3>
+            <div class="flex items-center gap-1.5">
+              <button id="btnSaveBudgetDefault" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white">Set as Default</button>
+              <button id="btnResetBudgetDefault" type="button" class="text-[11px] font-medium px-2 py-1 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Reset</button>
+            </div>
+          </div>
           <div class="grid grid-cols-2 gap-3 text-xs">
             <div>
               <label for="cfgCapital" class="block text-[#78716C] mb-1">Account Capital (<span class="cur-sym">₹</span>)</label>
@@ -789,7 +799,11 @@
             <h3 class="text-sm font-semibold">Auto-Execute Crypto Signals (24/7 Autopilot)</h3>
             <p class="text-[11px] text-[#78716C]">When armed, every new qualified Crypto signal automatically places an order on your chosen exchange with SL + TP1/TP2/TP3.</p>
           </div>
-          <span id="autoExecStatusBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#FEE2E2] text-[#DC2626] animate-pulse">AUTO-EXECUTE: ON (COINSWITCH_HFT)</span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="btnSaveAutoExecDefault" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white">Set as Default</button>
+            <button id="btnResetAutoExecDefault" type="button" class="text-[11px] font-medium px-2 py-1 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Reset</button>
+            <span id="autoExecStatusBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#FEE2E2] text-[#DC2626] animate-pulse">AUTO-EXECUTE: ON (COINSWITCH_HFT)</span>
+          </div>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs font-mono-num">
           <label class="space-y-1">
@@ -4982,6 +4996,198 @@
 
       setTimeout(() => fetchRecentTrades2Days(false), 1200);
       setInterval(() => fetchRecentTrades2Days(false), 45000);
+    })();
+
+    // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
+    const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
+    const DT_V45_FACTORY_DEFAULTS = {
+      filters: {
+        orb: true, obv: true, rvol: true, supertrend: true,
+        adx: true, squeeze: true, minSl: true, minRR: true,
+        istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
+        gradeAPlusOnly: true, instEma: true, instVwap: true, instRsiMacd: true,
+      },
+      tp1R: 1.6, tp2R: 2.8, tp3R: 4.5, minRR: 1.6, minRvol: 1.6, minSlPct: 0.55,
+      budget: { capital: 35, riskPct: 15, maxPosPct: 100, bufferPct: 15 },
+      autoExec: { marginUsd: 35, maxLossPct: 15, maxOpen: 20 },
+      topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
+    };
+
+    function collectCurrentDeskSettings() {
+      const filters = {};
+      document.querySelectorAll('#filterCheckboxesGrid input[type="checkbox"][data-flt]').forEach(cb => {
+        filters[cb.getAttribute('data-flt')] = Boolean(cb.checked);
+      });
+      const numVal = (id, fb) => {
+        const el = document.getElementById(id);
+        const v = el ? parseFloat(el.value) : NaN;
+        return Number.isFinite(v) ? v : fb;
+      };
+      const tfEl = document.getElementById('timeframeSelect');
+      const dirEl = document.getElementById('directionFilterSelect');
+      return {
+        filters,
+        tp1R: numVal('prefTp1R', 1.6),
+        tp2R: numVal('prefTp2R', 2.8),
+        tp3R: numVal('prefTp3R', 4.5),
+        minRR: numVal('prefMinRR', 1.6),
+        minRvol: numVal('prefMinRvol', 1.6),
+        minSlPct: numVal('prefMinSlPct', 0.55),
+        budget: {
+          capital: numVal('cfgCapital', 35),
+          riskPct: numVal('cfgRiskPct', 15),
+          maxPosPct: numVal('cfgMaxPosPct', 100),
+          bufferPct: numVal('cfgBufferPct', 15),
+        },
+        autoExec: {
+          marginUsd: numVal('autoTradeUsd', 35),
+          maxLossPct: numVal('autoMaxLossPct', 15),
+          maxOpen: numVal('autoMaxOpen', 20),
+        },
+        topBar: {
+          timeframe: tfEl ? tfEl.value : 'AUTO',
+          signalDir: dirEl ? dirEl.value : 'BOTH',
+        },
+      };
+    }
+
+    function applyDeskDefaultsObject(cfg) {
+      if (!cfg || typeof cfg !== 'object') return;
+      const fl = cfg.filters || {};
+      document.querySelectorAll('#filterCheckboxesGrid input[type="checkbox"][data-flt]').forEach(cb => {
+        const k = cb.getAttribute('data-flt');
+        if (Object.prototype.hasOwnProperty.call(fl, k)) {
+          cb.checked = Boolean(fl[k]);
+          if (state.prefs && state.prefs.filters) state.prefs.filters[k] = Boolean(fl[k]);
+        }
+      });
+      const setV = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && val !== undefined && val !== null) el.value = String(val);
+      };
+      setV('prefTp1R', cfg.tp1R);
+      setV('prefTp2R', cfg.tp2R);
+      setV('prefTp3R', cfg.tp3R);
+      setV('prefMinRR', cfg.minRR);
+      setV('prefMinRvol', cfg.minRvol);
+      setV('prefMinSlPct', cfg.minSlPct);
+      if (state.prefs) {
+        if (cfg.tp1R !== undefined) state.prefs.tp1R = Number(cfg.tp1R);
+        if (cfg.tp2R !== undefined) state.prefs.tp2R = Number(cfg.tp2R);
+        if (cfg.tp3R !== undefined) state.prefs.tp3R = Number(cfg.tp3R);
+        if (cfg.minRR !== undefined) state.prefs.minRR = Number(cfg.minRR);
+        if (cfg.minRvol !== undefined) state.prefs.minRvol = Number(cfg.minRvol);
+        if (cfg.minSlPct !== undefined) state.prefs.minSlPct = Number(cfg.minSlPct);
+      }
+      if (cfg.budget) {
+        setV('cfgCapital', cfg.budget.capital);
+        setV('cfgRiskPct', cfg.budget.riskPct);
+        setV('cfgMaxPosPct', cfg.budget.maxPosPct);
+        setV('cfgBufferPct', cfg.budget.bufferPct);
+      }
+      if (cfg.autoExec) {
+        setV('autoTradeUsd', cfg.autoExec.marginUsd);
+        setV('autoMaxLossPct', cfg.autoExec.maxLossPct);
+        setV('autoMaxOpen', cfg.autoExec.maxOpen);
+      }
+      if (cfg.topBar) {
+        setV('timeframeSelect', cfg.topBar.timeframe);
+        setV('directionFilterSelect', cfg.topBar.signalDir);
+      }
+      try {
+        if (typeof savePrefs === 'function') savePrefs();
+        if (typeof renderAll === 'function') renderAll();
+      } catch (_) {}
+    }
+
+    async function saveDeskDefaultsToLocalAndCloud(label = 'All Desk Settings') {
+      const cfg = collectCurrentDeskSettings();
+      try { localStorage.setItem(DT_V45_DEFAULTS_KEY, JSON.stringify(cfg)); } catch (_) {}
+      try { if (typeof savePrefs === 'function') savePrefs(); } catch (_) {}
+      let cloudMsg = '';
+      try {
+        const resp = await fetch('/api/settings/defaults', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cfg),
+        });
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+          cloudMsg = ' + Synced to 24/7 Cloud Bot ✓';
+        }
+      } catch (_) {}
+      showToast(`✓ ${label} saved as Default${cloudMsg}`, 'success');
+    }
+
+    function restoreSavedDeskDefaults(sectionName = 'Desk') {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(DT_V45_DEFAULTS_KEY) || 'null'); } catch (_) {}
+      applyDeskDefaultsObject(saved || DT_V45_FACTORY_DEFAULTS);
+      showToast(`${sectionName} restored to your saved Default.`, 'info');
+    }
+
+    async function factoryResetDeskDefaults() {
+      try { localStorage.removeItem(DT_V45_DEFAULTS_KEY); } catch (_) {}
+      applyDeskDefaultsObject(DT_V45_FACTORY_DEFAULTS);
+      try {
+        await fetch('/api/settings/defaults', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(DT_V45_FACTORY_DEFAULTS),
+        });
+      } catch (_) {}
+      showToast('Factory defaults restored across Desk & 24/7 Cloud Bot.', 'info');
+    }
+
+    (function initV45DefaultsController() {
+      // Wire all Set as Default / Reset buttons across the entire desk
+      const bind = (id, fn) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', fn);
+      };
+      bind('btnMasterSaveDefaults', () => saveDeskDefaultsToLocalAndCloud('All Desk Settings'));
+      bind('btnSaveFilterDefault', () => saveDeskDefaultsToLocalAndCloud('Selection Filters & R:R'));
+      bind('btnSaveBudgetDefault', () => saveDeskDefaultsToLocalAndCloud('Budget Manager'));
+      bind('btnSaveAutoExecDefault', () => saveDeskDefaultsToLocalAndCloud('Auto-Execute & 24/7 Bot'));
+      bind('btnResetBudgetDefault', () => restoreSavedDeskDefaults('Budget Manager'));
+      bind('btnResetAutoExecDefault', () => restoreSavedDeskDefaults('Auto-Execute'));
+      bind('btnFactoryResetPrefs', () => factoryResetDeskDefaults());
+
+      // Override Reset button in filter panel so it restores the user's saved default (if one exists)
+      const btnReset = document.getElementById('btnResetPrefs');
+      if (btnReset) {
+        btnReset.addEventListener('click', (e) => {
+          const savedRaw = localStorage.getItem(DT_V45_DEFAULTS_KEY);
+          if (savedRaw) {
+            e.stopImmediatePropagation();
+            restoreSavedDeskDefaults('Selection Filters & R:R');
+          }
+        }, true);
+      }
+
+      // 1. Immediately apply localStorage saved defaults on boot
+      try {
+        const localRaw = localStorage.getItem(DT_V45_DEFAULTS_KEY);
+        if (localRaw) {
+          applyDeskDefaultsObject(JSON.parse(localRaw));
+        }
+      } catch (_) {}
+
+      // 2. Also fetch cloud-saved defaults from Render so Phone & PC stay synced automatically
+      setTimeout(async () => {
+        try {
+          const resp = await fetch('/api/settings/defaults');
+          if (!resp.ok) return;
+          const data = await resp.json();
+          if (data && data.ok && data.defaults && data.defaults.updated_at_ist) {
+            const localRaw = localStorage.getItem(DT_V45_DEFAULTS_KEY);
+            if (!localRaw) {
+              localStorage.setItem(DT_V45_DEFAULTS_KEY, JSON.stringify(data.defaults));
+              applyDeskDefaultsObject(data.defaults);
+            }
+          }
+        } catch (_) {}
+      }, 900);
     })();
 
     // === v26 DEDICATED COINSWITCH PRO OPTIONS WALLET & OPTIONS BROKER CONTROLLER ===
