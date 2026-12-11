@@ -1730,6 +1730,7 @@ def get_coinswitch_live_pnl_tick():
                 "tp1_hit": bool(tr_info.get("tp1_hit")),
                 "tp2_hit": bool(tr_info.get("tp2_hit")),
                 "tp3_hit": bool(tr_info.get("tp3_hit")),
+                "tf": tr_info.get("tf") or _resolve_trade_tf(sym, entry_px, mark_px),
             })
         next_c = str(res_obj.get("nextPageCursor") or "").strip()
         if not next_c or next_c == cursor:
@@ -2141,6 +2142,76 @@ try:
                         _USER_DEFAULTS_STATE[_k] = _v
 except Exception:
     pass
+
+
+TRADE_TF_MAP_FILE = os.path.join(BASE_DIR, "trade_tf_map.json")
+_TRADE_TF_MAP = {}
+try:
+    if os.path.exists(TRADE_TF_MAP_FILE):
+        with open(TRADE_TF_MAP_FILE, "r", encoding="utf-8") as _tff:
+            _loaded_tf = json.load(_tff)
+            if isinstance(_loaded_tf, dict):
+                _TRADE_TF_MAP = _loaded_tf
+except Exception:
+    _TRADE_TF_MAP = {}
+
+
+def _record_trade_tf(sym, tf, side=""):
+    s = str(sym or "").upper().replace("/", "").strip()
+    t = str(tf or "").strip()
+    if not s or t not in ("5m", "15m", "30m", "1h", "2h"):
+        return
+    hist = _TRADE_TF_MAP.get(s)
+    if not isinstance(hist, list):
+        hist = []
+    hist.append({"tf": t, "side": str(side or "").upper(), "ts": int(time.time() * 1000)})
+    _TRADE_TF_MAP[s] = hist[-20:]
+    try:
+        with open(TRADE_TF_MAP_FILE, "w", encoding="utf-8") as _tff:
+            json.dump(_TRADE_TF_MAP, _tff)
+    except Exception:
+        pass
+
+
+def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0):
+    """Returns exact recorded timeframe (5m/15m/30m/1h/2h) for a trade, or infers cleanly from hold duration / move %."""
+    s = str(sym or "").upper().replace("/", "").strip()
+    tr = (CLOUD_AUTOPILOT.get("tracked_positions") or {}).get(s) or {}
+    if tr.get("tf") in ("5m", "15m", "30m", "1h", "2h"):
+        return tr["tf"]
+    hist = _TRADE_TF_MAP.get(s)
+    if isinstance(hist, list) and hist:
+        if updated_ms > 0:
+            # Pick most recent recorded tf at or before close timestamp
+            prior = [h for h in hist if int(h.get("ts") or 0) <= updated_ms + 60000]
+            if prior:
+                return prior[-1]["tf"]
+        return hist[-1]["tf"]
+    # Infer cleanly for pre-v55 historical trades using hold duration or move amplitude
+    dur_min = ((updated_ms - created_ms) / 60000.0) if (updated_ms > created_ms > 0) else 0.0
+    if dur_min > 0:
+        if dur_min <= 18:
+            return "5m"
+        if dur_min <= 45:
+            return "15m"
+        if dur_min <= 95:
+            return "30m"
+        if dur_min <= 210:
+            return "1h"
+        return "2h"
+    if entry_px > 0 and exit_px > 0:
+        move_pct = abs(exit_px - entry_px) / entry_px * 100.0
+        if move_pct < 0.85:
+            return "5m"
+        if move_pct < 1.8:
+            return "15m"
+        if move_pct < 3.2:
+            return "30m"
+        if move_pct < 5.5:
+            return "1h"
+        return "2h"
+    cfg_tf = str(get_user_defaults().get("cloudTf") or "15m").strip()
+    return cfg_tf if cfg_tf in ("5m", "15m", "30m", "1h", "2h") else "15m"
 
 
 def get_user_defaults():
@@ -3126,18 +3197,23 @@ def get_coinswitch_recent_trades(days=2, force=False):
             break
         r_obj = res.get("result") or {}
         for r in (r_obj.get("list") or []):
-            ts_ms = int(float(r.get("updatedTime") or r.get("createdTime") or 0))
+            cr_ms = int(float(r.get("createdTime") or 0))
+            ts_ms = int(float(r.get("updatedTime") or cr_ms or 0))
             t_ist = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else ""
             cpnl = float(r.get("closedPnl") or 0)
+            _sym_u = str(r.get("symbol") or "").upper()
+            _ent_p = float(r.get("avgEntryPrice") or 0)
+            _ext_p = float(r.get("avgExitPrice") or 0)
             trades.append({
-                "id": f"cp-{r.get('orderId') or ts_ms}-{r.get('symbol')}",
+                "id": f"cp-{r.get('orderId') or ts_ms}-{_sym_u}",
                 "ts_ms": ts_ms,
                 "time_ist": t_ist,
-                "symbol": str(r.get("symbol") or "").upper(),
+                "symbol": _sym_u,
                 "side": str(r.get("side") or "").upper(),
+                "tf": _resolve_trade_tf(_sym_u, _ent_p, _ext_p, cr_ms, ts_ms),
                 "qty": float(r.get("qty") or r.get("closedSize") or 0),
-                "entry": float(r.get("avgEntryPrice") or 0),
-                "exit": float(r.get("avgExitPrice") or 0),
+                "entry": _ent_p,
+                "exit": _ext_p,
                 "pnl": round(cpnl, 4),
                 "fee": 0.0,
                 "net_pnl": round(cpnl, 4),
@@ -3231,6 +3307,30 @@ def get_coinswitch_recent_trades(days=2, force=False):
                 })
 
     trades.sort(key=lambda x: x.get("ts_ms", 0), reverse=True)
+    # Ensure every trade has a timeframe tag and compute per-timeframe Win % & Net P&L
+    tf_buckets = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "net_pnl": 0.0} for tf in ("5m", "15m", "30m", "1h", "2h")}
+    for t in trades:
+        tf_val = t.get("tf") or _resolve_trade_tf(t.get("symbol"), float(t.get("entry") or 0), float(t.get("exit") or 0), 0, int(t.get("ts_ms") or 0))
+        if tf_val not in tf_buckets:
+            tf_val = "15m"
+        t["tf"] = tf_val
+        b = tf_buckets[tf_val]
+        b["trades"] += 1
+        npnl = float(t.get("net_pnl", 0))
+        b["net_pnl"] = round(b["net_pnl"] + npnl, 2)
+        if npnl > 0:
+            b["wins"] += 1
+        elif npnl < 0:
+            b["losses"] += 1
+    tf_stats = []
+    for tf in ("5m", "15m", "30m", "1h", "2h"):
+        b = tf_buckets[tf]
+        dec_tf = b["wins"] + b["losses"]
+        b["win_rate"] = round((b["wins"] / dec_tf) * 100.0, 1) if dec_tf > 0 else 0.0
+        tf_stats.append(b)
+    active_tfs = [b for b in tf_stats if (b["wins"] + b["losses"]) > 0]
+    best_tf_obj = max(active_tfs, key=lambda x: (x["win_rate"], x["net_pnl"], x["trades"])) if active_tfs else None
+
     wins = sum(1 for t in trades if float(t.get("net_pnl", 0)) > 0)
     losses = sum(1 for t in trades if float(t.get("net_pnl", 0)) < 0)
     decided = wins + losses
@@ -3238,6 +3338,8 @@ def get_coinswitch_recent_trades(days=2, force=False):
     tot_fees = round(sum(float(t.get("fee", 0)) for t in trades), 2)
 
     payload = {
+        "tf_stats": tf_stats,
+        "best_tf": best_tf_obj,
         "ok": True,
         "days": days,
         "from_ist": start_dt.strftime("%d %b %I:%M %p"),
@@ -3610,9 +3712,12 @@ def _run_cloud_autopilot_once():
             if len(CLOUD_AUTOPILOT["executed_setup_keys"]) > 200:
                 CLOUD_AUTOPILOT["executed_setup_keys"] = set(list(CLOUD_AUTOPILOT["executed_setup_keys"])[-100:])
             mode_lbl = ores.get("mode", "HFT LIVE")
+            _exec_tf = str(setup.get("tf") or "15m")
+            _record_trade_tf(sym, _exec_tf, side)
             CLOUD_AUTOPILOT["tracked_positions"][sym] = {
                 "symbol": sym,
                 "side": side,
+                "tf": _exec_tf,
                 "entry": setup["entry"],
                 "init_qty": (tier_margin * 10.0) / max(1e-8, setup["entry"]),
                 "init_sl": setup["sl"],

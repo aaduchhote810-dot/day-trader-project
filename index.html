@@ -1075,6 +1075,17 @@
           </div>
         </div>
 
+        <!-- Per-Timeframe Win % Breakdown (5m / 15m / 30m / 1h / 2h) -->
+        <div class="rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] p-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] font-mono-num font-bold uppercase tracking-wider text-[#57534E]">Timeframe Win % Breakdown (5m · 15m · 30m · 1h · 2h)</span>
+            <span id="intelBestTfBanner" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]">Winning TF: Calculating…</span>
+          </div>
+          <div id="intelTfWinStrip" class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs font-mono-num">
+            <div class="rounded-lg bg-[#FBF7F0] border border-[#E5DAC8] px-2.5 py-2 text-center text-[11px] text-[#78716C]">Loading timeframes…</div>
+          </div>
+        </div>
+
         <!-- Filter Pills -->
         <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num">
           <button type="button" data-intel-filter="ALL" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#1C1917] text-white font-bold">All (2-Day + Live)</button>
@@ -2107,6 +2118,7 @@
                 <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${isBuy ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${side}</span>
                 <span class="font-mono-num font-bold text-xs text-[#1C1917]">${p.symbol}</span>
                 <span class="text-[9px] font-mono-num font-semibold px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1D4ED8]">${p.leverage || 10}x HFT</span>
+                <span class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-[#EDE9FE] text-[#6D28D9]">${p.tf || '15m'}</span>
               </div>
               <span class="font-mono-num font-bold text-xs ${pnlCls}">${pnlStr}</span>
             </div>
@@ -4527,6 +4539,7 @@
                   <span class="font-bold text-[#1C1917]">${normSym}</span>
                   <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isLong ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${sideUpper}</span>
                   ${p.leverage ? `<span class="text-[10px] text-[#1D4ED8] font-bold">${p.leverage}x</span>` : ''}
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#EDE9FE] text-[#6D28D9]">${p.tf || '15m'}</span>
                 </div>
                 <div class="text-[10px] text-[#78716C] mt-0.5">${p.margin ? `Margin $${Number(p.margin).toFixed(2)} · ` : ''}Qty ${p.size} · Entry $${entryPx.toFixed(entryPx < 1 ? 5 : 2)}${markPx ? ` → Live $${markPx.toFixed(markPx < 1 ? 5 : 2)}` : ''}</div>
                 <div class="text-[10px] mt-0.5 font-semibold ${Number(p.stopLoss || 0) > 0 ? ((isLong ? Number(p.stopLoss) >= entryPx : Number(p.stopLoss) <= entryPx) ? 'text-[#15803D]' : 'text-[#B45309]') : 'text-[#DC2626]'}">Live CoinSwitch SL: ${Number(p.stopLoss || 0) > 0 ? `$${Number(p.stopLoss).toFixed(Number(p.stopLoss) < 1 ? 5 : 2)}${(isLong ? Number(p.stopLoss) >= entryPx : Number(p.stopLoss) <= entryPx) ? ' (Trailed in Profit ✓)' : ''}` : 'Not Set'}</div>
@@ -5147,6 +5160,42 @@
         elRng.textContent = `Last 2 Days (${d.from_ist} → ${d.to_ist} IST) · CoinSwitch PRO HFT`;
       }
 
+      // Render Per-Timeframe Win % Breakdown (5m / 15m / 30m / 1h / 2h)
+      const tfStrip = document.getElementById('intelTfWinStrip');
+      const bestBanner = document.getElementById('intelBestTfBanner');
+      const tfStats = Array.isArray(d.tf_stats) ? d.tf_stats : [];
+      const bestTf = d.best_tf || null;
+      if (bestBanner) {
+        if (bestTf && (bestTf.wins + bestTf.losses) > 0) {
+          bestBanner.textContent = `★ Winning TF: ${bestTf.tf} · ${Number(bestTf.win_rate || 0).toFixed(1)}% Win (${bestTf.wins}W/${bestTf.losses}L · ${fmtS(bestTf.net_pnl)})`;
+          bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
+        } else {
+          bestBanner.textContent = 'Winning TF: Waiting for closed trades';
+          bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#F4EDE2] text-[#78716C]';
+        }
+      }
+      if (tfStrip && tfStats.length) {
+        tfStrip.innerHTML = tfStats.map(b => {
+          const isBest = bestTf && bestTf.tf === b.tf && (b.wins + b.losses) > 0;
+          const hasTrades = (b.trades || 0) > 0;
+          const wr = Number(b.win_rate || 0);
+          const pnl = Number(b.net_pnl || 0);
+          const wrCls = !hasTrades ? 'text-[#78716C]' : (wr >= 55 ? 'text-[#15803D]' : (wr >= 45 ? 'text-[#B45309]' : 'text-[#DC2626]'));
+          const pnlCls = pnl >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]';
+          return `
+            <div class="rounded-lg px-2.5 py-2 border ${isBest ? 'border-[#15803D] bg-[#ECFDF5] ring-1 ring-[#15803D]/30' : 'border-[#E5DAC8] bg-[#FBF7F0]'}">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-bold text-xs text-[#1C1917]">${b.tf}</span>
+                ${isBest ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#15803D] text-white">★ BEST</span>' : `<span class="text-[9px] text-[#78716C]">${b.trades} tr</span>`}
+              </div>
+              <div class="text-base font-bold ${wrCls} mt-0.5">${hasTrades ? `${wr.toFixed(1)}%` : '—%'}</div>
+              <div class="text-[10px] text-[#57534E]">${b.wins}W / ${b.losses}L</div>
+              <div class="text-[10px] font-bold ${pnlCls}">${hasTrades ? fmtS(pnl) : '$0.00'}</div>
+            </div>
+          `;
+        }).join('');
+      }
+
       const flt = state.intelNotifFilter || 'ALL';
       const items = [];
 
@@ -5163,6 +5212,7 @@
                     <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${pos ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${t.status || t.type}</span>
                     <span class="font-bold text-[#1C1917]">${t.symbol}</span>
                     <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${t.side === 'BUY' ? 'bg-[#DBEAFE] text-[#1D4ED8]' : 'bg-[#FEF3C7] text-[#B45309]'}">${t.side}</span>
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#EDE9FE] text-[#6D28D9]">TF: ${t.tf || '15m'}</span>
                     <span class="text-[10px] text-[#78716C]">${t.time_ist || ''}</span>
                   </div>
                   <div class="text-[11px] font-mono-num text-[#57534E]">
