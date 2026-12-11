@@ -347,10 +347,12 @@
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
           <span class="text-[#78716C]">Cloud TF:</span>
           <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#C84B28] focus:outline-none">
-            <option value="15m">15m</option>
-            <option value="5m">5m</option>
-            <option value="30m">30m</option>
-            <option value="1h">1h</option>
+            <option value="ALL">ALL (5m/15m/30m/1h/2h)</option>
+            <option value="5m">5m Only</option>
+            <option value="15m">15m Only</option>
+            <option value="30m">30m Only</option>
+            <option value="1h">1h Only</option>
+            <option value="2h">2h Only</option>
           </select>
         </label>
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
@@ -370,7 +372,7 @@
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
           <input type="checkbox" data-flt="rvol" checked class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>Volume Surge ≥1.6x</span>
+          <span>Volume Surge ≥<span id="lblMinRvolVal">1.6</span>x</span>
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
           <input type="checkbox" data-flt="supertrend" checked class="accent-[#C84B28] w-3.5 h-3.5" />
@@ -386,7 +388,7 @@
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
           <input type="checkbox" data-flt="minSl" checked class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>Min SL ≥ 0.55% (Fee)</span>
+          <span>Min SL ≥ <span id="lblMinSlVal">0.55</span>% (Fee)</span>
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
           <input type="checkbox" data-flt="minRR" checked class="accent-[#C84B28] w-3.5 h-3.5" />
@@ -1671,6 +1673,8 @@
       document.getElementById('prefMinSlPct').value = state.prefMinSlPct;
       const _adxEl = document.getElementById('prefMinAdx'); if (_adxEl) _adxEl.value = state.prefMinAdx;
       const _adxLbl = document.getElementById('lblMinAdxVal'); if (_adxLbl) _adxLbl.textContent = String(state.prefMinAdx);
+      const _rvolLbl = document.getElementById('lblMinRvolVal'); if (_rvolLbl) _rvolLbl.textContent = String(state.prefMinRvol);
+      const _slLbl = document.getElementById('lblMinSlVal'); if (_slLbl) _slLbl.textContent = String(state.prefMinSlPct);
       document.querySelectorAll('#filterCheckboxesGrid input[type="checkbox"]').forEach(cb => {
         cb.checked = Boolean(state.filters[cb.dataset.flt]);
       });
@@ -3949,7 +3953,8 @@
         const p3_break = isBuy
           ? ((cBar >= lookHigh * 0.9985 || cNow > lookHigh) && cBar > oBar && bodyRatio >= 0.45)
           : ((cBar <= lookLow * 1.0015 || cNow < lookLow) && cBar < oBar && bodyRatio >= 0.45);
-        const p4_vol = relVol >= 1.6;
+        const dynMinRvol = Math.max(0.5, Number(state.prefMinRvol || 1.2));
+      const p4_vol = relVol >= dynMinRvol;
         const p5_rsi = isBuy ? (rsi >= 52 && rsi <= 73) : (rsi >= 27 && rsi <= 48);
         const p6_macd = isBuy ? (histNow > 0 && histNow >= histPrev) : (histNow < 0 && histNow <= histPrev);
 
@@ -3959,7 +3964,7 @@
         if (flt.instEma !== false) { reqChecks.push(p1_ema); if (!p1_ema) failedReasons.push('EMA 20/50 Stack'); }
         if (flt.instVwap !== false) { reqChecks.push(p2_vwap); if (!p2_vwap) failedReasons.push('Session VWAP'); }
         if (flt.orb !== false) { reqChecks.push(p3_break); if (!p3_break) failedReasons.push('Clean Breakout Close'); }
-        if (flt.rvol !== false) { reqChecks.push(p4_vol); if (!p4_vol) failedReasons.push(`Vol ${relVol.toFixed(1)}x<1.6x`); }
+        if (flt.rvol !== false) { reqChecks.push(p4_vol); if (!p4_vol) failedReasons.push(`Vol ${relVol.toFixed(1)}x<${dynMinRvol.toFixed(1)}x`); }
         if (flt.instRsiMacd !== false) {
           reqChecks.push(p5_rsi); if (!p5_rsi) failedReasons.push(`RSI ${rsi.toFixed(0)} out of zone`);
           reqChecks.push(p6_macd); if (!p6_macd) failedReasons.push('MACD Histogram');
@@ -5081,7 +5086,7 @@
       tp1R: 1.6, tp2R: 2.8, tp3R: 4.5, minRR: 1.6, minRvol: 1.6, minSlPct: 0.55, minAdx: 20,
       minGrade: 'A+', maxSlPct: 2.5, slSwing: 6, slAtrMult: 0.5,
       stPeriod: 10, stMult: 3.0, tp1QtyPct: 30, tp2QtyPct: 40,
-      trailMode: 'TP2_TO_TP1', cloudTf: '15m', pnlStartDate: '2026-11-11',
+      trailMode: 'TP2_TO_TP1', cloudTf: 'ALL', pnlStartDate: '2026-11-11',
       budget: { capital: 35, riskPct: 15, maxPosPct: 100, bufferPct: 15 },
       autoExec: { marginUsd: 35, maxLossPct: 15, maxOpen: 20 },
       topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
@@ -5117,7 +5122,7 @@
         tp1QtyPct: numVal('prefTp1QtyPct', 30),
         tp2QtyPct: numVal('prefTp2QtyPct', 40),
         trailMode: (document.getElementById('prefTrailMode') || {}).value || 'TP2_TO_TP1',
-        cloudTf: (document.getElementById('prefCloudTf') || {}).value || '15m',
+        cloudTf: (document.getElementById('prefCloudTf') || {}).value || 'ALL',
         pnlStartDate: (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-11',
         budget: {
           capital: numVal('cfgCapital', 35),
@@ -5176,6 +5181,8 @@
         _runLbl.textContent = `(Run ${_r}%)`;
       }
       if (cfg.minAdx !== undefined) { state.prefMinAdx = Number(cfg.minAdx); const _l = document.getElementById('lblMinAdxVal'); if (_l) _l.textContent = String(cfg.minAdx); }
+      if (cfg.minRvol !== undefined) { state.prefMinRvol = Number(cfg.minRvol); const _rv = document.getElementById('lblMinRvolVal'); if (_rv) _rv.textContent = String(cfg.minRvol); }
+      if (cfg.minSlPct !== undefined) { state.prefMinSlPct = Number(cfg.minSlPct); const _sl = document.getElementById('lblMinSlVal'); if (_sl) _sl.textContent = String(cfg.minSlPct); }
       if (state.prefs) {
         if (cfg.tp1R !== undefined) state.prefs.tp1R = Number(cfg.tp1R);
         if (cfg.tp2R !== undefined) state.prefs.tp2R = Number(cfg.tp2R);
@@ -6538,6 +6545,8 @@
         state.prefMinRR = Math.max(0.5, parseFloat(document.getElementById('prefMinRR').value) || 1.5);
         state.prefMinRvol = Math.max(1.0, parseFloat(document.getElementById('prefMinRvol').value) || 1.5);
         state.prefMinSlPct = Math.max(0.0, parseFloat(document.getElementById('prefMinSlPct').value) || 0.45);
+        const _rvL = document.getElementById('lblMinRvolVal'); if (_rvL) _rvL.textContent = String(state.prefMinRvol);
+        const _slL = document.getElementById('lblMinSlVal'); if (_slL) _slL.textContent = String(state.prefMinSlPct);
         const _adxIn = document.getElementById('prefMinAdx');
         if (_adxIn) { state.prefMinAdx = Math.max(5, Math.min(60, parseFloat(_adxIn.value) || 20)); const _l = document.getElementById('lblMinAdxVal'); if (_l) _l.textContent = String(state.prefMinAdx); }
         saveUserPrefs();

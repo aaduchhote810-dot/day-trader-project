@@ -2079,7 +2079,7 @@ DEFAULT_USER_SETTINGS = {
     "tp1R": 1.6, "tp2R": 2.8, "tp3R": 4.5, "minRR": 1.6, "minRvol": 1.6, "minSlPct": 0.55, "minAdx": 20,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 6, "slAtrMult": 0.5,
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 30, "tp2QtyPct": 40,
-    "trailMode": "TP2_TO_TP1", "cloudTf": "15m", "pnlStartDate": "2026-11-11",
+    "trailMode": "TP2_TO_TP1", "cloudTf": "ALL", "pnlStartDate": "2026-11-11",
     "budget": {"capital": 35, "riskPct": 15, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {"marginUsd": 35, "maxLossPct": 15, "maxOpen": 20},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
@@ -2293,7 +2293,7 @@ def _ap_calc_adx14(highs, lows, closes):
     return sum(dxs[-period:]) / min(period, len(dxs))
 
 
-def _ap_verify_institutional_aplus(sym, side, interval=str(get_user_defaults().get("cloudTf") or "15m")):
+def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     """Evaluates ALL 10/10 conditions and returns (setup_dict_or_None, passed_count, failed_reasons_list)."""
     url = f"https://api.binance.com/api/v3/klines?symbol={urllib.parse.quote(sym)}&interval={interval}&limit=60"
     code, rows = _http_json(url, method="GET")
@@ -2437,6 +2437,7 @@ def _ap_verify_institutional_aplus(sym, side, interval=str(get_user_defaults().g
         "rvol": round(rel_vol, 2),
         "rsi": round(rsi, 1),
         "adx": round(adx14, 1),
+        "tf": interval,
     }, len(active_checks), []
 
 
@@ -2718,7 +2719,8 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
             _ud_st = get_user_defaults()
             _st_p = max(3, min(30, int(float(_ud_st.get("stPeriod") or 10))))
             _st_m = max(0.5, min(8.0, float(_ud_st.get("stMult") or 3.0)))
-            _st_tf = str(_ud_st.get("cloudTf") or "15m")
+            _raw_tf = str(tr.get("tf") or _ud_st.get("cloudTf") or "15m")
+            _st_tf = "15m" if _raw_tf.upper() == "ALL" else _raw_tf
             st_dir, st_px = _ap_calc_supertrend(sym, interval=_st_tf, period=_st_p, mult=_st_m)
             if st_px and st_px > 0:
                 cur_sl = float(tr["current_sl"] or ex_sl or 0)
@@ -2998,11 +3000,23 @@ def _run_cloud_autopilot_once():
     # Evaluate top 24 CoinSwitch-listed movers in parallel so every CoinSwitch coin gets scanned fast
     results = []
     def _eval_one(item):
-        _, sym, side, tf = item
+        _, sym, side, _tf_hint = item
         if sym in open_syms:
             return (sym, side, None, 10, ["Already open on CoinSwitch PRO (1-order guard)"])
-        setup, pts, failed = _ap_verify_institutional_aplus(sym, side, interval=tf)
-        return (sym, side, setup, pts, failed)
+        cfg_tf = str(get_user_defaults().get("cloudTf") or "ALL").strip()
+        tf_list = ["5m", "15m", "30m", "1h", "2h"] if cfg_tf.upper() == "ALL" else [cfg_tf]
+        best_pts = -1
+        best_failed = []
+        best_tf = tf_list[0]
+        for tf_try in tf_list:
+            setup, pts, failed = _ap_verify_institutional_aplus(sym, side, interval=tf_try)
+            if setup:
+                return (sym, side, setup, pts, [])
+            if pts > best_pts:
+                best_pts = pts
+                best_failed = [f"[{tf_try}] " + ", ".join(failed)] if failed else []
+                best_tf = tf_try
+        return (sym, side, None, max(0, best_pts), best_failed or [f"No match on {best_tf}"])
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         results = list(ex.map(_eval_one, top_cands))
