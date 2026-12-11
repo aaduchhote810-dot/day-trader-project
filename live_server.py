@@ -1712,6 +1712,7 @@ def get_coinswitch_live_pnl_tick():
             if pos_im <= 0 and entry_px > 0 and lev_val > 0:
                 pos_im = (sz * entry_px) / lev_val
             upl = float(p.get("unrealisedPnl") or 0)
+            tr_info = (CLOUD_AUTOPILOT.get("tracked_positions") or {}).get(sym) or {}
             positions.append({
                 "symbol": sym,
                 "side": side,
@@ -1723,6 +1724,12 @@ def get_coinswitch_live_pnl_tick():
                 "margin": round(pos_im, 2),
                 "stopLoss": float(p.get("stopLoss") or 0),
                 "takeProfit": float(p.get("takeProfit") or 0),
+                "tp1": float(tr_info.get("tp1") or 0),
+                "tp2": float(tr_info.get("tp2") or 0),
+                "tp3": float(tr_info.get("tp3") or 0),
+                "tp1_hit": bool(tr_info.get("tp1_hit")),
+                "tp2_hit": bool(tr_info.get("tp2_hit")),
+                "tp3_hit": bool(tr_info.get("tp3_hit")),
             })
         next_c = str(res_obj.get("nextPageCursor") or "").strip()
         if not next_c or next_c == cursor:
@@ -1741,6 +1748,10 @@ def get_coinswitch_live_pnl_tick():
     }
     _CS_LIVE_TICK_CACHE["ts"] = now
     _CS_LIVE_TICK_CACHE["payload"] = payload
+    # Fast 5-second TP1/TP2/TP3 & Trailing SL monitor so hits reflect & book immediately
+    if positions and (now - float(_CS_LIVE_TICK_CACHE.get("last_tp_check", 0.0))) >= 5.0:
+        _CS_LIVE_TICK_CACHE["last_tp_check"] = now
+        threading.Thread(target=_manage_open_coinswitch_trailing_sl, args=(list(positions),), daemon=True).start()
     return 200, payload
 
 
@@ -2108,9 +2119,9 @@ DEFAULT_USER_SETTINGS = {
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
         "gradeAPlusOnly": True, "instEma": True, "instVwap": True, "instRsiMacd": True,
     },
-    "tp1R": 1.6, "tp2R": 2.8, "tp3R": 4.5, "minRR": 1.6, "minRvol": 1.6, "minSlPct": 0.55, "minAdx": 20,
-    "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 6, "slAtrMult": 0.5,
-    "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 30, "tp2QtyPct": 40,
+    "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "minRR": 1.2, "minRvol": 1.3, "minSlPct": 0.50, "minAdx": 19,
+    "minGrade": "A", "maxSlPct": 2.5, "slSwing": 6, "slAtrMult": 0.5,
+    "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
     "trailMode": "TP2_TO_TP1", "cloudTf": "ALL", "pnlStartDate": "2026-11-11",
     "budget": {"capital": 35, "riskPct": 15, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {"marginUsd": 35, "maxLossPct": 15, "maxOpen": 20},

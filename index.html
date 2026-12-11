@@ -1213,15 +1213,14 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div class="flex items-center gap-2">
-                  <h3 class="text-sm font-semibold text-[#4ADE80]">Daily Overall Profit &amp; Loss ($)</h3>
-                  <span id="wsLivePulseBadge" class="inline-flex items-center gap-1 text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#15803D]/30 text-[#4ADE80] border border-[#4ADE80]/40">
-                    <span class="w-1.5 h-1.5 rounded-full bg-[#4ADE80] animate-pulse"></span> LIVE 1s
+                  <h3 class="text-sm font-bold text-white tracking-tight">Cumulative Pool Growth Curve (%)</h3>
+                  <span id="wsLivePulseBadge" class="inline-flex items-center gap-1 text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#10D98D]/15 text-[#10D98D] border border-[#10D98D]/40">
+                    <span class="w-1.5 h-1.5 rounded-full bg-[#10D98D] animate-pulse"></span> Percentage Only
                   </span>
                 </div>
-                <p id="wsGraphSub" class="text-[11px] text-[#94A3B8]">11 Nov 2026 → Today · CoinSwitch PRO HFT (Booked + Fees + Live Unrealized)</p>
+                <p id="wsGraphSub" class="text-[11px] text-[#94A3B8]">11-11-2026 → Today · Date-wise % Growth &amp; Drawdown (Live 1s)</p>
               </div>
               <div class="flex items-center gap-1.5">
-                <button id="btnTogglePnlChartMode" type="button" class="text-[10px] font-mono-num px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[#E2E8F0] font-semibold">Daily + Curve</button>
                 <button id="btnImportHftCsv" type="button" class="text-[10px] font-mono-num px-2 py-1 rounded bg-[#1E3A5F] hover:bg-[#2563EB] text-[#93C5FD] font-semibold border border-[#3B82F6]/40" title="Upload downloaded CoinSwitch HFT CSV to merge &amp; sync with graph">Import HFT CSV</button>
                 <span id="csvSyncStatusPill" class="text-[10px] font-mono-num px-2 py-1 rounded bg-[#14532D]/70 text-[#86EFAC] border border-[#4ADE80]/30 font-semibold">✓ HFT API Auto-Synced</span>
                 <button id="btnClearHftCsv" type="button" class="hidden text-[10px] font-mono-num px-1.5 py-1 rounded bg-[#7F1D1D]/70 hover:bg-[#991B1B] text-[#FCA5A5] font-semibold" title="Remove uploaded CSV">✕</button>
@@ -2017,6 +2016,64 @@
       });
     }
 
+    function _loadTpLatch() {
+      if (!state.tpHitLatch) {
+        try { state.tpHitLatch = JSON.parse(localStorage.getItem('dt_v54_tp_latch') || '{}') || {}; }
+        catch (_) { state.tpHitLatch = {}; }
+      }
+      return state.tpHitLatch;
+    }
+    function _saveTpLatch() {
+      try { localStorage.setItem('dt_v54_tp_latch', JSON.stringify(state.tpHitLatch || {})); } catch (_) {}
+    }
+    function _computeLiveTpState(p) {
+      const normSym = String(p.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const sideUpper = String(p.side || '').toUpperCase();
+      const isLong = sideUpper === 'BUY' || sideUpper === 'LONG';
+      const entryPx = Number(p.entry || p.entryPrice || 0);
+      const markPx = Number(p.mark || p.markPrice || entryPx || 0);
+      const latchKey = `${normSym}:${isLong ? 'L' : 'S'}:${entryPx.toFixed(6)}`;
+      const latchMap = _loadTpLatch();
+      const prev = latchMap[latchKey] || {};
+      const deskOrd = (state.orders || []).find(o => String(o.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === normSym && o.status === 'OPEN')
+        || (state.orders || []).find(o => String(o.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === normSym);
+      let tp1Hit = Boolean(prev.tp1 || p.tp1_hit || (deskOrd && deskOrd.tp1Hit));
+      let tp2Hit = Boolean(prev.tp2 || p.tp2_hit || (deskOrd && deskOrd.tp2Hit));
+      let tp3Hit = Boolean(prev.tp3 || p.tp3_hit || (deskOrd && deskOrd.tp3Hit));
+      let slHit = Boolean(deskOrd && (deskOrd.status === 'SL HIT' || deskOrd.status === 'TRAIL SL'));
+      if (markPx > 0 && entryPx > 0) {
+        const slPx = deskOrd && deskOrd.stop ? Number(deskOrd.stop) : Number(p.stopLoss || 0);
+        const r1 = Math.max(0.4, Number(state.prefTp1R || 1.0));
+        const r2 = Math.max(0.8, Number(state.prefTp2R || 1.8));
+        const r3 = Math.max(1.2, Number(state.prefTp3R || 2.8));
+        const riskDist = (slPx > 0 && Math.abs(entryPx - slPx) / entryPx >= 0.002 && Math.abs(entryPx - slPx) / entryPx <= 0.12)
+          ? Math.abs(entryPx - slPx)
+          : (entryPx * 0.012);
+        const sign = isLong ? 1 : -1;
+        const t1 = (deskOrd && deskOrd.target) ? Number(deskOrd.target) : (Number(p.tp1 || 0) > 0 ? Number(p.tp1) : (entryPx + sign * riskDist * r1));
+        const t2 = (deskOrd && deskOrd.target2) ? Number(deskOrd.target2) : (Number(p.tp2 || 0) > 0 ? Number(p.tp2) : (entryPx + sign * riskDist * r2));
+        const t3 = (deskOrd && deskOrd.target3) ? Number(deskOrd.target3) : (Number(p.tp3 || 0) > 0 ? Number(p.tp3) : (Number(p.takeProfit || 0) > 0 ? Number(p.takeProfit) : (entryPx + sign * riskDist * r3)));
+        if (isLong) {
+          if (t1 > 0 && markPx >= t1) tp1Hit = true;
+          if (t2 > 0 && markPx >= t2) tp2Hit = true;
+          if (t3 > 0 && markPx >= t3) tp3Hit = true;
+          if (slPx > 0 && markPx <= slPx && !tp1Hit) slHit = true;
+        } else {
+          if (t1 > 0 && markPx <= t1) tp1Hit = true;
+          if (t2 > 0 && markPx <= t2) tp2Hit = true;
+          if (t3 > 0 && markPx <= t3) tp3Hit = true;
+          if (slPx > 0 && markPx >= slPx && !tp1Hit) slHit = true;
+        }
+        if (tp3Hit) { tp2Hit = true; tp1Hit = true; }
+        else if (tp2Hit) { tp1Hit = true; }
+        if ((tp1Hit && !prev.tp1) || (tp2Hit && !prev.tp2) || (tp3Hit && !prev.tp3)) {
+          latchMap[latchKey] = { tp1: tp1Hit, tp2: tp2Hit, tp3: tp3Hit, ts: Date.now() };
+          _saveTpLatch();
+        }
+      }
+      return { tp1Hit, tp2Hit, tp3Hit, slHit };
+    }
+
     function renderOpenPositionsSidebar() {
       const openList = state.orders.filter(o => o.status === 'OPEN');
       const liveHft = Array.isArray(state.hftPositions) ? state.hftPositions.filter(p => Number(p.size || 0) > 0) : [];
@@ -2037,10 +2094,14 @@
         const pnlStr = `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`;
         const liveSl = Number(p.stopLoss || p.stop_loss || p.sl || 0);
         const slTxt = liveSl > 0 ? `$${liveSl}` : 'Syncing…';
-        const markPx = Number(p.markPrice || p.mark_price || p.livePrice || p.entryPrice || 0);
-        const entryPx = Number(p.entryPrice || p.avgPrice || p.entry || 0);
+        const entryPx = Number(p.entry || p.entryPrice || p.avgPrice || 0);
+        const markPx = Number(p.mark || p.markPrice || p.mark_price || p.livePrice || entryPx || 0);
+        const tpSt = _computeLiveTpState(p);
+        const pill = (lbl, hit) => hit
+          ? `<span class="px-1.5 py-0.5 rounded bg-[#15803D] text-white font-bold text-[9px]">${lbl} ✓</span>`
+          : `<span class="px-1.5 py-0.5 rounded bg-[#F4EDE2] text-[#78716C] text-[9px]">${lbl}</span>`;
         return `
-          <div class="p-2.5 rounded-xl border border-[#BBF7D0] bg-[#F0FDF4]/60 space-y-1.5">
+          <div class="p-2.5 rounded-xl border ${tpSt.tp1Hit ? 'border-[#15803D] bg-[#ECFDF5]' : 'border-[#BBF7D0] bg-[#F0FDF4]/60'} space-y-1.5">
             <div class="flex items-center justify-between gap-1">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${isBuy ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${side}</span>
@@ -2053,6 +2114,11 @@
               <span>Entry: <b>$${entryPx}</b></span>
               <span>Live: <b>$${markPx}</b></span>
               <span class="text-[#DC2626]">SL: <b>${slTxt}</b></span>
+            </div>
+            <div class="flex items-center gap-1 pt-0.5 font-mono-num">
+              ${pill('TP1', tpSt.tp1Hit)}
+              ${pill('TP2', tpSt.tp2Hit)}
+              ${pill('TP3', tpSt.tp3Hit)}
             </div>
           </div>
         `;
@@ -3889,6 +3955,7 @@
         balEl.innerHTML = outHtml;
         if (typeof updateDeskProfitStrip === 'function') updateDeskProfitStrip();
         if (typeof renderWinStatsView === 'function') renderWinStatsView();
+        if (typeof renderOpenPositionsSidebar === 'function') renderOpenPositionsSidebar();
       } catch (_) {
         modeEl.textContent = 'PREVIEW MODE';
         balEl.innerHTML = '<span class="text-[#78716C] text-[11px]">Live CoinSwitch PRO wallet connects on your Render server.</span>';
@@ -4447,29 +4514,11 @@
           const deskOrd = (state.orders || []).find(o => String(o.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === normSym && o.status === 'OPEN')
             || (state.orders || []).find(o => String(o.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === normSym);
 
-          let tp1Hit = Boolean(deskOrd && deskOrd.tp1Hit);
-          let tp2Hit = Boolean(deskOrd && deskOrd.tp2Hit);
-          let tp3Hit = Boolean(deskOrd && deskOrd.tp3Hit);
-          let slHit = Boolean(deskOrd && (deskOrd.status === 'SL HIT' || deskOrd.status === 'TRAIL SL'));
-
-          // Live mark-price check against desk levels OR CoinSwitch TP/SL levels
-          if (markPx > 0 && entryPx > 0) {
-            const t1 = deskOrd && deskOrd.target ? Number(deskOrd.target) : (p.takeProfit > 0 ? entryPx + (p.takeProfit - entryPx) * 0.4 : 0);
-            const t2 = deskOrd && deskOrd.target2 ? Number(deskOrd.target2) : (p.takeProfit > 0 ? entryPx + (p.takeProfit - entryPx) * 0.7 : 0);
-            const t3 = deskOrd && deskOrd.target3 ? Number(deskOrd.target3) : Number(p.takeProfit || 0);
-            const slPx = deskOrd && deskOrd.stop ? Number(deskOrd.stop) : Number(p.stopLoss || 0);
-            if (isLong) {
-              if (t1 > 0 && markPx >= t1) tp1Hit = true;
-              if (t2 > 0 && markPx >= t2) tp2Hit = true;
-              if (t3 > 0 && markPx >= t3) tp3Hit = true;
-              if (slPx > 0 && markPx <= slPx && !tp1Hit) slHit = true;
-            } else {
-              if (t1 > 0 && markPx <= t1) tp1Hit = true;
-              if (t2 > 0 && markPx <= t2) tp2Hit = true;
-              if (t3 > 0 && markPx <= t3) tp3Hit = true;
-              if (slPx > 0 && markPx >= slPx && !tp1Hit) slHit = true;
-            }
-          }
+          const _tpRes = _computeLiveTpState(p);
+          let tp1Hit = _tpRes.tp1Hit;
+          let tp2Hit = _tpRes.tp2Hit;
+          let tp3Hit = _tpRes.tp3Hit;
+          let slHit = _tpRes.slHit;
 
           rows.push(`
             <tr class="hover:bg-[#FBF7F0]">
@@ -4729,159 +4778,186 @@
       }
     }
 
-    // Draws Live Daily Overall Profit & Loss ($) from 11 Nov 2026 -> Today (continuously updating every 1s)
+    // Draws Cumulative Pool Growth Curve (%) — Percentage Only from 11-11-2026 -> Today (Live 1s)
+    function _getDailyPctSeries() {
+      if (!state.dailyPnlData || !Array.isArray(state.dailyPnlData.days) || !state.dailyPnlData.days.length) {
+        state.dailyPnlData = _buildDefaultDailySeries(DAILY_PNL_START_DATE);
+      }
+      const days = state.dailyPnlData.days;
+      const lastCum = Number(days[days.length - 1].cum_overall || 0);
+      const curEq = Number(state.hftEquity || 0);
+      // Base starting pool equity on 11-11-2026 (fallback cleanly if equity not synced yet)
+      let baseEq = curEq > 0 ? (curEq - lastCum) : 200;
+      if (baseEq < 25) baseEq = Math.max(50, curEq || 100);
+      return {
+        baseEq,
+        points: days.map(d => {
+          const cumUsd = Number(d.cum_overall || 0);
+          const dayUsd = Number(d.daily_overall || 0);
+          const cumPct = (cumUsd / baseEq) * 100;
+          const dayPct = (dayUsd / baseEq) * 100;
+          const mmdd = (d.date && d.date.length >= 10) ? d.date.slice(5, 10) : (d.label || '');
+          return { ...d, mmdd, cumPct, dayPct };
+        }),
+      };
+    }
+
     function drawWinStatsEquityGraph() {
       const canvas = document.getElementById('winStatsEquityCanvas');
       if (!canvas) return;
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
       const W = Math.max(300, rect.width || 460);
-      const H = Math.max(220, rect.height || 275);
+      const H = Math.max(230, rect.height || 275);
       canvas.width = W * dpr;
       canvas.height = H * dpr;
       const ctx = canvas.getContext('2d');
       ctx.scale(dpr, dpr);
 
-      ctx.fillStyle = '#0B1117';
+      // Deep dark navy background matching Cumulative Pool Growth Curve (%)
+      ctx.fillStyle = '#0B1220';
       ctx.fillRect(0, 0, W, H);
 
-      if (!state.dailyPnlData || !Array.isArray(state.dailyPnlData.days) || !state.dailyPnlData.days.length) {
-        state.dailyPnlData = _buildDefaultDailySeries(DAILY_PNL_START_DATE);
-      }
-      const days = state.dailyPnlData.days;
-      const mode = state.dailyPnlMode || 'combo';
-
-      const padL = 58, padR = 24, padT = 22, padB = 34;
+      const { points } = _getDailyPctSeries();
+      const n = points.length;
+      const padL = 50, padR = 20, padT = 18, padB = 42;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
 
-      const vals = [0];
-      days.forEach(d => {
-        if (mode !== 'curve') vals.push(Number(d.daily_overall || 0));
-        if (mode !== 'bars') vals.push(Number(d.cum_overall || 0));
-      });
-      let minY = Math.min(...vals);
-      let maxY = Math.max(...vals);
-      const span = maxY - minY;
-      const padV = span < 1 ? 10 : span * 0.18;
-      minY -= padV;
-      maxY += padV;
-      const rangeY = Math.max(0.01, maxY - minY);
+      const pctVals = [0, ...points.map(p => p.cumPct)];
+      let rawMin = Math.min(...pctVals);
+      let rawMax = Math.max(...pctVals);
+      const span = Math.max(5, rawMax - rawMin);
+      const stepPct = span <= 20 ? 5 : (span <= 50 ? 10 : (span <= 120 ? 20 : 50));
+      let minY = Math.floor((rawMin - stepPct * 0.4) / stepPct) * stepPct;
+      let maxY = Math.ceil((rawMax + stepPct * 0.4) / stepPct) * stepPct;
+      if (maxY - minY < stepPct * 2) { minY -= stepPct; maxY += stepPct; }
+      const rangeY = Math.max(1, maxY - minY);
 
       const yOf = (v) => padT + plotH - ((v - minY) / rangeY) * plotH;
-      const n = days.length;
-      const slotW = plotW / Math.max(1, n);
-      const xCenter = (i) => padL + (i + 0.5) * slotW;
+      const xOf = (i) => n <= 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW;
+      const zeroY = yOf(0);
 
-      // Horizontal grid lines + $ labels on Y-axis
+      // Subtle horizontal gridlines + Percentage Only Y-axis labels
       ctx.font = '10px ui-monospace, monospace';
       ctx.textAlign = 'right';
-      for (let i = 0; i <= 4; i++) {
-        const v = minY + (rangeY * i) / 4;
+      for (let v = minY; v <= maxY + 0.001; v += stepPct) {
         const y = yOf(v);
-        ctx.strokeStyle = 'rgba(148,163,184,0.14)';
+        ctx.strokeStyle = Math.abs(v) < 0.001 ? 'rgba(148,163,184,0.28)' : 'rgba(148,163,184,0.10)';
         ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
-        ctx.fillStyle = '#94A3B8';
-        ctx.fillText(`${v >= 0 ? '+$' : '-$'}${Math.abs(v).toFixed(Math.abs(v) >= 100 ? 0 : 1)}`, padL - 6, y + 3);
+        ctx.fillStyle = '#8FA1B8';
+        ctx.fillText(`${v >= 0 ? '+' : ''}${Math.round(v)}%`, padL - 7, y + 3.5);
       }
 
-      // Prominent $0 zero baseline
-      const zeroY = yOf(0);
-      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-      ctx.setLineDash([4, 3]);
-      ctx.beginPath(); ctx.moveTo(padL, zeroY); ctx.lineTo(padL + plotW, zeroY); ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Draw Daily Overall P&L Bars (Green profit / Red loss)
-      const barW = Math.max(3, Math.min(18, slotW * 0.62));
+      // Subtle vertical gridlines & hitboxes
+      const slotW = plotW / Math.max(1, n - 1);
       state.dailyPnlBarRects = [];
-      days.forEach((d, idx) => {
-        const cx = xCenter(idx);
+      const xStep = Math.max(1, Math.ceil(n / 12));
+      points.forEach((p, idx) => {
+        const cx = xOf(idx);
         state.dailyPnlBarRects.push({ idx, x1: cx - slotW / 2, x2: cx + slotW / 2 });
-        if (mode === 'curve') return;
-        const val = Number(d.daily_overall || 0);
-        const yVal = yOf(val);
-        const topY = Math.min(zeroY, yVal);
-        const barH = Math.max(Math.abs(val) > 0.001 ? 2 : 0, Math.abs(yVal - zeroY));
-        const isPos = val >= 0;
-        ctx.fillStyle = d.is_today
-          ? (isPos ? 'rgba(74, 222, 128, 0.88)' : 'rgba(248, 113, 113, 0.88)')
-          : (isPos ? 'rgba(34, 197, 94, 0.45)' : 'rgba(239, 68, 68, 0.45)');
-        if (barH > 0) {
-          ctx.fillRect(cx - barW / 2, topY, barW, barH);
-          if (d.is_today) {
-            ctx.strokeStyle = isPos ? '#BBF7D0' : '#FECACA';
-            ctx.lineWidth = 1.25;
-            ctx.strokeRect(cx - barW / 2, topY, barW, barH);
-          }
+        if (idx % xStep === 0 || idx === n - 1) {
+          ctx.strokeStyle = 'rgba(148,163,184,0.08)';
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + plotH); ctx.stroke();
         }
       });
 
-      // Draw Cumulative Overall P&L ($) Line
-      if (mode !== 'bars') {
-        const lastCum = Number(days[n - 1].cum_overall || 0);
-        const lineColor = lastCum >= 0 ? '#38BDF8' : '#FB7185';
-        ctx.strokeStyle = lineColor;
-        ctx.lineWidth = 2.2;
+      // Build smooth Bezier path for Percentage Growth Curve
+      const pts = points.map((p, idx) => ({ x: xOf(idx), y: yOf(p.cumPct), p }));
+      const traceSmooth = () => {
         ctx.beginPath();
-        days.forEach((d, idx) => {
-          const x = xCenter(idx), y = yOf(Number(d.cum_overall || 0));
-          if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        pts.forEach((pt, i) => {
+          if (i === 0) {
+            ctx.moveTo(pt.x, pt.y);
+          } else {
+            const prev = pts[i - 1];
+            const mx = (prev.x + pt.x) / 2;
+            ctx.bezierCurveTo(mx, prev.y, mx, pt.y, pt.x, pt.y);
+          }
         });
-        ctx.stroke();
+      };
 
-        // Glowing live dot on Today
-        const lx = xCenter(n - 1);
-        const ly = yOf(lastCum);
-        ctx.fillStyle = lastCum >= 0 ? 'rgba(74,222,128,0.28)' : 'rgba(248,113,113,0.28)';
-        ctx.beginPath(); ctx.arc(lx, ly, 8, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = lastCum >= 0 ? '#4ADE80' : '#F87171';
-        ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.fill();
+      // Soft translucent emerald fill to +0% baseline
+      if (pts.length >= 2) {
+        traceSmooth();
+        ctx.lineTo(pts[pts.length - 1].x, zeroY);
+        ctx.lineTo(pts[0].x, zeroY);
+        ctx.closePath();
+        const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+        grad.addColorStop(0, 'rgba(16, 217, 141, 0.22)');
+        grad.addColorStop(1, 'rgba(16, 217, 141, 0.04)');
+        ctx.fillStyle = grad;
+        ctx.fill();
+      }
 
-        // Live $ Tag right next to Today's point
-        const tagText = `${lastCum >= 0 ? '+$' : '-$'}${Math.abs(lastCum).toFixed(2)}`;
+      // Crisp glowing emerald line (#10D98D)
+      traceSmooth();
+      ctx.strokeStyle = '#10D98D';
+      ctx.lineWidth = 2.6;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Circular emerald dots on every date point
+      pts.forEach((pt, idx) => {
+        const isLast = idx === pts.length - 1;
+        const isHover = idx === state.dailyPnlHoverIdx;
+        if (isLast || isHover) {
+          ctx.fillStyle = 'rgba(16, 217, 141, 0.28)';
+          ctx.beginPath(); ctx.arc(pt.x, pt.y, isHover ? 8 : 7, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = '#10D98D';
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, isHover ? 4.5 : 3.2, 0, Math.PI * 2); ctx.fill();
+      });
+
+      // Live % badge right next to Today's point
+      if (pts.length) {
+        const last = pts[pts.length - 1];
+        const tag = `${last.p.cumPct >= 0 ? '+' : ''}${last.p.cumPct.toFixed(1)}%`;
         ctx.font = 'bold 10px ui-monospace, monospace';
-        const tw = ctx.measureText(tagText).width + 10;
-        const tx = Math.min(W - tw - 4, Math.max(padL + 2, lx - tw / 2));
-        const ty = Math.max(4, ly - 22);
-        ctx.fillStyle = lastCum >= 0 ? '#14532D' : '#7F1D1D';
+        const tw = ctx.measureText(tag).width + 10;
+        const tx = Math.min(W - tw - 4, Math.max(padL + 2, last.x - tw / 2));
+        const ty = Math.max(3, last.y - 21);
+        ctx.fillStyle = last.p.cumPct >= 0 ? 'rgba(16, 217, 141, 0.22)' : 'rgba(248, 113, 113, 0.25)';
         ctx.fillRect(tx, ty, tw, 15);
-        ctx.fillStyle = '#FFFFFF';
+        ctx.fillStyle = last.p.cumPct >= 0 ? '#10D98D' : '#FCA5A5';
         ctx.textAlign = 'center';
-        ctx.fillText(tagText, tx + tw / 2, ty + 11);
+        ctx.fillText(tag, tx + tw / 2, ty + 11);
       }
 
       // Hover vertical crosshair
       if (state.dailyPnlHoverIdx >= 0 && state.dailyPnlHoverIdx < n) {
-        const hx = xCenter(state.dailyPnlHoverIdx);
-        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        const hx = xOf(state.dailyPnlHoverIdx);
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
         ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + plotH); ctx.stroke();
       }
 
-      // X-Axis Date labels (11 Nov -> Today)
-      ctx.fillStyle = '#CBD5E1';
+      // Angled MM-DD X-axis date labels (11-11 -> Today)
+      ctx.fillStyle = '#8FA1B8';
       ctx.font = '10px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      const maxLabels = Math.max(4, Math.floor(plotW / 54));
-      const stepX = Math.max(1, Math.ceil((n - 1) / maxLabels));
-      for (let i = 0; i < n; i += stepX) {
-        ctx.fillText(days[i].label, xCenter(i), H - 14);
+      ctx.textAlign = 'right';
+      for (let i = 0; i < n; i += xStep) {
+        const x = xOf(i);
+        ctx.save();
+        ctx.translate(x + 4, H - 22);
+        ctx.rotate(-0.65);
+        ctx.fillText(points[i].mmdd, 0, 0);
+        ctx.restore();
       }
-      if ((n - 1) % stepX !== 0) {
-        ctx.fillStyle = '#4ADE80';
-        ctx.fillText(days[n - 1].label, xCenter(n - 1), H - 14);
+      if ((n - 1) % xStep !== 0 && n > 1) {
+        ctx.save();
+        ctx.fillStyle = '#10D98D';
+        ctx.translate(xOf(n - 1) + 4, H - 22);
+        ctx.rotate(-0.65);
+        ctx.fillText(points[n - 1].mmdd, 0, 0);
+        ctx.restore();
       }
-
-      // Legend footer inside canvas
-      ctx.fillStyle = '#94A3B8';
-      ctx.font = '9px ui-monospace, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText('■ Green/Red Bars: Daily Net P&L   — Line: Cumulative Overall P&L ($)', padL, H - 2);
     }
 
-    // Wire hover tooltip, chart mode toggle, CSV import, and 1-second continuous live polling
+    // Wire Percentage-Only hover tooltip, CSV import, and 1-second continuous live polling
     (function initDailyPnlControls() {
       const canvas = document.getElementById('winStatsEquityCanvas');
       const tip = document.getElementById('dailyPnlTooltip');
@@ -4890,25 +4966,23 @@
           const rect = canvas.getBoundingClientRect();
           const mx = clientX - rect.left;
           const hit = (state.dailyPnlBarRects || []).find(r => mx >= r.x1 && mx <= r.x2);
-          if (!hit || !state.dailyPnlData || !state.dailyPnlData.days[hit.idx]) {
+          const { points } = _getDailyPctSeries();
+          if (!hit || !points[hit.idx]) {
             state.dailyPnlHoverIdx = -1;
             tip.classList.add('hidden');
             drawWinStatsEquityGraph();
             return;
           }
           state.dailyPnlHoverIdx = hit.idx;
-          const d = state.dailyPnlData.days[hit.idx];
-          const fmt = (v) => `${Number(v || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(v || 0)).toFixed(2)}`;
+          const p = points[hit.idx];
+          const fmtPct = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
           tip.innerHTML = `
-            <div class="font-bold text-[#38BDF8] mb-0.5">${d.label} (${d.date})${d.is_today ? ' · LIVE' : ''}</div>
-            <div>Booked Net: <span class="${d.realized_net >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'} font-bold">${fmt(d.realized_net)}</span></div>
-            <div>Fees/Fund: <span class="text-[#FBBF24]">-$${Math.abs(Number(d.fees || 0) - Number(d.funding || 0)).toFixed(2)}</span></div>
-            ${d.is_today ? `<div>Live Unrealized: <span class="${d.unrealized >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'} font-bold">${fmt(d.unrealized)}</span></div>` : ''}
-            <div class="border-t border-white/15 mt-1 pt-1">Daily Overall: <span class="${d.daily_overall >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'} font-bold">${fmt(d.daily_overall)}</span></div>
-            <div>Cumulative: <span class="${d.cum_overall >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'} font-bold">${fmt(d.cum_overall)}</span></div>
+            <div class="font-bold text-[#10D98D] mb-0.5">${p.date}${p.is_today ? ' · LIVE' : ''}</div>
+            <div>Daily Change: <span class="${p.dayPct >= 0 ? 'text-[#10D98D]' : 'text-[#F87171]'} font-bold">${fmtPct(p.dayPct)}</span></div>
+            <div class="border-t border-white/15 mt-1 pt-1">Cumulative Growth: <span class="${p.cumPct >= 0 ? 'text-[#10D98D]' : 'text-[#F87171]'} font-bold">${fmtPct(p.cumPct)}</span></div>
           `;
           tip.classList.remove('hidden');
-          const leftPos = Math.min(rect.width - 170, Math.max(8, mx + 12));
+          const leftPos = Math.min(rect.width - 175, Math.max(8, mx + 12));
           tip.style.left = `${leftPos}px`;
           tip.style.top = '10px';
           drawWinStatsEquityGraph();
@@ -5307,7 +5381,7 @@
       },
       tp1R: 1.6, tp2R: 2.8, tp3R: 4.5, minRR: 1.6, minRvol: 1.6, minSlPct: 0.55, minAdx: 20,
       minGrade: 'A+', maxSlPct: 2.5, slSwing: 6, slAtrMult: 0.5,
-      stPeriod: 10, stMult: 3.0, tp1QtyPct: 30, tp2QtyPct: 40,
+      stPeriod: 10, stMult: 3.0, tp1QtyPct: 40, tp2QtyPct: 35,
       trailMode: 'TP2_TO_TP1', cloudTf: 'ALL', pnlStartDate: '2026-11-11',
       budget: { capital: 35, riskPct: 15, maxPosPct: 100, bufferPct: 15 },
       autoExec: { marginUsd: 35, maxLossPct: 15, maxOpen: 20 },
