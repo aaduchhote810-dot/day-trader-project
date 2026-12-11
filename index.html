@@ -720,7 +720,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v40 FINAL · MAX 20 OPEN + EXACT SKIP REASONS</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v41 FINAL · EXACT PER-COIN EXEC/SKIP ALERTS</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -1685,8 +1685,8 @@
       // Respect A+ Only toggle: when checked ON, hide non-A+ setups; when unchecked, allow A/A+ setups
       const onlyAPlus = state.filters ? (state.filters.gradeAPlusOnly !== false) : true;
       state.recentSignals[mkt] = onlyAPlus ? sigs.filter(s => s.grade === 'A+') : sigs;
-      if (state.browserAlertsEnabled) {
-        sigs.forEach(s => {
+      if (state.browserAlertsEnabled && mkt !== 'CRYPTO') {
+        (state.recentSignals[mkt] || []).forEach(s => {
           const allowDir = state.directionFilter === 'BOTH' || (state.directionFilter === 'LONG_ONLY' && s.side === 'BUY') || (state.directionFilter === 'SHORT_ONLY' && s.side === 'SELL');
           const key = `${s.market}:${s.symbol}:${s.side}`;
           if (allowDir && !state.seenSignalKeys.has(key)) {
@@ -3865,7 +3865,7 @@
           if (!state.seenSkipReasonKeys.has(skipKey)) {
             state.seenSkipReasonKeys.add(skipKey);
             if (state.seenSkipReasonKeys.size > 100) state.seenSkipReasonKeys.clear();
-            addNotification('SIGNAL', 'NOT EXECUTED', `${c.symbol} (${c.side}) Not Executed`, `Reason: ${reasonTxt}`);
+            addNotification('SIGNAL', 'NOT EXECUTED', `${c.side} ${c.symbol} @ $${c.entry} — Not Executed`, `Reason: ${reasonTxt} · SL $${c.sl} · TP1 $${c.tp1}`);
           }
         }
       });
@@ -5131,18 +5131,36 @@
         return `${sym}:${side}:${slNum}`;
       };
 
+      if (!state.seenAutoSkipKeys) state.seenAutoSkipKeys = new Set();
+      const logSkipOnce = (s, why) => {
+        const k = `${s.symbol}:${s.side}:${why}`;
+        if (state.seenAutoSkipKeys.has(k)) return;
+        state.seenAutoSkipKeys.add(k);
+        if (state.seenAutoSkipKeys.size > 100) state.seenAutoSkipKeys.clear();
+        addNotification('SIGNAL', 'NOT EXECUTED', `${s.side} ${s.symbol} @ $${s.entry} — Not Executed`, `Reason: ${why}`);
+      };
+
       const cand = sigs.find(s => {
         if (s.symbol.endsWith('.P')) return false;
         const normSym = String(s.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-        // Layer 1 & 2: Never open the same crypto coin twice while open on desk OR live CoinSwitch PRO
-        if (openDeskSyms.has(normSym) || liveExchangeSyms.has(normSym)) return false;
-        // Layer 3: Strictly 1 order per signal setup (only re-enter on a brand-new setup after close)
+        if (openDeskSyms.has(normSym) || liveExchangeSyms.has(normSym)) {
+          logSkipOnce(s, 'Already has an open position on CoinSwitch PRO (1-order duplicate guard)');
+          return false;
+        }
         const sKey = makeSetupKey(s);
-        if (autoExecState.executedSetupKeys && autoExecState.executedSetupKeys.has(sKey)) return false;
-        if (autoExecState.cooldowns[s.symbol] && now - autoExecState.cooldowns[s.symbol] <= 15 * 60 * 1000) return false;
-        // Respect A+ Only Institutional Sniper toggle (ON by default)
+        if (autoExecState.executedSetupKeys && autoExecState.executedSetupKeys.has(sKey)) {
+          logSkipOnce(s, 'This exact A+ setup was already executed (waiting for a new setup)');
+          return false;
+        }
+        if (autoExecState.cooldowns[s.symbol] && now - autoExecState.cooldowns[s.symbol] <= 15 * 60 * 1000) {
+          logSkipOnce(s, '15-minute cooldown active after recent order attempt');
+          return false;
+        }
         const strictAPlus = state.filters ? (state.filters.gradeAPlusOnly !== false) : true;
-        if (strictAPlus && (!s.instVerified || s.grade !== 'A+')) return false;
+        if (strictAPlus && (!s.instVerified || s.grade !== 'A+')) {
+          logSkipOnce(s, 'Did not pass strict A+ Institutional Candle Verification');
+          return false;
+        }
         return true;
       });
       if (!cand) return;
@@ -5216,7 +5234,7 @@
           if (state.hftOpenSymbols instanceof Set) state.hftOpenSymbols.add(candNormSym);
           if (autoExecState.executedSetupKeys instanceof Set) autoExecState.executedSetupKeys.add(candSetupKey);
         } else {
-          addNotification('SL', 'AUTO ERR', `${cand.symbol} auto-order skipped`, res.error || 'Exchange rejected order');
+          addNotification('SL', 'NOT EXECUTED', `${cand.side} ${cand.symbol} @ $${cand.entry} — Not Executed`, `Reason (CoinSwitch PRO): ${res.error || 'Symbol not listed or rejected by exchange'}`);
         }
       } catch (_) {} finally {
         autoExecState.inFlight = false;
