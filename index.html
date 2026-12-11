@@ -1073,17 +1073,53 @@
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <!-- Live Wallet Growth Graph: X-axis = $ Wallet Equity / Profit, Y-axis = Date -->
-          <div class="rounded-2xl border border-[#E5DAC8] bg-[#0B1117] p-4 space-y-2 text-white">
-            <div class="flex items-center justify-between gap-2">
+          <!-- Daily Overall Profit & Loss ($) Graph: 11 Nov 2026 -> Today, Live 1s Updates -->
+          <div class="rounded-2xl border border-[#E5DAC8] bg-[#0B1117] p-4 space-y-2.5 text-white flex flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 class="text-sm font-semibold text-[#4ADE80]">Live CoinSwitch PRO Wallet Growth ($)</h3>
-                <p class="text-[11px] text-[#94A3B8]">X-Axis: Hourly Wallet Equity ($) · Y-Axis: Hourly Snapshot (1/hr)</p>
+                <div class="flex items-center gap-2">
+                  <h3 class="text-sm font-semibold text-[#4ADE80]">Daily Overall Profit &amp; Loss ($)</h3>
+                  <span id="wsLivePulseBadge" class="inline-flex items-center gap-1 text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#15803D]/30 text-[#4ADE80] border border-[#4ADE80]/40">
+                    <span class="w-1.5 h-1.5 rounded-full bg-[#4ADE80] animate-pulse"></span> LIVE 1s
+                  </span>
+                </div>
+                <p id="wsGraphSub" class="text-[11px] text-[#94A3B8]">11 Nov 2026 → Today · CoinSwitch PRO HFT (Booked + Fees + Live Unrealized)</p>
               </div>
-              <span id="wsGraphSummary" class="text-[11px] font-mono-num px-2.5 py-1 rounded bg-white/10 text-[#4ADE80] font-bold">Wallet $0.00</span>
+              <div class="flex items-center gap-1.5">
+                <button id="btnTogglePnlChartMode" type="button" class="text-[10px] font-mono-num px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[#E2E8F0] font-semibold">Daily + Curve</button>
+                <button id="btnImportHftCsv" type="button" class="text-[10px] font-mono-num px-2 py-1 rounded bg-[#1E3A5F] hover:bg-[#2563EB] text-[#93C5FD] font-semibold border border-[#3B82F6]/40" title="Optional: merge downloaded CoinSwitch HFT CSV">Import HFT CSV</button>
+                <input id="hftCsvUploadInput" type="file" accept=".csv,text/csv" class="hidden" />
+              </div>
             </div>
-            <div class="w-full h-72 relative">
-              <canvas id="winStatsEquityCanvas" class="w-full h-full"></canvas>
+
+            <!-- Live 1-Second KPI Strip (Booked, Fees, Today Live, Overall Net) -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-num">
+              <div class="rounded-lg bg-white/5 border border-white/10 px-2.5 py-1.5">
+                <div class="text-[9px] uppercase tracking-wider text-[#94A3B8]">Overall Net P&amp;L</div>
+                <div id="kpiOverallNet" class="text-sm font-bold text-[#4ADE80]">+$0.00</div>
+              </div>
+              <div class="rounded-lg bg-white/5 border border-white/10 px-2.5 py-1.5">
+                <div class="text-[9px] uppercase tracking-wider text-[#94A3B8]">Booked Profit</div>
+                <div id="kpiBookedGross" class="text-sm font-bold text-[#E2E8F0]">+$0.00</div>
+              </div>
+              <div class="rounded-lg bg-white/5 border border-white/10 px-2.5 py-1.5">
+                <div class="text-[9px] uppercase tracking-wider text-[#94A3B8]">Fees &amp; Funding</div>
+                <div id="kpiFeesTotal" class="text-sm font-bold text-[#FBBF24]">-$0.00</div>
+              </div>
+              <div class="rounded-lg bg-white/5 border border-white/10 px-2.5 py-1.5">
+                <div class="text-[9px] uppercase tracking-wider text-[#94A3B8]">Today Live P&amp;L</div>
+                <div id="kpiTodayLive" class="text-sm font-bold text-[#4ADE80]">+$0.00</div>
+              </div>
+            </div>
+
+            <div class="w-full h-72 relative flex-1">
+              <canvas id="winStatsEquityCanvas" class="w-full h-full cursor-crosshair"></canvas>
+              <div id="dailyPnlTooltip" class="hidden pointer-events-none absolute z-20 rounded-lg bg-[#0F172A]/95 border border-[#334155] px-2.5 py-2 text-[11px] font-mono-num text-white shadow-xl whitespace-nowrap"></div>
+            </div>
+
+            <div class="flex items-center justify-between text-[10px] font-mono-num text-[#94A3B8] pt-0.5">
+              <span id="wsGraphSourceInfo">Source: CoinSwitch PRO HFT API (11 Nov 2026 → Today)</span>
+              <span id="wsGraphSummary" class="font-bold text-[#4ADE80]">Live Tick: --:--:--</span>
             </div>
           </div>
 
@@ -4134,12 +4170,9 @@
         pnlHdr.textContent = `${isProfit ? 'OVERALL UNREALIZED PROFIT' : 'OVERALL UNREALIZED LOSS'}: ${isProfit ? '+' : '-'}$${Math.abs(overallLivePnl).toFixed(2)}`;
       }
 
-      // Update live wallet graph header badge
-      const gSum = document.getElementById('wsGraphSummary');
-      if (gSum) {
-        const eqStr = (state.hftEquity && state.hftEquity > 0) ? `Wallet $${Number(state.hftEquity).toFixed(2)} · ` : '';
-        gSum.textContent = `${eqStr}${isProfit ? '+' : '-'}$${Math.abs(overallLivePnl).toFixed(2)} Live`;
-        gSum.className = `text-[11px] font-mono-num px-2.5 py-1 rounded bg-white/10 font-bold ${isProfit ? 'text-[#4ADE80]' : 'text-[#F87171]'}`;
+      // Sync live unrealized P&L into Daily Overall P&L KPIs & Graph
+      if (typeof applyLiveUnrealizedToDailySeries === 'function') {
+        applyLiveUnrealizedToDailySeries(overallLivePnl);
       }
 
       const tickPill = (label, hit, isSl) => {
@@ -4253,14 +4286,206 @@
       drawWinStatsEquityGraph();
     }
 
-    // Draws Live CoinSwitch Wallet Equity ($) on X-Axis and Date/Time on Y-Axis
+    // === v43 DAILY OVERALL P&L ($) GRAPH (11 NOV 2026 -> TODAY, LIVE 1s UPDATES + COINSWITCH HFT API & CSV) ===
+    const DAILY_PNL_START_DATE = '2026-11-11';
+    state.dailyPnlMode = 'combo'; // 'combo' | 'bars' | 'curve'
+    state.dailyPnlData = null;
+    state.dailyPnlHoverIdx = -1;
+    state.dailyPnlBarRects = [];
+
+    function _buildDefaultDailySeries(startStr) {
+      const days = [];
+      const cur = new Date(startStr + 'T00:00:00+05:30');
+      const nowIst = new Date(Date.now() + (330 + new Date().getTimezoneOffset()) * 60000);
+      const todayYmd = `${nowIst.getFullYear()}-${String(nowIst.getMonth() + 1).padStart(2, '0')}-${String(nowIst.getDate()).padStart(2, '0')}`;
+      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      const liveUpl = Number(state.hftLiveOpenPnl || 0);
+      let guard = 0;
+      while (guard++ < 400) {
+        const ymd = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
+        const label = `${String(cur.getDate()).padStart(2, '0')} ${months[cur.getMonth()]}`;
+        const isToday = ymd === todayYmd;
+        days.push({
+          date: ymd, label,
+          booked: 0, fees: 0, funding: 0, realized_net: 0,
+          unrealized: isToday ? liveUpl : 0,
+          daily_overall: isToday ? liveUpl : 0,
+          cum_overall: isToday ? liveUpl : 0,
+          trades: 0, is_today: isToday,
+        });
+        if (ymd >= todayYmd) break;
+        cur.setDate(cur.getDate() + 1);
+      }
+      return {
+        ok: true, start_date: startStr, today_date: todayYmd,
+        source: 'live-sync', api_rows: 0, live_unrealized_pnl: liveUpl,
+        totals: { booked_gross: 0, fees: 0, funding: 0, realized_net: 0, overall_net: liveUpl, trades: 0 },
+        days,
+      };
+    }
+
+    function applyLiveUnrealizedToDailySeries(liveUpl) {
+      const upl = Number(Number(liveUpl || 0).toFixed(4));
+      if (!state.dailyPnlData || !Array.isArray(state.dailyPnlData.days) || !state.dailyPnlData.days.length) {
+        state.dailyPnlData = _buildDefaultDailySeries(DAILY_PNL_START_DATE);
+      }
+      const d = state.dailyPnlData;
+      // Ensure today's date row exists if midnight IST rolled over
+      const nowIst = new Date(Date.now() + (330 + new Date().getTimezoneOffset()) * 60000);
+      const todayYmd = `${nowIst.getFullYear()}-${String(nowIst.getMonth() + 1).padStart(2, '0')}-${String(nowIst.getDate()).padStart(2, '0')}`;
+      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      const last = d.days[d.days.length - 1];
+      if (last && last.date < todayYmd) {
+        last.is_today = false;
+        last.unrealized = 0;
+        last.daily_overall = Number(last.realized_net || 0);
+        d.days.push({
+          date: todayYmd,
+          label: `${String(nowIst.getDate()).padStart(2, '0')} ${months[nowIst.getMonth()]}`,
+          booked: 0, fees: 0, funding: 0, realized_net: 0,
+          unrealized: upl, daily_overall: upl,
+          cum_overall: Number(last.cum_overall || 0) + upl,
+          trades: 0, is_today: true,
+        });
+        d.today_date = todayYmd;
+      }
+
+      let cumRealized = 0;
+      let totBooked = 0, totFees = 0, totFunding = 0;
+      d.days.forEach((row, idx) => {
+        const isLast = (row.date === todayYmd) || (idx === d.days.length - 1);
+        row.is_today = isLast;
+        const rNet = Number(row.realized_net || 0);
+        cumRealized += rNet;
+        totBooked += Number(row.booked || 0);
+        totFees += Number(row.fees || 0);
+        totFunding += Number(row.funding || 0);
+        if (isLast) {
+          row.unrealized = upl;
+          row.daily_overall = Number((rNet + upl).toFixed(4));
+          row.cum_overall = Number((cumRealized + upl).toFixed(4));
+        } else {
+          row.unrealized = 0;
+          row.daily_overall = Number(rNet.toFixed(4));
+          row.cum_overall = Number(cumRealized.toFixed(4));
+        }
+      });
+      d.live_unrealized_pnl = upl;
+      d.totals = {
+        booked_gross: Number(totBooked.toFixed(2)),
+        fees: Number(totFees.toFixed(2)),
+        funding: Number(totFunding.toFixed(2)),
+        realized_net: Number(cumRealized.toFixed(2)),
+        overall_net: Number((cumRealized + upl).toFixed(2)),
+        trades: (d.totals && d.totals.trades) || 0,
+      };
+      updateDailyPnlKpiStrip();
+    }
+
+    function updateDailyPnlKpiStrip() {
+      const d = state.dailyPnlData || _buildDefaultDailySeries(DAILY_PNL_START_DATE);
+      const t = d.totals || {};
+      const todayRow = d.days && d.days.length ? d.days[d.days.length - 1] : { daily_overall: 0 };
+      const fmtS = (v) => `${Number(v || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(v || 0)).toFixed(2)}`;
+
+      const elNet = document.getElementById('kpiOverallNet');
+      if (elNet) {
+        const v = Number(t.overall_net || 0);
+        elNet.textContent = fmtS(v);
+        elNet.className = `text-sm font-bold ${v >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'}`;
+      }
+      const elBook = document.getElementById('kpiBookedGross');
+      if (elBook) {
+        const v = Number(t.realized_net || 0);
+        elBook.textContent = fmtS(v);
+        elBook.className = `text-sm font-bold ${v >= 0 ? 'text-[#E2E8F0]' : 'text-[#FCA5A5]'}`;
+      }
+      const elFees = document.getElementById('kpiFeesTotal');
+      if (elFees) {
+        const netFee = Number(t.fees || 0) - Number(t.funding || 0);
+        elFees.textContent = `${netFee >= 0 ? '-' : '+'}$${Math.abs(netFee).toFixed(2)}`;
+      }
+      const elToday = document.getElementById('kpiTodayLive');
+      if (elToday) {
+        const v = Number(todayRow.daily_overall || 0);
+        elToday.textContent = fmtS(v);
+        elToday.className = `text-sm font-bold ${v >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'}`;
+      }
+      const elSrc = document.getElementById('wsGraphSourceInfo');
+      if (elSrc) {
+        const srcLabel = (d.source || 'coinswitch-hft').replace('coinswitch-hft-', 'CoinSwitch HFT ');
+        elSrc.textContent = `Source: ${srcLabel} (${d.days ? d.days.length : 0} days · 11 Nov 2026 → ${todayRow.label || 'Today'})`;
+      }
+      const elSum = document.getElementById('wsGraphSummary');
+      if (elSum) {
+        const nowStr = new Date().toLocaleTimeString('en-IN', { hour12: false });
+        const upl = Number(d.live_unrealized_pnl || 0);
+        elSum.textContent = `Unrealized ${fmtS(upl)} · ${nowStr}`;
+        elSum.className = `font-bold ${upl >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'}`;
+      }
+    }
+
+    async function fetchDailyOverallPnl(force = false) {
+      try {
+        const url = `/api/brokers/coinswitch/daily-pnl?start=${DAILY_PNL_START_DATE}${force ? '&force=1' : ''}`;
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error('offline');
+        const data = await resp.json();
+        if (data && data.ok && Array.isArray(data.days) && data.days.length) {
+          state.dailyPnlData = data;
+          if (state.hftLiveOpenPnl !== null && Number.isFinite(state.hftLiveOpenPnl)) {
+            applyLiveUnrealizedToDailySeries(state.hftLiveOpenPnl);
+          } else {
+            updateDailyPnlKpiStrip();
+          }
+          drawWinStatsEquityGraph();
+          return;
+        }
+      } catch (_) {}
+      if (!state.dailyPnlData) {
+        state.dailyPnlData = _buildDefaultDailySeries(DAILY_PNL_START_DATE);
+      }
+      applyLiveUnrealizedToDailySeries(state.hftLiveOpenPnl || 0);
+      drawWinStatsEquityGraph();
+    }
+
+    let _liveTick1sInFlight = false;
+    async function pollLivePnlEverySecond() {
+      if (_liveTick1sInFlight) return;
+      _liveTick1sInFlight = true;
+      try {
+        const resp = await fetch('/api/brokers/coinswitch/live-pnl-tick');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!data || !data.ok) return;
+        if (Array.isArray(data.positions)) {
+          state.hftPositions = data.positions;
+          const liveSyms = new Set();
+          data.positions.forEach(p => {
+            const ns = String(p.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+            if (ns && Number(p.size || 0) > 0) liveSyms.add(ns);
+          });
+          state.hftOpenSymbols = liveSyms;
+        }
+        const liveUpl = Number(data.overall_unrealized_pnl || 0);
+        state.hftLiveOpenPnl = Number(liveUpl.toFixed(4));
+        applyLiveUnrealizedToDailySeries(state.hftLiveOpenPnl);
+        if (typeof updateDeskProfitStrip === 'function') updateDeskProfitStrip();
+        if (typeof renderWinStatsView === 'function') renderWinStatsView();
+      } catch (_) {
+      } finally {
+        _liveTick1sInFlight = false;
+      }
+    }
+
+    // Draws Live Daily Overall Profit & Loss ($) from 11 Nov 2026 -> Today (continuously updating every 1s)
     function drawWinStatsEquityGraph() {
       const canvas = document.getElementById('winStatsEquityCanvas');
       if (!canvas) return;
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
-      const W = Math.max(300, rect.width || 440);
-      const H = Math.max(220, rect.height || 260);
+      const W = Math.max(300, rect.width || 460);
+      const H = Math.max(220, rect.height || 275);
       canvas.width = W * dpr;
       canvas.height = H * dpr;
       const ctx = canvas.getContext('2d');
@@ -4269,90 +4494,246 @@
       ctx.fillStyle = '#0B1117';
       ctx.fillRect(0, 0, W, H);
 
-      const fallbackVal = (state.hftEquity && state.hftEquity > 0)
-        ? Number(state.hftEquity)
-        : Number((Number(state.realizedPnl || 0) + (state.hftLiveOpenPnl || 0)).toFixed(2));
-      const pts = (state.equityCurve && state.equityCurve.length >= 2)
-        ? state.equityCurve
-        : [{ dt: 'Start', usd: fallbackVal }, { dt: 'Now', usd: fallbackVal }];
+      if (!state.dailyPnlData || !Array.isArray(state.dailyPnlData.days) || !state.dailyPnlData.days.length) {
+        state.dailyPnlData = _buildDefaultDailySeries(DAILY_PNL_START_DATE);
+      }
+      const days = state.dailyPnlData.days;
+      const mode = state.dailyPnlMode || 'combo';
 
-      const padL = 78, padR = 22, padT = 18, padB = 34;
+      const padL = 58, padR = 24, padT = 22, padB = 34;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
 
-      const vals = pts.map(p => p.usd);
-      let minX = Math.min(...vals);
-      let maxX = Math.max(...vals);
-      const span = maxX - minX;
-      const padVal = span < 1 ? Math.max(2, Math.abs(maxX) * 0.01) : span * 0.15;
-      minX -= padVal;
-      maxX += padVal;
-      const rangeX = Math.max(0.01, maxX - minX);
+      const vals = [0];
+      days.forEach(d => {
+        if (mode !== 'curve') vals.push(Number(d.daily_overall || 0));
+        if (mode !== 'bars') vals.push(Number(d.cum_overall || 0));
+      });
+      let minY = Math.min(...vals);
+      let maxY = Math.max(...vals);
+      const span = maxY - minY;
+      const padV = span < 1 ? 10 : span * 0.18;
+      minY -= padV;
+      maxY += padV;
+      const rangeY = Math.max(0.01, maxY - minY);
 
-      const xOf = (v) => padL + ((v - minX) / rangeX) * plotW;
-      const yOf = (i) => padT + plotH - (i / Math.max(1, pts.length - 1)) * plotH;
+      const yOf = (v) => padT + plotH - ((v - minY) / rangeY) * plotH;
+      const n = days.length;
+      const slotW = plotW / Math.max(1, n);
+      const xCenter = (i) => padL + (i + 0.5) * slotW;
 
-      // Vertical grid + $ labels on X-axis
-      ctx.strokeStyle = 'rgba(148,163,184,0.16)';
-      ctx.lineWidth = 1;
+      // Horizontal grid lines + $ labels on Y-axis
       ctx.font = '10px ui-monospace, monospace';
-      ctx.fillStyle = '#94A3B8';
-      ctx.textAlign = 'center';
+      ctx.textAlign = 'right';
       for (let i = 0; i <= 4; i++) {
-        const v = minX + (rangeX * i) / 4;
-        const x = xOf(v);
-        ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
-        ctx.fillText((v < 0 ? '-$' : '$') + Math.abs(v).toFixed(1), x, H - 14);
+        const v = minY + (rangeY * i) / 4;
+        const y = yOf(v);
+        ctx.strokeStyle = 'rgba(148,163,184,0.14)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+        ctx.fillStyle = '#94A3B8';
+        ctx.fillText(`${v >= 0 ? '+$' : '-$'}${Math.abs(v).toFixed(Math.abs(v) >= 100 ? 0 : 1)}`, padL - 6, y + 3);
       }
 
-      // Baseline reference line (starting wallet value)
-      const baseVal = pts[0].usd;
-      const bx = xOf(baseVal);
-      ctx.strokeStyle = 'rgba(255,255,255,0.32)';
+      // Prominent $0 zero baseline
+      const zeroY = yOf(0);
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
       ctx.setLineDash([4, 3]);
-      ctx.beginPath(); ctx.moveTo(bx, padT); ctx.lineTo(bx, padT + plotH); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(padL, zeroY); ctx.lineTo(padL + plotW, zeroY); ctx.stroke();
       ctx.setLineDash([]);
 
-      // Horizontal grid + Date/Time labels on Y-axis
-      ctx.textAlign = 'right';
-      const stepY = Math.max(1, Math.floor((pts.length - 1) / 4));
-      for (let i = 0; i < pts.length; i += stepY) {
-        const y = yOf(i);
-        ctx.strokeStyle = 'rgba(148,163,184,0.12)';
-        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
-        ctx.fillStyle = '#CBD5E1';
-        ctx.fillText(String(pts[i].dt || '').slice(0, 12), padL - 6, y + 3);
-      }
-      if ((pts.length - 1) % stepY !== 0) {
-        const lastY = yOf(pts.length - 1);
-        ctx.fillStyle = '#4ADE80';
-        ctx.fillText(String(pts[pts.length - 1].dt || '').slice(0, 12), padL - 6, lastY + 3);
-      }
-
-      // Draw Live Wallet Curve (Green when growing / in profit, Red when down)
-      const lastVal = pts[pts.length - 1].usd;
-      const liveUp = (state.hftLiveOpenPnl !== null ? state.hftLiveOpenPnl >= 0 : lastVal >= baseVal);
-      ctx.strokeStyle = liveUp ? '#4ADE80' : '#F87171';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      pts.forEach((p, idx) => {
-        const x = xOf(p.usd), y = yOf(idx);
-        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      });
-      ctx.stroke();
-
-      // Points
-      pts.forEach((p, idx) => {
-        const x = xOf(p.usd), y = yOf(idx);
-        ctx.fillStyle = p.usd >= baseVal ? '#4ADE80' : '#F87171';
-        ctx.beginPath(); ctx.arc(x, y, idx === pts.length - 1 ? 4.5 : 2.5, 0, Math.PI * 2); ctx.fill();
+      // Draw Daily Overall P&L Bars (Green profit / Red loss)
+      const barW = Math.max(3, Math.min(18, slotW * 0.62));
+      state.dailyPnlBarRects = [];
+      days.forEach((d, idx) => {
+        const cx = xCenter(idx);
+        state.dailyPnlBarRects.push({ idx, x1: cx - slotW / 2, x2: cx + slotW / 2 });
+        if (mode === 'curve') return;
+        const val = Number(d.daily_overall || 0);
+        const yVal = yOf(val);
+        const topY = Math.min(zeroY, yVal);
+        const barH = Math.max(Math.abs(val) > 0.001 ? 2 : 0, Math.abs(yVal - zeroY));
+        const isPos = val >= 0;
+        ctx.fillStyle = d.is_today
+          ? (isPos ? 'rgba(74, 222, 128, 0.88)' : 'rgba(248, 113, 113, 0.88)')
+          : (isPos ? 'rgba(34, 197, 94, 0.45)' : 'rgba(239, 68, 68, 0.45)');
+        if (barH > 0) {
+          ctx.fillRect(cx - barW / 2, topY, barW, barH);
+          if (d.is_today) {
+            ctx.strokeStyle = isPos ? '#BBF7D0' : '#FECACA';
+            ctx.lineWidth = 1.25;
+            ctx.strokeRect(cx - barW / 2, topY, barW, barH);
+          }
+        }
       });
 
-      // Axis Title
-      ctx.fillStyle = '#94A3B8';
+      // Draw Cumulative Overall P&L ($) Line
+      if (mode !== 'bars') {
+        const lastCum = Number(days[n - 1].cum_overall || 0);
+        const lineColor = lastCum >= 0 ? '#38BDF8' : '#FB7185';
+        ctx.strokeStyle = lineColor;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        days.forEach((d, idx) => {
+          const x = xCenter(idx), y = yOf(Number(d.cum_overall || 0));
+          if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+
+        // Glowing live dot on Today
+        const lx = xCenter(n - 1);
+        const ly = yOf(lastCum);
+        ctx.fillStyle = lastCum >= 0 ? 'rgba(74,222,128,0.28)' : 'rgba(248,113,113,0.28)';
+        ctx.beginPath(); ctx.arc(lx, ly, 8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = lastCum >= 0 ? '#4ADE80' : '#F87171';
+        ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.fill();
+
+        // Live $ Tag right next to Today's point
+        const tagText = `${lastCum >= 0 ? '+$' : '-$'}${Math.abs(lastCum).toFixed(2)}`;
+        ctx.font = 'bold 10px ui-monospace, monospace';
+        const tw = ctx.measureText(tagText).width + 10;
+        const tx = Math.min(W - tw - 4, Math.max(padL + 2, lx - tw / 2));
+        const ty = Math.max(4, ly - 22);
+        ctx.fillStyle = lastCum >= 0 ? '#14532D' : '#7F1D1D';
+        ctx.fillRect(tx, ty, tw, 15);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.fillText(tagText, tx + tw / 2, ty + 11);
+      }
+
+      // Hover vertical crosshair
+      if (state.dailyPnlHoverIdx >= 0 && state.dailyPnlHoverIdx < n) {
+        const hx = xCenter(state.dailyPnlHoverIdx);
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + plotH); ctx.stroke();
+      }
+
+      // X-Axis Date labels (11 Nov -> Today)
+      ctx.fillStyle = '#CBD5E1';
+      ctx.font = '10px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Live CoinSwitch Wallet Equity ($)', padL + plotW / 2, H - 2);
+      const maxLabels = Math.max(4, Math.floor(plotW / 54));
+      const stepX = Math.max(1, Math.ceil((n - 1) / maxLabels));
+      for (let i = 0; i < n; i += stepX) {
+        ctx.fillText(days[i].label, xCenter(i), H - 14);
+      }
+      if ((n - 1) % stepX !== 0) {
+        ctx.fillStyle = '#4ADE80';
+        ctx.fillText(days[n - 1].label, xCenter(n - 1), H - 14);
+      }
+
+      // Legend footer inside canvas
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '9px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('■ Green/Red Bars: Daily Net P&L   — Line: Cumulative Overall P&L ($)', padL, H - 2);
     }
+
+    // Wire hover tooltip, chart mode toggle, CSV import, and 1-second continuous live polling
+    (function initDailyPnlControls() {
+      const canvas = document.getElementById('winStatsEquityCanvas');
+      const tip = document.getElementById('dailyPnlTooltip');
+      if (canvas && tip) {
+        const showTip = (clientX, clientY) => {
+          const rect = canvas.getBoundingClientRect();
+          const mx = clientX - rect.left;
+          const hit = (state.dailyPnlBarRects || []).find(r => mx >= r.x1 && mx <= r.x2);
+          if (!hit || !state.dailyPnlData || !state.dailyPnlData.days[hit.idx]) {
+            state.dailyPnlHoverIdx = -1;
+            tip.classList.add('hidden');
+            drawWinStatsEquityGraph();
+            return;
+          }
+          state.dailyPnlHoverIdx = hit.idx;
+          const d = state.dailyPnlData.days[hit.idx];
+          const fmt = (v) => `${Number(v || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(v || 0)).toFixed(2)}`;
+          tip.innerHTML = `
+            <div class="font-bold text-[#38BDF8] mb-0.5">${d.label} (${d.date})${d.is_today ? ' · LIVE' : ''}</div>
+            <div>Booked Net: <span class="${d.realized_net >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'} font-bold">${fmt(d.realized_net)}</span></div>
+            <div>Fees/Fund: <span class="text-[#FBBF24]">-$${Math.abs(Number(d.fees || 0) - Number(d.funding || 0)).toFixed(2)}</span></div>
+            ${d.is_today ? `<div>Live Unrealized: <span class="${d.unrealized >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'} font-bold">${fmt(d.unrealized)}</span></div>` : ''}
+            <div class="border-t border-white/15 mt-1 pt-1">Daily Overall: <span class="${d.daily_overall >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'} font-bold">${fmt(d.daily_overall)}</span></div>
+            <div>Cumulative: <span class="${d.cum_overall >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'} font-bold">${fmt(d.cum_overall)}</span></div>
+          `;
+          tip.classList.remove('hidden');
+          const leftPos = Math.min(rect.width - 170, Math.max(8, mx + 12));
+          tip.style.left = `${leftPos}px`;
+          tip.style.top = '10px';
+          drawWinStatsEquityGraph();
+        };
+        canvas.addEventListener('mousemove', (e) => showTip(e.clientX, e.clientY));
+        canvas.addEventListener('mouseleave', () => {
+          state.dailyPnlHoverIdx = -1;
+          tip.classList.add('hidden');
+          drawWinStatsEquityGraph();
+        });
+      }
+
+      const modeBtn = document.getElementById('btnTogglePnlChartMode');
+      if (modeBtn) {
+        modeBtn.addEventListener('click', () => {
+          const order = ['combo', 'bars', 'curve'];
+          const labels = { combo: 'Daily + Curve', bars: 'Daily Bars', curve: 'Cumulative' };
+          const next = order[(order.indexOf(state.dailyPnlMode || 'combo') + 1) % order.length];
+          state.dailyPnlMode = next;
+          modeBtn.textContent = labels[next];
+          drawWinStatsEquityGraph();
+        });
+      }
+
+      const impBtn = document.getElementById('btnImportHftCsv');
+      const impInp = document.getElementById('hftCsvUploadInput');
+      if (impBtn && impInp) {
+        impBtn.addEventListener('click', () => impInp.click());
+        impInp.addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const csvText = await file.text();
+          try { localStorage.setItem('dt_v43_hft_csv', csvText); } catch (_) {}
+          try {
+            const resp = await fetch('/api/brokers/coinswitch/import-csv', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ csv_text: csvText, start_date: DAILY_PNL_START_DATE }),
+            });
+            const res = await resp.json();
+            if (resp.ok && res.ok) {
+              state.dailyPnlData = res;
+              applyLiveUnrealizedToDailySeries(state.hftLiveOpenPnl || res.live_unrealized_pnl || 0);
+              drawWinStatsEquityGraph();
+              showToast(`Imported ${res.csv_rows_imported || 0} CoinSwitch HFT CSV rows (11 Nov 2026 → Today).`, 'success');
+            } else {
+              showToast(res.error || 'CSV import failed.', 'error');
+            }
+          } catch (_) {
+            showToast('CSV saved locally; will sync when Render server is online.', 'info');
+          }
+          impInp.value = '';
+        });
+      }
+
+      // Re-sync saved CSV to Render server on boot if user previously uploaded one
+      setTimeout(async () => {
+        try {
+          const savedCsv = localStorage.getItem('dt_v43_hft_csv');
+          if (savedCsv) {
+            await fetch('/api/brokers/coinswitch/import-csv', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ csv_text: savedCsv, start_date: DAILY_PNL_START_DATE }),
+            });
+          }
+        } catch (_) {}
+        fetchDailyOverallPnl(false);
+        pollLivePnlEverySecond();
+      }, 600);
+
+      // 1-second continuous live unrealized P&L + graph ticker
+      setInterval(pollLivePnlEverySecond, 1000);
+      // 60-second refresh of booked trades, fees & funding from CoinSwitch HFT API
+      setInterval(() => fetchDailyOverallPnl(false), 60000);
+    })();
 
     // === v26 DEDICATED COINSWITCH PRO OPTIONS WALLET & OPTIONS BROKER CONTROLLER ===
     
@@ -5445,8 +5826,10 @@
     const _btnWs = document.getElementById('btnRefreshWinStats');
     if (_btnWs) _btnWs.addEventListener('click', () => {
       if (typeof fetchCoinSwitchWallet === 'function') fetchCoinSwitchWallet();
+      if (typeof fetchDailyOverallPnl === 'function') fetchDailyOverallPnl(true);
+      if (typeof pollLivePnlEverySecond === 'function') pollLivePnlEverySecond();
       renderWinStatsView();
-      showToast('Win-Stats & CoinSwitch HFT P&L refreshed.', 'success');
+      showToast('Daily Overall P&L & CoinSwitch HFT refreshed live.', 'success');
     });
     setInterval(() => {
       if (typeof fetchCoinSwitchWallet === 'function') fetchCoinSwitchWallet();

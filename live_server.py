@@ -10,7 +10,9 @@ import hmac
 import json
 import math
 import threading
-from datetime import datetime
+import csv
+import io
+from datetime import datetime, timedelta, timezone
 import os
 import time
 import urllib.error
@@ -1402,6 +1404,17 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             st, payload = get_coinswitch_wallet()
             self._send_json(payload, status=st)
             return
+        if parsed.path == "/api/brokers/coinswitch/live-pnl-tick":
+            st, payload = get_coinswitch_live_pnl_tick()
+            self._send_json(payload, status=st)
+            return
+        if parsed.path == "/api/brokers/coinswitch/daily-pnl":
+            qs = urllib.parse.parse_qs(parsed.query)
+            start_dt = (qs.get("start") or ["2026-11-11"])[0]
+            force_flag = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+            st, payload = get_coinswitch_daily_pnl(start_date=start_dt, force=force_flag)
+            self._send_json(payload, status=st)
+            return
         if parsed.path == "/api/options/nse":
             opt_syms = [
                 ("NIFTY", "^NSEI", 50, 75),
@@ -1508,6 +1521,17 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "recent_events": CLOUD_AUTOPILOT["recent_events"][:20],
             })
             return
+        if parsed.path == "/api/brokers/coinswitch/import-csv":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                return
+            st, res = import_coinswitch_hft_csv(payload.get("csv_text", ""), start_date=payload.get("start_date", "2026-11-11"))
+            self._send_json(res, status=st)
+            return
         self.send_error(404, "Not Found")
 
     def do_POST(self):
@@ -1552,6 +1576,470 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         self.send_error(404, "Not Found")
 
+
+
+# === v43 LIVE HFT DAILY OVERALL P&L ENGINE (11 NOV 2026 -> TODAY + 1s LIVE UNREALIZED TICK) ===
+IST_TZ = timezone(timedelta(hours=5, minutes=30))
+_CS_LIVE_TICK_CACHE = {"ts": 0.0, "payload": None}
+_CS_DAILY_PNL_CACHE = {"ts": 0.0, "start": "2026-11-11", "by_date": {}, "source": "none", "rows_count": 0}
+_CS_CSV_IMPORTED_BY_DATE = {}  # date_str -> {"booked": float, "fees": float, "funding": float, "net": float, "trades": int}
+
+
+def _cs_dma_get(path):
+    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+    if not api_key or not api_secret:
+        return 400, {"error": "CoinSwitch API keys not configured"}
+    epoch = str(int(time.time() * 1000))
+    sig = _coinswitch_sign("GET", path, epoch, api_secret, "")
+    return _http_json(
+        f"https://dma.coinswitch.co{path}",
+        method="GET",
+        headers={
+            "X-AUTH-SIGNATURE": sig,
+            "X-AUTH-APIKEY": api_key,
+            "X-AUTH-EPOCH": epoch,
+            "Accept": "application/json",
+        },
+        timeout=10,
+    )
+
+
+def _ms_to_ist_date(ts_val):
+    try:
+        v = float(ts_val)
+        if v > 1e12:
+            v = v / 1000.0
+        return datetime.fromtimestamp(v, tz=IST_TZ).strftime("%Y-%m-%d")
+    except Exception:
+        return None
+
+
+def get_coinswitch_live_pnl_tick():
+    """Ultra-fast 1-second endpoint for live CoinSwitch PRO HFT open positions & overall unrealized P&L."""
+    now = time.time()
+    if _CS_LIVE_TICK_CACHE["payload"] is not None and (now - _CS_LIVE_TICK_CACHE["ts"]) < 0.85:
+        return 200, _CS_LIVE_TICK_CACHE["payload"]
+
+    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+    if not api_key or not api_secret:
+        return 400, {"ok": False, "error": "CoinSwitch PRO keys not configured."}
+
+    positions = []
+    seen_pos = set()
+    cursor = ""
+    for _ in range(5):
+        q_path = "/v5/position/list?category=linear&settleCoin=USDT&limit=200"
+        if cursor:
+            q_path += f"&cursor={urllib.parse.quote(cursor)}"
+        c_pos, r_pos = _cs_dma_get(q_path)
+        if c_pos != 200 or not isinstance(r_pos, dict) or r_pos.get("retCode") != 0:
+            break
+        res_obj = r_pos.get("result") or {}
+        plist = res_obj.get("list") or []
+        for p in plist:
+            sz = float(p.get("size") or 0)
+            if sz <= 0:
+                continue
+            sym = str(p.get("symbol") or "").upper()
+            side = str(p.get("side") or "")
+            pk = f"{sym}:{side}"
+            if pk in seen_pos:
+                continue
+            seen_pos.add(pk)
+            entry_px = float(p.get("avgPrice") or p.get("entryPrice") or 0)
+            mark_px = float(p.get("markPrice") or entry_px or 0)
+            lev_val = float(p.get("leverage") or 1)
+            pos_im = float(p.get("positionIM") or p.get("positionBalance") or 0)
+            if pos_im <= 0 and entry_px > 0 and lev_val > 0:
+                pos_im = (sz * entry_px) / lev_val
+            upl = float(p.get("unrealisedPnl") or 0)
+            positions.append({
+                "symbol": sym,
+                "side": side,
+                "size": sz,
+                "entry": entry_px,
+                "mark": mark_px,
+                "pnl": round(upl, 4),
+                "leverage": p.get("leverage") or "",
+                "margin": round(pos_im, 2),
+                "stopLoss": float(p.get("stopLoss") or 0),
+                "takeProfit": float(p.get("takeProfit") or 0),
+            })
+        next_c = str(res_obj.get("nextPageCursor") or "").strip()
+        if not next_c or next_c == cursor:
+            break
+        cursor = next_c
+
+    overall_upl = round(sum(float(p.get("pnl") or 0) for p in positions), 4)
+    today_ist = datetime.now(IST_TZ).strftime("%Y-%m-%d")
+    payload = {
+        "ok": True,
+        "ts_ms": int(now * 1000),
+        "today_ist": today_ist,
+        "overall_unrealized_pnl": overall_upl,
+        "open_count": len(positions),
+        "positions": positions,
+    }
+    _CS_LIVE_TICK_CACHE["ts"] = now
+    _CS_LIVE_TICK_CACHE["payload"] = payload
+    return 200, payload
+
+
+def _parse_any_date_to_ist_ymd(raw_dt):
+    s = str(raw_dt or "").strip()
+    if not s:
+        return None
+    # Numeric epoch (ms or sec)
+    try:
+        if s.replace(".", "", 1).isdigit():
+            return _ms_to_ist_date(float(s))
+    except Exception:
+        pass
+    s_clean = s.replace("T", " ").replace("Z", "").split("+")[0].strip()
+    fmts = [
+        "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d",
+        "%d-%m-%Y %H:%M:%S", "%d-%m-%Y", "%d/%m/%Y %H:%M:%S", "%d/%m/%Y",
+        "%m/%d/%Y %H:%M:%S", "%m/%d/%Y", "%d %b %Y %H:%M:%S", "%d %b %Y",
+        "%Y/%m/%d %H:%M:%S", "%Y/%m/%d",
+    ]
+    for fmt in fmts:
+        try:
+            dt = datetime.strptime(s_clean[:26], fmt)
+            return dt.strftime("%Y-%m-%d")
+        except Exception:
+            continue
+    return None
+
+
+def import_coinswitch_hft_csv(csv_text, start_date="2026-11-11"):
+    """Parses a downloaded CoinSwitch PRO HFT CSV (realized PnL, fees, funding) and merges into daily ledger."""
+    global _CS_CSV_IMPORTED_BY_DATE
+    if not csv_text or not str(csv_text).strip():
+        return 400, {"ok": False, "error": "Empty CSV content."}
+    reader = csv.DictReader(io.StringIO(str(csv_text).strip()))
+    if not reader.fieldnames:
+        return 400, {"ok": False, "error": "Could not detect CSV headers."}
+
+    parsed = {}
+    row_count = 0
+
+    def _pick(row_map, keys):
+        for k in keys:
+            for rk, rv in row_map.items():
+                if rk and k in rk.lower():
+                    if rv is not None and str(rv).strip() != "":
+                        return str(rv).strip()
+        return ""
+
+    def _to_f(val):
+        try:
+            s = str(val or "").replace(",", "").replace("$", "").replace("USDT", "").strip()
+            return float(s) if s else 0.0
+        except Exception:
+            return 0.0
+
+    for row in reader:
+        dt_raw = _pick(row, ["updated time", "transaction time", "exec time", "trade time", "closed time", "time", "date"])
+        ymd = _parse_any_date_to_ist_ymd(dt_raw)
+        if not ymd or ymd < start_date:
+            continue
+        pnl_raw = _pick(row, ["closed p&l", "closed pnl", "realized p&l", "realized pnl", "cash flow", "exec pnl", "pnl", "profit"])
+        fee_raw = _pick(row, ["fee paid", "trading fee", "exec fee", "commission", "fee"])
+        fund_raw = _pick(row, ["funding fee", "funding"])
+        chg_raw = _pick(row, ["change", "net pnl", "net p&l", "net profit"])
+        typ_raw = _pick(row, ["type", "action", "exec type"]).upper()
+        if any(skip in typ_raw for skip in ("TRANSFER", "DEPOSIT", "WITHDRAW")):
+            continue
+        pnl_v = _to_f(pnl_raw)
+        fee_v = abs(_to_f(fee_raw))
+        fund_v = _to_f(fund_raw)
+        if chg_raw != "":
+            net_v = _to_f(chg_raw)
+            booked_v = pnl_v if pnl_raw != "" else (net_v + fee_v - fund_v)
+        else:
+            booked_v = pnl_v
+            net_v = pnl_v - fee_v + fund_v
+        rec = parsed.setdefault(ymd, {"booked": 0.0, "fees": 0.0, "funding": 0.0, "net": 0.0, "trades": 0})
+        rec["booked"] += booked_v
+        rec["fees"] += fee_v
+        rec["funding"] += fund_v
+        rec["net"] += net_v
+        rec["trades"] += 1
+        row_count += 1
+
+    if row_count == 0:
+        return 400, {"ok": False, "error": f"No valid HFT rows found on or after {start_date}."}
+
+    _CS_CSV_IMPORTED_BY_DATE = parsed
+    _CS_DAILY_PNL_CACHE["ts"] = 0.0  # force fresh merge
+    st, data = get_coinswitch_daily_pnl(start_date=start_date, force=True)
+    data["csv_rows_imported"] = row_count
+    return st, data
+
+
+def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-11"):
+    """Walks 7-day windows from start_date (IST) to now across CoinSwitch HFT transaction-log, closed-pnl, and execution/list."""
+    try:
+        start_dt = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=IST_TZ)
+    except Exception:
+        start_dt = datetime(2026, 11, 11, tzinfo=IST_TZ)
+    now_dt = datetime.now(IST_TZ)
+    if start_dt > now_dt:
+        start_dt = now_dt - timedelta(days=30)
+
+    # Build 7-day chunks (Bybit/CoinSwitch v5 endpoints cap single query range to 7 days)
+    chunks = []
+    cur = start_dt
+    while cur < now_dt:
+        nxt = min(cur + timedelta(days=7), now_dt)
+        chunks.append((int(cur.timestamp() * 1000), int(nxt.timestamp() * 1000)))
+        cur = nxt
+
+    tx_by_date = {}
+    tx_rows = 0
+    closed_by_date = {}
+    closed_rows = 0
+    exec_fees_by_date = {}
+    exec_rows = 0
+
+    # 1. Try /v5/account/transaction-log (has exact cashFlow, fee, funding, change)
+    tx_supported = True
+    for s_ms, e_ms in chunks:
+        if not tx_supported:
+            break
+        cursor = ""
+        for _ in range(6):
+            p = f"/v5/account/transaction-log?accountType=UNIFIED&category=linear&limit=50&startTime={s_ms}&endTime={e_ms}"
+            if cursor:
+                p += f"&cursor={urllib.parse.quote(cursor)}"
+            code, res = _cs_dma_get(p)
+            if code != 200 or not isinstance(res, dict) or res.get("retCode") != 0:
+                if tx_rows == 0:
+                    tx_supported = False
+                break
+            r_obj = res.get("result") or {}
+            rows = r_obj.get("list") or []
+            for r in rows:
+                t_type = str(r.get("type") or "").upper()
+                if any(x in t_type for x in ("TRANSFER", "DEPOSIT", "WITHDRAW", "BONUS")):
+                    continue
+                ymd = _ms_to_ist_date(r.get("transactionTime") or r.get("createdTime"))
+                if not ymd or ymd < start_date:
+                    continue
+                cash_flow = float(r.get("cashFlow") or 0)
+                fee = abs(float(r.get("fee") or 0))
+                funding = float(r.get("funding") or 0)
+                change = float(r.get("change") or (cash_flow - fee + funding))
+                rec = tx_by_date.setdefault(ymd, {"booked": 0.0, "fees": 0.0, "funding": 0.0, "net": 0.0, "trades": 0})
+                rec["booked"] += cash_flow
+                rec["fees"] += fee
+                rec["funding"] += funding
+                rec["net"] += change
+                if t_type == "TRADE":
+                    rec["trades"] += 1
+                tx_rows += 1
+            nxt_c = str(r_obj.get("nextPageCursor") or "").strip()
+            if not nxt_c or nxt_c == cursor:
+                break
+            cursor = nxt_c
+
+    if tx_rows > 0:
+        return tx_by_date, "coinswitch-hft-transaction-log", tx_rows
+
+    # 2. Fallback / Primary for DMA gateways without transaction-log: /v5/position/closed-pnl + /v5/execution/list
+    for s_ms, e_ms in chunks:
+        cursor = ""
+        for _ in range(6):
+            p = f"/v5/position/closed-pnl?category=linear&limit=100&startTime={s_ms}&endTime={e_ms}"
+            if cursor:
+                p += f"&cursor={urllib.parse.quote(cursor)}"
+            code, res = _cs_dma_get(p)
+            if code != 200 or not isinstance(res, dict) or res.get("retCode") != 0:
+                break
+            r_obj = res.get("result") or {}
+            rows = r_obj.get("list") or []
+            for r in rows:
+                ymd = _ms_to_ist_date(r.get("updatedTime") or r.get("createdTime"))
+                if not ymd or ymd < start_date:
+                    continue
+                cpnl = float(r.get("closedPnl") or 0)
+                rec = closed_by_date.setdefault(ymd, {"booked": 0.0, "fees": 0.0, "funding": 0.0, "net": 0.0, "trades": 0})
+                rec["net"] += cpnl
+                rec["booked"] += cpnl
+                rec["trades"] += 1
+                closed_rows += 1
+            nxt_c = str(r_obj.get("nextPageCursor") or "").strip()
+            if not nxt_c or nxt_c == cursor:
+                break
+            cursor = nxt_c
+
+    # Pull execution/list to get exact trading fees & funding per date
+    for s_ms, e_ms in chunks:
+        cursor = ""
+        for _ in range(6):
+            p = f"/v5/execution/list?category=linear&limit=100&startTime={s_ms}&endTime={e_ms}"
+            if cursor:
+                p += f"&cursor={urllib.parse.quote(cursor)}"
+            code, res = _cs_dma_get(p)
+            if code != 200 or not isinstance(res, dict) or res.get("retCode") != 0:
+                break
+            r_obj = res.get("result") or {}
+            rows = r_obj.get("list") or []
+            for r in rows:
+                ymd = _ms_to_ist_date(r.get("execTime"))
+                if not ymd or ymd < start_date:
+                    continue
+                e_type = str(r.get("execType") or "Trade")
+                e_fee = float(r.get("execFee") or 0)
+                e_pnl = float(r.get("execPnl") or 0)
+                rec = exec_fees_by_date.setdefault(ymd, {"fees": 0.0, "funding": 0.0, "exec_pnl": 0.0, "fills": 0})
+                if e_type.lower() == "funding":
+                    rec["funding"] -= e_fee  # positive execFee on funding = fee paid
+                else:
+                    rec["fees"] += abs(e_fee)
+                    rec["exec_pnl"] += e_pnl
+                    rec["fills"] += 1
+                exec_rows += 1
+            nxt_c = str(r_obj.get("nextPageCursor") or "").strip()
+            if not nxt_c or nxt_c == cursor:
+                break
+            cursor = nxt_c
+
+    if closed_rows > 0:
+        merged = {}
+        all_days = set(closed_by_date.keys()) | set(exec_fees_by_date.keys())
+        for d in all_days:
+            c_rec = closed_by_date.get(d, {"booked": 0.0, "net": 0.0, "trades": 0})
+            e_rec = exec_fees_by_date.get(d, {"fees": 0.0, "funding": 0.0, "exec_pnl": 0.0, "fills": 0})
+            # closedPnl in v5 is already net of open+close trading fees; add fees back for gross booked
+            net_v = c_rec["net"] + e_rec["funding"]
+            gross_v = c_rec["net"] + e_rec["fees"]
+            merged[d] = {
+                "booked": gross_v,
+                "fees": e_rec["fees"],
+                "funding": e_rec["funding"],
+                "net": net_v,
+                "trades": c_rec["trades"],
+            }
+        return merged, "coinswitch-hft-closed-pnl+executions", closed_rows + exec_rows
+
+    if exec_rows > 0:
+        merged = {}
+        for d, e_rec in exec_fees_by_date.items():
+            net_v = e_rec["exec_pnl"] - e_rec["fees"] + e_rec["funding"]
+            merged[d] = {
+                "booked": e_rec["exec_pnl"],
+                "fees": e_rec["fees"],
+                "funding": e_rec["funding"],
+                "net": net_v,
+                "trades": e_rec["fills"],
+            }
+        return merged, "coinswitch-hft-execution-list", exec_rows
+
+    return {}, "coinswitch-hft-empty", 0
+
+
+def get_coinswitch_daily_pnl(start_date="2026-11-11", force=False):
+    """Returns full daily Overall P&L series from start_date (11 Nov 2026) through today (IST) + live unrealized P&L."""
+    now = time.time()
+    if (
+        not force
+        and _CS_DAILY_PNL_CACHE["start"] == start_date
+        and (now - _CS_DAILY_PNL_CACHE["ts"]) < 60.0
+    ):
+        api_by_date = _CS_DAILY_PNL_CACHE["by_date"]
+        src_used = _CS_DAILY_PNL_CACHE["source"]
+        rows_cnt = _CS_DAILY_PNL_CACHE["rows_count"]
+    else:
+        api_by_date, src_used, rows_cnt = _fetch_coinswitch_hft_history_by_date(start_date=start_date)
+        _CS_DAILY_PNL_CACHE["ts"] = now
+        _CS_DAILY_PNL_CACHE["start"] = start_date
+        _CS_DAILY_PNL_CACHE["by_date"] = api_by_date
+        _CS_DAILY_PNL_CACHE["source"] = src_used
+        _CS_DAILY_PNL_CACHE["rows_count"] = rows_cnt
+
+    # Merge CSV imported rows for any date where live API has no rows
+    combined = {}
+    for d, v in _CS_CSV_IMPORTED_BY_DATE.items():
+        if d >= start_date:
+            combined[d] = dict(v)
+    for d, v in api_by_date.items():
+        if d >= start_date:
+            combined[d] = dict(v)
+    if _CS_CSV_IMPORTED_BY_DATE:
+        src_used = f"{src_used}+csv"
+
+    # Fetch live unrealized P&L right now
+    _, tick = get_coinswitch_live_pnl_tick()
+    live_upl = float(tick.get("overall_unrealized_pnl") or 0.0) if isinstance(tick, dict) and tick.get("ok") else 0.0
+
+    try:
+        cur_dt = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=IST_TZ)
+    except Exception:
+        cur_dt = datetime(2026, 11, 11, tzinfo=IST_TZ)
+    today_dt = datetime.now(IST_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    today_ymd = today_dt.strftime("%Y-%m-%d")
+
+    days = []
+    cum_realized = 0.0
+    tot_booked = 0.0
+    tot_fees = 0.0
+    tot_funding = 0.0
+    tot_trades = 0
+
+    while cur_dt.strftime("%Y-%m-%d") <= today_ymd:
+        ymd = cur_dt.strftime("%Y-%m-%d")
+        label = cur_dt.strftime("%d %b")
+        rec = combined.get(ymd) or {"booked": 0.0, "fees": 0.0, "funding": 0.0, "net": 0.0, "trades": 0}
+        b_v = round(float(rec.get("booked") or 0.0), 4)
+        f_v = round(float(rec.get("fees") or 0.0), 4)
+        fn_v = round(float(rec.get("funding") or 0.0), 4)
+        n_v = round(float(rec.get("net") or 0.0), 4)
+        tr_c = int(rec.get("trades") or 0)
+        is_today = (ymd == today_ymd)
+
+        cum_realized = round(cum_realized + n_v, 4)
+        tot_booked = round(tot_booked + b_v, 4)
+        tot_fees = round(tot_fees + f_v, 4)
+        tot_funding = round(tot_funding + fn_v, 4)
+        tot_trades += tr_c
+
+        daily_overall = round(n_v + (live_upl if is_today else 0.0), 4)
+        cum_overall = round(cum_realized + (live_upl if is_today else 0.0), 4)
+        days.append({
+            "date": ymd,
+            "label": label,
+            "booked": b_v,
+            "fees": f_v,
+            "funding": fn_v,
+            "realized_net": n_v,
+            "unrealized": round(live_upl, 4) if is_today else 0.0,
+            "daily_overall": daily_overall,
+            "cum_overall": cum_overall,
+            "trades": tr_c,
+            "is_today": is_today,
+        })
+        cur_dt += timedelta(days=1)
+
+    return 200, {
+        "ok": True,
+        "start_date": start_date,
+        "today_date": today_ymd,
+        "source": src_used,
+        "api_rows": rows_cnt,
+        "live_unrealized_pnl": round(live_upl, 4),
+        "totals": {
+            "booked_gross": round(tot_booked, 2),
+            "fees": round(tot_fees, 2),
+            "funding": round(tot_funding, 2),
+            "realized_net": round(cum_realized, 2),
+            "overall_net": round(cum_realized + live_upl, 2),
+            "trades": tot_trades,
+        },
+        "days": days,
+    }
 
 
 # === v39 TRUE 24/7 CLOUD AUTOPILOT ENGINE (ALL COINSWITCH PRO COINS + 20-ALERT REASON AUDIT) ===
