@@ -720,7 +720,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v38 FINAL · 24/7 10-PILLAR A+ CLOUD BOT</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v39 FINAL · ALL COINSWITCH COINS + 20-ALERT AUDIT</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -802,7 +802,7 @@
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Max Open Trades</span>
-            <input id="autoMaxOpen" type="number" min="1" max="10" step="1" value="5" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
+            <input id="autoMaxOpen" type="number" min="1" max="30" step="1" value="10" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Type YES to Arm</span>
@@ -5435,9 +5435,39 @@
           pill.className = 'px-2 py-0.5 rounded-full bg-[#78716C] text-white font-bold text-[10px]';
           if (btn) btn.textContent = 'Resume Cloud Bot';
         }
-        det.textContent = `${d.last_status || 'Running 24/7'} · Margin $${Number(d.active_margin_usd || 35).toFixed(0)} · Scans: ${d.scans_completed || 0}`;
+        const csCnt = d.coinswitch_listed_count ? ` · ${d.coinswitch_listed_count} CoinSwitch Coins` : '';
+        det.textContent = `${d.last_status || 'Running 24/7'}${csCnt} · Margin $${Number(d.active_margin_usd || 35).toFixed(0)} · Scans: ${d.scans_completed || 0}`;
+
+        // Hydrate Trade Notifications with the last 20 Cloud Bot decisions (Executed trades + exact Skip reasons)
+        if (Array.isArray(d.recent_events) && d.recent_events.length) {
+          if (!state.seenCloudEventIds) state.seenCloudEventIds = new Set();
+          let added = 0;
+          // Insert oldest-to-newest so newest sits at top of Trade Notifications
+          d.recent_events.slice(0, 20).reverse().forEach(ev => {
+            if (!ev.id || state.seenCloudEventIds.has(ev.id)) return;
+            state.seenCloudEventIds.add(ev.id);
+            const cat = ev.kind === 'EXEC' ? 'TP' : (ev.kind === 'ERR' ? 'SL' : 'SIGNAL');
+            const badge = ev.kind === 'EXEC' ? 'CLOUD EXEC' : (ev.kind === 'ERR' ? 'EXCHANGE ERR' : 'SKIP REASON');
+            state.notifications.unshift({
+              id: ev.id,
+              cat,
+              badge,
+              title: ev.title || `${ev.symbol} ${ev.kind}`,
+              detail: ev.reason || '',
+              time: ev.time || '24/7 Cloud',
+            });
+            added++;
+          });
+          if (state.notifications.length > 30) state.notifications = state.notifications.slice(0, 30);
+          if (added > 0 && typeof renderNotifications === 'function') renderNotifications();
+        }
       } catch (_) {}
     }
+    const _maxOpenInp = document.getElementById('autoMaxOpen');
+    if (_maxOpenInp) _maxOpenInp.addEventListener('change', () => {
+      const v = Math.max(1, Math.min(30, parseInt(_maxOpenInp.value || '10', 10)));
+      fetch('/api/autopilot/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ max_open: v }) }).catch(() => {});
+    });
     const _btnCloud = document.getElementById('btnToggleCloudBot');
     if (_btnCloud) _btnCloud.addEventListener('click', async () => {
       try {

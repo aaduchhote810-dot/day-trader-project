@@ -1504,7 +1504,8 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "open_positions": CLOUD_AUTOPILOT["open_positions"],
                 "scans_completed": CLOUD_AUTOPILOT["scans_completed"],
                 "last_status": CLOUD_AUTOPILOT["last_status"],
-                "recent_events": CLOUD_AUTOPILOT["recent_events"][:10],
+                "coinswitch_listed_count": CLOUD_AUTOPILOT["coinswitch_listed_count"],
+                "recent_events": CLOUD_AUTOPILOT["recent_events"][:20],
             })
             return
         self.send_error(404, "Not Found")
@@ -1540,9 +1541,11 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 payload = json.loads(raw) if raw.strip() else {}
             except Exception:
                 payload = {}
+            if "max_open" in payload:
+                CLOUD_AUTOPILOT["max_open"] = max(1, min(30, int(payload["max_open"])))
             if "enabled" in payload:
                 CLOUD_AUTOPILOT["enabled"] = bool(payload["enabled"])
-            else:
+            elif "max_open" not in payload:
                 CLOUD_AUTOPILOT["enabled"] = not CLOUD_AUTOPILOT["enabled"]
             CLOUD_AUTOPILOT["last_status"] = "Active 24/7 on Render Cloud" if CLOUD_AUTOPILOT["enabled"] else "Paused by user"
             self._send_json({"ok": True, "enabled": CLOUD_AUTOPILOT["enabled"], "last_status": CLOUD_AUTOPILOT["last_status"]})
@@ -1551,22 +1554,88 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
 
 
 
-# === v37 TRUE 24/7 CLOUD AUTOPILOT ENGINE (RUNS ON RENDER EVEN WHEN PC/BROWSER IS OFF) ===
+# === v39 TRUE 24/7 CLOUD AUTOPILOT ENGINE (ALL COINSWITCH PRO COINS + 20-ALERT REASON AUDIT) ===
+_CS_UNIVERSE_CACHE = {"ts": 0.0, "symbols": set()}
+
 CLOUD_AUTOPILOT = {
     "enabled": os.environ.get("AUTO_PILOT_24X7", "true").strip().lower() not in ("0", "false", "off", "no"),
     "interval_sec": max(30, int(os.environ.get("AUTO_PILOT_INTERVAL", "60") or 60)),
-    "max_open": max(1, int(os.environ.get("AUTO_PILOT_MAX_OPEN", "5") or 5)),
+    "max_open": max(1, int(os.environ.get("AUTO_PILOT_MAX_OPEN", "10") or 10)),
     "max_loss_pct": float(os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "15") or 15.0),
     "running": False,
     "last_scan_utc": "",
     "last_wallet_usd": 0.0,
     "active_margin_usd": 35.0,
     "open_positions": 0,
+    "coinswitch_listed_count": 0,
     "scans_completed": 0,
     "last_status": "Initializing 24/7 Cloud Autopilot...",
     "executed_setup_keys": set(),
     "recent_events": [],
+    "event_seq": 0,
 }
+
+
+def _ap_record_event(kind, symbol, side, title, reason, extra=None):
+    """Stores last 20 executed trades & exact skip reasons (newest first) for Trade Notifications."""
+    CLOUD_AUTOPILOT["event_seq"] += 1
+    ist_now = datetime.utcfromtimestamp(time.time() + 19800).strftime("%d %b %H:%M:%S IST")
+    ev = {
+        "id": f"ap-{int(time.time())}-{CLOUD_AUTOPILOT['event_seq']}",
+        "time": ist_now,
+        "kind": kind,  # EXEC | SKIP | ERR
+        "symbol": symbol,
+        "side": side,
+        "title": title,
+        "reason": reason,
+    }
+    if isinstance(extra, dict):
+        ev.update(extra)
+    # Avoid consecutive identical spam for the exact same symbol + reason
+    if CLOUD_AUTOPILOT["recent_events"]:
+        top = CLOUD_AUTOPILOT["recent_events"][0]
+        if top.get("symbol") == symbol and top.get("kind") == kind and top.get("reason") == reason:
+            top["time"] = ist_now
+            return
+    CLOUD_AUTOPILOT["recent_events"].insert(0, ev)
+    CLOUD_AUTOPILOT["recent_events"] = CLOUD_AUTOPILOT["recent_events"][:20]
+
+
+def _ap_get_coinswitch_listed_symbols():
+    """Fetches EVERY linear futures crypto symbol listed on CoinSwitch PRO (cached 15m)."""
+    now = time.time()
+    if _CS_UNIVERSE_CACHE["symbols"] and (now - _CS_UNIVERSE_CACHE["ts"] < 900):
+        return _CS_UNIVERSE_CACHE["symbols"]
+    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+    syms = set()
+    if api_key and api_secret:
+        for path in ("/v5/market/instruments-info?category=linear&limit=500", "/v5/market/instruments-info?category=linear"):
+            ep = str(int(time.time() * 1000))
+            sig = _coinswitch_sign("GET", path, ep, api_secret)
+            code, res = _http_json(
+                f"https://dma.coinswitch.co{path}",
+                method="GET",
+                headers={
+                    "Content-Type": "application/json",
+                    "X-AUTH-SIGNATURE": sig,
+                    "X-AUTH-APIKEY": api_key,
+                    "X-AUTH-EPOCH": ep,
+                },
+            )
+            if code == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+                for item in (res.get("result") or {}).get("list") or []:
+                    s = str(item.get("symbol", "")).upper().strip()
+                    st = str(item.get("status", "Trading")).lower()
+                    if s.endswith("USDT") and st in ("trading", "active", ""):
+                        syms.add(s)
+                if syms:
+                    break
+    if syms:
+        _CS_UNIVERSE_CACHE["symbols"] = syms
+        _CS_UNIVERSE_CACHE["ts"] = now
+        CLOUD_AUTOPILOT["coinswitch_listed_count"] = len(syms)
+    return _CS_UNIVERSE_CACHE["symbols"]
 
 
 def _ap_wallet_margin_tier(wallet_usd):
@@ -1641,16 +1710,11 @@ def _ap_calc_adx14(highs, lows, closes):
 
 
 def _ap_verify_institutional_aplus(sym, side, interval="15m"):
-    """Full 10-Pillar A+ Institutional & MTF v12.7 Coin-Selection Gate:
-    1. 5m/15m ORB Breakout Close  2. OBV Trend/Break  3. Volume Surge >= 1.6x
-    4. Supertrend Align           5. ADX Strong (>22) 6. Order-Block Zone Confirm
-    7. EMA 20/50 Trend Stack      8. Session VWAP     9. RSI 14 Momentum
-    10. MACD Histogram Expansion  + Min SL >= 0.55% & Min R:R >= 1.6:1
-    """
+    """Evaluates ALL 10/10 conditions and returns (setup_dict_or_None, passed_count, failed_reasons_list)."""
     url = f"https://api.binance.com/api/v3/klines?symbol={urllib.parse.quote(sym)}&interval={interval}&limit=60"
     code, rows = _http_json(url, method="GET")
     if code != 200 or not isinstance(rows, list) or len(rows) < 35:
-        return None
+        return None, 0, ["No 5m/15m klines feed available"]
     opens = [float(r[1]) for r in rows]
     highs = [float(r[2]) for r in rows]
     lows = [float(r[3]) for r in rows]
@@ -1665,20 +1729,17 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     l_bar = lows[i_last]
     is_buy = side == "BUY"
 
-    # ATR(14)
     tr_sum = 0.0
     for i in range(i_last - 13, i_last + 1):
         tr_sum += max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
     atr14 = tr_sum / 14.0
 
-    # 1. 5m/15m ORB Breakout / Breakdown (12-bar structure break + strong body >= 45%)
     look_hi = max(highs[i_last - 12:i_last])
     look_lo = min(lows[i_last - 12:i_last])
     bar_rng = max(1e-10, h_bar - l_bar)
     body_ratio = abs(c_bar - o_bar) / bar_rng
     p1_orb = ((c_bar >= look_hi * 0.9985 or c_now > look_hi) and c_bar > o_bar and body_ratio >= 0.45) if is_buy else ((c_bar <= look_lo * 1.0015 or c_now < look_lo) and c_bar < o_bar and body_ratio >= 0.45)
 
-    # 2. OBV Trend / Break (OBV > 10-bar OBV SMA for BUY, < for SELL)
     obv = [0.0]
     for i in range(1, len(closes)):
         if closes[i] > closes[i - 1]:
@@ -1690,44 +1751,35 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     obv_sma10 = sum(obv[i_last - 9:i_last + 1]) / 10.0
     p2_obv = (obv[i_last] > obv_sma10 and obv[-1] >= obv[i_last - 1]) if is_buy else (obv[i_last] < obv_sma10 and obv[-1] <= obv[i_last - 1])
 
-    # 3. Institutional Volume Surge (>= 1.6x 20-bar avg)
     avg_vol = sum(vols[i_last - 20:i_last]) / 20.0
     rel_vol = (max(vols[i_last], vols[-1]) / avg_vol) if avg_vol > 0 else 1.0
     p3_vol = rel_vol >= 1.6
 
-    # 4. Supertrend Alignment (hl2 +/- 3.0 * ATR14 over recent 10 bars)
     st_bull_band = ((h_bar + l_bar) / 2.0) - (2.8 * atr14)
     st_bear_band = ((h_bar + l_bar) / 2.0) + (2.8 * atr14)
     prev_hl2 = (highs[i_last - 3] + lows[i_last - 3]) / 2.0
     p4_supertrend = (c_now > st_bull_band and c_now > prev_hl2) if is_buy else (c_now < st_bear_band and c_now < prev_hl2)
 
-    # 5. ADX Strong Trend (> 22)
     adx14 = _ap_calc_adx14(highs[:i_last + 1], lows[:i_last + 1], closes[:i_last + 1])
     p5_adx = adx14 >= 22.0
 
-    # 6. Order-Block Demand / Supply Zone Confirmation
-    # Find last opposite-colored candle within prior 18 bars before breakout impulse & verify clean expansion away from OB zone
     ob_confirmed = False
     for j in range(i_last - 1, max(1, i_last - 19), -1):
         if is_buy and closes[j] < opens[j]:
-            # Bullish Demand OB: price broke & holds cleanly above this bearish OB's high
             if c_now > highs[j] and lows[i_last] >= lows[j]:
                 ob_confirmed = True
             break
         elif (not is_buy) and closes[j] > opens[j]:
-            # Bearish Supply OB: price broke & holds cleanly below this bullish OB's low
             if c_now < lows[j] and highs[i_last] <= highs[j]:
                 ob_confirmed = True
             break
     p6_ob = ob_confirmed
 
-    # 7. EMA 20 / EMA 50 Institutional Trend Stack
     ema20 = _ap_ema_series(closes, 20)
     ema50 = _ap_ema_series(closes, 50)
     e20, e50 = ema20[i_last], ema50[i_last]
     p7_ema = (c_now > e20 and e20 > e50) if is_buy else (c_now < e20 and e20 < e50)
 
-    # 8. Session VWAP Alignment (last 36 bars)
     pv_sum = 0.0
     v_sum = 0.0
     for i in range(max(0, len(closes) - 36), len(closes)):
@@ -1737,11 +1789,9 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     vwap = (pv_sum / v_sum) if v_sum > 0 else c_now
     p8_vwap = (c_now > vwap) if is_buy else (c_now < vwap)
 
-    # 9. RSI (14) Momentum + Anti-Exhaustion
     rsi = _ap_rsi14(closes[:i_last + 1])
     p9_rsi = (52.0 <= rsi <= 73.0) if is_buy else (27.0 <= rsi <= 48.0)
 
-    # 10. MACD (12, 26, 9) Histogram Expansion
     ema12 = _ap_ema_series(closes, 12)
     ema26 = _ap_ema_series(closes, 26)
     macd_line = [a - b for a, b in zip(ema12, ema26)]
@@ -1750,11 +1800,23 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     hist_prev = macd_line[i_last - 1] - sig_line[i_last - 1]
     p10_macd = (hist_now > 0 and hist_now >= hist_prev) if is_buy else (hist_now < 0 and hist_now <= hist_prev)
 
-    # ALL 10/10 CONDITIONS MUST PASS FOR A+ CLOUD EXECUTION
-    if not (p1_orb and p2_obv and p3_vol and p4_supertrend and p5_adx and p6_ob and p7_ema and p8_vwap and p9_rsi and p10_macd):
-        return None
+    checks = [
+        ("ORB Breakout", p1_orb),
+        ("OBV Trend", p2_obv),
+        (f"Vol {rel_vol:.1f}x<1.6x", p3_vol),
+        ("Supertrend", p4_supertrend),
+        (f"ADX {adx14:.0f}<22", p5_adx),
+        ("Order-Block", p6_ob),
+        ("EMA20/50", p7_ema),
+        ("VWAP", p8_vwap),
+        (f"RSI {rsi:.0f}", p9_rsi),
+        ("MACD", p10_macd),
+    ]
+    failed = [name for name, ok in checks if not ok]
+    passed_cnt = 10 - len(failed)
+    if failed:
+        return None, passed_cnt, failed
 
-    # Clean Structure + 0.5x ATR Stop Loss (Min SL >= 0.55% Fee-Killer Guard, Max 2.5%)
     sw_lo = min(lows[i_last - 5:i_last + 1])
     sw_hi = max(highs[i_last - 5:i_last + 1])
     raw_sl = (sw_lo - atr14 * 0.5) if is_buy else (sw_hi + atr14 * 0.5)
@@ -1771,7 +1833,8 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         "rvol": round(rel_vol, 2),
         "rsi": round(rsi, 1),
         "adx": round(adx14, 1),
-    }
+    }, 10, []
+
 
 def _run_cloud_autopilot_once():
     if not CLOUD_AUTOPILOT["enabled"]:
@@ -1784,12 +1847,13 @@ def _run_cloud_autopilot_once():
     CLOUD_AUTOPILOT["last_scan_utc"] = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
     CLOUD_AUTOPILOT["scans_completed"] += 1
 
-    # 1. Sync live CoinSwitch HFT wallet & open positions
+    # 1. Sync live CoinSwitch HFT wallet & open positions + FULL CoinSwitch listed universe
     wc, wd = get_coinswitch_wallet()
     if wc != 200 or not isinstance(wd, dict) or not wd.get("ok"):
         CLOUD_AUTOPILOT["last_status"] = "CoinSwitch wallet sync retry on next cycle"
         return
 
+    cs_listed = _ap_get_coinswitch_listed_symbols()
     live_eq = float(wd.get("hft_equity") or 0.0)
     live_pos = wd.get("positions") or []
     tier_margin = _ap_wallet_margin_tier(live_eq)
@@ -1797,13 +1861,9 @@ def _run_cloud_autopilot_once():
     CLOUD_AUTOPILOT["active_margin_usd"] = tier_margin
     CLOUD_AUTOPILOT["open_positions"] = len(live_pos)
 
-    if len(live_pos) >= CLOUD_AUTOPILOT["max_open"]:
-        CLOUD_AUTOPILOT["last_status"] = f"At max open cap ({len(live_pos)}/{CLOUD_AUTOPILOT['max_open']}) · Monitoring 24/7"
-        return
-
     open_syms = {str(p.get("symbol", "")).upper().replace("/", "") for p in live_pos if float(p.get("size", 0) or 0) > 0}
 
-    # 2. Fetch active Binance USDT movers
+    # 2. Fetch active tickers & restrict strictly to coins listed on CoinSwitch PRO (if list loaded)
     tc, tickers = _http_json("https://api.binance.com/api/v3/ticker/24hr", method="GET")
     if tc != 200 or not isinstance(tickers, list):
         CLOUD_AUTOPILOT["last_status"] = "Binance ticker fetch retry on next cycle"
@@ -1813,7 +1873,9 @@ def _run_cloud_autopilot_once():
     cands = []
     for t in tickers:
         sym = str(t.get("symbol", "")).upper()
-        if not sym.endswith("USDT") or sym in stable_skip or sym in open_syms:
+        if not sym.endswith("USDT") or sym in stable_skip:
+            continue
+        if cs_listed and sym not in cs_listed:
             continue
         try:
             qv = float(t.get("quoteVolume") or 0)
@@ -1823,25 +1885,48 @@ def _run_cloud_autopilot_once():
             lo = float(t.get("lowPrice") or lp)
         except Exception:
             continue
-        if lp <= 0 or qv < 1_000_000 or abs(chg) < 2.5 or abs(chg) > 18.0:
+        if lp <= 0 or qv < 500_000 or abs(chg) < 2.2 or abs(chg) > 22.0:
             continue
         rng = max(1e-10, hi - lo)
         pos_in_rng = (lp - lo) / rng
-        if chg >= 2.5 and pos_in_rng >= 0.72:
+        if chg >= 2.2 and pos_in_rng >= 0.70:
             cands.append((abs(chg) + math.log10(qv), sym, "BUY", "5m" if abs(chg) >= 4.5 else "15m"))
-        elif chg <= -2.5 and pos_in_rng <= 0.28:
+        elif chg <= -2.2 and pos_in_rng <= 0.30:
             cands.append((abs(chg) + math.log10(qv), sym, "SELL", "5m" if abs(chg) >= 4.5 else "15m"))
 
     cands.sort(key=lambda x: x[0], reverse=True)
-    top_cands = cands[:8]
+    top_cands = cands[:24]
+
+    if len(live_pos) >= CLOUD_AUTOPILOT["max_open"]:
+        CLOUD_AUTOPILOT["last_status"] = f"At max open cap ({len(live_pos)}/{CLOUD_AUTOPILOT['max_open']}) · Monitoring {len(cs_listed) or len(cands)} CoinSwitch coins"
+        if top_cands:
+            _, top_s, top_side, _ = top_cands[0]
+            _ap_record_event("SKIP", top_s, top_side, f"{top_s} Not Executed (Max Open Cap)", f"Skipped: Max Open Trades limit reached ({len(live_pos)}/{CLOUD_AUTOPILOT['max_open']} open on CoinSwitch PRO)")
+        return
+
+    # Evaluate top 24 CoinSwitch-listed movers in parallel so every CoinSwitch coin gets scanned fast
+    results = []
+    def _eval_one(item):
+        _, sym, side, tf = item
+        if sym in open_syms:
+            return (sym, side, None, 10, ["Already open on CoinSwitch PRO (1-order guard)"])
+        setup, pts, failed = _ap_verify_institutional_aplus(sym, side, interval=tf)
+        return (sym, side, setup, pts, failed)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        results = list(ex.map(_eval_one, top_cands))
 
     executed_any = False
-    for _, sym, side, tf in top_cands:
-        setup = _ap_verify_institutional_aplus(sym, side, interval=tf)
+    best_near_miss = None
+    for sym, side, setup, pts, failed in results:
         if not setup:
+            if failed and "Already open" not in failed[0]:
+                if best_near_miss is None or pts > best_near_miss[2]:
+                    best_near_miss = (sym, side, pts, failed)
             continue
         s_key = f"{sym}:{side}:{setup['sl']:.4f}"
         if s_key in CLOUD_AUTOPILOT["executed_setup_keys"]:
+            _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Duplicate Setup)", "Skipped: This exact A+ setup was already traded; waiting for a brand-new setup.")
             continue
         oc, ores = execute_broker_order({
             "broker": "coinswitch_hft",
@@ -1866,29 +1951,36 @@ def _run_cloud_autopilot_once():
             CLOUD_AUTOPILOT["executed_setup_keys"].add(s_key)
             if len(CLOUD_AUTOPILOT["executed_setup_keys"]) > 200:
                 CLOUD_AUTOPILOT["executed_setup_keys"] = set(list(CLOUD_AUTOPILOT["executed_setup_keys"])[-100:])
-            ev = {
-                "time": CLOUD_AUTOPILOT["last_scan_utc"],
-                "symbol": sym,
-                "side": side,
-                "mode": ores.get("mode", "HFT LIVE"),
-                "margin": tier_margin,
-                "entry": round(setup["entry"], 6),
-                "sl": round(setup["sl"], 6),
-                "tp1": round(setup["tp1"], 6),
-            }
-            CLOUD_AUTOPILOT["recent_events"].insert(0, ev)
-            CLOUD_AUTOPILOT["recent_events"] = CLOUD_AUTOPILOT["recent_events"][:20]
-            CLOUD_AUTOPILOT["last_status"] = f"Executed A+ {side} {sym} (${tier_margin:.0f} margin · {ores.get('mode', '')})"
+            mode_lbl = ores.get("mode", "HFT LIVE")
+            _ap_record_event(
+                "EXEC", sym, side,
+                f"EXECUTED A+ {side} {sym} ({mode_lbl})",
+                f"10/10 Passed · Margin ${tier_margin:.0f} · Entry ${setup['entry']:.5g} · SL ${setup['sl']:.5g} · TP1 ${setup['tp1']:.5g} · TP3 ${setup['tp3']:.5g}",
+                {"mode": mode_lbl, "margin": tier_margin, "entry": round(setup["entry"], 6), "sl": round(setup["sl"], 6), "tp1": round(setup["tp1"], 6)},
+            )
+            CLOUD_AUTOPILOT["last_status"] = f"Executed A+ {side} {sym} (${tier_margin:.0f} · {mode_lbl})"
             executed_any = True
             break
+        elif isinstance(ores, dict) and ores.get("duplicate"):
+            _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Already Open)", "Skipped: Live CoinSwitch PRO already has an open position on this coin.")
+        else:
+            err_msg = (ores.get("error") if isinstance(ores, dict) else str(ores)) or f"HTTP {oc}"
+            _ap_record_event("ERR", sym, side, f"{sym} Rejected by CoinSwitch PRO", f"Exchange rejected order: {err_msg}")
 
     if not executed_any:
-        CLOUD_AUTOPILOT["last_status"] = f"Active 24/7 · Checked {len(top_cands)} setups · Waiting for 10/10 A+ setup (ORB+OB+OBV+ADX+EMA+VWAP+RSI+MACD)"
+        if best_near_miss:
+            bm_sym, bm_side, bm_pts, bm_failed = best_near_miss
+            _ap_record_event(
+                "SKIP", bm_sym, bm_side,
+                f"{bm_sym} ({bm_side}) Not Executed — {bm_pts}/10",
+                f"Blocked by A+ Gate · Failed: {', '.join(bm_failed[:4])}",
+            )
+        CLOUD_AUTOPILOT["last_status"] = f"Active 24/7 · Scanned {len(top_cands)}/{len(cs_listed) or len(cands)} CoinSwitch coins · Waiting for 10/10 A+"
 
 
 def _cloud_autopilot_loop():
     CLOUD_AUTOPILOT["running"] = True
-    time.sleep(8)
+    time.sleep(6)
     while True:
         try:
             _run_cloud_autopilot_once()
