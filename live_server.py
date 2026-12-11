@@ -808,7 +808,7 @@ def execute_broker_order(payload):
                     "orderLinkId": f"dtp-{ts_base}{suffix}",
                     **({"price": _fmt_px(price), "timeInForce": "GTC"} if order_type == "LIMIT" and price > 0 else {}),
                     **({"stopLoss": _fmt_px(stop_loss), "slTriggerBy": "LastPrice"} if auto_tpsl and stop_loss > 0 else {}),
-                    **({"takeProfit": _fmt_px(take_profit3 or take_profit), "tpTriggerBy": "LastPrice"} if auto_tpsl and (take_profit3 > 0 or take_profit > 0) else {}),
+                    # v42: Omit hard takeProfit at TP3 so final 30% runner stays OPEN after TP3 for live Supertrend trailing SL
                 }
 
             hft_body = _build_hft_entry(entry_qty_str)
@@ -1573,6 +1573,7 @@ CLOUD_AUTOPILOT = {
     "executed_setup_keys": set(),
     "recent_events": [],
     "event_seq": 0,
+    "tracked_positions": {},
 }
 
 
@@ -1836,6 +1837,234 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     }, 10, []
 
 
+def _cs_set_trading_stop(symbol, new_sl):
+    """Updates live Stop-Loss directly on CoinSwitch PRO HFT app via POST /v5/position/trading-stop."""
+    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+    if not (api_key and api_secret and new_sl > 0):
+        return False, "Missing keys or SL"
+    path = "/v5/position/trading-stop"
+    body_obj = {
+        "category": "linear",
+        "symbol": str(symbol).upper(),
+        "stopLoss": _fmt_px(new_sl),
+        "slTriggerBy": "LastPrice",
+        "positionIdx": 0,
+    }
+    body_str = json.dumps(body_obj, separators=(",", ":"))
+    ep = str(int(time.time() * 1000))
+    sig = _coinswitch_sign("POST", path, ep, api_secret, body_str=body_str)
+    code, res = _http_json(
+        f"https://dma.coinswitch.co{path}",
+        method="POST",
+        data=body_str.encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "X-AUTH-SIGNATURE": sig,
+            "X-AUTH-APIKEY": api_key,
+            "X-AUTH-EPOCH": ep,
+        },
+    )
+    ok = code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) in (0, 34040)
+    return ok, ("" if ok else str((res or {}).get("retMsg") if isinstance(res, dict) else res))
+
+
+def _cs_fetch_last_closed_pnl(symbol):
+    """Fetches exact realized P&L of the most recently closed position from CoinSwitch PRO."""
+    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+    if not (api_key and api_secret):
+        return None
+    path = f"/v5/position/closed-pnl?category=linear&symbol={urllib.parse.quote(str(symbol).upper())}&limit=1"
+    ep = str(int(time.time() * 1000))
+    sig = _coinswitch_sign("GET", path, ep, api_secret)
+    code, res = _http_json(
+        f"https://dma.coinswitch.co{path}",
+        method="GET",
+        headers={
+            "Content-Type": "application/json",
+            "X-AUTH-SIGNATURE": sig,
+            "X-AUTH-APIKEY": api_key,
+            "X-AUTH-EPOCH": ep,
+        },
+    )
+    if code == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+        lst = (res.get("result") or {}).get("list") or []
+        if lst:
+            try:
+                return float(lst[0].get("closedPnl", 0) or 0)
+            except Exception:
+                pass
+    return None
+
+
+def _ap_calc_supertrend(symbol, interval="15m", period=10, mult=3.0):
+    """Computes live recursive Supertrend (ATR 10, Multiplier 3.0) on Binance klines for 30% runner trailing SL."""
+    url = f"https://api.binance.com/api/v3/klines?symbol={urllib.parse.quote(symbol)}&interval={interval}&limit=60"
+    code, rows = _http_json(url, method="GET")
+    if code != 200 or not isinstance(rows, list) or len(rows) < period + 5:
+        return None, None
+    highs = [float(r[2]) for r in rows]
+    lows = [float(r[3]) for r in rows]
+    closes = [float(r[4]) for r in rows]
+    n = len(closes)
+
+    trs = [highs[0] - lows[0]]
+    for i in range(1, n):
+        trs.append(max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])))
+    atrs = [0.0] * n
+    atrs[period - 1] = sum(trs[:period]) / period
+    for i in range(period, n):
+        atrs[i] = ((atrs[i - 1] * (period - 1)) + trs[i]) / period
+
+    final_ub = [0.0] * n
+    final_lb = [0.0] * n
+    st_dir = [1] * n  # 1 = bull, -1 = bear
+    st_val = [0.0] * n
+    for i in range(period, n):
+        hl2 = (highs[i] + lows[i]) / 2.0
+        bu = hl2 + mult * atrs[i]
+        bl = hl2 - mult * atrs[i]
+        if i == period:
+            final_ub[i], final_lb[i] = bu, bl
+            st_dir[i] = 1 if closes[i] >= bl else -1
+        else:
+            final_ub[i] = bu if (bu < final_ub[i - 1] or closes[i - 1] > final_ub[i - 1]) else final_ub[i - 1]
+            final_lb[i] = bl if (bl > final_lb[i - 1] or closes[i - 1] < final_lb[i - 1]) else final_lb[i - 1]
+            if st_dir[i - 1] == 1:
+                st_dir[i] = -1 if closes[i] < final_lb[i] else 1
+            else:
+                st_dir[i] = 1 if closes[i] > final_ub[i] else -1
+        st_val[i] = final_lb[i] if st_dir[i] == 1 else final_ub[i]
+    # Return last completed bar's Supertrend (index n-2)
+    return st_dir[n - 2], st_val[n - 2]
+
+
+def _manage_open_coinswitch_trailing_sl(live_pos):
+    """24/7 Live CoinSwitch PRO Trailing SL Ladder:
+    - TP1 hit (30% booked): SL stays UNCHANGED
+    - TP2 hit (40% booked): Auto-shifts SL on CoinSwitch PRO -> TP1
+    - TP3 hit (30% runner stays OPEN): Auto-shifts SL on CoinSwitch PRO -> TP2 & starts Supertrend(10, 3.0) trailing
+    - Post-TP3: Continuously ratchets SL on CoinSwitch PRO with Supertrend(10, 3.0)
+    - On Close (SL / Trail SL): Logs exact Profit Booked / Loss Booked alert!
+    """
+    tracked = CLOUD_AUTOPILOT["tracked_positions"]
+    live_map = {}
+    for p in live_pos:
+        sym = str(p.get("symbol", "")).upper().replace("/", "")
+        if sym and float(p.get("size", 0) or 0) > 0:
+            live_map[sym] = p
+
+    # 1. Detect closed positions -> log exact Profit Booked or Loss Booked notification
+    for sym in list(tracked.keys()):
+        if sym not in live_map:
+            tr = tracked.pop(sym)
+            realized = _cs_fetch_last_closed_pnl(sym)
+            if realized is None:
+                realized = float(tr.get("last_upl", 0.0) or 0.0)
+            is_win = realized >= 0
+            kind = "TP" if is_win else "SL"
+            stage_lbl = "SUPERTREND TRAIL SL" if tr.get("tp3_hit") else ("TRAIL SL (TP1)" if tr.get("tp2_hit") else "SL HIT")
+            pnl_txt = f"Profit Booked +${abs(realized):.2f}" if is_win else f"Loss Booked -${abs(realized):.2f}"
+            _ap_record_event(
+                kind, sym, tr.get("side", ""),
+                f"{sym} {stage_lbl} · {pnl_txt}",
+                f"Position closed on CoinSwitch PRO · Final Realized P&L: {'+' if is_win else '-'}${abs(realized):.2f}",
+            )
+
+    # 2. Adopt any open CoinSwitch position not yet tracked & evaluate live TP1/TP2/TP3 + Supertrend SL updates
+    for sym, p in live_map.items():
+        side = "BUY" if str(p.get("side", "")).upper() in ("BUY", "LONG") else "SELL"
+        is_buy = side == "BUY"
+        entry = float(p.get("entry") or 0)
+        mark = float(p.get("mark") or entry or 0)
+        sz = float(p.get("size") or 0)
+        upl = float(p.get("pnl") or 0)
+        ex_sl = float(p.get("stopLoss") or 0)
+        if entry <= 0 or mark <= 0:
+            continue
+
+        if sym not in tracked:
+            risk = abs(entry - ex_sl) if ex_sl > 0 else (entry * 0.01)
+            sign = 1.0 if is_buy else -1.0
+            tracked[sym] = {
+                "symbol": sym,
+                "side": side,
+                "entry": entry,
+                "init_qty": sz,
+                "init_sl": ex_sl if ex_sl > 0 else (entry - sign * risk),
+                "current_sl": ex_sl if ex_sl > 0 else (entry - sign * risk),
+                "tp1": entry + sign * risk * 1.6,
+                "tp2": entry + sign * risk * 2.8,
+                "tp3": entry + sign * risk * 4.5,
+                "tp1_hit": False,
+                "tp2_hit": False,
+                "tp3_hit": False,
+                "last_upl": upl,
+            }
+
+        tr = tracked[sym]
+        tr["last_upl"] = upl
+        tp1, tp2, tp3 = float(tr["tp1"]), float(tr["tp2"]), float(tr["tp3"])
+
+        # Stage 1: TP1 Hit -> SL remains UNCHANGED (log Profit Booked)
+        if not tr["tp1_hit"] and ((is_buy and mark >= tp1) or ((not is_buy) and mark <= tp1)):
+            tr["tp1_hit"] = True
+            est_p1 = abs(tp1 - entry) * (tr["init_qty"] * 0.30)
+            _ap_record_event(
+                "TP", sym, side,
+                f"TP1 HIT · {sym} Profit Booked +${est_p1:.2f}",
+                f"30% booked @ ${_fmt_px(tp1)} · SL kept unchanged @ ${_fmt_px(tr['current_sl'])} per your rule",
+            )
+
+        # Stage 2: TP2 Hit -> Shift SL on CoinSwitch PRO to TP1 (log Profit Booked)
+        if not tr["tp2_hit"] and ((is_buy and mark >= tp2) or ((not is_buy) and mark <= tp2)):
+            tr["tp1_hit"] = True
+            tr["tp2_hit"] = True
+            ok_sl, err_sl = _cs_set_trading_stop(sym, tp1)
+            if ok_sl:
+                tr["current_sl"] = tp1
+            est_p2 = abs(tp2 - entry) * (tr["init_qty"] * 0.40)
+            _ap_record_event(
+                "TP", sym, side,
+                f"TP2 HIT · {sym} Profit Booked +${est_p2:.2f} · SL → TP1",
+                f"40% booked @ ${_fmt_px(tp2)} · CoinSwitch PRO SL shifted to TP1 (${_fmt_px(tp1)}){'' if ok_sl else ' (retry: ' + err_sl + ')'}",
+            )
+
+        # Stage 3: TP3 Hit -> Shift SL on CoinSwitch PRO to TP2 & KEEP 30% runner open on Supertrend(10, 3.0)
+        if not tr["tp3_hit"] and ((is_buy and mark >= tp3) or ((not is_buy) and mark <= tp3)):
+            tr["tp1_hit"] = True
+            tr["tp2_hit"] = True
+            tr["tp3_hit"] = True
+            ok_sl, err_sl = _cs_set_trading_stop(sym, tp2)
+            if ok_sl:
+                tr["current_sl"] = tp2
+            _ap_record_event(
+                "TP", sym, side,
+                f"TP3 HIT · {sym} SL → TP2 · 30% Runner Supertrend ON",
+                f"TP3 reached @ ${_fmt_px(tp3)} · SL moved to TP2 (${_fmt_px(tp2)}) · Remaining 30% stays OPEN trailing Supertrend (10, 3.0)",
+            )
+
+        # Stage 4: Post-TP3 Live Supertrend (10, 3.0) Trailing SL Updates directly on CoinSwitch PRO
+        if tr["tp3_hit"]:
+            st_dir, st_px = _ap_calc_supertrend(sym, interval="15m", period=10, mult=3.0)
+            if st_px and st_px > 0:
+                cur_sl = float(tr["current_sl"] or 0)
+                should_ratchet = (
+                    (is_buy and st_dir == 1 and st_px > cur_sl * 1.001 and st_px < mark * 0.998)
+                    or ((not is_buy) and st_dir == -1 and (cur_sl <= 0 or st_px < cur_sl * 0.999) and st_px > mark * 1.002)
+                )
+                if should_ratchet:
+                    ok_st, _ = _cs_set_trading_stop(sym, st_px)
+                    if ok_st:
+                        tr["current_sl"] = st_px
+                        _ap_record_event(
+                            "TP", sym, side,
+                            f"{sym} Supertrend Trail SL → ${_fmt_px(st_px)}",
+                            f"30% Runner SL auto-updated on CoinSwitch PRO via Supertrend (10, 3.0) · Live Unrealized: {'+' if upl >= 0 else '-'}${abs(upl):.2f}",
+                        )
+
+
 def _run_cloud_autopilot_once():
     if not CLOUD_AUTOPILOT["enabled"]:
         CLOUD_AUTOPILOT["last_status"] = "Paused by user"
@@ -1861,6 +2090,10 @@ def _run_cloud_autopilot_once():
     CLOUD_AUTOPILOT["active_margin_usd"] = tier_margin
     CLOUD_AUTOPILOT["open_positions"] = len(live_pos)
 
+    try:
+        _manage_open_coinswitch_trailing_sl(live_pos)
+    except Exception:
+        pass
     open_syms = {str(p.get("symbol", "")).upper().replace("/", "") for p in live_pos if float(p.get("size", 0) or 0) > 0}
 
     # 2. Fetch active tickers & restrict strictly to coins listed on CoinSwitch PRO (if list loaded)
@@ -1952,6 +2185,21 @@ def _run_cloud_autopilot_once():
             if len(CLOUD_AUTOPILOT["executed_setup_keys"]) > 200:
                 CLOUD_AUTOPILOT["executed_setup_keys"] = set(list(CLOUD_AUTOPILOT["executed_setup_keys"])[-100:])
             mode_lbl = ores.get("mode", "HFT LIVE")
+            CLOUD_AUTOPILOT["tracked_positions"][sym] = {
+                "symbol": sym,
+                "side": side,
+                "entry": setup["entry"],
+                "init_qty": (tier_margin * 10.0) / max(1e-8, setup["entry"]),
+                "init_sl": setup["sl"],
+                "current_sl": setup["sl"],
+                "tp1": setup["tp1"],
+                "tp2": setup["tp2"],
+                "tp3": setup["tp3"],
+                "tp1_hit": False,
+                "tp2_hit": False,
+                "tp3_hit": False,
+                "last_upl": 0.0,
+            }
             _ap_record_event(
                 "EXEC", sym, side,
                 f"EXECUTED A+ {side} {sym} ({mode_lbl})",

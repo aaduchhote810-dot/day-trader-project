@@ -312,7 +312,7 @@
           <span>ADX Strong (&gt;25)</span>
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
-          <input type="checkbox" data-flt="squeeze" class="accent-[#C84B28] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="squeeze" checked class="accent-[#C84B28] w-3.5 h-3.5" />
           <span>BB-Keltner Squeeze</span>
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
@@ -332,11 +332,11 @@
           <span class="font-semibold text-[#15803D]">Order-Block Zone Confirm</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border border-[#FCD34D] cursor-pointer">
-          <input type="checkbox" data-flt="preSweepBE" checked class="accent-[#B45309] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="preSweepBE" class="accent-[#B45309] w-3.5 h-3.5" />
           <span class="font-semibold text-[#B45309]">Pre-Sweep BE (03:55/07:55 IST)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#FCA5A5] cursor-pointer">
-          <input type="checkbox" data-flt="dailyBreaker" checked class="accent-[#DC2626] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="dailyBreaker" class="accent-[#DC2626] w-3.5 h-3.5" />
           <span class="font-semibold text-[#DC2626]">Daily Breaker (-3R / 3L)</span>
         </label>
 
@@ -668,7 +668,7 @@
           <div class="grid grid-cols-2 gap-3 text-xs">
             <div>
               <label for="cfgCapital" class="block text-[#78716C] mb-1">Account Capital (<span class="cur-sym">₹</span>)</label>
-              <input id="cfgCapital" type="number" step="5" value="20" class="w-full font-mono-num font-semibold bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-3 py-2" />
+              <input id="cfgCapital" type="number" step="5" value="35" class="w-full font-mono-num font-semibold bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-3 py-2" />
             </div>
             <div>
               <label for="cfgRiskPct" class="block text-[#78716C] mb-1">Max Risk / Trade (%)</label>
@@ -720,7 +720,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v41 FINAL · EXACT PER-COIN EXEC/SKIP ALERTS</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v42 FINAL · AUTO SL TRAIL + SUPERTREND RUNNER</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -1449,7 +1449,7 @@
       prefMinRR: 1.5,
       prefMinRvol: 1.5,
       prefMinSlPct: 0.45,
-      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: true, instVwap: true, instRsiMacd: true, preSweepBE: true, dailyBreaker: true },
+      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: true, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: true, instVwap: true, instRsiMacd: true, preSweepBE: false, dailyBreaker: false },
       dailyNetR: 0,
       dailyConsecLoss: 0,
       istDayKey: '',
@@ -1758,13 +1758,13 @@
       const c = ord.market === 'NSE' ? '₹' : '$';
       if (eventType === 'TP1' && !ord.tp1Hit) {
         ord.tp1Hit = true;
-        ord.stop = Number((ord.side === 'BUY' ? ord.entry * 1.0016 : ord.entry * 0.9984).toFixed(priceDecimals(ord.entry))); // Move SL to breakeven
+        // v42 Rule: On TP1 hit, SL stays UNCHANGED
         const partPnl = Math.abs(ord.target - ord.entry) * (ord.qty * 0.30);
         ord.realizedPart = (ord.realizedPart || 0) + partPnl;
         state.realizedPnl += partPnl;
         const sessStr = `${state.realizedPnl >= 0 ? '+' : '-'}${c}${Math.abs(state.realizedPnl).toFixed(2)}`;
-        addNotification('TP', 'TP1 HIT · PROFIT BOOKED', `${ord.symbol} Profit Booked +${c}${partPnl.toFixed(2)} (TP1)`, `Booked 30% @ ${c}${ord.target} · SL moved to Fee-Adj Breakeven (+0.16%) · Session P&L: ${sessStr}`);
-        showToast(`TP1 HIT on ${ord.symbol} — Profit Booked +${c}${partPnl.toFixed(2)}! Session P&L: ${sessStr}`, 'success');
+        addNotification('TP', 'TP1 HIT · PROFIT BOOKED', `${ord.symbol} Profit Booked +${c}${partPnl.toFixed(2)} (TP1)`, `Booked 30% @ ${c}${ord.target} · SL unchanged @ ${c}${ord.stop} · Session P&L: ${sessStr}`);
+        showToast(`TP1 HIT on ${ord.symbol} — Profit Booked +${c}${partPnl.toFixed(2)}! SL unchanged.`, 'success');
       } else if (eventType === 'TP2' && !ord.tp2Hit) {
         ord.tp1Hit = true;
         ord.tp2Hit = true;
@@ -1775,26 +1775,13 @@
         const sessStr = `${state.realizedPnl >= 0 ? '+' : '-'}${c}${Math.abs(state.realizedPnl).toFixed(2)}`;
         addNotification('TP', 'TP2 HIT · PROFIT BOOKED', `${ord.symbol} Profit Booked +${c}${partPnl.toFixed(2)} (TP2)`, `Booked 40% @ ${c}${ord.target2} · SL trailed to TP1 · Session P&L: ${sessStr}`);
         showToast(`TP2 HIT on ${ord.symbol} — Profit Booked +${c}${partPnl.toFixed(2)}! Session P&L: ${sessStr}`, 'success');
-      } else if (eventType === 'TP3') {
-        const hadTp2 = ord.tp2Hit;
+      } else if (eventType === 'TP3' && !ord.tp3Hit) {
         ord.tp1Hit = true; ord.tp2Hit = true; ord.tp3Hit = true;
-        const remFrac = hadTp2 ? 0.25 : 1.0;
-        const partPnl = Math.abs(ord.target3 - ord.entry) * (ord.qty * remFrac);
-        ord.pnl = (ord.realizedPart || 0) + partPnl;
-        state.realizedPnl += partPnl;
-        const feeCost3 = Math.abs(ord.entry * ord.qty) * ((state.roundTripCostPct || 0.16) / 100);
-        ord.pnl = (ord.pnl || 0) - feeCost3;
-        state.realizedPnl -= feeCost3;
-        const initRiskUsd3 = Math.max(0.01, Math.abs(ord.entry - (ord.initStop || ord.stop)) * ord.qty);
-        syncIstDailyReset();
-        state.dailyNetR = (state.dailyNetR || 0) + (ord.pnl / initRiskUsd3);
-        state.dailyConsecLoss = 0;
-        ord.status = 'TP3 HIT';
-        if (state.hftOpenSymbols) state.hftOpenSymbols.delete(String(ord.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
+        // v42 Rule: On TP3 hit, shift SL to TP2 and KEEP 30% runner OPEN on Supertrend (10, 3.0) trailing!
+        ord.stop = ord.target2 || ord.target;
         const sessStr = `${state.realizedPnl >= 0 ? '+' : '-'}${c}${Math.abs(state.realizedPnl).toFixed(2)}`;
-        const tp3Label = ord.pnl >= 0 ? `Profit Booked +${c}${Math.abs(ord.pnl).toFixed(2)}` : `Loss Booked -${c}${Math.abs(ord.pnl).toFixed(2)}`;
-        addNotification('TP', 'TP3 HIT · PROFIT BOOKED', `${ord.symbol} ${tp3Label} (TP3)`, `Full target hit @ ${c}${ord.target3} · Position Closed · Session P&L: ${sessStr}`);
-        showToast(`TP3 HIT on ${ord.symbol} — ${tp3Label}! Session P&L: ${sessStr}`, 'success');
+        addNotification('TP', 'TP3 HIT · SUPERTREND TRAIL ON', `${ord.symbol} TP3 Reached — SL Shifted to TP2 (${c}${ord.stop})`, `Remaining 30% runner STAYS OPEN trailing Supertrend (10, 3.0) on CoinSwitch PRO · Session P&L: ${sessStr}`);
+        showToast(`TP3 HIT on ${ord.symbol} — SL → TP2 · 30% Runner trailing Supertrend!`, 'success');
       } else if (eventType === 'SL') {
         const remFrac = ord.tp2Hit ? 0.25 : ord.tp1Hit ? 0.60 : 1.0;
         const isBuy = ord.side === 'BUY';
@@ -5493,8 +5480,8 @@
           d.recent_events.slice(0, 20).reverse().forEach(ev => {
             if (!ev.id || state.seenCloudEventIds.has(ev.id)) return;
             state.seenCloudEventIds.add(ev.id);
-            const cat = ev.kind === 'EXEC' ? 'TP' : (ev.kind === 'ERR' ? 'SL' : 'SIGNAL');
-            const badge = ev.kind === 'EXEC' ? 'CLOUD EXEC' : (ev.kind === 'ERR' ? 'EXCHANGE ERR' : 'SKIP REASON');
+            const cat = (ev.kind === 'EXEC' || ev.kind === 'TP') ? 'TP' : ((ev.kind === 'ERR' || ev.kind === 'SL') ? 'SL' : 'SIGNAL');
+            const badge = ev.kind === 'EXEC' ? 'CLOUD EXEC' : (ev.kind === 'TP' ? 'TP / TRAIL SL' : (ev.kind === 'SL' ? 'SL BOOKED' : (ev.kind === 'ERR' ? 'EXCHANGE ERR' : 'NOT EXECUTED')));
             state.notifications.unshift({
               id: ev.id,
               cat,
