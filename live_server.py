@@ -2144,7 +2144,7 @@ except Exception:
     pass
 
 
-TRADE_TF_MAP_FILE = os.path.join(BASE_DIR, "trade_tf_map.json")
+TRADE_TF_MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trade_tf_map.json")
 _TRADE_TF_MAP = {}
 try:
     if os.path.exists(TRADE_TF_MAP_FILE):
