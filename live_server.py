@@ -1560,7 +1560,7 @@ _CS_UNIVERSE_CACHE = {"ts": 0.0, "symbols": set()}
 CLOUD_AUTOPILOT = {
     "enabled": os.environ.get("AUTO_PILOT_24X7", "true").strip().lower() not in ("0", "false", "off", "no"),
     "interval_sec": max(30, int(os.environ.get("AUTO_PILOT_INTERVAL", "60") or 60)),
-    "max_open": max(1, int(os.environ.get("AUTO_PILOT_MAX_OPEN", "10") or 10)),
+    "max_open": max(1, int(os.environ.get("AUTO_PILOT_MAX_OPEN", "20") or 20)),
     "max_loss_pct": float(os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "15") or 15.0),
     "running": False,
     "last_scan_utc": "",
@@ -1968,14 +1968,18 @@ def _run_cloud_autopilot_once():
             _ap_record_event("ERR", sym, side, f"{sym} Rejected by CoinSwitch PRO", f"Exchange rejected order: {err_msg}")
 
     if not executed_any:
-        if best_near_miss:
-            bm_sym, bm_side, bm_pts, bm_failed = best_near_miss
-            _ap_record_event(
-                "SKIP", bm_sym, bm_side,
-                f"{bm_sym} ({bm_side}) Not Executed — {bm_pts}/10",
-                f"Blocked by A+ Gate · Failed: {', '.join(bm_failed[:4])}",
-            )
-        CLOUD_AUTOPILOT["last_status"] = f"Active 24/7 · Scanned {len(top_cands)}/{len(cs_listed) or len(cands)} CoinSwitch coins · Waiting for 10/10 A+"
+        # Record top 3 highest-scoring non-executed CoinSwitch coins with exact failed condition reasons
+        near_misses = sorted(
+            [(sym, side, pts, failed) for sym, side, setup, pts, failed in results if not setup and failed],
+            key=lambda x: x[2],
+            reverse=True,
+        )[:3]
+        for bm_sym, bm_side, bm_pts, bm_failed in near_misses:
+            if "Already open" in bm_failed[0]:
+                _ap_record_event("SKIP", bm_sym, bm_side, f"{bm_sym} ({bm_side}) Not Executed — Already Open", "Reason: Already has an open position on CoinSwitch PRO (1-order guard)")
+            else:
+                _ap_record_event("SKIP", bm_sym, bm_side, f"{bm_sym} ({bm_side}) Not Executed — {bm_pts}/10", f"Reason: Failed {', '.join(bm_failed[:5])}")
+        CLOUD_AUTOPILOT["last_status"] = f"Active 24/7 · Scanned {len(top_cands)}/{len(cs_listed) or len(cands)} CoinSwitch coins · Max Open {len(live_pos)}/{CLOUD_AUTOPILOT['max_open']}"
 
 
 def _cloud_autopilot_loop():

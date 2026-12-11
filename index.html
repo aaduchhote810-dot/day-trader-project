@@ -720,7 +720,7 @@
       <div class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-broker · Paper &amp; Direct Exchange API Execution</div>
-          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v39 FINAL · ALL COINSWITCH COINS + 20-ALERT AUDIT</span></h2>
+          <h2 class="font-serif-display text-2xl font-semibold">Order Executor &amp; Connected Broker Hub <span class="text-xs font-mono-num align-middle px-2 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">v40 FINAL · MAX 20 OPEN + EXACT SKIP REASONS</span></h2>
         </div>
         <button id="btnRefreshBrokers" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">Refresh API Status</button>
       </div>
@@ -802,7 +802,7 @@
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Max Open Trades</span>
-            <input id="autoMaxOpen" type="number" min="1" max="30" step="1" value="10" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
+            <input id="autoMaxOpen" type="number" min="1" max="50" step="1" value="20" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Type YES to Arm</span>
@@ -1432,7 +1432,13 @@
       sidebarSigMarket: 'CRYPTO',
       notifFilter: 'ALL',
       recentSignals: { CRYPTO: [], NSE: [], US: [], OPTIONS: [] },
-      notifications: [],
+      notifications: (function loadN() {
+        try {
+          const r = localStorage.getItem('dt_v40_notifs_20');
+          if (r) { const a = JSON.parse(r); if (Array.isArray(a)) return a.slice(0, 20); }
+        } catch (_) {}
+        return [];
+      })(),
       browserAlertsEnabled: true,
       audioCtx: null,
       seenSignalKeys: new Set(),
@@ -3786,11 +3792,15 @@
 
         const flt = state.filters || {};
         const reqChecks = [];
-        if (flt.instEma !== false) reqChecks.push(p1_ema);
-        if (flt.instVwap !== false) reqChecks.push(p2_vwap);
-        if (flt.orb !== false) reqChecks.push(p3_break);
-        if (flt.rvol !== false) reqChecks.push(p4_vol);
-        if (flt.instRsiMacd !== false) { reqChecks.push(p5_rsi); reqChecks.push(p6_macd); }
+        const failedReasons = [];
+        if (flt.instEma !== false) { reqChecks.push(p1_ema); if (!p1_ema) failedReasons.push('EMA 20/50 Stack'); }
+        if (flt.instVwap !== false) { reqChecks.push(p2_vwap); if (!p2_vwap) failedReasons.push('Session VWAP'); }
+        if (flt.orb !== false) { reqChecks.push(p3_break); if (!p3_break) failedReasons.push('Clean Breakout Close'); }
+        if (flt.rvol !== false) { reqChecks.push(p4_vol); if (!p4_vol) failedReasons.push(`Vol ${relVol.toFixed(1)}x<1.6x`); }
+        if (flt.instRsiMacd !== false) {
+          reqChecks.push(p5_rsi); if (!p5_rsi) failedReasons.push(`RSI ${rsi.toFixed(0)} out of zone`);
+          reqChecks.push(p6_macd); if (!p6_macd) failedReasons.push('MACD Histogram');
+        }
         const passedPts = [p1_ema, p2_vwap, p3_break, p4_vol, p5_rsi, p6_macd].filter(Boolean).length;
         const isAPlus = reqChecks.length ? reqChecks.every(Boolean) : (passedPts >= 4);
 
@@ -3808,6 +3818,7 @@
         const result = {
           isAPlus,
           pts: passedPts,
+          failedReasons,
           grade: isAPlus ? 'A+' : (passedPts >= 5 ? 'A' : 'B'),
           rsi: Number(rsi.toFixed(1)),
           relVol: Number(relVol.toFixed(2)),
@@ -3830,6 +3841,7 @@
       const verified = [];
       const checks = await Promise.all(rawCands.map(async c => ({ c, v: await verifyInstitutionalAPlusCrypto(c) })));
       const strictAPlus = state.filters ? (state.filters.gradeAPlusOnly !== false) : true;
+      if (!state.seenSkipReasonKeys) state.seenSkipReasonKeys = new Set();
       checks.forEach(({ c, v }) => {
         if (v && (strictAPlus ? v.isAPlus : v.pts >= 4)) {
           verified.push({
@@ -3845,6 +3857,16 @@
             rvol: v.relVol,
             rsi: v.rsi,
           });
+        } else {
+          const reasonTxt = !v
+            ? 'No live 5m/15m candle data or not listed on exchange'
+            : `Failed ${v.pts}/6 A+ Institutional Check: ${(v.failedReasons && v.failedReasons.length) ? v.failedReasons.join(', ') : 'Score below A+'}`;
+          const skipKey = `${c.symbol}:${c.side}:${reasonTxt}`;
+          if (!state.seenSkipReasonKeys.has(skipKey)) {
+            state.seenSkipReasonKeys.add(skipKey);
+            if (state.seenSkipReasonKeys.size > 100) state.seenSkipReasonKeys.clear();
+            addNotification('SIGNAL', 'NOT EXECUTED', `${c.symbol} (${c.side}) Not Executed`, `Reason: ${reasonTxt}`);
+          }
         }
       });
       state.recentSignals.CRYPTO = verified;
@@ -5078,9 +5100,16 @@
       if (!autoExecState.armed || autoExecState.inFlight || !sigs || !sigs.length) return;
       const route = (document.getElementById('brokerRouteSelect') || {}).value || 'paper';
       if (route === 'paper') return;
-      const maxOpen = Math.max(1, parseInt((document.getElementById('autoMaxOpen') || {}).value || '5', 10));
-      const openCount = (state.orders || []).filter(o => o.status === 'OPEN').length;
-      if (openCount >= maxOpen) return;
+      const maxOpen = Math.max(1, parseInt((document.getElementById('autoMaxOpen') || {}).value || '20', 10));
+      const liveHftCount = (state.hftPositions && state.hftPositions.length) ? state.hftPositions.length : 0;
+      const openCount = Math.max(liveHftCount, (state.orders || []).filter(o => o.status === 'OPEN').length);
+      if (openCount >= maxOpen) {
+        if (!state._lastMaxCapNotif || Date.now() - state._lastMaxCapNotif > 300000) {
+          state._lastMaxCapNotif = Date.now();
+          addNotification('SIGNAL', 'NOT EXECUTED', `Auto-Execute Paused (${openCount}/${maxOpen} Open)`, `Reason: Max Open Trades cap (${maxOpen}) reached on CoinSwitch PRO.`);
+        }
+        return;
+      }
 
       const now = Date.now();
       if (isDailyCircuitBreakerTripped()) {
@@ -5458,14 +5487,14 @@
             });
             added++;
           });
-          if (state.notifications.length > 30) state.notifications = state.notifications.slice(0, 30);
+          if (state.notifications.length > 20) state.notifications = state.notifications.slice(0, 20); try { localStorage.setItem('dt_v40_notifs_20', JSON.stringify(state.notifications)); } catch (_) {}
           if (added > 0 && typeof renderNotifications === 'function') renderNotifications();
         }
       } catch (_) {}
     }
     const _maxOpenInp = document.getElementById('autoMaxOpen');
     if (_maxOpenInp) _maxOpenInp.addEventListener('change', () => {
-      const v = Math.max(1, Math.min(30, parseInt(_maxOpenInp.value || '10', 10)));
+      const v = Math.max(1, Math.min(50, parseInt(_maxOpenInp.value || '20', 10)));
       fetch('/api/autopilot/toggle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ max_open: v }) }).catch(() => {});
     });
     const _btnCloud = document.getElementById('btnToggleCloudBot');
