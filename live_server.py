@@ -1560,6 +1560,9 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "scans_completed": CLOUD_AUTOPILOT["scans_completed"],
                 "last_status": CLOUD_AUTOPILOT["last_status"],
                 "coinswitch_listed_count": CLOUD_AUTOPILOT["coinswitch_listed_count"],
+                "active_tfs": _get_active_trading_timeframes()[0],
+                "blocked_tfs": _get_active_trading_timeframes()[1],
+                "tf_mode": _get_active_trading_timeframes()[2],
                 "recent_events": CLOUD_AUTOPILOT["recent_events"][:20],
             })
             return
@@ -2123,7 +2126,7 @@ DEFAULT_USER_SETTINGS = {
     "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "minRR": 1.2, "minRvol": 1.3, "minSlPct": 0.50, "minAdx": 19,
     "minGrade": "A", "maxSlPct": 2.5, "slSwing": 6, "slAtrMult": 0.5,
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
-    "trailMode": "TP2_TO_TP1", "cloudTf": "ALL", "pnlStartDate": "2026-11-11",
+    "trailMode": "TP2_TO_TP1", "cloudTf": "TOP2_AUTO", "pnlStartDate": "2026-11-11",
     "budget": {"capital": 35, "riskPct": 15, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {"marginUsd": 35, "maxLossPct": 15, "maxOpen": 20},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
@@ -2212,6 +2215,65 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
         return "2h"
     cfg_tf = str(get_user_defaults().get("cloudTf") or "15m").strip()
     return cfg_tf if cfg_tf in ("5m", "15m", "30m", "1h", "2h") else "15m"
+
+
+_ALL_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h"]
+_TOP2_TF_STATE = {"active": ["30m", "2h"], "blocked": ["5m", "15m", "1h"], "mode": "TOP2_AUTO", "ts": 0.0}
+
+
+def _compute_top2_from_tf_stats(tf_stats):
+    """Picks the Top-2 highest-accuracy timeframes (starting with 30m & 2h baseline) and blocks the other 3."""
+    ranked = [
+        b for b in (tf_stats or [])
+        if b.get("tf") in _ALL_TFS_ORDER and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 2
+    ]
+    ranked.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0)), int(x.get("trades", 0))), reverse=True)
+    active = []
+    for b in ranked:
+        if b["tf"] not in active:
+            active.append(b["tf"])
+        if len(active) == 2:
+            break
+    # Fill remaining slots from preferred baseline (30m & 2h) until at least 2 TFs have >=2 trades
+    for fb in ("30m", "2h"):
+        if len(active) < 2 and fb not in active:
+            active.append(fb)
+    blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
+    return active, blocked
+
+
+def _get_active_trading_timeframes(force_refresh=False):
+    """Returns (active_tfs, blocked_tfs, mode_label) respecting user's Cloud TF mode:
+    - TOP2_AUTO (default): starts on 30m & 2h and auto-shifts to whichever 2 TFs hold highest accuracy, blocking the other 3.
+    - 30M_2H: strictly locked to 30m & 2h only (blocks 5m, 15m, 1h).
+    - ALL: all 5 timeframes.
+    - Single TF (5m/15m/30m/1h/2h): strictly that 1 TF.
+    """
+    cfg_tf = str(get_user_defaults().get("cloudTf") or "TOP2_AUTO").strip().upper()
+    if cfg_tf == "30M_2H":
+        return ["30m", "2h"], ["5m", "15m", "1h"], "30M_2H"
+    if cfg_tf == "ALL":
+        return list(_ALL_TFS_ORDER), [], "ALL"
+    if cfg_tf.lower() in _ALL_TFS_ORDER:
+        one = cfg_tf.lower()
+        return [one], [t for t in _ALL_TFS_ORDER if t != one], one
+
+    # TOP2_AUTO: continuously refresh Top-2 accuracy leaders from live 2-day trade stats (cached 45s)
+    now = time.time()
+    if force_refresh or (now - _TOP2_TF_STATE["ts"]) >= 45.0:
+        try:
+            cached_2d = _CS_RECENT_TRADES_CACHE.get("payload")
+            if cached_2d and isinstance(cached_2d.get("tf_stats"), list):
+                act, blk = _compute_top2_from_tf_stats(cached_2d["tf_stats"])
+            else:
+                _st, _p2d = get_coinswitch_recent_trades(days=2, force=False)
+                act, blk = _compute_top2_from_tf_stats((_p2d or {}).get("tf_stats") or [])
+            _TOP2_TF_STATE["active"] = act
+            _TOP2_TF_STATE["blocked"] = blk
+            _TOP2_TF_STATE["ts"] = now
+        except Exception:
+            pass
+    return list(_TOP2_TF_STATE["active"]), list(_TOP2_TF_STATE["blocked"]), "TOP2_AUTO"
 
 
 def get_user_defaults():
@@ -3337,9 +3399,18 @@ def get_coinswitch_recent_trades(days=2, force=False):
     tot_net = round(sum(float(t.get("net_pnl", 0)) for t in trades), 2)
     tot_fees = round(sum(float(t.get("fee", 0)) for t in trades), 2)
 
+    _act_tfs, _blk_tfs = _compute_top2_from_tf_stats(tf_stats)
+    _TOP2_TF_STATE["active"] = _act_tfs
+    _TOP2_TF_STATE["blocked"] = _blk_tfs
+    _TOP2_TF_STATE["ts"] = time.time()
+    _eff_act, _eff_blk, _eff_mode = _get_active_trading_timeframes(force_refresh=False)
+
     payload = {
         "tf_stats": tf_stats,
         "best_tf": best_tf_obj,
+        "active_tfs": _eff_act,
+        "blocked_tfs": _eff_blk,
+        "tf_mode": _eff_mode,
         "ok": True,
         "days": days,
         "from_ist": start_dt.strftime("%d %b %I:%M %p"),
@@ -3658,8 +3729,7 @@ def _run_cloud_autopilot_once():
         _, sym, side, _tf_hint = item
         if sym in open_syms:
             return (sym, side, None, 10, ["Already open on CoinSwitch PRO (1-order guard)"])
-        cfg_tf = str(get_user_defaults().get("cloudTf") or "ALL").strip()
-        tf_list = ["5m", "15m", "30m", "1h", "2h"] if cfg_tf.upper() == "ALL" else [cfg_tf]
+        tf_list, _blocked_tfs, _tf_mode = _get_active_trading_timeframes()
         best_pts = -1
         best_failed = []
         best_tf = tf_list[0]
