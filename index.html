@@ -298,6 +298,67 @@
         </div>
       </div>
 
+      <!-- v47 FULL CHANGEABLE DESK PARAMETERS (GRADE, SL, SUPERTREND, TP SPLITS, CLOUD TF, P&L START DATE) -->
+      <div class="flex flex-wrap items-center gap-2 text-xs pt-1 border-t border-[#E5DAC8]/70">
+        <label class="flex items-center gap-1 bg-[#F0FDF4] border border-[#86EFAC] rounded-lg px-2 py-1">
+          <span class="text-[#166534] font-semibold">Grade:</span>
+          <select id="prefMinGrade" class="font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none">
+            <option value="A+">A+ Only</option>
+            <option value="A">A &amp; A+</option>
+            <option value="B">B, A &amp; A+</option>
+            <option value="ALL">All Signals</option>
+          </select>
+        </label>
+        <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+          <span class="text-[#78716C]">MaxSL%:</span>
+          <input id="prefMaxSlPct" type="number" step="0.1" min="0.6" max="10" value="2.5" class="w-11 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
+        </label>
+        <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1" title="Swing Low/High lookback candles for initial SL">
+          <span class="text-[#78716C]">SL Swing:</span>
+          <input id="prefSlSwing" type="number" step="1" min="2" max="20" value="6" class="w-9 font-mono-num font-bold bg-transparent text-[#1C1917] focus:outline-none" />
+        </label>
+        <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1" title="ATR(14) buffer multiplier added beyond Swing Low/High">
+          <span class="text-[#78716C]">SL ATR×:</span>
+          <input id="prefSlAtrMult" type="number" step="0.1" min="0" max="3" value="0.5" class="w-10 font-mono-num font-bold bg-transparent text-[#1C1917] focus:outline-none" />
+        </label>
+        <label class="flex items-center gap-1 bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg px-2 py-1" title="Post-TP3 Supertrend ATR period">
+          <span class="text-[#1E40AF]">ST ATR:</span>
+          <input id="prefStPeriod" type="number" step="1" min="3" max="30" value="10" class="w-9 font-mono-num font-bold bg-transparent text-[#1D4ED8] focus:outline-none" />
+        </label>
+        <label class="flex items-center gap-1 bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg px-2 py-1" title="Post-TP3 Supertrend multiplier">
+          <span class="text-[#1E40AF]">ST Mult:</span>
+          <input id="prefStMult" type="number" step="0.1" min="0.5" max="8" value="3.0" class="w-10 font-mono-num font-bold bg-transparent text-[#1D4ED8] focus:outline-none" />
+        </label>
+        <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1" title="TP1 / TP2 / Runner % split">
+          <span class="text-[#78716C]">TP1/2%:</span>
+          <input id="prefTp1QtyPct" type="number" step="5" min="10" max="70" value="30" class="w-9 font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none" />
+          <span class="text-[#78716C]">/</span>
+          <input id="prefTp2QtyPct" type="number" step="5" min="10" max="70" value="40" class="w-9 font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none" />
+          <span id="lblRunnerQtyPct" class="text-[10px] font-mono-num text-[#78716C]">(Run 30%)</span>
+        </label>
+        <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+          <span class="text-[#78716C]">Trail SL:</span>
+          <select id="prefTrailMode" class="font-mono-num font-bold bg-transparent text-[#1C1917] focus:outline-none">
+            <option value="TP2_TO_TP1">TP1 Hold → TP2@TP1 → TP3+ST</option>
+            <option value="TP1_TO_BE">TP1@BE → TP2@TP1 → TP3+ST</option>
+            <option value="ST_IMMEDIATE">Supertrend Immediate</option>
+          </select>
+        </label>
+        <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+          <span class="text-[#78716C]">Cloud TF:</span>
+          <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#C84B28] focus:outline-none">
+            <option value="15m">15m</option>
+            <option value="5m">5m</option>
+            <option value="30m">30m</option>
+            <option value="1h">1h</option>
+          </select>
+        </label>
+        <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+          <span class="text-[#78716C]">P&amp;L From:</span>
+          <input id="prefPnlStartDate" type="date" value="2026-11-11" class="font-mono-num font-bold bg-transparent text-[#1C1917] focus:outline-none" />
+        </label>
+      </div>
+
       <div id="filterCheckboxesGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
           <input type="checkbox" data-flt="orb" checked class="accent-[#C84B28] w-3.5 h-3.5" />
@@ -4367,7 +4428,7 @@
     }
 
     // === v43 DAILY OVERALL P&L ($) GRAPH (11 NOV 2026 -> TODAY, LIVE 1s UPDATES + COINSWITCH HFT API & CSV) ===
-    const DAILY_PNL_START_DATE = '2026-11-11';
+    let DAILY_PNL_START_DATE = '2026-11-11';
     state.dailyPnlMode = 'combo'; // 'combo' | 'bars' | 'curve'
     state.dailyPnlData = null;
     state.dailyPnlHoverIdx = -1;
@@ -5018,6 +5079,9 @@
         gradeAPlusOnly: true, instEma: true, instVwap: true, instRsiMacd: true,
       },
       tp1R: 1.6, tp2R: 2.8, tp3R: 4.5, minRR: 1.6, minRvol: 1.6, minSlPct: 0.55, minAdx: 20,
+      minGrade: 'A+', maxSlPct: 2.5, slSwing: 6, slAtrMult: 0.5,
+      stPeriod: 10, stMult: 3.0, tp1QtyPct: 30, tp2QtyPct: 40,
+      trailMode: 'TP2_TO_TP1', cloudTf: '15m', pnlStartDate: '2026-11-11',
       budget: { capital: 35, riskPct: 15, maxPosPct: 100, bufferPct: 15 },
       autoExec: { marginUsd: 35, maxLossPct: 15, maxOpen: 20 },
       topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
@@ -5044,6 +5108,17 @@
         minRvol: numVal('prefMinRvol', 1.6),
         minSlPct: numVal('prefMinSlPct', 0.55),
         minAdx: numVal('prefMinAdx', 20),
+        minGrade: (document.getElementById('prefMinGrade') || {}).value || 'A+',
+        maxSlPct: numVal('prefMaxSlPct', 2.5),
+        slSwing: numVal('prefSlSwing', 6),
+        slAtrMult: numVal('prefSlAtrMult', 0.5),
+        stPeriod: numVal('prefStPeriod', 10),
+        stMult: numVal('prefStMult', 3.0),
+        tp1QtyPct: numVal('prefTp1QtyPct', 30),
+        tp2QtyPct: numVal('prefTp2QtyPct', 40),
+        trailMode: (document.getElementById('prefTrailMode') || {}).value || 'TP2_TO_TP1',
+        cloudTf: (document.getElementById('prefCloudTf') || {}).value || '15m',
+        pnlStartDate: (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-11',
         budget: {
           capital: numVal('cfgCapital', 35),
           riskPct: numVal('cfgRiskPct', 15),
@@ -5083,6 +5158,23 @@
       setV('prefMinRvol', cfg.minRvol);
       setV('prefMinSlPct', cfg.minSlPct);
       setV('prefMinAdx', cfg.minAdx);
+      setV('prefMinGrade', cfg.minGrade);
+      setV('prefMaxSlPct', cfg.maxSlPct);
+      setV('prefSlSwing', cfg.slSwing);
+      setV('prefSlAtrMult', cfg.slAtrMult);
+      setV('prefStPeriod', cfg.stPeriod);
+      setV('prefStMult', cfg.stMult);
+      setV('prefTp1QtyPct', cfg.tp1QtyPct);
+      setV('prefTp2QtyPct', cfg.tp2QtyPct);
+      setV('prefTrailMode', cfg.trailMode);
+      setV('prefCloudTf', cfg.cloudTf);
+      setV('prefPnlStartDate', cfg.pnlStartDate);
+      if (cfg.pnlStartDate) { DAILY_PNL_START_DATE = String(cfg.pnlStartDate); }
+      const _runLbl = document.getElementById('lblRunnerQtyPct');
+      if (_runLbl) {
+        const _r = Math.max(0, 100 - Number(cfg.tp1QtyPct || 30) - Number(cfg.tp2QtyPct || 40));
+        _runLbl.textContent = `(Run ${_r}%)`;
+      }
       if (cfg.minAdx !== undefined) { state.prefMinAdx = Number(cfg.minAdx); const _l = document.getElementById('lblMinAdxVal'); if (_l) _l.textContent = String(cfg.minAdx); }
       if (state.prefs) {
         if (cfg.tp1R !== undefined) state.prefs.tp1R = Number(cfg.tp1R);
@@ -5165,6 +5257,46 @@
       bind('btnResetBudgetDefault', () => restoreSavedDeskDefaults('Budget Manager'));
       bind('btnResetAutoExecDefault', () => restoreSavedDeskDefaults('Auto-Execute'));
       bind('btnFactoryResetPrefs', () => factoryResetDeskDefaults());
+
+      // v47: Bi-directional sync between Grade dropdown (A+ / A / B / ALL) and A+ Only checkbox
+      const gradeSel = document.getElementById('prefMinGrade');
+      const aPlusCb = document.querySelector('#filterCheckboxesGrid input[type="checkbox"][data-flt="gradeAPlusOnly"]');
+      if (gradeSel) {
+        gradeSel.addEventListener('change', () => {
+          const isStrict = gradeSel.value === 'A+';
+          if (aPlusCb) aPlusCb.checked = isStrict;
+          if (state.filters) state.filters.gradeAPlusOnly = isStrict;
+          if (state.prefs && state.prefs.filters) state.prefs.filters.gradeAPlusOnly = isStrict;
+          try { if (typeof renderAll === 'function') renderAll(); } catch (_) {}
+        });
+      }
+      if (aPlusCb && gradeSel) {
+        aPlusCb.addEventListener('change', () => {
+          gradeSel.value = aPlusCb.checked ? 'A+' : 'A';
+        });
+      }
+
+      // Live Runner % indicator when TP1% or TP2% changes
+      ['prefTp1QtyPct', 'prefTp2QtyPct'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', () => {
+          const p1 = parseFloat((document.getElementById('prefTp1QtyPct') || {}).value || '30');
+          const p2 = parseFloat((document.getElementById('prefTp2QtyPct') || {}).value || '40');
+          const lbl = document.getElementById('lblRunnerQtyPct');
+          if (lbl) lbl.textContent = `(Run ${Math.max(0, Math.round(100 - p1 - p2))}%)`;
+        });
+      });
+
+      // Live Daily Overall P&L Graph reload when P&L From date changes
+      const pnlDtEl = document.getElementById('prefPnlStartDate');
+      if (pnlDtEl) {
+        pnlDtEl.addEventListener('change', () => {
+          if (pnlDtEl.value) {
+            DAILY_PNL_START_DATE = pnlDtEl.value;
+            if (typeof fetchDailyOverallPnl === 'function') fetchDailyOverallPnl(true);
+          }
+        });
+      }
 
       // Override Reset button in filter panel so it restores the user's saved default (if one exists)
       const btnReset = document.getElementById('btnResetPrefs');

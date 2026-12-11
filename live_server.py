@@ -2077,6 +2077,9 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": True, "instEma": True, "instVwap": True, "instRsiMacd": True,
     },
     "tp1R": 1.6, "tp2R": 2.8, "tp3R": 4.5, "minRR": 1.6, "minRvol": 1.6, "minSlPct": 0.55, "minAdx": 20,
+    "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 6, "slAtrMult": 0.5,
+    "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 30, "tp2QtyPct": 40,
+    "trailMode": "TP2_TO_TP1", "cloudTf": "15m", "pnlStartDate": "2026-11-11",
     "budget": {"capital": 35, "riskPct": 15, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {"marginUsd": 35, "maxLossPct": 15, "maxOpen": 20},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
@@ -2107,7 +2110,10 @@ def save_user_defaults(payload):
     for k in ("filters", "budget", "autoExec", "topBar"):
         if isinstance(payload.get(k), dict):
             _USER_DEFAULTS_STATE.setdefault(k, {}).update(payload[k])
-    for k in ("tp1R", "tp2R", "tp3R", "minRR", "minRvol", "minSlPct", "minAdx"):
+    for k in ("minGrade", "trailMode", "cloudTf", "pnlStartDate"):
+        if k in payload and payload[k] is not None and str(payload[k]).strip():
+            _USER_DEFAULTS_STATE[k] = str(payload[k]).strip()
+    for k in ("tp1R", "tp2R", "tp3R", "minRR", "minRvol", "minSlPct", "minAdx", "maxSlPct", "slSwing", "slAtrMult", "stPeriod", "stMult", "tp1QtyPct", "tp2QtyPct"):
         if k in payload and payload[k] is not None:
             try:
                 _USER_DEFAULTS_STATE[k] = float(payload[k])
@@ -2287,7 +2293,7 @@ def _ap_calc_adx14(highs, lows, closes):
     return sum(dxs[-period:]) / min(period, len(dxs))
 
 
-def _ap_verify_institutional_aplus(sym, side, interval="15m"):
+def _ap_verify_institutional_aplus(sym, side, interval=str(get_user_defaults().get("cloudTf") or "15m")):
     """Evaluates ALL 10/10 conditions and returns (setup_dict_or_None, passed_count, failed_reasons_list)."""
     url = f"https://api.binance.com/api/v3/klines?symbol={urllib.parse.quote(sym)}&interval={interval}&limit=60"
     code, rows = _http_json(url, method="GET")
@@ -2401,17 +2407,24 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         active_checks = [("Order-Block", p6_ob)]
     failed = [name for name, ok in active_checks if not ok]
     passed_cnt = len(active_checks) - len(failed)
-    if failed:
+    min_grade = str(ud.get("minGrade") or ("A+" if fl.get("gradeAPlusOnly", True) else "A")).upper()
+    max_misses = 0 if min_grade == "A+" else (1 if min_grade == "A" else (2 if min_grade == "B" else 99))
+    # Order-Block must still pass when checked on
+    ob_failed = fl.get("obZone", True) and ("Order-Block" in failed)
+    if ob_failed or len(failed) > max_misses:
         return None, passed_cnt, failed
 
     min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.55) / 100.0) if fl.get("minSl", True) else 0.002
+    max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.5) / 100.0)
+    sl_swing = max(2, min(20, int(float(ud.get("slSwing") or 6))))
+    sl_atr_m = max(0.0, min(3.0, float(ud.get("slAtrMult") or 0.5)))
     tp1_r = max(0.5, float(ud.get("tp1R") or 1.6))
     tp2_r = max(1.0, float(ud.get("tp2R") or 2.8))
     tp3_r = max(1.5, float(ud.get("tp3R") or 4.5))
-    sw_lo = min(lows[i_last - 5:i_last + 1])
-    sw_hi = max(highs[i_last - 5:i_last + 1])
-    raw_sl = (sw_lo - atr14 * 0.5) if is_buy else (sw_hi + atr14 * 0.5)
-    fitted_dist = min(c_now * 0.025, max(c_now * min_sl_frac, abs(c_now - raw_sl)))
+    sw_lo = min(lows[max(0, i_last - sl_swing + 1):i_last + 1])
+    sw_hi = max(highs[max(0, i_last - sl_swing + 1):i_last + 1])
+    raw_sl = (sw_lo - atr14 * sl_atr_m) if is_buy else (sw_hi + atr14 * sl_atr_m)
+    fitted_dist = min(c_now * max_sl_frac, max(c_now * min_sl_frac, abs(c_now - raw_sl)))
     sign = 1.0 if is_buy else -1.0
     return {
         "symbol": sym,
@@ -2702,7 +2715,11 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
 
         # Stage 4: Post-TP3 Live Supertrend (10, 3.0) Trailing SL Updates directly on CoinSwitch PRO
         if tr["tp3_hit"]:
-            st_dir, st_px = _ap_calc_supertrend(sym, interval="15m", period=10, mult=3.0)
+            _ud_st = get_user_defaults()
+            _st_p = max(3, min(30, int(float(_ud_st.get("stPeriod") or 10))))
+            _st_m = max(0.5, min(8.0, float(_ud_st.get("stMult") or 3.0)))
+            _st_tf = str(_ud_st.get("cloudTf") or "15m")
+            st_dir, st_px = _ap_calc_supertrend(sym, interval=_st_tf, period=_st_p, mult=_st_m)
             if st_px and st_px > 0:
                 cur_sl = float(tr["current_sl"] or ex_sl or 0)
                 should_ratchet = (
