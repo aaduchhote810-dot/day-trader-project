@@ -2234,15 +2234,31 @@
         return;
       }
       try {
-        // Scan ALL 400+ live USDT spot pairs across the entire Binance market
-        const resp = await fetch('https://api.binance.com/api/v3/ticker/24hr');
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const allRows = await resp.json();
+        // Scan 100% of ALL CoinSwitch PRO listed coins using highest-volume multi-exchange order-flow feeds
+        // (Binance Futures -> Bybit Perps -> Binance Spot -> CoinSwitch HFT), with direct Binance offline fallback
+        let allRows = [];
+        let isCsMultiExch = false;
+        try {
+          const uResp = await fetch('/api/market/coinswitch-universe');
+          if (uResp.ok) {
+            const uData = await uResp.json();
+            if (uData && uData.ok && Array.isArray(uData.items) && uData.items.length >= 20) {
+              allRows = uData.items;
+              isCsMultiExch = true;
+            }
+          }
+        } catch (_) {}
+        if (!allRows.length) {
+          const resp = await fetch('https://api.binance.com/api/v3/ticker/24hr');
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          allRows = await resp.json();
+        }
+        const minQv = isCsMultiExch ? 100000 : 500000;
         const usdtPairs = allRows.filter(r => {
           if (!r.symbol || !r.symbol.endsWith('USDT') || STABLE_SKIP.has(r.symbol)) return false;
           const qv = parseFloat(r.quoteVolume);
           const last = parseFloat(r.lastPrice);
-          return Number.isFinite(qv) && qv >= 500000 && Number.isFinite(last) && last > 0;
+          return Number.isFinite(qv) && qv >= minQv && Number.isFinite(last) && last > 0;
         });
         state.scannedTotalCount = usdtPairs.length;
 
@@ -2253,6 +2269,7 @@
           const lo = parseFloat(r.lowPrice) || last;
           const chg = parseFloat(r.priceChangePercent) || 0;
           const qv = parseFloat(r.quoteVolume) || 0;
+          const flowSrc = r.flowSource || 'Binance Spot';
           const rangePct = ((hi - lo) / Math.max(1e-9, lo)) * 100;
           const nearHigh = hi > lo ? (last - lo) / (hi - lo) : 0.5;
           const rvol = Number((1.1 + Math.min(3.5, Math.abs(chg) * 0.22 + (rangePct / 12))).toFixed(2));
@@ -2271,7 +2288,8 @@
           return {
             symbol: r.symbol,
             cgId: base.toLowerCase(),
-            name: `${base} / USDT · $${(qv / 1e6).toFixed(1)}M 24h`,
+            flowSource: flowSrc,
+            name: `${base} / USDT · $${(qv / 1e6).toFixed(1)}M · ${flowSrc}`,
             price: last,
             chg: Number(chg.toFixed(2)),
             rvol,
@@ -2281,10 +2299,10 @@
             rev: `$${(qv / 1e6).toFixed(1)}M Vol`,
             eps: `Range ${rangePct.toFixed(1)}%`,
             growth: `${chg >= 0 ? '+' : ''}${chg.toFixed(1)}% 24h`,
-            margin: nearHigh >= 0.7 ? 'Near High' : nearHigh <= 0.3 ? 'Near Low' : 'Mid Range',
+            margin: flowSrc,
             spark: [open, lo, mid1, mid2, mid3, last]
           };
-        }).sort((a, b) => b.score - a.score).slice(0, 300);
+        }).sort((a, b) => b.score - a.score).slice(0, 600);
 
         // Also attempt live Binance Futures (.P) perpetuals for any stock-crypto / major .P pairs
         let livePerps = [...STOCK_PERP_BASE];
@@ -2313,7 +2331,7 @@
         }
 
         state.lastLiveSync = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        updateLiveBadge(`LIVE · ${usdtPairs.length} COINS`, true);
+        updateLiveBadge(isCsMultiExch ? `LIVE · ${usdtPairs.length} CS COINS` : `LIVE · ${usdtPairs.length} COINS`, true);
         await fetchLiveCryptoKlines(state.symbol);
         const curItem = activeStock();
         if (curItem) {
@@ -2365,9 +2383,20 @@
       if (state.market !== 'CRYPTO') return;
       try {
         const cleanSym = symbol.replace('.P', '');
-        const resp = await fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(cleanSym)}&interval=${encodeURIComponent(getActiveApiInterval())}&limit=24`);
-        if (!resp.ok) return;
-        const rows = await resp.json();
+        const iv = getActiveApiInterval();
+        let rows = null;
+        try {
+          const bResp = await fetch(`/api/klines?symbol=${encodeURIComponent(cleanSym)}&interval=${encodeURIComponent(iv)}&limit=24&raw=1`);
+          if (bResp.ok) {
+            const bData = await bResp.json();
+            if (Array.isArray(bData.rows) && bData.rows.length >= 10) rows = bData.rows;
+          }
+        } catch (_) {}
+        if (!rows) {
+          const resp = await fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(cleanSym)}&interval=${encodeURIComponent(iv)}&limit=24`);
+          if (!resp.ok) return;
+          rows = await resp.json();
+        }
         if (Array.isArray(rows) && rows.length >= 10) {
           state.entryBars = rows.map(r => ({
             o: parseFloat(r[1]),
@@ -3904,9 +3933,23 @@
       if (cached && (now - cached.ts < 45000)) return cached.result;
 
       try {
-        const resp = await fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(sym)}&interval=${tf}&limit=60`);
-        if (!resp.ok) return null;
-        const rows = await resp.json();
+        let rows = null;
+        let flowSource = 'Binance Spot';
+        try {
+          const kResp = await fetch(`/api/klines?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(tf)}&limit=60&raw=1`);
+          if (kResp.ok) {
+            const kData = await kResp.json();
+            if (Array.isArray(kData.rows) && kData.rows.length >= 35) {
+              rows = kData.rows;
+              flowSource = kData.flow_source || kData.source || 'Multi-Exch';
+            }
+          }
+        } catch (_) {}
+        if (!rows) {
+          const resp = await fetch(`https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(sym)}&interval=${tf}&limit=60`);
+          if (!resp.ok) return null;
+          rows = await resp.json();
+        }
         if (!Array.isArray(rows) || rows.length < 35) return null;
 
         const opens = rows.map(r => parseFloat(r[1]));
@@ -4006,6 +4049,7 @@
           isAPlus,
           pts: passedPts,
           failedReasons,
+          flowSource,
           grade: isAPlus ? 'A+' : (passedPts >= 5 ? 'A' : 'B'),
           rsi: Number(rsi.toFixed(1)),
           relVol: Number(relVol.toFixed(2)),

@@ -1492,20 +1492,48 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             _MARKET_CACHE[cache_key] = {"ts": time.time(), "data": payload_out}
             self._send_json(payload_out)
             return
+        if parsed.path == "/api/market/coinswitch-universe":
+            try:
+                uni = get_all_coinswitch_multi_exchange_universe()
+                self._send_json(uni)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc), "items": []}, 500)
+            return
         if parsed.path == "/api/klines":
             qs = urllib.parse.parse_qs(parsed.query)
             sym = qs.get("symbol", ["RELIANCE.NS"])[0]
             interval = qs.get("interval", ["15m"])[0]
-            if interval not in ("5m", "15m", "1h"):
+            if interval not in ("5m", "15m", "30m", "1h", "2h"):
                 interval = "15m"
+            try:
+                lim = max(10, min(200, int(qs.get("limit", ["60"])[0])))
+            except Exception:
+                lim = 60
+            want_raw = str(qs.get("raw", ["0"])[0]).lower() in ("1", "true", "yes")
             if "USDT" in sym.upper():
-                bars = fetch_binance_klines(sym, interval=interval, limit=40)
-                self._send_json({
+                rows, flow_src = _fetch_multi_exchange_klines(sym, interval=interval, limit=lim)
+                bars = [
+                    {
+                        "o": float(r[1]),
+                        "h": float(r[2]),
+                        "l": float(r[3]),
+                        "c": float(r[4]),
+                        "v": float(r[5]),
+                        "tbv": float(r[9]) if len(r) > 9 else 0.0,
+                        "t": int(r[0]),
+                    }
+                    for r in (rows or [])
+                ]
+                out = {
                     "symbol": sym,
                     "interval": interval,
-                    "source": "binance_live" if bars else "fallback",
+                    "source": flow_src if bars else "fallback",
+                    "flow_source": flow_src,
                     "bars": bars,
-                })
+                }
+                if want_raw:
+                    out["rows"] = rows or []
+                self._send_json(out)
                 return
             rng = "30d" if interval == "1h" else "5d"
             data = get_chart_data(sym, range_str=rng, interval=interval, demo=False)
@@ -2190,8 +2218,11 @@ def _ap_record_event(kind, symbol, side, title, reason, extra=None):
     CLOUD_AUTOPILOT["recent_events"] = CLOUD_AUTOPILOT["recent_events"][:20]
 
 
+_MULTI_EXCH_UNI_CACHE = {"ts": 0.0, "payload": None}
+
+
 def _ap_get_coinswitch_listed_symbols():
-    """Fetches EVERY linear futures crypto symbol listed on CoinSwitch PRO (cached 15m)."""
+    """Fetches 100% of ALL linear futures crypto symbols listed on CoinSwitch PRO via cursor pagination (cached 15m)."""
     now = time.time()
     if _CS_UNIVERSE_CACHE["symbols"] and (now - _CS_UNIVERSE_CACHE["ts"] < 900):
         return _CS_UNIVERSE_CACHE["symbols"]
@@ -2199,7 +2230,10 @@ def _ap_get_coinswitch_listed_symbols():
     api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
     syms = set()
     if api_key and api_secret:
-        for path in ("/v5/market/instruments-info?category=linear&limit=500", "/v5/market/instruments-info?category=linear"):
+        cursor = ""
+        for _page in range(8):
+            q = "category=linear&limit=1000" + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else "")
+            path = f"/v5/market/instruments-info?{q}"
             ep = str(int(time.time() * 1000))
             sig = _coinswitch_sign("GET", path, ep, api_secret)
             code, res = _http_json(
@@ -2211,20 +2245,292 @@ def _ap_get_coinswitch_listed_symbols():
                     "X-AUTH-APIKEY": api_key,
                     "X-AUTH-EPOCH": ep,
                 },
+                timeout=10,
             )
-            if code == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
-                for item in (res.get("result") or {}).get("list") or []:
+            if code != 200 or not isinstance(res, dict) or int(res.get("retCode", -1)) != 0:
+                break
+            result_obj = res.get("result") or {}
+            items = result_obj.get("list") or []
+            for item in items:
+                s = str(item.get("symbol", "")).upper().strip()
+                st = str(item.get("status", "Trading")).lower()
+                if s.endswith("USDT") and st in ("trading", "active", ""):
+                    syms.add(s)
+            next_cur = str(result_obj.get("nextPageCursor") or "").strip()
+            if not next_cur or next_cur == cursor or not items:
+                break
+            cursor = next_cur
+        # Also merge live CoinSwitch linear tickers in case instruments-info missed any newly listed pair
+        try:
+            t_path = "/v5/market/tickers?category=linear"
+            ep = str(int(time.time() * 1000))
+            sig = _coinswitch_sign("GET", t_path, ep, api_secret)
+            tc, tres = _http_json(
+                f"https://dma.coinswitch.co{t_path}",
+                method="GET",
+                headers={
+                    "Content-Type": "application/json",
+                    "X-AUTH-SIGNATURE": sig,
+                    "X-AUTH-APIKEY": api_key,
+                    "X-AUTH-EPOCH": ep,
+                },
+                timeout=10,
+            )
+            if tc == 200 and isinstance(tres, dict) and int(tres.get("retCode", -1)) == 0:
+                for item in (tres.get("result") or {}).get("list") or []:
                     s = str(item.get("symbol", "")).upper().strip()
-                    st = str(item.get("status", "Trading")).lower()
-                    if s.endswith("USDT") and st in ("trading", "active", ""):
+                    if s.endswith("USDT"):
                         syms.add(s)
-                if syms:
-                    break
+        except Exception:
+            pass
     if syms:
         _CS_UNIVERSE_CACHE["symbols"] = syms
         _CS_UNIVERSE_CACHE["ts"] = now
         CLOUD_AUTOPILOT["coinswitch_listed_count"] = len(syms)
     return _CS_UNIVERSE_CACHE["symbols"]
+
+
+def _fetch_multi_exchange_klines(sym, interval="15m", limit=60):
+    """Fetches high-volume institutional order-flow klines for any CoinSwitch PRO coin by cascading:
+    1. Binance USDT-M Futures (deepest global volume + exact r[9] Taker Buy Volume for real Order-Flow Delta)
+    2. Bybit Linear Perpetuals (covers virtually 100% of CoinSwitch PRO altcoin futures)
+    3. Binance Spot (high-liquidity fallback + exact r[9] Taker Buy Volume)
+    4. CoinSwitch PRO DMA HFT Klines (signed native fallback)
+    Returns (binance_style_rows, flow_source_label).
+    """
+    clean_sym = str(sym or "").upper().replace(".P", "").replace("/", "").strip()
+    bybit_iv_map = {"5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120"}
+    bybit_iv = bybit_iv_map.get(interval, "15")
+
+    # 1. Binance USDT-M Futures (best global futures volume + real taker buy volume at index 9)
+    try:
+        u = f"https://fapi.binance.com/fapi/v1/klines?symbol={urllib.parse.quote(clean_sym)}&interval={interval}&limit={limit}"
+        c, rows = _http_json(u, method="GET", timeout=5)
+        if c == 200 and isinstance(rows, list) and len(rows) >= 20:
+            return rows, "Binance Futures"
+    except Exception:
+        pass
+
+    # 2. Bybit Linear Perpetuals (matches almost all CoinSwitch PRO altcoin perps)
+    try:
+        u = f"https://api.bybit.com/v5/market/kline?category=linear&symbol={urllib.parse.quote(clean_sym)}&interval={bybit_iv}&limit={limit}"
+        c, res = _http_json(u, method="GET", timeout=5)
+        if c == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+            raw_list = (res.get("result") or {}).get("list") or []
+            if len(raw_list) >= 20:
+                # Bybit returns newest-first: [startTime, open, high, low, close, volume, turnover]
+                rows = [
+                    [int(r[0]), r[1], r[2], r[3], r[4], r[5], int(r[0]), r[6] if len(r) > 6 else "0", 0, "0", "0", "0"]
+                    for r in reversed(raw_list)
+                ]
+                return rows, "Bybit Perps"
+    except Exception:
+        pass
+
+    # 3. Binance Spot (high-volume spot + real taker buy volume at index 9)
+    try:
+        u = f"https://api.binance.com/api/v3/klines?symbol={urllib.parse.quote(clean_sym)}&interval={interval}&limit={limit}"
+        c, rows = _http_json(u, method="GET", timeout=5)
+        if c == 200 and isinstance(rows, list) and len(rows) >= 20:
+            return rows, "Binance Spot"
+    except Exception:
+        pass
+
+    # 4. CoinSwitch PRO DMA HFT native klines fallback
+    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+    if api_key and api_secret:
+        try:
+            path = f"/v5/market/kline?category=linear&symbol={urllib.parse.quote(clean_sym)}&interval={bybit_iv}&limit={limit}"
+            ep = str(int(time.time() * 1000))
+            sig = _coinswitch_sign("GET", path, ep, api_secret)
+            c, res = _http_json(
+                f"https://dma.coinswitch.co{path}",
+                method="GET",
+                headers={
+                    "Content-Type": "application/json",
+                    "X-AUTH-SIGNATURE": sig,
+                    "X-AUTH-APIKEY": api_key,
+                    "X-AUTH-EPOCH": ep,
+                },
+                timeout=6,
+            )
+            if c == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+                raw_list = (res.get("result") or {}).get("list") or []
+                if len(raw_list) >= 20:
+                    rows = [
+                        [int(r[0]), r[1], r[2], r[3], r[4], r[5], int(r[0]), r[6] if len(r) > 6 else "0", 0, "0", "0", "0"]
+                        for r in reversed(raw_list)
+                    ]
+                    return rows, "CoinSwitch HFT"
+        except Exception:
+            pass
+
+    return [], "Unavailable"
+
+
+def get_all_coinswitch_multi_exchange_universe():
+    """Returns 100% of ALL CoinSwitch PRO listed linear futures coins enriched with live 24h volume & order-flow
+    tickers from the highest-volume global platforms (Binance Futures -> Bybit Perps -> Binance Spot -> CoinSwitch HFT).
+    Cached 20 seconds so both the 24/7 Cloud Bot and live desk stay instant.
+    """
+    now = time.time()
+    if _MULTI_EXCH_UNI_CACHE["payload"] is not None and (now - _MULTI_EXCH_UNI_CACHE["ts"]) < 20.0:
+        return _MULTI_EXCH_UNI_CACHE["payload"]
+
+    cs_listed = _ap_get_coinswitch_listed_symbols()
+    stable_skip = {"USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT", "EURUSDT", "BUSDUSDT", "DAIUSDT"}
+
+    def _fetch_bfut():
+        c, d = _http_json("https://fapi.binance.com/fapi/v1/ticker/24hr", method="GET", timeout=8)
+        out = {}
+        if c == 200 and isinstance(d, list):
+            for t in d:
+                s = str(t.get("symbol") or "").upper()
+                if s.endswith("USDT") and s not in stable_skip:
+                    out[s] = {
+                        "symbol": s,
+                        "lastPrice": float(t.get("lastPrice") or 0),
+                        "openPrice": float(t.get("openPrice") or 0),
+                        "highPrice": float(t.get("highPrice") or 0),
+                        "lowPrice": float(t.get("lowPrice") or 0),
+                        "priceChangePercent": float(t.get("priceChangePercent") or 0),
+                        "quoteVolume": float(t.get("quoteVolume") or 0),
+                        "flowSource": "Binance Futures",
+                    }
+        return out
+
+    def _fetch_bybit():
+        c, d = _http_json("https://api.bybit.com/v5/market/tickers?category=linear", method="GET", timeout=8)
+        out = {}
+        if c == 200 and isinstance(d, dict) and int(d.get("retCode", -1)) == 0:
+            for t in (d.get("result") or {}).get("list") or []:
+                s = str(t.get("symbol") or "").upper()
+                if s.endswith("USDT") and s not in stable_skip:
+                    lp = float(t.get("lastPrice") or 0)
+                    op = float(t.get("prevPrice24h") or lp)
+                    chg = float(t.get("price24hPcnt") or 0) * 100.0
+                    out[s] = {
+                        "symbol": s,
+                        "lastPrice": lp,
+                        "openPrice": op,
+                        "highPrice": float(t.get("highPrice24h") or lp),
+                        "lowPrice": float(t.get("lowPrice24h") or lp),
+                        "priceChangePercent": round(chg, 3),
+                        "quoteVolume": float(t.get("turnover24h") or 0),
+                        "flowSource": "Bybit Perps",
+                    }
+        return out
+
+    def _fetch_bspot():
+        c, d = _http_json("https://api.binance.com/api/v3/ticker/24hr", method="GET", timeout=8)
+        out = {}
+        if c == 200 and isinstance(d, list):
+            for t in d:
+                s = str(t.get("symbol") or "").upper()
+                if s.endswith("USDT") and s not in stable_skip:
+                    out[s] = {
+                        "symbol": s,
+                        "lastPrice": float(t.get("lastPrice") or 0),
+                        "openPrice": float(t.get("openPrice") or 0),
+                        "highPrice": float(t.get("highPrice") or 0),
+                        "lowPrice": float(t.get("lowPrice") or 0),
+                        "priceChangePercent": float(t.get("priceChangePercent") or 0),
+                        "quoteVolume": float(t.get("quoteVolume") or 0),
+                        "flowSource": "Binance Spot",
+                    }
+        return out
+
+    def _fetch_cs_tickers():
+        api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+        api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+        out = {}
+        if not (api_key and api_secret):
+            return out
+        path = "/v5/market/tickers?category=linear"
+        ep = str(int(time.time() * 1000))
+        sig = _coinswitch_sign("GET", path, ep, api_secret)
+        c, d = _http_json(
+            f"https://dma.coinswitch.co{path}",
+            method="GET",
+            headers={
+                "Content-Type": "application/json",
+                "X-AUTH-SIGNATURE": sig,
+                "X-AUTH-APIKEY": api_key,
+                "X-AUTH-EPOCH": ep,
+            },
+            timeout=8,
+        )
+        if c == 200 and isinstance(d, dict) and int(d.get("retCode", -1)) == 0:
+            for t in (d.get("result") or {}).get("list") or []:
+                s = str(t.get("symbol") or "").upper()
+                if s.endswith("USDT") and s not in stable_skip:
+                    lp = float(t.get("lastPrice") or 0)
+                    op = float(t.get("prevPrice24h") or lp)
+                    chg = float(t.get("price24hPcnt") or 0) * 100.0
+                    out[s] = {
+                        "symbol": s,
+                        "lastPrice": lp,
+                        "openPrice": op,
+                        "highPrice": float(t.get("highPrice24h") or lp),
+                        "lowPrice": float(t.get("lowPrice24h") or lp),
+                        "priceChangePercent": round(chg, 3),
+                        "quoteVolume": float(t.get("turnover24h") or 0),
+                        "flowSource": "CoinSwitch HFT",
+                    }
+        return out
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        f_bfut = ex.submit(_fetch_bfut)
+        f_bybit = ex.submit(_fetch_bybit)
+        f_bspot = ex.submit(_fetch_bspot)
+        f_cs = ex.submit(_fetch_cs_tickers)
+        bfut = f_bfut.result()
+        bybit = f_bybit.result()
+        bspot = f_bspot.result()
+        cs_t = f_cs.result()
+
+    # Target universe: strictly ALL CoinSwitch PRO listed coins (if keys present); otherwise merged Binance Futures + Bybit
+    target_syms = set(cs_listed) | set(cs_t.keys())
+    strict_cs = bool(target_syms)
+    if not target_syms:
+        target_syms = set(bfut.keys()) | set(bybit.keys()) | set(bspot.keys())
+
+    merged = []
+    src_counts = {"Binance Futures": 0, "Bybit Perps": 0, "Binance Spot": 0, "CoinSwitch HFT": 0}
+    for sym in target_syms:
+        if sym in stable_skip or not sym.endswith("USDT"):
+            continue
+        # Pick highest-volume institutional order-flow platform available for this CoinSwitch coin
+        row = None
+        for pool in (bfut, bybit, bspot, cs_t):
+            cand = pool.get(sym)
+            if cand and cand["lastPrice"] > 0:
+                if row is None or (cand["flowSource"] in ("Binance Futures", "Bybit Perps") and row["flowSource"] not in ("Binance Futures", "Bybit Perps")):
+                    row = dict(cand)
+                elif cand["quoteVolume"] > row["quoteVolume"] * 1.25 and cand["flowSource"] in ("Binance Futures", "Bybit Perps"):
+                    row = dict(cand)
+                if row["flowSource"] == "Binance Futures":
+                    break
+        if row and row["lastPrice"] > 0:
+            merged.append(row)
+            src_counts[row["flowSource"]] = src_counts.get(row["flowSource"], 0) + 1
+
+    merged.sort(key=lambda x: x["quoteVolume"], reverse=True)
+    if strict_cs and len(merged) > 0:
+        CLOUD_AUTOPILOT["coinswitch_listed_count"] = max(len(target_syms), len(merged))
+
+    payload = {
+        "ok": True,
+        "strict_coinswitch": strict_cs,
+        "listed_count": len(target_syms),
+        "count": len(merged),
+        "sources": src_counts,
+        "items": merged,
+    }
+    _MULTI_EXCH_UNI_CACHE["ts"] = now
+    _MULTI_EXCH_UNI_CACHE["payload"] = payload
+    return payload
 
 
 def _ap_wallet_margin_tier(wallet_usd):
@@ -2299,16 +2605,17 @@ def _ap_calc_adx14(highs, lows, closes):
 
 
 def _ap_verify_institutional_aplus(sym, side, interval="15m"):
-    """Evaluates ALL 10/10 conditions and returns (setup_dict_or_None, passed_count, failed_reasons_list)."""
-    url = f"https://api.binance.com/api/v3/klines?symbol={urllib.parse.quote(sym)}&interval={interval}&limit=60"
-    code, rows = _http_json(url, method="GET")
-    if code != 200 or not isinstance(rows, list) or len(rows) < 35:
-        return None, 0, ["No 5m/15m klines feed available"]
+    """Evaluates ALL 10/10 conditions using high-volume multi-exchange order-flow klines
+    (Binance Futures -> Bybit Perps -> Binance Spot -> CoinSwitch HFT) + real Taker Buy/Sell Delta."""
+    rows, flow_source = _fetch_multi_exchange_klines(sym, interval=interval, limit=60)
+    if not isinstance(rows, list) or len(rows) < 35:
+        return None, 0, [f"No {interval} multi-exchange klines available"]
     opens = [float(r[1]) for r in rows]
     highs = [float(r[2]) for r in rows]
     lows = [float(r[3]) for r in rows]
     closes = [float(r[4]) for r in rows]
     vols = [float(r[5]) for r in rows]
+    taker_buys = [float(r[9]) if len(r) > 9 else 0.0 for r in rows]
 
     i_last = len(closes) - 2
     c_now = closes[-1]
@@ -2338,7 +2645,16 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         else:
             obv.append(obv[-1])
     obv_sma10 = sum(obv[i_last - 9:i_last + 1]) / 10.0
-    p2_obv = (obv[i_last] > obv_sma10 and obv[-1] >= obv[i_last - 1]) if is_buy else (obv[i_last] < obv_sma10 and obv[-1] <= obv[i_last - 1])
+    p2_obv_base = (obv[i_last] > obv_sma10 and obv[-1] >= obv[i_last - 1]) if is_buy else (obv[i_last] < obv_sma10 and obv[-1] <= obv[i_last - 1])
+    # Real Institutional Taker Buy/Sell Order-Flow Delta (Binance Futures / Spot r[9] takerBuyBaseAssetVolume)
+    recent_vol3 = sum(vols[max(0, i_last - 2):i_last + 1])
+    recent_tbv3 = sum(taker_buys[max(0, i_last - 2):i_last + 1])
+    taker_buy_pct = (recent_tbv3 / recent_vol3) if (recent_vol3 > 0 and recent_tbv3 > 0) else 0.5
+    has_taker_flow = recent_tbv3 > 0
+    if has_taker_flow:
+        p2_obv = p2_obv_base and (taker_buy_pct >= 0.51 if is_buy else taker_buy_pct <= 0.49)
+    else:
+        p2_obv = p2_obv_base
 
     avg_vol = sum(vols[i_last - 20:i_last]) / 20.0
     rel_vol = (max(vols[i_last], vols[-1]) / avg_vol) if avg_vol > 0 else 1.0
@@ -2443,6 +2759,8 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         "rsi": round(rsi, 1),
         "adx": round(adx14, 1),
         "tf": interval,
+        "flow_source": flow_source,
+        "taker_buy_pct": round(taker_buy_pct * 100.0, 1) if has_taker_flow else None,
     }, len(active_checks), []
 
 
@@ -2955,9 +3273,10 @@ def run_2day_setup_audit():
     tp3_r = max(1.5, float(ud.get("tp3R") or 4.0))
 
     cs_listed = _ap_get_coinswitch_listed_symbols()
-    tc, tickers = _http_json("https://api.binance.com/api/v3/ticker/24hr", method="GET", timeout=10)
-    if tc != 200 or not isinstance(tickers, list):
-        return 200, {"ok": True, "would_execute": [], "not_executed": [], "note": "Could not reach market feed."}
+    uni = get_all_coinswitch_multi_exchange_universe()
+    tickers = uni.get("items") or []
+    if not tickers:
+        return 200, {"ok": True, "would_execute": [], "not_executed": [], "note": "Could not reach multi-exchange market feed."}
 
     cands = []
     for t in tickers:
@@ -2966,11 +3285,11 @@ def run_2day_setup_audit():
             continue
         qv = float(t.get("quoteVolume") or 0)
         chg = float(t.get("priceChangePercent") or 0)
-        if qv < 3_000_000 or abs(chg) < 2.2:
+        if qv < 1_000_000 or abs(chg) < 2.0:
             continue
         cands.append((abs(chg), sym, "BUY" if chg > 0 else "SELL", qv, chg))
     cands.sort(key=lambda x: x[0], reverse=True)
-    top25 = cands[:24]
+    top25 = cands[:40]
 
     would_exec = []
     not_exec = []
@@ -2984,9 +3303,8 @@ def run_2day_setup_audit():
                 "price": 0.0, "chg_24h": round(chg, 2),
                 "reason": f"Not listed on CoinSwitch PRO HFT Futures (24h {chg:+.1f}% move — symbol invalid on CoinSwitch)",
             })
-        url = f"https://api.binance.com/api/v3/klines?symbol={urllib.parse.quote(sym)}&interval=15m&limit=192"
-        kc, rows = _http_json(url, method="GET", timeout=8)
-        if kc != 200 or not isinstance(rows, list) or len(rows) < 60:
+        rows, _audit_src = _fetch_multi_exchange_klines(sym, interval="15m", limit=192)
+        if not isinstance(rows, list) or len(rows) < 60:
             return None
         opens = [float(r[1]) for r in rows]
         highs = [float(r[2]) for r in rows]
@@ -3179,10 +3497,11 @@ def _run_cloud_autopilot_once():
         pass
     open_syms = {str(p.get("symbol", "")).upper().replace("/", "") for p in live_pos if float(p.get("size", 0) or 0) > 0}
 
-    # 2. Fetch active tickers & restrict strictly to coins listed on CoinSwitch PRO (if list loaded)
-    tc, tickers = _http_json("https://api.binance.com/api/v3/ticker/24hr", method="GET")
-    if tc != 200 or not isinstance(tickers, list):
-        CLOUD_AUTOPILOT["last_status"] = "Binance ticker fetch retry on next cycle"
+    # 2. Fetch 100% of ALL CoinSwitch PRO listed coins with highest-volume multi-exchange order-flow tickers
+    uni = get_all_coinswitch_multi_exchange_universe()
+    tickers = uni.get("items") or []
+    if not tickers:
+        CLOUD_AUTOPILOT["last_status"] = "Multi-exchange ticker fetch retry on next cycle"
         return
 
     stable_skip = ("USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT", "EURUSDT", "BUSDUSDT", "DAIUSDT")
@@ -3201,17 +3520,17 @@ def _run_cloud_autopilot_once():
             lo = float(t.get("lowPrice") or lp)
         except Exception:
             continue
-        if lp <= 0 or qv < 500_000 or abs(chg) < 2.2 or abs(chg) > 22.0:
+        if lp <= 0 or qv < 200_000 or abs(chg) < 1.5 or abs(chg) > 35.0:
             continue
         rng = max(1e-10, hi - lo)
         pos_in_rng = (lp - lo) / rng
-        if chg >= 2.2 and pos_in_rng >= 0.70:
-            cands.append((abs(chg) + math.log10(qv), sym, "BUY", "5m" if abs(chg) >= 4.5 else "15m"))
-        elif chg <= -2.2 and pos_in_rng <= 0.30:
-            cands.append((abs(chg) + math.log10(qv), sym, "SELL", "5m" if abs(chg) >= 4.5 else "15m"))
+        if chg >= 1.5 and pos_in_rng >= 0.65:
+            cands.append((abs(chg) + math.log10(max(10.0, qv)), sym, "BUY", "5m" if abs(chg) >= 4.5 else "15m"))
+        elif chg <= -1.5 and pos_in_rng <= 0.35:
+            cands.append((abs(chg) + math.log10(max(10.0, qv)), sym, "SELL", "5m" if abs(chg) >= 4.5 else "15m"))
 
     cands.sort(key=lambda x: x[0], reverse=True)
-    top_cands = cands[:24]
+    top_cands = cands[:80]
 
     if len(live_pos) >= CLOUD_AUTOPILOT["max_open"]:
         CLOUD_AUTOPILOT["last_status"] = f"At max open cap ({len(live_pos)}/{CLOUD_AUTOPILOT['max_open']}) · Monitoring {len(cs_listed) or len(cands)} CoinSwitch coins"
@@ -3241,7 +3560,7 @@ def _run_cloud_autopilot_once():
                 best_tf = tf_try
         return (sym, side, None, max(0, best_pts), best_failed or [f"No match on {best_tf}"])
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
         results = list(ex.map(_eval_one, top_cands))
 
     executed_any = False
@@ -3295,10 +3614,12 @@ def _run_cloud_autopilot_once():
                 "tp3_hit": False,
                 "last_upl": 0.0,
             }
+            _fsrc = setup.get("flow_source") or "Multi-Exch"
+            _tbp = f" · BuyFlow {setup['taker_buy_pct']:.0f}%" if setup.get("taker_buy_pct") is not None else ""
             _ap_record_event(
                 "EXEC", sym, side,
-                f"EXECUTED A+ {side} {sym} ({mode_lbl})",
-                f"10/10 Passed · Margin ${tier_margin:.0f} · Entry ${setup['entry']:.5g} · SL ${setup['sl']:.5g} · TP1 ${setup['tp1']:.5g} · TP3 ${setup['tp3']:.5g}",
+                f"EXECUTED {setup.get('tf','15m')} {side} {sym} ({mode_lbl})",
+                f"[{_fsrc}{_tbp}] · Margin ${tier_margin:.0f} · Entry ${setup['entry']:.5g} · SL ${setup['sl']:.5g} · TP1 ${setup['tp1']:.5g} · TP3 ${setup['tp3']:.5g}",
                 {"mode": mode_lbl, "margin": tier_margin, "entry": round(setup["entry"], 6), "sl": round(setup["sl"], 6), "tp1": round(setup["tp1"], 6)},
             )
             CLOUD_AUTOPILOT["last_status"] = f"Executed A+ {side} {sym} (${tier_margin:.0f} · {mode_lbl})"
