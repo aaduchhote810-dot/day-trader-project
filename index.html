@@ -106,15 +106,18 @@
 
         <!-- Screening Timeframe Switcher (AUTO Best 5m/15m, no 1h) -->
         <select id="timeframeSelect" aria-label="Screening Timeframe" class="text-xs font-mono-num font-semibold bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5 text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#C84B28]/30">
-          <option value="AUTO" selected>TF: AUTO (Best 5m/15m)</option>
+          <option value="AUTO" selected>TF: AUTO (5m/15m/30m/1h/2h)</option>
           <option value="5m">TF: 5m</option>
           <option value="15m">TF: 15m</option>
+          <option value="30m">TF: 30m</option>
+          <option value="1h">TF: 1h</option>
+          <option value="2h">TF: 2h</option>
         </select>
 
         <!-- All Coins Live Trade Popup Button -->
         <button id="btnOpenLiveTradesPopup" type="button" class="text-xs font-mono-num font-bold px-2.5 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white flex items-center gap-1.5 shadow-sm">
           <span class="inline-block w-2 h-2 rounded-full bg-[#86EFAC] animate-ping"></span>
-          <span>Live Trades (5m/15m)</span>
+          <span>Live Trades (AUTO 5m–2h)</span>
           <span id="livePopupCount" class="px-1.5 py-0.5 rounded bg-white/20 text-[10px]">0</span>
         </button>
 
@@ -261,7 +264,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 class="text-xs font-bold uppercase tracking-wide text-[#C84B28]">Custom Risk:Reward &amp; Institutional A+ Selection Filters (Check / Uncheck)</h3>
-          <p class="text-[11px] text-[#78716C]">Applies to BOTH 5m &amp; 15m (AUTO Best-TF) — Toggle any MTF v12.7 or Institutional A+ indicator (EMA, VWAP, RSI, MACD) live</p>
+          <p class="text-[11px] text-[#78716C]">Applies to ALL Timeframes 5m / 15m / 30m / 1h / 2h (AUTO Best-TF) — Toggle any MTF v12.7 or Institutional A+ indicator (EMA, VWAP, RSI, MACD) live</p>
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
@@ -414,7 +417,7 @@
         <!-- Institutional A+ Sniper Toggle Controls -->
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#15803D] border border-[#166534] text-white cursor-pointer">
           <input type="checkbox" data-flt="gradeAPlusOnly" checked class="accent-[#DCFCE7] w-3.5 h-3.5" />
-          <span class="font-bold">A+ Only (Institutional Sniper)</span>
+          <span id="lblGradePillText" class="font-bold">A+ Only (Institutional Sniper)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer">
           <input type="checkbox" data-flt="instEma" checked class="accent-[#1D4ED8] w-3.5 h-3.5" />
@@ -3876,9 +3879,21 @@
     }
 
     async function verifyInstitutionalAPlusCrypto(cand) {
+      const topTf = (document.getElementById('timeframeSelect') || {}).value || 'AUTO';
+      const tfList = topTf === 'AUTO' ? ['5m', '15m', '30m', '1h', '2h'] : [topTf];
+      let bestFail = null;
+      for (const tfTry of tfList) {
+        const res = await _verifyInstitutionalSingleTf(cand, tfTry);
+        if (res && res.passed) return res;
+        if (res && (!bestFail || (res.score || 0) > (bestFail.score || 0))) bestFail = res;
+      }
+      return bestFail;
+    }
+
+    async function _verifyInstitutionalSingleTf(cand, tfOverride) {
       const sym = String(cand.symbol || '').toUpperCase();
       if (!sym || sym.endsWith('.P')) return null;
-      const tf = cand.bestTf === '5m' ? '5m' : '15m';
+      const tf = tfOverride || (cand.bestTf === '5m' ? '5m' : '15m');
       const _f = state.filters || {}; const cacheKey = `${sym}:${tf}:${_f.instEma!==false?1:0}${_f.instVwap!==false?1:0}${_f.instRsiMacd!==false?1:0}${_f.orb!==false?1:0}${_f.rvol!==false?1:0}`;
       const now = Date.now();
       const cached = instKlineCache.get(cacheKey);
@@ -5164,6 +5179,7 @@
       setV('prefMinSlPct', cfg.minSlPct);
       setV('prefMinAdx', cfg.minAdx);
       setV('prefMinGrade', cfg.minGrade);
+      if (typeof window.syncGradePillLabel === 'function') window.syncGradePillLabel(cfg.minGrade || 'A+');
       setV('prefMaxSlPct', cfg.maxSlPct);
       setV('prefSlSwing', cfg.slSwing);
       setV('prefSlAtrMult', cfg.slAtrMult);
@@ -5265,21 +5281,49 @@
       bind('btnResetAutoExecDefault', () => restoreSavedDeskDefaults('Auto-Execute'));
       bind('btnFactoryResetPrefs', () => factoryResetDeskDefaults());
 
-      // v47: Bi-directional sync between Grade dropdown (A+ / A / B / ALL) and A+ Only checkbox
+      // v49: Sync Green Grade Box label dynamically (A+ Only / A & A+ / B, A & A+ / All Signals) + Top TF <-> Cloud TF sync
+      function syncGradePillLabel(gradeVal) {
+        const g = String(gradeVal || 'A+').toUpperCase();
+        const lbl = document.getElementById('lblGradePillText');
+        const map = {
+          'A+': 'A+ Only (Institutional Sniper)',
+          'A': 'A & A+ (Institutional Sniper)',
+          'B': 'B, A & A+ (Institutional Sniper)',
+          'ALL': 'All Signals (Institutional Sniper)',
+        };
+        if (lbl) lbl.textContent = map[g] || map['A+'];
+      }
+      window.syncGradePillLabel = syncGradePillLabel;
+
       const gradeSel = document.getElementById('prefMinGrade');
       const aPlusCb = document.querySelector('#filterCheckboxesGrid input[type="checkbox"][data-flt="gradeAPlusOnly"]');
       if (gradeSel) {
         gradeSel.addEventListener('change', () => {
           const isStrict = gradeSel.value === 'A+';
-          if (aPlusCb) aPlusCb.checked = isStrict;
+          if (aPlusCb) aPlusCb.checked = gradeSel.value !== 'ALL';
           if (state.filters) state.filters.gradeAPlusOnly = isStrict;
           if (state.prefs && state.prefs.filters) state.prefs.filters.gradeAPlusOnly = isStrict;
+          syncGradePillLabel(gradeSel.value);
           try { if (typeof renderAll === 'function') renderAll(); } catch (_) {}
         });
+        syncGradePillLabel(gradeSel.value);
       }
       if (aPlusCb && gradeSel) {
         aPlusCb.addEventListener('change', () => {
           gradeSel.value = aPlusCb.checked ? 'A+' : 'A';
+          syncGradePillLabel(gradeSel.value);
+        });
+      }
+
+      // Sync Top TF selector <-> Cloud TF selector (AUTO <-> ALL)
+      const topTfEl = document.getElementById('timeframeSelect');
+      const cloudTfEl = document.getElementById('prefCloudTf');
+      if (topTfEl && cloudTfEl) {
+        topTfEl.addEventListener('change', () => {
+          cloudTfEl.value = topTfEl.value === 'AUTO' ? 'ALL' : topTfEl.value;
+        });
+        cloudTfEl.addEventListener('change', () => {
+          topTfEl.value = cloudTfEl.value === 'ALL' ? 'AUTO' : cloudTfEl.value;
         });
       }
 
