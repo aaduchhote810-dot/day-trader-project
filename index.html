@@ -288,6 +288,10 @@
             <span class="text-[#78716C]">MinSL%:</span>
             <input id="prefMinSlPct" type="number" step="0.05" min="0.0" max="5.0" value="0.55" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
           </label>
+          <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
+            <span class="text-[#78716C]">ADX≥</span>
+            <input id="prefMinAdx" type="number" step="1" min="5" max="60" value="20" class="w-11 font-mono-num font-bold bg-transparent text-[#1D4ED8] focus:outline-none" />
+          </label>
           <button id="btnSaveFilterDefault" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white" title="Lock current checkboxes &amp; R:R as your permanent default (syncs to 24/7 Cloud Bot)">Set as Default</button>
           <button id="btnResetPrefs" type="button" class="text-[11px] font-medium px-2.5 py-1 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]" title="Restore your saved default">Reset Default</button>
           <button id="btnFactoryResetPrefs" type="button" class="text-[10px] font-medium px-2 py-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626]" title="Restore original factory defaults">Factory</button>
@@ -313,7 +317,7 @@
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
           <input type="checkbox" data-flt="adx" checked class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>ADX Strong (&gt;25)</span>
+          <span>ADX Strong (≥<span id="lblMinAdxVal">20</span>)</span>
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
           <input type="checkbox" data-flt="squeeze" checked class="accent-[#C84B28] w-3.5 h-3.5" />
@@ -1554,6 +1558,7 @@
       prefMinRR: 1.5,
       prefMinRvol: 1.5,
       prefMinSlPct: 0.45,
+      prefMinAdx: 20,
       filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: true, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: true, instVwap: true, instRsiMacd: true, preSweepBE: false, dailyBreaker: false },
       dailyNetR: 0,
       dailyConsecLoss: 0,
@@ -1572,6 +1577,7 @@
           prefMinRR: state.prefMinRR,
           prefMinRvol: state.prefMinRvol,
           prefMinSlPct: state.prefMinSlPct,
+        prefMinAdx: state.prefMinAdx,
           filters: state.filters
         }));
       } catch (_) {}
@@ -1589,6 +1595,7 @@
         if (p.prefMinRR) state.prefMinRR = Number(p.prefMinRR);
         if (p.prefMinRvol) state.prefMinRvol = Number(p.prefMinRvol);
         if (p.prefMinSlPct !== undefined) state.prefMinSlPct = Number(p.prefMinSlPct);
+          if (p.prefMinAdx !== undefined) state.prefMinAdx = Number(p.prefMinAdx);
         if (p.filters) state.filters = { ...state.filters, ...p.filters };
       } catch (_) {}
     }
@@ -1601,6 +1608,8 @@
       document.getElementById('prefMinRR').value = state.prefMinRR;
       document.getElementById('prefMinRvol').value = state.prefMinRvol;
       document.getElementById('prefMinSlPct').value = state.prefMinSlPct;
+      const _adxEl = document.getElementById('prefMinAdx'); if (_adxEl) _adxEl.value = state.prefMinAdx;
+      const _adxLbl = document.getElementById('lblMinAdxVal'); if (_adxLbl) _adxLbl.textContent = String(state.prefMinAdx);
       document.querySelectorAll('#filterCheckboxesGrid input[type="checkbox"]').forEach(cb => {
         cb.checked = Boolean(state.filters[cb.dataset.flt]);
       });
@@ -2818,14 +2827,15 @@
       const slDistPct = state.entry > 0 ? (riskPerShare / state.entry) * 100 : 0;
       const obvOk = st ? (state.side === 'BUY' ? st.chg >= 0 : st.chg <= 0) : false;
       const stOk = st ? (state.side === 'BUY' ? st.chg > 0 : st.chg < 0) : false;
-      const adxOk = st ? st.score >= 80 : false;
+      const minAdxVal = Number(state.prefMinAdx || 20);
+      const adxOk = st ? (st.adx !== undefined ? Number(st.adx) >= minAdxVal : st.score >= Math.min(90, Math.max(55, 55 + minAdxVal))) : false;
       const sqzOk = st ? st.rvol >= 2.0 : false;
       const checks = [];
       if (f.orb) checks.push({ rule: '5m / 15m ORB + Momentum Signal', ok: hasConfirmedSignal, detail: hasConfirmedSignal ? `${state.signalStatus} confirmed` : 'WAIT — no breakout' });
       if (f.obv) checks.push({ rule: 'OBV Trend / Breakout (MTF v12)', ok: obvOk, detail: obvOk ? 'Aligned' : 'Diverging' });
       if (f.rvol) checks.push({ rule: `Volume Surge (RVOL >= ${state.prefMinRvol}x)`, ok: Boolean(st && st.rvol >= state.prefMinRvol), detail: st ? `${st.rvol}x RVOL` : '—' });
       if (f.supertrend) checks.push({ rule: 'Supertrend Direction (MTF v12)', ok: stOk, detail: stOk ? 'Trend Aligned' : 'Counter-Trend' });
-      if (f.adx) checks.push({ rule: 'ADX Strong Trend (>25)', ok: adxOk, detail: st ? `Score ${st.score}/100` : '—' });
+      if (f.adx) checks.push({ rule: `ADX Strong Trend (≥${minAdxVal})`, ok: adxOk, detail: st ? `Score ${st.score}/100` : '—' });
       if (f.squeeze) checks.push({ rule: 'Volatility Squeeze Release', ok: sqzOk, detail: sqzOk ? 'Squeeze Fired' : 'No Squeeze' });
       if (f.obZone) {
         const obOk = passesOrderBlockGate(st, state.side === 'BUY');
@@ -5007,7 +5017,7 @@
         istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
         gradeAPlusOnly: true, instEma: true, instVwap: true, instRsiMacd: true,
       },
-      tp1R: 1.6, tp2R: 2.8, tp3R: 4.5, minRR: 1.6, minRvol: 1.6, minSlPct: 0.55,
+      tp1R: 1.6, tp2R: 2.8, tp3R: 4.5, minRR: 1.6, minRvol: 1.6, minSlPct: 0.55, minAdx: 20,
       budget: { capital: 35, riskPct: 15, maxPosPct: 100, bufferPct: 15 },
       autoExec: { marginUsd: 35, maxLossPct: 15, maxOpen: 20 },
       topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
@@ -5033,6 +5043,7 @@
         minRR: numVal('prefMinRR', 1.6),
         minRvol: numVal('prefMinRvol', 1.6),
         minSlPct: numVal('prefMinSlPct', 0.55),
+        minAdx: numVal('prefMinAdx', 20),
         budget: {
           capital: numVal('cfgCapital', 35),
           riskPct: numVal('cfgRiskPct', 15),
@@ -5071,6 +5082,8 @@
       setV('prefMinRR', cfg.minRR);
       setV('prefMinRvol', cfg.minRvol);
       setV('prefMinSlPct', cfg.minSlPct);
+      setV('prefMinAdx', cfg.minAdx);
+      if (cfg.minAdx !== undefined) { state.prefMinAdx = Number(cfg.minAdx); const _l = document.getElementById('lblMinAdxVal'); if (_l) _l.textContent = String(cfg.minAdx); }
       if (state.prefs) {
         if (cfg.tp1R !== undefined) state.prefs.tp1R = Number(cfg.tp1R);
         if (cfg.tp2R !== undefined) state.prefs.tp2R = Number(cfg.tp2R);
@@ -6385,7 +6398,7 @@
     });
 
     // Custom Risk:Reward & Threshold inputs
-    ['prefTp1R', 'prefTp2R', 'prefTp3R', 'prefMinRR', 'prefMinRvol', 'prefMinSlPct'].forEach(id => {
+    ['prefTp1R', 'prefTp2R', 'prefTp3R', 'prefMinRR', 'prefMinRvol', 'prefMinSlPct', 'prefMinAdx'].forEach(id => {
       document.getElementById(id).addEventListener('input', () => {
         state.prefTp1R = Math.max(0.5, parseFloat(document.getElementById('prefTp1R').value) || 1.5);
         state.prefTp2R = Math.max(state.prefTp1R + 0.2, parseFloat(document.getElementById('prefTp2R').value) || 2.5);
@@ -6393,6 +6406,8 @@
         state.prefMinRR = Math.max(0.5, parseFloat(document.getElementById('prefMinRR').value) || 1.5);
         state.prefMinRvol = Math.max(1.0, parseFloat(document.getElementById('prefMinRvol').value) || 1.5);
         state.prefMinSlPct = Math.max(0.0, parseFloat(document.getElementById('prefMinSlPct').value) || 0.45);
+        const _adxIn = document.getElementById('prefMinAdx');
+        if (_adxIn) { state.prefMinAdx = Math.max(5, Math.min(60, parseFloat(_adxIn.value) || 20)); const _l = document.getElementById('lblMinAdxVal'); if (_l) _l.textContent = String(state.prefMinAdx); }
         saveUserPrefs();
         recalcThreeTPs();
         seedRecentSignalsForMarket('CRYPTO');
@@ -6431,7 +6446,7 @@
     document.getElementById('btnResetPrefs').addEventListener('click', () => {
       state.timeframe = 'AUTO';
       state.prefTp1R = 1.5; state.prefTp2R = 2.5; state.prefTp3R = 4.0;
-      state.prefMinRR = 1.5; state.prefMinRvol = 1.5; state.prefMinSlPct = 0.45;
+      state.prefMinRR = 1.5; state.prefMinRvol = 1.5; state.prefMinSlPct = 0.45; state.prefMinAdx = 20;
       state.filters = { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true };
       saveUserPrefs();
       syncPrefsToUI();

@@ -2076,7 +2076,7 @@ DEFAULT_USER_SETTINGS = {
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
         "gradeAPlusOnly": True, "instEma": True, "instVwap": True, "instRsiMacd": True,
     },
-    "tp1R": 1.6, "tp2R": 2.8, "tp3R": 4.5, "minRR": 1.6, "minRvol": 1.6, "minSlPct": 0.55,
+    "tp1R": 1.6, "tp2R": 2.8, "tp3R": 4.5, "minRR": 1.6, "minRvol": 1.6, "minSlPct": 0.55, "minAdx": 20,
     "budget": {"capital": 35, "riskPct": 15, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {"marginUsd": 35, "maxLossPct": 15, "maxOpen": 20},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
@@ -2107,7 +2107,7 @@ def save_user_defaults(payload):
     for k in ("filters", "budget", "autoExec", "topBar"):
         if isinstance(payload.get(k), dict):
             _USER_DEFAULTS_STATE.setdefault(k, {}).update(payload[k])
-    for k in ("tp1R", "tp2R", "tp3R", "minRR", "minRvol", "minSlPct"):
+    for k in ("tp1R", "tp2R", "tp3R", "minRR", "minRvol", "minSlPct", "minAdx"):
         if k in payload and payload[k] is not None:
             try:
                 _USER_DEFAULTS_STATE[k] = float(payload[k])
@@ -2381,13 +2381,15 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     ud = get_user_defaults()
     fl = ud.get("filters") or {}
     min_rvol_cfg = max(0.5, float(ud.get("minRvol") or 1.6))
+    min_adx_cfg = max(5.0, float(ud.get("minAdx") or 20.0))
     p3_vol_dyn = rel_vol >= min_rvol_cfg
+    p5_adx_dyn = adx14 >= min_adx_cfg
     all_checks = [
         ("orb", "ORB Breakout", p1_orb),
         ("obv", "OBV Trend", p2_obv),
         ("rvol", f"Vol {rel_vol:.1f}x<{min_rvol_cfg:.1f}x", p3_vol_dyn),
         ("supertrend", "Supertrend", p4_supertrend),
-        ("adx", f"ADX {adx14:.0f}<22", p5_adx),
+        ("adx", f"ADX {adx14:.0f}<{min_adx_cfg:.0f}", p5_adx_dyn),
         ("obZone", "Order-Block", p6_ob),
         ("instEma", "EMA20/50", p7_ema),
         ("instVwap", "VWAP", p8_vwap),
