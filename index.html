@@ -955,6 +955,56 @@
         <h2 class="font-serif-display text-2xl font-semibold">Price Alerts, Earnings Analyst &amp; Public Disclosures</h2>
       </div>
 
+      <!-- DEDICATED TRADE NOTIFICATIONS & LAST 2 DAYS COINSWITCH PRO TRADE AUDIT -->
+      <div class="card p-4 sm:p-5 space-y-3 border-2 border-[#1C1917]/15">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DAC8] pb-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1C1917] text-white">TRADE NOTIFICATIONS</span>
+              <span id="intel2dRangeBadge" class="text-[11px] font-mono-num text-[#78716C]">Last 48 Hours (2 Days) · CoinSwitch PRO HFT</span>
+            </div>
+            <h3 class="font-serif-display text-xl font-semibold text-[#1C1917] mt-0.5">Last 2 Days Trade History, Live SL Updates &amp; Skip Reasons</h3>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="btnIntelSyncLiveSl" type="button" class="px-3 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold">Sync Live SLs on CoinSwitch</button>
+            <button id="btnIntelRefresh2d" type="button" class="px-3 py-1.5 rounded-lg bg-[#1C1917] hover:bg-[#C84B28] text-white text-xs font-bold">Refresh 2-Day Trades</button>
+          </div>
+        </div>
+
+        <!-- Last 2 Days KPI Summary -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono-num">
+          <div class="rounded-xl bg-[#FBF7F0] border border-[#E5DAC8] px-3 py-2">
+            <div class="text-[10px] text-[#78716C] uppercase">Last 2 Days Trades</div>
+            <div id="intel2dTotal" class="text-base font-bold text-[#1C1917]">0</div>
+          </div>
+          <div class="rounded-xl bg-[#FBF7F0] border border-[#E5DAC8] px-3 py-2">
+            <div class="text-[10px] text-[#78716C] uppercase">2-Day Win Rate</div>
+            <div id="intel2dWinRate" class="text-base font-bold text-[#15803D]">—%</div>
+          </div>
+          <div class="rounded-xl bg-[#FBF7F0] border border-[#E5DAC8] px-3 py-2">
+            <div class="text-[10px] text-[#78716C] uppercase">2-Day Booked Net P&amp;L</div>
+            <div id="intel2dNetPnl" class="text-base font-bold text-[#15803D]">+$0.00</div>
+          </div>
+          <div class="rounded-xl bg-[#FBF7F0] border border-[#E5DAC8] px-3 py-2">
+            <div class="text-[10px] text-[#78716C] uppercase">2-Day Fees Paid</div>
+            <div id="intel2dFees" class="text-base font-bold text-[#B45309]">-$0.00</div>
+          </div>
+        </div>
+
+        <!-- Filter Pills -->
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num">
+          <button type="button" data-intel-filter="ALL" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#1C1917] text-white font-bold">All (2-Day + Live)</button>
+          <button type="button" data-intel-filter="TRADES" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#F4EDE2] text-[#57534E] font-semibold">Last 2 Days Trades</button>
+          <button type="button" data-intel-filter="SLTP" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#DCFCE7] text-[#15803D] font-semibold">SL / TP Updates</button>
+          <button type="button" data-intel-filter="SKIP" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#FEE2E2] text-[#DC2626] font-semibold">Not Executed Reasons</button>
+        </div>
+
+        <!-- Scrollable Last 2 Days Trade & Notification Feed -->
+        <div id="intelTradeNotifFeed" class="max-h-96 overflow-y-auto divide-y divide-[#F0E8DA] rounded-xl border border-[#E5DAC8] bg-white">
+          <div class="px-4 py-6 text-center text-xs text-[#78716C]">Loading last 2 days CoinSwitch PRO HFT trades &amp; notifications...</div>
+        </div>
+      </div>
+
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <!-- Price Alerts -->
         <div class="card p-4 space-y-3">
@@ -1087,7 +1137,9 @@
               </div>
               <div class="flex items-center gap-1.5">
                 <button id="btnTogglePnlChartMode" type="button" class="text-[10px] font-mono-num px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[#E2E8F0] font-semibold">Daily + Curve</button>
-                <button id="btnImportHftCsv" type="button" class="text-[10px] font-mono-num px-2 py-1 rounded bg-[#1E3A5F] hover:bg-[#2563EB] text-[#93C5FD] font-semibold border border-[#3B82F6]/40" title="Optional: merge downloaded CoinSwitch HFT CSV">Import HFT CSV</button>
+                <button id="btnImportHftCsv" type="button" class="text-[10px] font-mono-num px-2 py-1 rounded bg-[#1E3A5F] hover:bg-[#2563EB] text-[#93C5FD] font-semibold border border-[#3B82F6]/40" title="Upload downloaded CoinSwitch HFT CSV to merge &amp; sync with graph">Import HFT CSV</button>
+                <span id="csvSyncStatusPill" class="text-[10px] font-mono-num px-2 py-1 rounded bg-[#14532D]/70 text-[#86EFAC] border border-[#4ADE80]/30 font-semibold">✓ HFT API Auto-Synced</span>
+                <button id="btnClearHftCsv" type="button" class="hidden text-[10px] font-mono-num px-1.5 py-1 rounded bg-[#7F1D1D]/70 hover:bg-[#991B1B] text-[#FCA5A5] font-semibold" title="Remove uploaded CSV">✕</button>
                 <input id="hftCsvUploadInput" type="file" accept=".csv,text/csv" class="hidden" />
               </div>
             </div>
@@ -1125,9 +1177,12 @@
 
           <!-- Live CoinSwitch PRO Open Positions Table with Dynamic Green/Red Overall P&L Header -->
           <div class="rounded-2xl border border-[#E5DAC8] bg-white overflow-hidden flex flex-col">
-            <div id="livePosOverallBar" class="px-4 py-2.5 bg-[#15803D] text-white flex items-center justify-between text-xs font-mono-num font-bold transition-colors">
+            <div id="livePosOverallBar" class="px-4 py-2.5 bg-[#15803D] text-white flex flex-wrap items-center justify-between gap-2 text-xs font-mono-num font-bold transition-colors">
               <span id="livePosHeaderLeft">COINSWITCH PRO OPEN POSITIONS (0)</span>
-              <span id="livePosOverallPnl">OVERALL LIVE P&amp;L: +$0.00</span>
+              <div class="flex items-center gap-2">
+                <button id="btnTab09SyncLiveSl" type="button" class="px-2 py-0.5 rounded bg-black/25 hover:bg-black/40 text-white text-[10px] font-bold border border-white/30" title="Immediately shift SL on CoinSwitch PRO for all TP2/TP3 open positions">Sync Live SLs</button>
+                <span id="livePosOverallPnl">OVERALL LIVE P&amp;L: +$0.00</span>
+              </div>
             </div>
             <div class="overflow-x-auto flex-1">
               <table class="w-full text-xs font-mono-num">
@@ -4230,6 +4285,7 @@
                   ${p.leverage ? `<span class="text-[10px] text-[#1D4ED8] font-bold">${p.leverage}x</span>` : ''}
                 </div>
                 <div class="text-[10px] text-[#78716C] mt-0.5">${p.margin ? `Margin $${Number(p.margin).toFixed(2)} · ` : ''}Qty ${p.size} · Entry $${entryPx.toFixed(entryPx < 1 ? 5 : 2)}${markPx ? ` → Live $${markPx.toFixed(markPx < 1 ? 5 : 2)}` : ''}</div>
+                <div class="text-[10px] mt-0.5 font-semibold ${Number(p.stopLoss || 0) > 0 ? ((isLong ? Number(p.stopLoss) >= entryPx : Number(p.stopLoss) <= entryPx) ? 'text-[#15803D]' : 'text-[#B45309]') : 'text-[#DC2626]'}">Live CoinSwitch SL: ${Number(p.stopLoss || 0) > 0 ? `$${Number(p.stopLoss).toFixed(Number(p.stopLoss) < 1 ? 5 : 2)}${(isLong ? Number(p.stopLoss) >= entryPx : Number(p.stopLoss) <= entryPx) ? ' (Trailed in Profit ✓)' : ''}` : 'Not Set'}</div>
               </td>
               <td class="px-2 py-2.5 text-center">
                 <div class="flex flex-wrap items-center justify-center gap-1">
@@ -4702,7 +4758,15 @@
               state.dailyPnlData = res;
               applyLiveUnrealizedToDailySeries(state.hftLiveOpenPnl || res.live_unrealized_pnl || 0);
               drawWinStatsEquityGraph();
-              showToast(`Imported ${res.csv_rows_imported || 0} CoinSwitch HFT CSV rows (11 Nov 2026 → Today).`, 'success');
+              try {
+                localStorage.setItem('dt_v44_csv_meta', JSON.stringify({
+                  name: file.name,
+                  rows: res.csv_rows_imported || 0,
+                  time: new Date().toLocaleTimeString('en-IN', { hour12: false }),
+                }));
+              } catch (_) {}
+              if (typeof window.updateCsvSyncStatusBadge === 'function') window.updateCsvSyncStatusBadge();
+              showToast(`✓ CSV Synced with Graph: ${res.csv_rows_imported || 0} rows from ${file.name} (11 Nov 2026 → Today).`, 'success');
             } else {
               showToast(res.error || 'CSV import failed.', 'error');
             }
@@ -4733,6 +4797,191 @@
       setInterval(pollLivePnlEverySecond, 1000);
       // 60-second refresh of booked trades, fees & funding from CoinSwitch HFT API
       setInterval(() => fetchDailyOverallPnl(false), 60000);
+
+      // v44: Update CSV Sync Status Pill clearly so user always knows if CSV or HFT API is synced
+      window.updateCsvSyncStatusBadge = function updateCsvSyncStatusBadge() {
+        const pill = document.getElementById('csvSyncStatusPill');
+        const clrBtn = document.getElementById('btnClearHftCsv');
+        if (!pill) return;
+        let meta = null;
+        try { meta = JSON.parse(localStorage.getItem('dt_v44_csv_meta') || 'null'); } catch (_) {}
+        if (meta && meta.rows > 0) {
+          pill.textContent = `✓ CSV SYNCED · ${meta.name} (${meta.rows} rows · ${meta.time})`;
+          pill.className = 'text-[10px] font-mono-num px-2 py-1 rounded bg-[#15803D] text-white border border-[#86EFAC]/50 font-bold';
+          if (clrBtn) clrBtn.classList.remove('hidden');
+        } else {
+          const d = state.dailyPnlData;
+          const cnt = d && d.days ? d.days.length : 31;
+          pill.textContent = `✓ HFT API Auto-Synced (${cnt}d)`;
+          pill.className = 'text-[10px] font-mono-num px-2 py-1 rounded bg-[#14532D]/70 text-[#86EFAC] border border-[#4ADE80]/30 font-semibold';
+          if (clrBtn) clrBtn.classList.add('hidden');
+        }
+      };
+
+      const clrCsvBtn = document.getElementById('btnClearHftCsv');
+      if (clrCsvBtn) {
+        clrCsvBtn.addEventListener('click', () => {
+          try {
+            localStorage.removeItem('dt_v43_hft_csv');
+            localStorage.removeItem('dt_v44_csv_meta');
+          } catch (_) {}
+          window.updateCsvSyncStatusBadge();
+          fetchDailyOverallPnl(true);
+          showToast('Uploaded CSV cleared — reverted to live CoinSwitch HFT API.', 'info');
+        });
+      }
+      window.updateCsvSyncStatusBadge();
+    })();
+
+    // === v44 SEPARATE TRADE NOTIFICATIONS & LAST 2 DAYS COINSWITCH PRO AUDIT (IN ALERTS·EARNINGS·CONGRESS TAB) ===
+    state.intelNotifFilter = 'ALL';
+    state.recentTrades2d = null;
+
+    async function triggerLiveSlSyncNow() {
+      try {
+        showToast('Syncing live Stop-Losses on CoinSwitch PRO...', 'info');
+        const resp = await fetch('/api/brokers/coinswitch/sync-live-sl', { method: 'POST' });
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+          showToast(data.message || 'CoinSwitch PRO live SLs synced!', 'success');
+          if (typeof pollLivePnlEverySecond === 'function') pollLivePnlEverySecond();
+          if (typeof fetchRecentTrades2Days === 'function') fetchRecentTrades2Days(true);
+        } else {
+          showToast((data && data.error) || 'Could not sync live SLs right now.', 'error');
+        }
+      } catch (_) {
+        showToast('Live SL sync connects on your Render server.', 'info');
+      }
+    }
+
+    function renderIntelTradeNotifications() {
+      const feed = document.getElementById('intelTradeNotifFeed');
+      if (!feed) return;
+      const d = state.recentTrades2d || { summary_2d: {}, trades_2d: [], autopilot_events: [] };
+      const s = d.summary_2d || {};
+      const fmtS = (v) => `${Number(v || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(v || 0)).toFixed(2)}`;
+
+      const elTot = document.getElementById('intel2dTotal');
+      if (elTot) elTot.textContent = String(s.total_trades || 0);
+      const elWr = document.getElementById('intel2dWinRate');
+      if (elWr) elWr.textContent = (s.wins || s.losses) ? `${Number(s.win_rate || 0).toFixed(1)}% (${s.wins}W/${s.losses}L)` : '—%';
+      const elNet = document.getElementById('intel2dNetPnl');
+      if (elNet) {
+        const nv = Number(s.net_pnl || 0);
+        elNet.textContent = fmtS(nv);
+        elNet.className = `text-base font-bold ${nv >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+      }
+      const elFee = document.getElementById('intel2dFees');
+      if (elFee) elFee.textContent = `-$${Math.abs(Number(s.total_fees || 0)).toFixed(2)}`;
+      const elRng = document.getElementById('intel2dRangeBadge');
+      if (elRng && d.from_ist && d.to_ist) {
+        elRng.textContent = `Last 2 Days (${d.from_ist} → ${d.to_ist} IST) · CoinSwitch PRO HFT`;
+      }
+
+      const flt = state.intelNotifFilter || 'ALL';
+      const items = [];
+
+      if (flt === 'ALL' || flt === 'TRADES') {
+        (d.trades_2d || []).forEach(t => {
+          const pnl = Number(t.net_pnl || 0);
+          const pos = pnl >= 0;
+          items.push({
+            ts: Number(t.ts_ms || 0),
+            html: `
+              <div class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 hover:bg-[#FBF7F0]">
+                <div class="space-y-0.5">
+                  <div class="flex items-center gap-1.5 text-xs font-mono-num">
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${pos ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${t.status || t.type}</span>
+                    <span class="font-bold text-[#1C1917]">${t.symbol}</span>
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${t.side === 'BUY' ? 'bg-[#DBEAFE] text-[#1D4ED8]' : 'bg-[#FEF3C7] text-[#B45309]'}">${t.side}</span>
+                    <span class="text-[10px] text-[#78716C]">${t.time_ist || ''}</span>
+                  </div>
+                  <div class="text-[11px] font-mono-num text-[#57534E]">
+                    Qty ${t.qty} · Entry $${Number(t.entry || 0).toFixed(Number(t.entry || 0) < 1 ? 5 : 2)} → Exit $${Number(t.exit || 0).toFixed(Number(t.exit || 0) < 1 ? 5 : 2)}${Number(t.fee || 0) > 0 ? ` · Fee -$${Number(t.fee).toFixed(3)}` : ''}
+                  </div>
+                </div>
+                <div class="text-right font-mono-num">
+                  <div class="text-sm font-bold ${pos ? 'text-[#15803D]' : 'text-[#DC2626]'}">${fmtS(pnl)}</div>
+                  <div class="text-[10px] text-[#78716C]">CoinSwitch HFT</div>
+                </div>
+              </div>
+            `,
+          });
+        });
+      }
+
+      if (flt === 'ALL' || flt === 'SLTP' || flt === 'SKIP') {
+        (d.autopilot_events || []).forEach(ev => {
+          const kind = String(ev.kind || '').toUpperCase();
+          const isSkip = kind === 'SKIP';
+          if (flt === 'SKIP' && !isSkip) return;
+          if (flt === 'SLTP' && isSkip) return;
+          const badgeCls = isSkip
+            ? 'bg-[#FEE2E2] text-[#DC2626]'
+            : (kind === 'TP' ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEF3C7] text-[#B45309]');
+          const badgeTxt = isSkip ? 'NOT EXECUTED' : (kind === 'TP' ? 'TP / LIVE SL' : kind || 'ALERT');
+          items.push({
+            ts: Number(ev.ts || 0) * 1000,
+            html: `
+              <div class="px-4 py-2.5 hover:bg-[#FBF7F0]">
+                <div class="flex items-center justify-between gap-2 text-xs font-mono-num">
+                  <div class="flex items-center gap-1.5">
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${badgeCls}">${badgeTxt}</span>
+                    <span class="font-bold text-[#1C1917]">${ev.title || ev.symbol || 'Trade Event'}</span>
+                  </div>
+                  <span class="text-[10px] text-[#78716C]">${ev.time || ''}</span>
+                </div>
+                <div class="text-[11px] font-mono-num text-[#57534E] mt-0.5">${ev.reason || ''}</div>
+              </div>
+            `,
+          });
+        });
+      }
+
+      items.sort((a, b) => b.ts - a.ts);
+      feed.innerHTML = items.length
+        ? items.map(x => x.html).join('')
+        : '<div class="px-4 py-6 text-center text-xs text-[#78716C]">No matching trades or notifications in the last 2 days yet.</div>';
+    }
+
+    async function fetchRecentTrades2Days(force = false) {
+      try {
+        const resp = await fetch(`/api/brokers/coinswitch/recent-trades?days=2${force ? '&force=1' : ''}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (data && data.ok) {
+          state.recentTrades2d = data;
+          renderIntelTradeNotifications();
+        }
+      } catch (_) {}
+    }
+
+    (function initV44Controls() {
+      const btn1 = document.getElementById('btnIntelSyncLiveSl');
+      const btn2 = document.getElementById('btnTab09SyncLiveSl');
+      if (btn1) btn1.addEventListener('click', triggerLiveSlSyncNow);
+      if (btn2) btn2.addEventListener('click', triggerLiveSlSyncNow);
+
+      const btnRef = document.getElementById('btnIntelRefresh2d');
+      if (btnRef) btnRef.addEventListener('click', () => {
+        fetchRecentTrades2Days(true);
+        showToast('Last 2 days CoinSwitch PRO trades refreshed.', 'success');
+      });
+
+      document.querySelectorAll('.intel-notif-filter').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.intelNotifFilter = btn.getAttribute('data-intel-filter') || 'ALL';
+          document.querySelectorAll('.intel-notif-filter').forEach(b => {
+            const active = b === btn;
+            b.classList.toggle('ring-2', active);
+            b.classList.toggle('ring-[#1C1917]', active);
+          });
+          renderIntelTradeNotifications();
+        });
+      });
+
+      setTimeout(() => fetchRecentTrades2Days(false), 1200);
+      setInterval(() => fetchRecentTrades2Days(false), 45000);
     })();
 
     // === v26 DEDICATED COINSWITCH PRO OPTIONS WALLET & OPTIONS BROKER CONTROLLER ===

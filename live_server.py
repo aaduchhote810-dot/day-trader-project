@@ -1415,6 +1415,13 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             st, payload = get_coinswitch_daily_pnl(start_date=start_dt, force=force_flag)
             self._send_json(payload, status=st)
             return
+        if parsed.path == "/api/brokers/coinswitch/recent-trades":
+            qs = urllib.parse.parse_qs(parsed.query)
+            days_n = int((qs.get("days") or ["2"])[0] or "2")
+            force_flag = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+            st, payload = get_coinswitch_recent_trades(days=max(1, min(7, days_n)), force=force_flag)
+            self._send_json(payload, status=st)
+            return
         if parsed.path == "/api/options/nse":
             opt_syms = [
                 ("NIFTY", "^NSEI", 50, 75),
@@ -1520,6 +1527,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "coinswitch_listed_count": CLOUD_AUTOPILOT["coinswitch_listed_count"],
                 "recent_events": CLOUD_AUTOPILOT["recent_events"][:20],
             })
+            return
+        if parsed.path == "/api/brokers/coinswitch/sync-live-sl":
+            st, res = sync_all_open_positions_live_sl_now()
+            self._send_json(res, status=st)
             return
         if parsed.path == "/api/brokers/coinswitch/import-csv":
             try:
@@ -2325,36 +2336,64 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     }, 10, []
 
 
-def _cs_set_trading_stop(symbol, new_sl):
-    """Updates live Stop-Loss directly on CoinSwitch PRO HFT app via POST /v5/position/trading-stop."""
+def _cs_fmt_sl_price(px):
+    v = float(px or 0)
+    if v <= 0:
+        return "0"
+    if v >= 1000:
+        return f"{v:.2f}"
+    if v >= 10:
+        return f"{v:.3f}"
+    if v >= 1:
+        return f"{v:.4f}"
+    if v >= 0.01:
+        return f"{v:.5f}"
+    return f"{v:.6f}"
+
+
+def _cs_set_trading_stop(symbol, new_sl, side="BUY", clear_tp=False):
+    """Updates live Stop-Loss directly on CoinSwitch PRO HFT app via POST /v5/position/trading-stop.
+    Auto-retries Hedge positionIdx (1=BUY, 2=SELL) if One-Way (0) is rejected.
+    """
     api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
     api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
-    if not (api_key and api_secret and new_sl > 0):
+    if not (api_key and api_secret and float(new_sl or 0) > 0):
         return False, "Missing keys or SL"
     path = "/v5/position/trading-stop"
-    body_obj = {
-        "category": "linear",
-        "symbol": str(symbol).upper(),
-        "stopLoss": _fmt_px(new_sl),
-        "slTriggerBy": "LastPrice",
-        "positionIdx": 0,
-    }
-    body_str = json.dumps(body_obj, separators=(",", ":"))
-    ep = str(int(time.time() * 1000))
-    sig = _coinswitch_sign("POST", path, ep, api_secret, body_str=body_str)
-    code, res = _http_json(
-        f"https://dma.coinswitch.co{path}",
-        method="POST",
-        data=body_str.encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "X-AUTH-SIGNATURE": sig,
-            "X-AUTH-APIKEY": api_key,
-            "X-AUTH-EPOCH": ep,
-        },
-    )
-    ok = code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) in (0, 34040)
-    return ok, ("" if ok else str((res or {}).get("retMsg") if isinstance(res, dict) else res))
+    is_buy = str(side or "BUY").upper() in ("BUY", "LONG")
+    idx_candidates = [0, 1 if is_buy else 2]
+    last_err = ""
+    for pos_idx in idx_candidates:
+        body_obj = {
+            "category": "linear",
+            "symbol": str(symbol).upper(),
+            "stopLoss": _cs_fmt_sl_price(new_sl),
+            "slTriggerBy": "MarkPrice",
+            "positionIdx": pos_idx,
+        }
+        if clear_tp:
+            body_obj["takeProfit"] = "0"
+        body_str = json.dumps(body_obj, separators=(",", ":"))
+        ep = str(int(time.time() * 1000))
+        sig = _coinswitch_sign("POST", path, ep, api_secret, body_str=body_str)
+        code, res = _http_json(
+            f"https://dma.coinswitch.co{path}",
+            method="POST",
+            data=body_str.encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "X-AUTH-SIGNATURE": sig,
+                "X-AUTH-APIKEY": api_key,
+                "X-AUTH-EPOCH": ep,
+            },
+        )
+        ok = code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) in (0, 34040)
+        if ok:
+            return True, ""
+        last_err = str((res or {}).get("retMsg") if isinstance(res, dict) else res)
+        if "position idx" not in last_err.lower() and "positionidx" not in last_err.lower():
+            break
+    return False, last_err
 
 
 def _cs_fetch_last_closed_pnl(symbol):
@@ -2369,75 +2408,65 @@ def _cs_fetch_last_closed_pnl(symbol):
     code, res = _http_json(
         f"https://dma.coinswitch.co{path}",
         method="GET",
-        headers={
-            "Content-Type": "application/json",
-            "X-AUTH-SIGNATURE": sig,
-            "X-AUTH-APIKEY": api_key,
-            "X-AUTH-EPOCH": ep,
-        },
+        headers={"X-AUTH-SIGNATURE": sig, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep},
     )
-    if code == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
-        lst = (res.get("result") or {}).get("list") or []
+    if code == 200 and isinstance(res, dict) and res.get("retCode") == 0:
+        lst = ((res.get("result") or {}).get("list")) or []
         if lst:
             try:
-                return float(lst[0].get("closedPnl", 0) or 0)
+                return float(lst[0].get("closedPnl") or 0)
             except Exception:
-                pass
+                return None
     return None
 
 
 def _ap_calc_supertrend(symbol, interval="15m", period=10, mult=3.0):
-    """Computes live recursive Supertrend (ATR 10, Multiplier 3.0) on Binance klines for 30% runner trailing SL."""
+    """Computes live recursive Supertrend (ATR 10, Multiplier 3.0) from Binance 15m klines for post-TP3 runner trailing SL."""
     url = f"https://api.binance.com/api/v3/klines?symbol={urllib.parse.quote(symbol)}&interval={interval}&limit=60"
-    code, rows = _http_json(url, method="GET")
+    code, rows = _http_json(url, method="GET", timeout=8)
+    if code != 200 or not isinstance(rows, list) or len(rows) < period + 5:
+        url_f = f"https://fapi.binance.com/fapi/v1/klines?symbol={urllib.parse.quote(symbol)}&interval={interval}&limit=60"
+        code, rows = _http_json(url_f, method="GET", timeout=8)
     if code != 200 or not isinstance(rows, list) or len(rows) < period + 5:
         return None, None
     highs = [float(r[2]) for r in rows]
     lows = [float(r[3]) for r in rows]
     closes = [float(r[4]) for r in rows]
-    n = len(closes)
-
     trs = [highs[0] - lows[0]]
-    for i in range(1, n):
+    for i in range(1, len(closes)):
         trs.append(max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])))
-    atrs = [0.0] * n
-    atrs[period - 1] = sum(trs[:period]) / period
-    for i in range(period, n):
-        atrs[i] = ((atrs[i - 1] * (period - 1)) + trs[i]) / period
-
-    final_ub = [0.0] * n
-    final_lb = [0.0] * n
-    st_dir = [1] * n  # 1 = bull, -1 = bear
-    st_val = [0.0] * n
-    for i in range(period, n):
+    atr = sum(trs[:period]) / period
+    final_upper = (highs[period - 1] + lows[period - 1]) / 2.0 + mult * atr
+    final_lower = (highs[period - 1] + lows[period - 1]) / 2.0 - mult * atr
+    direction = 1 if closes[period - 1] >= final_lower else -1
+    for i in range(period, len(closes)):
+        atr = (atr * (period - 1) + trs[i]) / period
         hl2 = (highs[i] + lows[i]) / 2.0
-        bu = hl2 + mult * atrs[i]
-        bl = hl2 - mult * atrs[i]
-        if i == period:
-            final_ub[i], final_lb[i] = bu, bl
-            st_dir[i] = 1 if closes[i] >= bl else -1
+        basic_upper = hl2 + mult * atr
+        basic_lower = hl2 - mult * atr
+        final_upper = basic_upper if (basic_upper < final_upper or closes[i - 1] > final_upper) else final_upper
+        final_lower = basic_lower if (basic_lower > final_lower or closes[i - 1] < final_lower) else final_lower
+        if direction == 1:
+            if closes[i] < final_lower:
+                direction = -1
         else:
-            final_ub[i] = bu if (bu < final_ub[i - 1] or closes[i - 1] > final_ub[i - 1]) else final_ub[i - 1]
-            final_lb[i] = bl if (bl > final_lb[i - 1] or closes[i - 1] < final_lb[i - 1]) else final_lb[i - 1]
-            if st_dir[i - 1] == 1:
-                st_dir[i] = -1 if closes[i] < final_lb[i] else 1
-            else:
-                st_dir[i] = 1 if closes[i] > final_ub[i] else -1
-        st_val[i] = final_lb[i] if st_dir[i] == 1 else final_ub[i]
-    # Return last completed bar's Supertrend (index n-2)
-    return st_dir[n - 2], st_val[n - 2]
+            if closes[i] > final_upper:
+                direction = 1
+    st_line = final_lower if direction == 1 else final_upper
+    return direction, st_line
 
 
 def _manage_open_coinswitch_trailing_sl(live_pos):
-    """24/7 Live CoinSwitch PRO Trailing SL Ladder:
+    """24/7 Live CoinSwitch PRO Trailing SL Ladder (auto-adopts ALL currently open positions too!):
     - TP1 hit (30% booked): SL stays UNCHANGED
-    - TP2 hit (40% booked): Auto-shifts SL on CoinSwitch PRO -> TP1
-    - TP3 hit (30% runner stays OPEN): Auto-shifts SL on CoinSwitch PRO -> TP2 & starts Supertrend(10, 3.0) trailing
-    - Post-TP3: Continuously ratchets SL on CoinSwitch PRO with Supertrend(10, 3.0)
+    - TP2 hit (40% booked): Immediately shifts live SL on CoinSwitch PRO -> TP1 (and retries until confirmed on exchange!)
+    - TP3 hit (30% runner stays OPEN): Immediately shifts live SL on CoinSwitch PRO -> TP2, clears hard TP, and trails Supertrend(10, 3.0)
+    - Post-TP3: Continuously ratchets live SL on CoinSwitch PRO with Supertrend(10, 3.0)
     - On Close (SL / Trail SL): Logs exact Profit Booked / Loss Booked alert!
     """
     tracked = CLOUD_AUTOPILOT["tracked_positions"]
     live_map = {}
+    updates_made = []
     for p in live_pos:
         sym = str(p.get("symbol", "")).upper().replace("/", "")
         if sym and float(p.get("size", 0) or 0) > 0:
@@ -2460,7 +2489,7 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
                 f"Position closed on CoinSwitch PRO · Final Realized P&L: {'+' if is_win else '-'}${abs(realized):.2f}",
             )
 
-    # 2. Adopt any open CoinSwitch position not yet tracked & evaluate live TP1/TP2/TP3 + Supertrend SL updates
+    # 2. Adopt EVERY currently open CoinSwitch position & enforce live TP1/TP2/TP3 + Supertrend SL on exchange
     for sym, p in live_map.items():
         side = "BUY" if str(p.get("side", "")).upper() in ("BUY", "LONG") else "SELL"
         is_buy = side == "BUY"
@@ -2469,12 +2498,23 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
         sz = float(p.get("size") or 0)
         upl = float(p.get("pnl") or 0)
         ex_sl = float(p.get("stopLoss") or 0)
+        ex_tp = float(p.get("takeProfit") or 0)
         if entry <= 0 or mark <= 0:
             continue
 
         if sym not in tracked:
-            risk = abs(entry - ex_sl) if ex_sl > 0 else (entry * 0.01)
             sign = 1.0 if is_buy else -1.0
+            # Match Tab 09 exact TP1/TP2/TP3 math when CoinSwitch has takeProfit set!
+            if ex_tp > 0 and ((is_buy and ex_tp > entry) or ((not is_buy) and ex_tp < entry)):
+                tp1 = entry + (ex_tp - entry) * 0.40
+                tp2 = entry + (ex_tp - entry) * 0.70
+                tp3 = ex_tp
+                risk = abs(entry - ex_sl) if ex_sl > 0 else abs(ex_tp - entry) / 3.5
+            else:
+                risk = abs(entry - ex_sl) if ex_sl > 0 else (entry * 0.012)
+                tp1 = entry + sign * risk * 1.5
+                tp2 = entry + sign * risk * 2.5
+                tp3 = entry + sign * risk * 3.5
             tracked[sym] = {
                 "symbol": sym,
                 "side": side,
@@ -2482,75 +2522,297 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
                 "init_qty": sz,
                 "init_sl": ex_sl if ex_sl > 0 else (entry - sign * risk),
                 "current_sl": ex_sl if ex_sl > 0 else (entry - sign * risk),
-                "tp1": entry + sign * risk * 1.6,
-                "tp2": entry + sign * risk * 2.8,
-                "tp3": entry + sign * risk * 4.5,
+                "tp1": tp1,
+                "tp2": tp2,
+                "tp3": tp3,
                 "tp1_hit": False,
                 "tp2_hit": False,
                 "tp3_hit": False,
+                "sl_shifted_tp1": False,
+                "sl_shifted_tp2": False,
                 "last_upl": upl,
             }
 
         tr = tracked[sym]
         tr["last_upl"] = upl
+        if ex_sl > 0:
+            tr["current_sl"] = ex_sl
         tp1, tp2, tp3 = float(tr["tp1"]), float(tr["tp2"]), float(tr["tp3"])
 
-        # Stage 1: TP1 Hit -> SL remains UNCHANGED (log Profit Booked)
+        # Helper: check whether live CoinSwitch SL is already at or strictly better than target_sl
+        def _is_sl_already_at_or_better(cur_ex_sl, target_sl):
+            if cur_ex_sl <= 0:
+                return False
+            if is_buy:
+                return cur_ex_sl >= target_sl * 0.9985
+            return cur_ex_sl <= target_sl * 1.0015
+
+        # Stage 1: TP1 Hit -> SL stays UNCHANGED
         if not tr["tp1_hit"] and ((is_buy and mark >= tp1) or ((not is_buy) and mark <= tp1)):
             tr["tp1_hit"] = True
             est_p1 = abs(tp1 - entry) * (tr["init_qty"] * 0.30)
             _ap_record_event(
                 "TP", sym, side,
                 f"TP1 HIT · {sym} Profit Booked +${est_p1:.2f}",
-                f"30% booked @ ${_fmt_px(tp1)} · SL kept unchanged @ ${_fmt_px(tr['current_sl'])} per your rule",
+                f"30% zone @ ${_cs_fmt_sl_price(tp1)} · SL kept unchanged @ ${_cs_fmt_sl_price(tr['current_sl'])} per your rule",
             )
 
-        # Stage 2: TP2 Hit -> Shift SL on CoinSwitch PRO to TP1 (log Profit Booked)
-        if not tr["tp2_hit"] and ((is_buy and mark >= tp2) or ((not is_buy) and mark <= tp2)):
+        # Stage 2: TP2 Hit -> Shift live SL on CoinSwitch PRO to TP1 (retries until exchange confirms!)
+        tp2_reached = tr["tp2_hit"] or ((is_buy and mark >= tp2) or ((not is_buy) and mark <= tp2))
+        if tp2_reached:
             tr["tp1_hit"] = True
             tr["tp2_hit"] = True
-            ok_sl, err_sl = _cs_set_trading_stop(sym, tp1)
-            if ok_sl:
-                tr["current_sl"] = tp1
-            est_p2 = abs(tp2 - entry) * (tr["init_qty"] * 0.40)
-            _ap_record_event(
-                "TP", sym, side,
-                f"TP2 HIT · {sym} Profit Booked +${est_p2:.2f} · SL → TP1",
-                f"40% booked @ ${_fmt_px(tp2)} · CoinSwitch PRO SL shifted to TP1 (${_fmt_px(tp1)}){'' if ok_sl else ' (retry: ' + err_sl + ')'}",
-            )
+            if not _is_sl_already_at_or_better(ex_sl, tp1):
+                # Ensure target SL is safely behind current mark price so exchange accepts it
+                safe_sl = min(tp1, mark * 0.997) if is_buy else max(tp1, mark * 1.003)
+                ok_sl, err_sl = _cs_set_trading_stop(sym, safe_sl, side=side, clear_tp=False)
+                if ok_sl:
+                    tr["current_sl"] = safe_sl
+                    tr["sl_shifted_tp1"] = True
+                    est_p2 = abs(tp2 - entry) * (tr["init_qty"] * 0.40)
+                    updates_made.append({"symbol": sym, "action": "SL -> TP1", "new_sl": round(safe_sl, 6), "ok": True})
+                    _ap_record_event(
+                        "TP", sym, side,
+                        f"TP2 HIT · {sym} Live SL Updated → TP1 (${_cs_fmt_sl_price(safe_sl)})",
+                        f"CoinSwitch PRO live SL shifted to TP1 (${_cs_fmt_sl_price(safe_sl)}) · Est 40% profit +${est_p2:.2f}",
+                    )
+                else:
+                    updates_made.append({"symbol": sym, "action": "SL -> TP1 FAILED", "error": err_sl, "ok": False})
+                    _ap_record_event(
+                        "SL", sym, side,
+                        f"SL UPDATE RETRY · {sym} → TP1",
+                        f"CoinSwitch PRO rejected SL ${_cs_fmt_sl_price(safe_sl)}: {err_sl} (will retry next cycle)",
+                    )
+            else:
+                tr["sl_shifted_tp1"] = True
 
-        # Stage 3: TP3 Hit -> Shift SL on CoinSwitch PRO to TP2 & KEEP 30% runner open on Supertrend(10, 3.0)
-        if not tr["tp3_hit"] and ((is_buy and mark >= tp3) or ((not is_buy) and mark <= tp3)):
+        # Stage 3: TP3 Hit -> Shift live SL on CoinSwitch PRO to TP2 & KEEP 30% runner open on Supertrend(10, 3.0)
+        tp3_reached = tr["tp3_hit"] or ((is_buy and mark >= tp3) or ((not is_buy) and mark <= tp3))
+        if tp3_reached:
             tr["tp1_hit"] = True
             tr["tp2_hit"] = True
             tr["tp3_hit"] = True
-            ok_sl, err_sl = _cs_set_trading_stop(sym, tp2)
-            if ok_sl:
-                tr["current_sl"] = tp2
-            _ap_record_event(
-                "TP", sym, side,
-                f"TP3 HIT · {sym} SL → TP2 · 30% Runner Supertrend ON",
-                f"TP3 reached @ ${_fmt_px(tp3)} · SL moved to TP2 (${_fmt_px(tp2)}) · Remaining 30% stays OPEN trailing Supertrend (10, 3.0)",
-            )
+            if not _is_sl_already_at_or_better(ex_sl, tp2):
+                safe_sl2 = min(tp2, mark * 0.997) if is_buy else max(tp2, mark * 1.003)
+                ok_sl, err_sl = _cs_set_trading_stop(sym, safe_sl2, side=side, clear_tp=True)
+                if ok_sl:
+                    tr["current_sl"] = safe_sl2
+                    tr["sl_shifted_tp2"] = True
+                    updates_made.append({"symbol": sym, "action": "SL -> TP2 + Supertrend", "new_sl": round(safe_sl2, 6), "ok": True})
+                    _ap_record_event(
+                        "TP", sym, side,
+                        f"TP3 HIT · {sym} Live SL Updated → TP2 (${_cs_fmt_sl_price(safe_sl2)}) · Supertrend ON",
+                        f"CoinSwitch PRO live SL moved to TP2 (${_cs_fmt_sl_price(safe_sl2)}) · 30% runner OPEN trailing Supertrend (10, 3.0)",
+                    )
+                else:
+                    updates_made.append({"symbol": sym, "action": "SL -> TP2 FAILED", "error": err_sl, "ok": False})
+            else:
+                tr["sl_shifted_tp2"] = True
 
         # Stage 4: Post-TP3 Live Supertrend (10, 3.0) Trailing SL Updates directly on CoinSwitch PRO
         if tr["tp3_hit"]:
             st_dir, st_px = _ap_calc_supertrend(sym, interval="15m", period=10, mult=3.0)
             if st_px and st_px > 0:
-                cur_sl = float(tr["current_sl"] or 0)
+                cur_sl = float(tr["current_sl"] or ex_sl or 0)
                 should_ratchet = (
-                    (is_buy and st_dir == 1 and st_px > cur_sl * 1.001 and st_px < mark * 0.998)
-                    or ((not is_buy) and st_dir == -1 and (cur_sl <= 0 or st_px < cur_sl * 0.999) and st_px > mark * 1.002)
+                    (is_buy and st_dir == 1 and st_px > cur_sl * 1.001 and st_px < mark * 0.997)
+                    or ((not is_buy) and st_dir == -1 and (cur_sl <= 0 or st_px < cur_sl * 0.999) and st_px > mark * 1.003)
                 )
                 if should_ratchet:
-                    ok_st, _ = _cs_set_trading_stop(sym, st_px)
+                    ok_st, _ = _cs_set_trading_stop(sym, st_px, side=side, clear_tp=True)
                     if ok_st:
                         tr["current_sl"] = st_px
+                        updates_made.append({"symbol": sym, "action": "Supertrend SL", "new_sl": round(st_px, 6), "ok": True})
                         _ap_record_event(
                             "TP", sym, side,
-                            f"{sym} Supertrend Trail SL → ${_fmt_px(st_px)}",
-                            f"30% Runner SL auto-updated on CoinSwitch PRO via Supertrend (10, 3.0) · Live Unrealized: {'+' if upl >= 0 else '-'}${abs(upl):.2f}",
+                            f"SUPERTREND SL UPDATED · {sym} → ${_cs_fmt_sl_price(st_px)}",
+                            f"Live CoinSwitch PRO SL trailed by Supertrend(10,3.0) · Runner UPL {'+' if upl >= 0 else '-'}${abs(upl):.2f}",
                         )
+    return updates_made
+
+
+def sync_all_open_positions_live_sl_now():
+    """Immediately fetches all open CoinSwitch PRO positions and updates their live SLs per TP1/TP2/TP3/Supertrend rules."""
+    _, tick = get_coinswitch_live_pnl_tick()
+    if not isinstance(tick, dict) or not tick.get("ok"):
+        return 400, {"ok": False, "error": (tick or {}).get("error", "Could not fetch CoinSwitch PRO positions.")}
+    positions = tick.get("positions") or []
+    updates = _manage_open_coinswitch_trailing_sl(positions)
+    # Invalidate live-tick cache so next 1s tick reflects the updated stopLoss immediately
+    _CS_LIVE_TICK_CACHE["ts"] = 0.0
+    return 200, {
+        "ok": True,
+        "checked_positions": len(positions),
+        "updates": updates,
+        "message": f"Checked {len(positions)} open CoinSwitch PRO positions · {len([u for u in updates if u.get('ok')])} live SL(s) updated.",
+    }
+
+
+_CS_RECENT_TRADES_CACHE = {"ts": 0.0, "days": 2, "payload": None}
+
+
+def get_coinswitch_recent_trades(days=2, force=False):
+    """Returns full CoinSwitch PRO HFT trade history for the last N days (default 2 days / 48h) + live notifications."""
+    now = time.time()
+    if (
+        not force
+        and _CS_RECENT_TRADES_CACHE["payload"] is not None
+        and _CS_RECENT_TRADES_CACHE["days"] == days
+        and (now - _CS_RECENT_TRADES_CACHE["ts"]) < 30.0
+    ):
+        # Always attach fresh autopilot notifications
+        out = dict(_CS_RECENT_TRADES_CACHE["payload"])
+        out["autopilot_events"] = list(CLOUD_AUTOPILOT.get("events", []))[:40]
+        return 200, out
+
+    now_dt = datetime.now(IST_TZ)
+    start_dt = now_dt - timedelta(days=days)
+    s_ms = int(start_dt.timestamp() * 1000)
+    e_ms = int(now_dt.timestamp() * 1000)
+
+    trades = []
+    # 1. Closed positions in last N days (exact entry, exit, qty, closedPnl)
+    cursor = ""
+    for _ in range(5):
+        p = f"/v5/position/closed-pnl?category=linear&limit=100&startTime={s_ms}&endTime={e_ms}"
+        if cursor:
+            p += f"&cursor={urllib.parse.quote(cursor)}"
+        code, res = _cs_dma_get(p)
+        if code != 200 or not isinstance(res, dict) or res.get("retCode") != 0:
+            break
+        r_obj = res.get("result") or {}
+        for r in (r_obj.get("list") or []):
+            ts_ms = int(float(r.get("updatedTime") or r.get("createdTime") or 0))
+            t_ist = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else ""
+            cpnl = float(r.get("closedPnl") or 0)
+            trades.append({
+                "id": f"cp-{r.get('orderId') or ts_ms}-{r.get('symbol')}",
+                "ts_ms": ts_ms,
+                "time_ist": t_ist,
+                "symbol": str(r.get("symbol") or "").upper(),
+                "side": str(r.get("side") or "").upper(),
+                "qty": float(r.get("qty") or r.get("closedSize") or 0),
+                "entry": float(r.get("avgEntryPrice") or 0),
+                "exit": float(r.get("avgExitPrice") or 0),
+                "pnl": round(cpnl, 4),
+                "fee": 0.0,
+                "net_pnl": round(cpnl, 4),
+                "type": "CLOSED TRADE",
+                "status": "PROFIT BOOKED" if cpnl >= 0 else "LOSS BOOKED",
+            })
+        nxt = str(r_obj.get("nextPageCursor") or "").strip()
+        if not nxt or nxt == cursor:
+            break
+        cursor = nxt
+
+    # 2. Executions / fills in last N days (fees + fills if closed-pnl was empty or to enrich fees)
+    fee_by_sym_window = {}
+    exec_trades = []
+    cursor = ""
+    for _ in range(5):
+        p = f"/v5/execution/list?category=linear&limit=100&startTime={s_ms}&endTime={e_ms}"
+        if cursor:
+            p += f"&cursor={urllib.parse.quote(cursor)}"
+        code, res = _cs_dma_get(p)
+        if code != 200 or not isinstance(res, dict) or res.get("retCode") != 0:
+            break
+        r_obj = res.get("result") or {}
+        for r in (r_obj.get("list") or []):
+            ts_ms = int(float(r.get("execTime") or 0))
+            sym = str(r.get("symbol") or "").upper()
+            efee = abs(float(r.get("execFee") or 0))
+            fee_by_sym_window[sym] = fee_by_sym_window.get(sym, 0.0) + efee
+            if not trades:
+                t_ist = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else ""
+                epnl = float(r.get("execPnl") or 0)
+                exec_trades.append({
+                    "id": f"ex-{r.get('execId') or ts_ms}",
+                    "ts_ms": ts_ms,
+                    "time_ist": t_ist,
+                    "symbol": sym,
+                    "side": str(r.get("side") or "").upper(),
+                    "qty": float(r.get("execQty") or 0),
+                    "entry": float(r.get("execPrice") or 0),
+                    "exit": float(r.get("execPrice") or 0),
+                    "pnl": round(epnl, 4),
+                    "fee": round(efee, 4),
+                    "net_pnl": round(epnl - efee, 4),
+                    "type": str(r.get("execType") or "FILL").upper(),
+                    "status": "PROFIT BOOKED" if epnl > 0 else ("LOSS BOOKED" if epnl < 0 else "EXECUTED"),
+                })
+        nxt = str(r_obj.get("nextPageCursor") or "").strip()
+        if not nxt or nxt == cursor:
+            break
+        cursor = nxt
+
+    if not trades and exec_trades:
+        trades = exec_trades
+    elif trades:
+        # Attach approximate fee per closed trade symbol
+        sym_counts = {}
+        for t in trades:
+            sym_counts[t["symbol"]] = sym_counts.get(t["symbol"], 0) + 1
+        for t in trades:
+            tot_f = fee_by_sym_window.get(t["symbol"], 0.0)
+            t["fee"] = round(tot_f / max(1, sym_counts.get(t["symbol"], 1)), 4)
+
+    # 3. Also pull transaction-log rows if trades still empty
+    if not trades:
+        p = f"/v5/account/transaction-log?accountType=UNIFIED&category=linear&limit=50&startTime={s_ms}&endTime={e_ms}"
+        code, res = _cs_dma_get(p)
+        if code == 200 and isinstance(res, dict) and res.get("retCode") == 0:
+            for r in ((res.get("result") or {}).get("list") or []):
+                t_type = str(r.get("type") or "").upper()
+                if any(x in t_type for x in ("TRANSFER", "DEPOSIT", "WITHDRAW")):
+                    continue
+                ts_ms = int(float(r.get("transactionTime") or r.get("createdTime") or 0))
+                t_ist = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else ""
+                cf = float(r.get("cashFlow") or 0)
+                fe = abs(float(r.get("fee") or 0))
+                chg = float(r.get("change") or (cf - fe))
+                trades.append({
+                    "id": f"tx-{r.get('id') or ts_ms}",
+                    "ts_ms": ts_ms,
+                    "time_ist": t_ist,
+                    "symbol": str(r.get("symbol") or "USDT").upper(),
+                    "side": str(r.get("side") or t_type).upper(),
+                    "qty": float(r.get("qty") or 0),
+                    "entry": float(r.get("tradePrice") or 0),
+                    "exit": float(r.get("tradePrice") or 0),
+                    "pnl": round(cf, 4),
+                    "fee": round(fe, 4),
+                    "net_pnl": round(chg, 4),
+                    "type": t_type,
+                    "status": "PROFIT BOOKED" if chg >= 0 else "LOSS BOOKED",
+                })
+
+    trades.sort(key=lambda x: x.get("ts_ms", 0), reverse=True)
+    wins = sum(1 for t in trades if float(t.get("net_pnl", 0)) > 0)
+    losses = sum(1 for t in trades if float(t.get("net_pnl", 0)) < 0)
+    decided = wins + losses
+    tot_net = round(sum(float(t.get("net_pnl", 0)) for t in trades), 2)
+    tot_fees = round(sum(float(t.get("fee", 0)) for t in trades), 2)
+
+    payload = {
+        "ok": True,
+        "days": days,
+        "from_ist": start_dt.strftime("%d %b %I:%M %p"),
+        "to_ist": now_dt.strftime("%d %b %I:%M %p"),
+        "summary_2d": {
+            "total_trades": len(trades),
+            "wins": wins,
+            "losses": losses,
+            "win_rate": round((wins / decided) * 100, 1) if decided > 0 else 0.0,
+            "net_pnl": tot_net,
+            "total_fees": tot_fees,
+        },
+        "trades_2d": trades[:120],
+        "autopilot_events": list(CLOUD_AUTOPILOT.get("events", []))[:40],
+    }
+    _CS_RECENT_TRADES_CACHE["ts"] = now
+    _CS_RECENT_TRADES_CACHE["days"] = days
+    _CS_RECENT_TRADES_CACHE["payload"] = payload
+    return 200, payload
 
 
 def _run_cloud_autopilot_once():
