@@ -1422,6 +1422,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             st, payload = get_coinswitch_recent_trades(days=max(1, min(7, days_n)), force=force_flag)
             self._send_json(payload, status=st)
             return
+        if parsed.path == "/api/brokers/coinswitch/audit-2d":
+            st, payload = run_2day_setup_audit()
+            self._send_json(payload, status=st)
+            return
         if parsed.path == "/api/settings/defaults":
             self._send_json({"ok": True, "defaults": get_user_defaults()}, status=200)
             return
@@ -2101,6 +2105,7 @@ except Exception:
 
 
 def get_user_defaults():
+    _AUDIT_2D_CACHE['ts'] = 0.0
     return _USER_DEFAULTS_STATE
 
 
@@ -2922,6 +2927,224 @@ def get_coinswitch_recent_trades(days=2, force=False):
     _CS_RECENT_TRADES_CACHE["ts"] = now
     _CS_RECENT_TRADES_CACHE["days"] = days
     _CS_RECENT_TRADES_CACHE["payload"] = payload
+    return 200, payload
+
+
+_AUDIT_2D_CACHE = {"ts": 0.0, "payload": None}
+
+
+def run_2day_setup_audit():
+    """Audits the last 48 hours across top active crypto movers against the user's EXACT current saved setup:
+    Returns which coins WOULD HAVE EXECUTED (with exact IST time, entry/SL/TP & simulated outcome)
+    and which coins showed a move/signal but were NOT EXECUTED (with the exact failed filter or CoinSwitch reason).
+    """
+    now = time.time()
+    if _AUDIT_2D_CACHE["payload"] is not None and (now - _AUDIT_2D_CACHE["ts"]) < 90.0:
+        return 200, _AUDIT_2D_CACHE["payload"]
+
+    ud = get_user_defaults()
+    fl = ud.get("filters") or {}
+    min_rvol_cfg = max(0.5, float(ud.get("minRvol") or 1.2))
+    min_adx_cfg = max(5.0, float(ud.get("minAdx") or 18.0))
+    min_grade = str(ud.get("minGrade") or ("A+" if fl.get("gradeAPlusOnly", True) else "A")).upper()
+    max_misses = 0 if min_grade == "A+" else (1 if min_grade == "A" else (2 if min_grade == "B" else 99))
+    min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.45) / 100.0) if fl.get("minSl", True) else 0.002
+    max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.5) / 100.0)
+    tp1_r = max(0.5, float(ud.get("tp1R") or 1.4))
+    tp2_r = max(1.0, float(ud.get("tp2R") or 2.6))
+    tp3_r = max(1.5, float(ud.get("tp3R") or 4.0))
+
+    cs_listed = _ap_get_coinswitch_listed_symbols()
+    tc, tickers = _http_json("https://api.binance.com/api/v3/ticker/24hr", method="GET", timeout=10)
+    if tc != 200 or not isinstance(tickers, list):
+        return 200, {"ok": True, "would_execute": [], "not_executed": [], "note": "Could not reach market feed."}
+
+    cands = []
+    for t in tickers:
+        sym = str(t.get("symbol") or "").upper()
+        if not sym.endswith("USDT") or any(x in sym for x in ("UPUSDT", "DOWNUSDT", "USDC", "FDUSD", "TUSD", "BUSD", "USDP")):
+            continue
+        qv = float(t.get("quoteVolume") or 0)
+        chg = float(t.get("priceChangePercent") or 0)
+        if qv < 3_000_000 or abs(chg) < 2.2:
+            continue
+        cands.append((abs(chg), sym, "BUY" if chg > 0 else "SELL", qv, chg))
+    cands.sort(key=lambda x: x[0], reverse=True)
+    top25 = cands[:24]
+
+    would_exec = []
+    not_exec = []
+
+    def _audit_one(item):
+        _, sym, side, qv, chg = item
+        if cs_listed and sym not in cs_listed:
+            return ("SKIP", {
+                "symbol": sym, "side": side, "tf": "15m",
+                "time_ist": datetime.now(IST_TZ).strftime("%d %b %I:%M %p"),
+                "price": 0.0, "chg_24h": round(chg, 2),
+                "reason": f"Not listed on CoinSwitch PRO HFT Futures (24h {chg:+.1f}% move — symbol invalid on CoinSwitch)",
+            })
+        url = f"https://api.binance.com/api/v3/klines?symbol={urllib.parse.quote(sym)}&interval=15m&limit=192"
+        kc, rows = _http_json(url, method="GET", timeout=8)
+        if kc != 200 or not isinstance(rows, list) or len(rows) < 60:
+            return None
+        opens = [float(r[1]) for r in rows]
+        highs = [float(r[2]) for r in rows]
+        lows = [float(r[3]) for r in rows]
+        closes = [float(r[4]) for r in rows]
+        vols = [float(r[5]) for r in rows]
+        times = [int(r[0]) for r in rows]
+
+        ema20 = _ap_ema_series(closes, 20)
+        ema50 = _ap_ema_series(closes, 50)
+        is_buy = side == "BUY"
+
+        best_match = None
+        best_near = None
+        best_near_pts = -1
+
+        # Scan last 48h (192 x 15m bars), stepping every 2 bars for speed
+        for idx in range(52, len(closes) - 2, 2):
+            c_bar = closes[idx]
+            o_bar = opens[idx]
+            h_bar = highs[idx]
+            l_bar = lows[idx]
+            avg_v = sum(vols[idx - 20:idx]) / 20.0
+            rel_vol = vols[idx] / avg_v if avg_v > 0 else 0.0
+            if rel_vol < 0.85:
+                continue
+
+            orb_hi = max(highs[idx - 10:idx])
+            orb_lo = min(lows[idx - 10:idx])
+            p_orb = (c_bar > orb_hi) if is_buy else (c_bar < orb_lo)
+            p_vol = rel_vol >= min_rvol_cfg
+            p_ema = (ema20[idx] > ema50[idx] and c_bar > ema20[idx]) if is_buy else (ema20[idx] < ema50[idx] and c_bar < ema20[idx])
+
+            # Session VWAP approximation over trailing 32 bars
+            pv = sum(((highs[k] + lows[k] + closes[k]) / 3.0) * vols[k] for k in range(idx - 32, idx + 1))
+            vv = sum(vols[k] for k in range(idx - 32, idx + 1))
+            vwap = pv / vv if vv > 0 else c_bar
+            p_vwap = (c_bar > vwap) if is_buy else (c_bar < vwap)
+
+            # OBV slope
+            obv_delta = sum(vols[k] if closes[k] >= closes[k - 1] else -vols[k] for k in range(idx - 8, idx + 1))
+            p_obv = (obv_delta > 0) if is_buy else (obv_delta < 0)
+
+            # Order-Block zone + body
+            body = abs(c_bar - o_bar)
+            rng = max(1e-9, h_bar - l_bar)
+            p_ob = (body / rng) >= 0.45 and ((c_bar > o_bar) if is_buy else (c_bar < o_bar))
+
+            # Supertrend proxy + ADX
+            tr_sum = sum(max(highs[k] - lows[k], abs(highs[k] - closes[k - 1]), abs(lows[k] - closes[k - 1])) for k in range(idx - 13, idx + 1))
+            atr14 = tr_sum / 14.0
+            adx14 = _ap_calc_adx14(highs[idx - 25:idx + 1], lows[idx - 25:idx + 1], closes[idx - 25:idx + 1])
+            p_adx = adx14 >= min_adx_cfg
+            p_st = (c_bar > ((h_bar + l_bar) / 2.0 - 2.8 * atr14)) if is_buy else (c_bar < ((h_bar + l_bar) / 2.0 + 2.8 * atr14))
+
+            all_c = [
+                ("orb", "ORB Breakout", p_orb),
+                ("obv", "OBV Trend", p_obv),
+                ("rvol", f"Vol {rel_vol:.1f}x<{min_rvol_cfg:.1f}x", p_vol),
+                ("supertrend", "Supertrend", p_st),
+                ("adx", f"ADX {adx14:.0f}<{min_adx_cfg:.0f}", p_adx),
+                ("obZone", "Order-Block", p_ob),
+                ("instEma", "EMA20/50", p_ema),
+                ("instVwap", "Session VWAP", p_vwap),
+            ]
+            active_c = [(n, ok) for k, n, ok in all_c if fl.get(k, True)]
+            failed = [n for n, ok in active_c if not ok]
+            pts = len(active_c) - len(failed)
+            ob_failed = fl.get("obZone", True) and ("Order-Block" in failed)
+
+            if not ob_failed and len(failed) <= max_misses:
+                sw_lo = min(lows[idx - 5:idx + 1])
+                sw_hi = max(highs[idx - 5:idx + 1])
+                raw_sl = (sw_lo - atr14 * 0.5) if is_buy else (sw_hi + atr14 * 0.5)
+                dist = min(c_bar * max_sl_frac, max(c_bar * min_sl_frac, abs(c_bar - raw_sl)))
+                sign = 1.0 if is_buy else -1.0
+                sl = c_bar - sign * dist
+                tp1 = c_bar + sign * dist * tp1_r
+                tp2 = c_bar + sign * dist * tp2_r
+                tp3 = c_bar + sign * dist * tp3_r
+                # Simulate outcome on subsequent bars
+                outcome = "OPEN"
+                hit_tp1 = False
+                for fut in range(idx + 1, len(closes)):
+                    if is_buy:
+                        if highs[fut] >= tp3:
+                            outcome = "TP3 HIT (+4R+)"
+                            break
+                        if highs[fut] >= tp2:
+                            outcome = "TP2 HIT (SL→TP1)"
+                            hit_tp1 = True
+                        elif highs[fut] >= tp1:
+                            hit_tp1 = True
+                            if outcome == "OPEN":
+                                outcome = "TP1 HIT"
+                        if lows[fut] <= (tp1 if "TP2" in outcome else sl):
+                            outcome = "TRAIL PROFIT" if "TP2" in outcome else ("TP1+SL" if hit_tp1 else "SL HIT")
+                            break
+                    else:
+                        if lows[fut] <= tp3:
+                            outcome = "TP3 HIT (+4R+)"
+                            break
+                        if lows[fut] <= tp2:
+                            outcome = "TP2 HIT (SL→TP1)"
+                            hit_tp1 = True
+                        elif lows[fut] <= tp1:
+                            hit_tp1 = True
+                            if outcome == "OPEN":
+                                outcome = "TP1 HIT"
+                        if highs[fut] >= (tp1 if "TP2" in outcome else sl):
+                            outcome = "TRAIL PROFIT" if "TP2" in outcome else ("TP1+SL" if hit_tp1 else "SL HIT")
+                            break
+                best_match = {
+                    "symbol": sym, "side": side, "tf": "15m",
+                    "time_ist": datetime.fromtimestamp(times[idx] / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M %p"),
+                    "entry": round(c_bar, 6), "sl": round(sl, 6),
+                    "tp1": round(tp1, 6), "tp2": round(tp2, 6), "tp3": round(tp3, 6),
+                    "grade": "A+" if len(failed) == 0 else "A",
+                    "rvol": round(rel_vol, 2), "adx": round(adx14, 1),
+                    "outcome": outcome,
+                    "reason": f"Matched {pts}/{len(active_c)} rules ({'A+' if len(failed)==0 else 'A'}) · RVOL {rel_vol:.1f}x · ADX {adx14:.0f}",
+                }
+                break
+            elif pts > best_near_pts:
+                best_near_pts = pts
+                best_near = {
+                    "symbol": sym, "side": side, "tf": "15m",
+                    "time_ist": datetime.fromtimestamp(times[idx] / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M %p"),
+                    "price": round(c_bar, 6), "chg_24h": round(chg, 2),
+                    "reason": f"Passed {pts}/{len(active_c)} rules — Failed: {', '.join(failed[:4])}",
+                }
+
+        if best_match:
+            return ("EXEC", best_match)
+        if best_near:
+            return ("SKIP", best_near)
+        return None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        for res in ex.map(_audit_one, top25):
+            if not res:
+                continue
+            kind, obj = res
+            if kind == "EXEC":
+                would_exec.append(obj)
+            else:
+                not_exec.append(obj)
+
+    payload = {
+        "ok": True,
+        "setup_summary": f"Grade {min_grade} · RVOL ≥{min_rvol_cfg}x · ADX ≥{min_adx_cfg:.0f} · MinSL {min_sl_frac*100:.2f}%",
+        "would_execute": would_exec,
+        "not_executed": not_exec,
+        "scanned_coins": len(top25),
+        "generated_ist": datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST"),
+    }
+    _AUDIT_2D_CACHE["ts"] = now
+    _AUDIT_2D_CACHE["payload"] = payload
     return 200, payload
 
 

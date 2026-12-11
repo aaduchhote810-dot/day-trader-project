@@ -1081,6 +1081,7 @@
           <button type="button" data-intel-filter="TRADES" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#F4EDE2] text-[#57534E] font-semibold">Last 2 Days Trades</button>
           <button type="button" data-intel-filter="SLTP" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#DCFCE7] text-[#15803D] font-semibold">SL / TP Updates</button>
           <button type="button" data-intel-filter="SKIP" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#FEE2E2] text-[#DC2626] font-semibold">Not Executed Reasons</button>
+          <button type="button" data-intel-filter="AUDIT2D" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#EFF6FF] text-[#1D4ED8] font-bold border border-[#93C5FD]">2-Day Setup Audit (Would Execute vs Skipped)</button>
         </div>
 
         <!-- Scrollable Last 2 Days Trade & Notification Feed -->
@@ -5015,6 +5016,109 @@
         });
       }
 
+      // v50: Always merge browser Trade Notifications (e.g. GNSUSDT symbol invalid / cooldowns) into SKIP & ALL
+      if (flt === 'ALL' || flt === 'SKIP') {
+        const seenKeys = new Set();
+        (state.notifs || []).forEach(n => {
+          const ttl = String(n.title || '');
+          const msg = String(n.msg || n.body || '');
+          const isSkipN = /not executed|skipped|cooldown|failed|invalid/i.test(ttl + ' ' + msg) || String(n.type || '').toUpperCase() === 'SKIP';
+          if (flt === 'SKIP' && !isSkipN) return;
+          if (flt === 'ALL' && !isSkipN) return;
+          const k = `${ttl}|${msg}`.slice(0, 90);
+          if (seenKeys.has(k)) return;
+          seenKeys.add(k);
+          items.push({
+            ts: Number(n.ts || Date.now()),
+            html: `
+              <div class="px-4 py-2.5 bg-[#FFFBFB] hover:bg-[#FEF2F2]">
+                <div class="flex items-center justify-between gap-2 text-xs font-mono-num">
+                  <div class="flex items-center gap-1.5">
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#FEE2E2] text-[#DC2626]">NOT EXECUTED</span>
+                    <span class="font-bold text-[#1C1917]">${ttl}</span>
+                  </div>
+                  <span class="text-[10px] text-[#78716C]">${n.time || ''}</span>
+                </div>
+                <div class="text-[11px] font-mono-num text-[#57534E] mt-0.5">${msg}</div>
+              </div>
+            `,
+          });
+        });
+
+        // Also include last 48h audit not_executed coins so user sees exact current-setup skip reasons!
+        const aud = state.audit2dData;
+        if (aud && Array.isArray(aud.not_executed)) {
+          aud.not_executed.forEach((sk, idx) => {
+            items.push({
+              ts: Date.now() - (idx + 1) * 60000,
+              html: `
+                <div class="px-4 py-2.5 hover:bg-[#FEF2F2]">
+                  <div class="flex items-center justify-between gap-2 text-xs font-mono-num">
+                    <div class="flex items-center gap-1.5">
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#FEE2E2] text-[#DC2626]">NOT EXECUTED (48h)</span>
+                      <span class="font-bold text-[#1C1917]">${sk.symbol}</span>
+                      <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${sk.side === 'BUY' ? 'bg-[#DBEAFE] text-[#1D4ED8]' : 'bg-[#FEF3C7] text-[#B45309]'}">${sk.side}</span>
+                      <span class="text-[10px] text-[#78716C]">${sk.time_ist || ''}</span>
+                    </div>
+                    <span class="text-[11px] font-bold ${Number(sk.chg_24h || 0) >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}">${Number(sk.chg_24h || 0) >= 0 ? '+' : ''}${Number(sk.chg_24h || 0).toFixed(1)}% 24h</span>
+                  </div>
+                  <div class="text-[11px] font-mono-num text-[#57534E] mt-0.5">${sk.reason || ''}</div>
+                </div>
+              `,
+            });
+          });
+        }
+      }
+
+      if (flt === 'AUDIT2D') {
+        const aud = state.audit2dData;
+        if (!aud) {
+          feed.innerHTML = '<div class="px-4 py-6 text-center text-xs text-[#1D4ED8] font-mono-num">Running 48-hour scan against your exact current setup (Grade, RVOL, ADX, Filters)...</div>';
+          if (typeof fetch2DaySetupAudit === 'function') fetch2DaySetupAudit();
+          return;
+        }
+        const blocks = [];
+        blocks.push(`<div class="px-4 py-2 bg-[#EFF6FF] text-[11px] font-mono-num text-[#1E40AF] font-semibold flex flex-wrap justify-between gap-2"><span>Active Setup Audited: ${aud.setup_summary || ''} (${aud.scanned_coins || 0} top coins · Last 48h)</span><span>Would Execute: ${(aud.would_execute || []).length} · Not Executed: ${(aud.not_executed || []).length}</span></div>`);
+        (aud.would_execute || []).forEach(w => {
+          const isWin = /TP|TRAIL PROFIT/i.test(w.outcome || '');
+          const isLoss = /^SL HIT/i.test(w.outcome || '');
+          const outCls = isWin ? 'bg-[#15803D] text-white' : (isLoss ? 'bg-[#DC2626] text-white' : 'bg-[#1D4ED8] text-white');
+          blocks.push(`
+            <div class="px-4 py-2.5 bg-[#F0FDF4]/50 hover:bg-[#F0FDF4]">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-num">
+                <div class="flex items-center gap-1.5">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#15803D] text-white">WOULD EXECUTE (${w.grade})</span>
+                  <span class="font-bold text-[#1C1917]">${w.symbol}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${w.side === 'BUY' ? 'bg-[#DBEAFE] text-[#1D4ED8]' : 'bg-[#FEF3C7] text-[#B45309]'}">${w.side} · ${w.tf}</span>
+                  <span class="text-[10px] text-[#78716C]">${w.time_ist}</span>
+                </div>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${outCls}">${w.outcome}</span>
+              </div>
+              <div class="text-[11px] font-mono-num text-[#44403C] mt-0.5">Entry $${w.entry} · SL $${w.sl} · TP1 $${w.tp1} · TP2 $${w.tp2} · TP3 $${w.tp3}</div>
+              <div class="text-[10px] font-mono-num text-[#15803D] mt-0.5">${w.reason}</div>
+            </div>
+          `);
+        });
+        (aud.not_executed || []).forEach(sk => {
+          blocks.push(`
+            <div class="px-4 py-2.5 hover:bg-[#FEF2F2]">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-num">
+                <div class="flex items-center gap-1.5">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#FEE2E2] text-[#DC2626]">NOT EXECUTED</span>
+                  <span class="font-bold text-[#1C1917]">${sk.symbol}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${sk.side === 'BUY' ? 'bg-[#DBEAFE] text-[#1D4ED8]' : 'bg-[#FEF3C7] text-[#B45309]'}">${sk.side}</span>
+                  <span class="text-[10px] text-[#78716C]">${sk.time_ist || ''}</span>
+                </div>
+                <span class="text-[11px] font-bold ${Number(sk.chg_24h || 0) >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}">${Number(sk.chg_24h || 0) >= 0 ? '+' : ''}${Number(sk.chg_24h || 0).toFixed(1)}% 24h</span>
+              </div>
+              <div class="text-[11px] font-mono-num text-[#57534E] mt-0.5">${sk.reason}</div>
+            </div>
+          `);
+        });
+        feed.innerHTML = blocks.join('');
+        return;
+      }
+
       if (flt === 'ALL' || flt === 'SLTP' || flt === 'SKIP') {
         (d.autopilot_events || []).forEach(ev => {
           const kind = String(ev.kind || '').toUpperCase();
@@ -5067,11 +5171,25 @@
       if (btn1) btn1.addEventListener('click', triggerLiveSlSyncNow);
       if (btn2) btn2.addEventListener('click', triggerLiveSlSyncNow);
 
+      window.fetch2DaySetupAudit = async function fetch2DaySetupAudit() {
+        try {
+          const resp = await fetch('/api/brokers/coinswitch/audit-2d');
+          if (!resp.ok) return;
+          const data = await resp.json();
+          if (data && data.ok) {
+            state.audit2dData = data;
+            renderIntelTradeNotifications();
+          }
+        } catch (_) {}
+      };
+
       const btnRef = document.getElementById('btnIntelRefresh2d');
       if (btnRef) btnRef.addEventListener('click', () => {
         fetchRecentTrades2Days(true);
-        showToast('Last 2 days CoinSwitch PRO trades refreshed.', 'success');
+        window.fetch2DaySetupAudit();
+        showToast('Last 2 days trades & current-setup audit refreshed.', 'success');
       });
+      setTimeout(() => window.fetch2DaySetupAudit(), 2200);
 
       document.querySelectorAll('.intel-notif-filter').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -5245,6 +5363,7 @@
         }
       } catch (_) {}
       showToast(`✓ ${label} saved as Default${cloudMsg}`, 'success');
+      if (typeof window.fetch2DaySetupAudit === 'function') setTimeout(() => window.fetch2DaySetupAudit(), 500);
     }
 
     function restoreSavedDeskDefaults(sectionName = 'Desk') {
