@@ -1913,7 +1913,7 @@
               <span class="text-[#166534]">TP3: <b>${s.cur}${s.tp3}</b></span>
             </div>
             <div class="flex items-center justify-between pt-1">
-              <span class="text-[10px] text-[#78716C]">${s.isOption ? `${s.optMkt} · Lot ${s.lot}` : `RVOL ${s.rvol}x`} · ${s.time}</span>
+              <span class="text-[10px] text-[#78716C]">${s.isOption ? `${s.optMkt} · Lot ${s.lot}` : `RVOL ${s.rvol}x${s.flowSource ? ` · ${s.flowSource}` : ''}`} · ${s.time}</span>
               <button data-open-sig-mkt="${s.market}" data-open-sig-sym="${s.symbol}" data-is-opt="${s.isOption ? '1' : '0'}" data-opt-type="${s.optType || ''}" data-opt-prem="${s.entry}" data-opt-lot="${s.lot || 1}" data-opt-nse="${s.isNse ? '1' : '0'}" type="button" class="open-sig-btn text-[10px] font-semibold px-2 py-0.5 rounded bg-[#1C1917] text-white hover:bg-[#C84B28]">${s.isOption ? 'Trade Option →' : 'Load Desk →'}</button>
             </div>
           </div>
@@ -2019,13 +2019,45 @@
 
     function renderOpenPositionsSidebar() {
       const openList = state.orders.filter(o => o.status === 'OPEN');
-      document.getElementById('openPosCount').textContent = `${openList.length} Open`;
+      const liveHft = Array.isArray(state.hftPositions) ? state.hftPositions.filter(p => Number(p.size || 0) > 0) : [];
+      const totalOpen = liveHft.length + openList.length;
+      const cntEl = document.getElementById('openPosCount');
+      if (cntEl) cntEl.textContent = `${totalOpen} Open`;
       const box = document.getElementById('openPositionsSidebar');
-      if (!openList.length) {
-        box.innerHTML = `<div class="text-[11px] text-[#78716C] text-center py-4 bg-[#FBF7F0] rounded-lg">No open positions yet. Confirm a trade in <b>07 Broker</b> to track live TP1/TP2/TP3 &amp; SL here.</div>`;
+      if (!box) return;
+      if (!totalOpen) {
+        box.innerHTML = `<div class="text-[11px] text-[#78716C] text-center py-4 bg-[#FBF7F0] rounded-lg">No open positions yet. Confirm a trade in <b>07 Broker</b> or wait for the 24/7 Cloud Bot to execute.</div>`;
         return;
       }
-      box.innerHTML = openList.map(o => {
+      const hftHtml = liveHft.map(p => {
+        const side = String(p.side || 'BUY').toUpperCase();
+        const isBuy = side === 'BUY' || side === 'LONG';
+        const pnl = Number(p.pnl || 0);
+        const pnlCls = pnl >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]';
+        const pnlStr = `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`;
+        const liveSl = Number(p.stopLoss || p.stop_loss || p.sl || 0);
+        const slTxt = liveSl > 0 ? `$${liveSl}` : 'Syncing…';
+        const markPx = Number(p.markPrice || p.mark_price || p.livePrice || p.entryPrice || 0);
+        const entryPx = Number(p.entryPrice || p.avgPrice || p.entry || 0);
+        return `
+          <div class="p-2.5 rounded-xl border border-[#BBF7D0] bg-[#F0FDF4]/60 space-y-1.5">
+            <div class="flex items-center justify-between gap-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${isBuy ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${side}</span>
+                <span class="font-mono-num font-bold text-xs text-[#1C1917]">${p.symbol}</span>
+                <span class="text-[9px] font-mono-num font-semibold px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1D4ED8]">${p.leverage || 10}x HFT</span>
+              </div>
+              <span class="font-mono-num font-bold text-xs ${pnlCls}">${pnlStr}</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1 text-[10px] font-mono-num text-[#57534E]">
+              <span>Entry: <b>$${entryPx}</b></span>
+              <span>Live: <b>$${markPx}</b></span>
+              <span class="text-[#DC2626]">SL: <b>${slTxt}</b></span>
+            </div>
+          </div>
+        `;
+      }).join('');
+      const localHtml = openList.map(o => {
         const c = o.market === 'NSE' ? '₹' : '$';
         return `
           <div class="p-2.5 rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] space-y-2">
@@ -2052,6 +2084,7 @@
           </div>
         `;
       }).join('');
+      box.innerHTML = hftHtml + localHtml;
       box.querySelectorAll('.pos-ev-btn').forEach(btn => {
         btn.addEventListener('click', () => triggerOrderEvent(btn.dataset.posId, btn.dataset.ev));
       });
@@ -3829,6 +3862,7 @@
         }
         state.hftOpenSymbols = liveSyms;
         state.hftPositions = Array.isArray(data.positions) ? data.positions : [];
+        if (typeof renderOpenPositionsSidebar === 'function') renderOpenPositionsSidebar();
         const sumOpenPosUpl = state.hftPositions.reduce((acc, p) => acc + Number(p.pnl || 0), 0);
         const apiUpl = Number(data.hft_unrealized_pnl);
         const liveUpl = state.hftPositions.length > 0
@@ -4067,18 +4101,26 @@
     }
 
     async function runInstitutionalAPlusCryptoGate() {
-      const rawCands = (state.recentSignals.CRYPTO || []).slice(0, 12);
+      const rawCands = (state.recentSignals.CRYPTO || []).slice(0, 36);
       if (!rawCands.length) return;
       const verified = [];
-      const checks = await Promise.all(rawCands.map(async c => ({ c, v: await verifyInstitutionalAPlusCrypto(c) })));
-      const strictAPlus = state.filters ? (state.filters.gradeAPlusOnly !== false) : true;
+      const checks = [];
+      for (let i = 0; i < rawCands.length; i += 12) {
+        const chunk = rawCands.slice(i, i + 12);
+        const batchRes = await Promise.all(chunk.map(async c => ({ c, v: await verifyInstitutionalAPlusCrypto(c) })));
+        checks.push(...batchRes);
+      }
+      const minGrade = String(state.prefMinGrade || (state.filters && state.filters.gradeAPlusOnly === false ? 'A' : 'A+')).toUpperCase();
+      const strictAPlus = minGrade === 'A+';
+      const minPts = strictAPlus ? 6 : (minGrade === 'A' ? 4 : (minGrade === 'B' ? 3 : 2));
       if (!state.seenSkipReasonKeys) state.seenSkipReasonKeys = new Set();
       checks.forEach(({ c, v }) => {
-        if (v && (strictAPlus ? v.isAPlus : v.pts >= 4)) {
+        if (v && (strictAPlus ? v.isAPlus : (v.isAPlus || v.pts >= minPts))) {
           verified.push({
             ...c,
             grade: v.isAPlus ? 'A+' : v.grade,
             gradePts: v.pts,
+            flowSource: v.flowSource || c.flowSource || 'Multi-Exch',
             instVerified: true,
             entry: v.entry,
             sl: v.sl,
@@ -6655,22 +6697,23 @@
       const pill = document.getElementById('cloudBotStatusPill');
       const det = document.getElementById('cloudBotDetailText');
       const btn = document.getElementById('btnToggleCloudBot');
-      if (!pill || !det) return;
       try {
         const r = await fetch('/api/autopilot/status');
         const d = await r.json();
         if (!r.ok || !d.ok) return;
-        if (d.enabled) {
-          pill.textContent = '☁️ 24/7 CLOUD BOT: ON';
-          pill.className = 'px-2 py-0.5 rounded-full bg-[#15803D] text-white font-bold text-[10px]';
-          if (btn) btn.textContent = 'Pause Cloud Bot';
-        } else {
-          pill.textContent = '☁️ 24/7 CLOUD BOT: PAUSED';
-          pill.className = 'px-2 py-0.5 rounded-full bg-[#78716C] text-white font-bold text-[10px]';
-          if (btn) btn.textContent = 'Resume Cloud Bot';
+        if (pill) {
+          if (d.enabled) {
+            pill.textContent = '☁️ 24/7 CLOUD BOT: ON';
+            pill.className = 'px-2 py-0.5 rounded-full bg-[#15803D] text-white font-bold text-[10px]';
+            if (btn) btn.textContent = 'Pause Cloud Bot';
+          } else {
+            pill.textContent = '☁️ 24/7 CLOUD BOT: PAUSED';
+            pill.className = 'px-2 py-0.5 rounded-full bg-[#78716C] text-white font-bold text-[10px]';
+            if (btn) btn.textContent = 'Resume Cloud Bot';
+          }
         }
         const csCnt = d.coinswitch_listed_count ? ` · ${d.coinswitch_listed_count} CoinSwitch Coins` : '';
-        det.textContent = `${d.last_status || 'Running 24/7'}${csCnt} · Margin $${Number(d.active_margin_usd || 35).toFixed(0)} · Scans: ${d.scans_completed || 0}`;
+        if (det) det.textContent = `${d.last_status || 'Running 24/7'}${csCnt} · Margin $${Number(d.active_margin_usd || 35).toFixed(0)} · Scans: ${d.scans_completed || 0}`;
 
         // Hydrate Trade Notifications with the last 20 Cloud Bot decisions (Executed trades + exact Skip reasons)
         if (Array.isArray(d.recent_events) && d.recent_events.length) {
@@ -6681,9 +6724,10 @@
             if (!ev.id || state.seenCloudEventIds.has(ev.id)) return;
             state.seenCloudEventIds.add(ev.id);
             const cat = (ev.kind === 'EXEC' || ev.kind === 'TP') ? 'TP' : ((ev.kind === 'ERR' || ev.kind === 'SL') ? 'SL' : 'SIGNAL');
-            const badge = ev.kind === 'EXEC' ? 'CLOUD EXEC' : (ev.kind === 'TP' ? 'TP / TRAIL SL' : (ev.kind === 'SL' ? 'SL BOOKED' : (ev.kind === 'ERR' ? 'EXCHANGE ERR' : 'NOT EXECUTED')));
+            const badge = ev.kind === 'EXEC' ? 'EXECUTED' : (ev.kind === 'TP' ? 'TP / TRAIL SL' : (ev.kind === 'SL' ? 'SL BOOKED' : (ev.kind === 'ERR' ? 'EXCHANGE ERR' : 'NOT EXECUTED')));
             state.notifications.unshift({
               id: ev.id,
+              kind: cat,
               cat,
               badge,
               title: ev.title || `${ev.symbol} ${ev.kind}`,
@@ -6852,6 +6896,38 @@
     loadStock('BTCUSDT');
     startOrStopLivePolling();
     fetchLiveCryptoMarket(true);
+    async function hydrateExecutedCoinsToNotifs() {
+      try {
+        const r = await fetch('/api/brokers/coinswitch/recent-trades?days=2');
+        const d = await r.json();
+        if (!r.ok || !d.ok || !Array.isArray(d.trades) || !d.trades.length) return;
+        if (!state.seenExecTradeIds) state.seenExecTradeIds = new Set();
+        let added = 0;
+        d.trades.slice(0, 12).reverse().forEach(t => {
+          const tid = `csexec:${t.symbol}:${t.time_ist || t.ts}:${t.side}:${t.price || t.entry}`;
+          if (state.seenExecTradeIds.has(tid)) return;
+          state.seenExecTradeIds.add(tid);
+          const pnlVal = Number(t.pnl || 0);
+          const pnlTxt = Number.isFinite(pnlVal) && pnlVal !== 0 ? ` · Net ${pnlVal >= 0 ? '+' : '-'}$${Math.abs(pnlVal).toFixed(2)}` : '';
+          state.notifications.unshift({
+            id: tid,
+            kind: pnlVal < 0 ? 'SL' : 'TP',
+            cat: pnlVal < 0 ? 'SL' : 'TP',
+            badge: 'EXECUTED',
+            title: `${String(t.side || 'TRADE').toUpperCase()} ${t.symbol} @ $${t.price || t.entry || ''}`,
+            detail: `CoinSwitch PRO HFT · Qty ${t.qty || '-'}${pnlTxt}`,
+            time: t.time_ist || 'Executed',
+          });
+          added++;
+        });
+        if (added > 0) {
+          state.notifications = state.notifications.slice(0, 60);
+          if (typeof renderNotifications === 'function') renderNotifications();
+        }
+      } catch (_) {}
+    }
+    hydrateExecutedCoinsToNotifs();
+    setInterval(hydrateExecutedCoinsToNotifs, 60000);
     if (window.lucide) lucide.createIcons();
   </script>
 </body>
