@@ -344,7 +344,7 @@
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
           <span class="text-[#78716C]">Trail SL:</span>
           <select id="prefTrailMode" class="font-mono-num font-bold bg-transparent text-[#1C1917] focus:outline-none">
-            <option value="TP2_TO_TP1">TP1 Hold → TP2@TP1 → TP3+ST</option>
+            <option value="TP2_TO_TP1">TP1→BE → TP2@TP1 → TP3+ST</option>
             <option value="TP1_TO_BE">TP1@BE → TP2@TP1 → TP3+ST</option>
             <option value="ST_IMMEDIATE">Supertrend Immediate</option>
           </select>
@@ -352,7 +352,7 @@
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
           <span class="text-[#78716C]">Cloud TF:</span>
           <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#C84B28] focus:outline-none">
-            <option value="BEST_POS_AUTO" selected>AUTO Top-2 Intraday Accuracy TFs (5m–2h · 4h HTF Confirm)</option>
+            <option value="BEST_POS_AUTO" selected>AUTO #1 Best Intraday Accuracy TF Only (HTF System Aligned)</option>
             <option value="TOP2_AUTO">AUTO Top-2 +Profit TFs</option>
             <option value="30M_2H">30m &amp; 2h Only (Locked)</option>
             <option value="ALL">ALL (5m/15m/30m/1h/2h)</option>
@@ -5337,7 +5337,7 @@
           bestBanner.textContent = '⛔ AUTO-PAUSED: No timeframe ≥ 50% accuracy (Waiting for winning TF)';
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] border border-[#FCA5A5]';
         } else {
-          bestBanner.textContent = `★ TRADING INTRADAY TOP-ACC TF: ${activeTfs.join(' + ')}  |  ⛔ BLOCKED: ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
+          bestBanner.textContent = `★ TRADING #1 BEST INTRADAY TF: ${activeTfs.join(' + ')}  |  ⛔ BLOCKED: ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
         }
       }
@@ -5592,7 +5592,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v66';
+    const DT_CONFIG_VERSION = 'v67';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {

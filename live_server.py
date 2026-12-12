@@ -2164,7 +2164,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v66"
+DESK_CONFIG_VERSION = "v67"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -2293,15 +2293,13 @@ def _compute_best_positive_tf(tf_stats):
         if b.get("tf") in _INTRADAY_TFS_ORDER and (int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0
     ]
     if not valid:
-        return ["5m", "15m"], ["30m", "1h", "2h", "4h", "1d"], False
+        return ["5m"], ["15m", "30m", "1h", "2h", "4h", "1d"], False
     qual = [b for b in valid if float(b.get("win_rate", 0.0)) >= 50.0 and int(b.get("wins", 0)) >= 1]
     if not qual:
         return [], list(_ALL_TFS_ORDER), True
     qual.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
+    # v67: Trade ONLY the #1 SINGLE Highest-Accuracy Intraday Timeframe (block all other 6 TFs!)
     active = [qual[0]["tf"]]
-    # Add 2nd highest-accuracy intraday TF if it also has strong >= 55% accuracy (doubles intraday trade count safely!)
-    if len(qual) >= 2 and float(qual[1].get("win_rate", 0.0)) >= 55.0:
-        active.append(qual[1]["tf"])
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked, False
 
@@ -3200,31 +3198,83 @@ def _get_btc_15m_regime_chg():
 _HTF_4H_CACHE = {}
 
 
-def _get_htf_4h_trend_bias(sym):
-    """v66 4h Macro Trend Confirmation (cached 5m): returns STRONG_BULL, STRONG_BEAR, or NEUTRAL."""
-    s = str(sym or "").upper()
+_HTF_LADDER = {
+    "5m": ("1h", "4h"),
+    "15m": ("1h", "4h"),
+    "30m": ("2h", "4h"),
+    "1h": ("4h", "1d"),
+    "2h": ("4h", "1d"),
+}
+
+
+def _eval_single_htf_system(sym, htf_iv):
+    """v67 Full HTF System Check (Supertrend + OBV Trend + EMA20 Structure), cached 4 min."""
+    key = f"{str(sym).upper()}:{htf_iv}"
     now = time.time()
-    ent = _HTF_4H_CACHE.get(s)
-    if ent and (now - ent["ts"]) < 300.0:
+    ent = _HTF_4H_CACHE.get(key)
+    if ent and (now - ent["ts"]) < 240.0:
         return ent["bias"]
     bias = "NEUTRAL"
     try:
-        rows, _ = _fetch_multi_exchange_klines(s, interval="4h", limit=55)
-        if isinstance(rows, list) and len(rows) >= 52:
+        rows, _ = _fetch_multi_exchange_klines(sym, interval=htf_iv, limit=55)
+        if isinstance(rows, list) and len(rows) >= 35:
+            hi = [float(r[2]) for r in rows]
+            lo = [float(r[3]) for r in rows]
             cl = [float(r[4]) for r in rows]
+            vl = [float(r[5]) for r in rows]
+            # 1. HTF Supertrend (10, 3.0)
+            trs = [hi[0] - lo[0]] + [max(hi[i] - lo[i], abs(hi[i] - cl[i - 1]), abs(lo[i] - cl[i - 1])) for i in range(1, len(cl))]
+            atr = sum(trs[:10]) / 10.0
+            fu = (hi[9] + lo[9]) / 2.0 + 3.0 * atr
+            fl = (hi[9] + lo[9]) / 2.0 - 3.0 * atr
+            st_dir = 1 if cl[9] >= fl else -1
+            for i in range(10, len(cl)):
+                atr = (atr * 9.0 + trs[i]) / 10.0
+                hl2 = (hi[i] + lo[i]) / 2.0
+                bu, bl = hl2 + 3.0 * atr, hl2 - 3.0 * atr
+                fu = bu if (bu < fu or cl[i - 1] > fu) else fu
+                fl = bl if (bl > fl or cl[i - 1] < fl) else fl
+                if st_dir == 1 and cl[i] < fl:
+                    st_dir = -1
+                elif st_dir == -1 and cl[i] > fu:
+                    st_dir = 1
+            # 2. HTF OBV Trend (last 6 bars)
+            obv = 0.0
+            obv_s = [0.0]
+            for i in range(1, len(cl)):
+                obv += vl[i] if cl[i] > cl[i - 1] else (-vl[i] if cl[i] < cl[i - 1] else 0.0)
+                obv_s.append(obv)
+            obv_bull = obv_s[-1] > obv_s[-6]
+            obv_bear = obv_s[-1] < obv_s[-6]
+            # 3. HTF EMA20 structure
             e20 = _ap_ema_series(cl, 20)[-1]
-            e50 = _ap_ema_series(cl, 50)[-1]
             px = cl[-1]
-            if px > e20 * 1.005 and e20 > e50 * 1.008:
-                bias = "STRONG_BULL"
-            elif px < e20 * 0.995 and e20 < e50 * 0.992:
-                bias = "STRONG_BEAR"
+            bull_votes = int(st_dir == 1) + int(obv_bull) + int(px > e20)
+            bear_votes = int(st_dir == -1) + int(obv_bear) + int(px < e20)
+            if bull_votes >= 2 and st_dir == 1:
+                bias = "BULL"
+            elif bear_votes >= 2 and st_dir == -1:
+                bias = "BEAR"
     except Exception:
         pass
-    _HTF_4H_CACHE[s] = {"ts": now, "bias": bias}
-    if len(_HTF_4H_CACHE) > 400:
+    _HTF_4H_CACHE[key] = {"ts": now, "bias": bias}
+    if len(_HTF_4H_CACHE) > 600:
         _HTF_4H_CACHE.clear()
     return bias
+
+
+def _get_htf_4h_trend_bias(sym, entry_iv="15m"):
+    """v67 Multi-Timeframe System Alignment: checks paired higher timeframes (e.g. 5m/15m -> 1h+4h, 30m -> 2h+4h, 1h/2h -> 4h+1d)."""
+    htf1, htf2 = _HTF_LADDER.get(entry_iv, ("4h", "1d"))
+    b1 = _eval_single_htf_system(sym, htf1)
+    b2 = _eval_single_htf_system(sym, htf2)
+    if b1 == "BEAR" or b2 == "BEAR":
+        if b1 != "BULL" and b2 != "BULL":
+            return f"STRONG_BEAR ({htf1}/{htf2})"
+    if b1 == "BULL" or b2 == "BULL":
+        if b1 != "BEAR" and b2 != "BEAR":
+            return f"STRONG_BULL ({htf1}/{htf2})"
+    return "NEUTRAL"
 
 
 def _ap_verify_institutional_aplus(sym, side, interval="15m"):
@@ -3237,12 +3287,12 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         if str(side).upper() == "SELL" and btc_chg >= 0.80:
             return None, 0, [f"BTC Regime Guard: BTC pumping {btc_chg:+.2f}% (blocked alt SHORT)"]
     # v66 4h Higher-Timeframe (HTF) Macro Trend Alignment (cached 5m per coin) — never fight a strong 4h trend!
-    if interval in ("5m", "15m", "30m", "1h"):
-        htf_bias = _get_htf_4h_trend_bias(sym)
-        if str(side).upper() == "BUY" and htf_bias == "STRONG_BEAR":
-            return None, 0, ["4h HTF Guard: Strong 4h downtrend (blocked counter-trend LONG)"]
-        if str(side).upper() == "SELL" and htf_bias == "STRONG_BULL":
-            return None, 0, ["4h HTF Guard: Strong 4h uptrend (blocked counter-trend SHORT)"]
+    if interval in ("5m", "15m", "30m", "1h", "2h"):
+        htf_bias = _get_htf_4h_trend_bias(sym, entry_iv=interval)
+        if str(side).upper() == "BUY" and htf_bias.startswith("STRONG_BEAR"):
+            return None, 0, [f"HTF System Guard: {htf_bias} Supertrend+OBV bearish (blocked counter-trend LONG)"]
+        if str(side).upper() == "SELL" and htf_bias.startswith("STRONG_BULL"):
+            return None, 0, [f"HTF System Guard: {htf_bias} Supertrend+OBV bullish (blocked counter-trend SHORT)"]
     rows, flow_source = _fetch_multi_exchange_klines(sym, interval=interval, limit=60)
     if not isinstance(rows, list) or len(rows) < 35:
         return None, 0, [f"No {interval} multi-exchange klines available"]
