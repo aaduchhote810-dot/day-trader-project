@@ -697,7 +697,10 @@ def execute_broker_order(payload):
                             hft_tick_size = 0.0
                         break
 
-            # v63 PRE-ORDER LIVE COINSWITCH TICKER & TICK-PRECISION GUARD (blocks NaN / Last Price 0.00 / coarse SL coins!)
+            # v63/v68 PRE-ORDER LIVE COINSWITCH TICKER, BID/ASK & TICK-PRECISION GUARD
+            cs_bid1_now = 0.0
+            cs_ask1_now = 0.0
+            cs_lp_now = 0.0
             try:
                 tc_live, tr_live = cs_get_hft(f"/v5/market/tickers?category=linear&symbol={urllib.parse.quote(hft_sym)}")
                 if tc_live == 200 and isinstance(tr_live, dict) and int(tr_live.get("retCode", -1)) == 0:
@@ -706,6 +709,8 @@ def execute_broker_order(payload):
                     if t_live:
                         cs_lp_now = float(t_live.get("lastPrice") or 0)
                         cs_mp_now = float(t_live.get("markPrice") or 0)
+                        cs_bid1_now = float(t_live.get("bid1Price") or 0)
+                        cs_ask1_now = float(t_live.get("ask1Price") or 0)
                         if cs_lp_now <= 0 or cs_mp_now <= 0:
                             return 400, {
                                 "ok": False,
@@ -837,21 +842,44 @@ def execute_broker_order(payload):
             entry_qty_num = float(entry_qty_str)
             ts_base = int(time.time() * 1000)
 
-            def _build_hft_entry(q_str, suffix=""):
+            is_maker_post = str(order_type or "").upper() in ("MAKER_POST_ONLY", "POST_ONLY", "POSTONLY")
+            maker_px = 0.0
+            if is_maker_post:
+                ref_px = cs_lp_now if cs_lp_now > 0 else price
+                if side == "BUY":
+                    maker_px = cs_bid1_now if cs_bid1_now > 0 else (ref_px * 0.9999)
+                else:
+                    maker_px = cs_ask1_now if cs_ask1_now > 0 else (ref_px * 1.0001)
+                ts_snap = float(locals().get("hft_tick_size") or 0)
+                if ts_snap > 0 and maker_px > 0:
+                    maker_px = round(math.floor(maker_px / ts_snap) * ts_snap if side == "BUY" else math.ceil(maker_px / ts_snap) * ts_snap, 8)
+
+            def _build_hft_entry(q_str, suffix="", force_tif=None, override_px=None):
+                use_limit = (order_type == "LIMIT") or is_maker_post
+                px_use = override_px if override_px is not None else (maker_px if is_maker_post else price)
+                tif_use = force_tif or ("PostOnly" if is_maker_post else "GTC")
                 return {
                     "category": "linear",
                     "symbol": hft_sym,
                     "side": "Buy" if side == "BUY" else "Sell",
-                    "orderType": "Limit" if order_type == "LIMIT" else "Market",
+                    "orderType": "Limit" if (use_limit and px_use > 0) else "Market",
                     "qty": q_str,
                     "orderLinkId": f"dtp-{ts_base}{suffix}",
-                    **({"price": _fmt_px(price), "timeInForce": "GTC"} if order_type == "LIMIT" and price > 0 else {}),
+                    **({"price": _fmt_px(px_use), "timeInForce": tif_use} if (use_limit and px_use > 0) else {}),
                     **({"stopLoss": _fmt_px(stop_loss), "slTriggerBy": "LastPrice"} if auto_tpsl and stop_loss > 0 else {}),
-                    # v42: Omit hard takeProfit at TP3 so final 30% runner stays OPEN after TP3 for live Supertrend trailing SL
+                    # v42/v68: Omit hard takeProfit at TP3 so final runner stays OPEN after TP3 for live Supertrend trailing SL
                 }
 
             hft_body = _build_hft_entry(entry_qty_str)
             code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
+            # v68 Post-Only smart retry (1 tick passive -> GTC Limit fallback so we capture Maker fees without dropping valid A+ trades)
+            if is_maker_post and not (code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0):
+                err_po = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
+                if "post" in err_po or "maker" in err_po or "cross" in err_po or "price" in err_po:
+                    pad_px = maker_px * (0.9997 if side == "BUY" else 1.0003)
+                    code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-po2", force_tif="PostOnly", override_px=pad_px), base_url="https://dma.coinswitch.co")
+                if not (code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0):
+                    code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-gtc", force_tif="GTC", override_px=maker_px), base_url="https://dma.coinswitch.co")
             # Auto-retry coarser qtyStep (e.g. 0.01 -> 0.1 -> 1) if CoinSwitch ever rejects with "Qty invalid"
             retry_steps = [s for s in (0.01, 0.1, 1.0, 10.0) if s > hft_qty_step]
             r_idx = 0
@@ -2067,7 +2095,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
     if (
         not force
         and _CS_DAILY_PNL_CACHE["start"] == start_date
-        and (now - _CS_DAILY_PNL_CACHE["ts"]) < 60.0
+        and (now - _CS_DAILY_PNL_CACHE["ts"]) < 12.0
     ):
         api_by_date = _CS_DAILY_PNL_CACHE["by_date"]
         src_used = _CS_DAILY_PNL_CACHE["source"]
@@ -2164,7 +2192,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v67"
+DESK_CONFIG_VERSION = "v69"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -2178,7 +2206,7 @@ DEFAULT_USER_SETTINGS = {
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
     "trailMode": "TP2_TO_TP1", "cloudTf": "BEST_POS_AUTO", "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
-    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 5000000},
+    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 5000000, "entryOrderType": "MAKER_POST_ONLY"},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "updated_at_ist": "",
 }
@@ -2334,7 +2362,7 @@ def _get_active_trading_timeframes(force_refresh=False):
         return [one], [t for t in _ALL_TFS_ORDER if t != one], one
 
     now = time.time()
-    if force_refresh or (now - _TOP2_TF_STATE["ts"]) >= 45.0 or _TOP2_TF_STATE.get("mode") != cfg_tf:
+    if force_refresh or (now - _TOP2_TF_STATE["ts"]) >= 12.0 or _TOP2_TF_STATE.get("mode") != cfg_tf:
         try:
             cached = _CS_RECENT_TRADES_CACHE.get("payload")
             if cached and isinstance(cached.get("tf_stats"), list):
@@ -3664,6 +3692,10 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
                 f"{sym} {stage_lbl} · {pnl_txt}",
                 f"Position closed on CoinSwitch PRO · Final Realized P&L: {'+' if is_win else '-'}${abs(realized):.2f}",
             )
+            # v69: Instant cache bust on every closed trade so Overall Win Rate, Net P&L, Best TF & Curve update immediately!
+            _CS_RECENT_TRADES_CACHE["ts"] = 0.0
+            _CS_DAILY_PNL_CACHE["ts"] = 0.0
+            _TOP2_TF_STATE["ts"] = 0.0
 
     # 2. Adopt EVERY currently open CoinSwitch position & enforce live TP1/TP2/TP3 + Supertrend SL on exchange
     for sym, p in live_map.items():
@@ -3901,7 +3933,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
         not force
         and _CS_RECENT_TRADES_CACHE["payload"] is not None
         and _CS_RECENT_TRADES_CACHE["days"] == days
-        and (now - _CS_RECENT_TRADES_CACHE["ts"]) < 45.0
+        and (now - _CS_RECENT_TRADES_CACHE["ts"]) < 12.0
     ):
         out = dict(_CS_RECENT_TRADES_CACHE["payload"])
         out["autopilot_events"] = list(CLOUD_AUTOPILOT.get("events", []))[:40]
@@ -4350,6 +4382,50 @@ def run_2day_setup_audit():
     return 200, payload
 
 
+def _cs_cancel_stale_maker_orders(max_age_sec=90):
+    """v68: Cancels any unfilled dtp-* Maker Limit entry orders older than 90s so stale setups never fill late."""
+    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+    if not (api_key and api_secret):
+        return 0
+    cancelled = 0
+    try:
+        path = "/v5/order/realtime?category=linear&openOnly=0&limit=50"
+        ep = str(int(time.time() * 1000))
+        sig = _coinswitch_sign("GET", path, ep, api_secret)
+        code, res = _http_json(
+            f"https://dma.coinswitch.co{path}",
+            method="GET",
+            headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep},
+            timeout=6,
+        )
+        if code == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+            now_ms = int(time.time() * 1000)
+            for o in ((res.get("result") or {}).get("list") or []):
+                link_id = str(o.get("orderLinkId") or "")
+                oid = str(o.get("orderId") or "")
+                sym_o = str(o.get("symbol") or "").upper()
+                created_ms = int(float(o.get("createdTime") or 0))
+                is_reduce = bool(o.get("reduceOnly"))
+                if link_id.startswith("dtp-") and (not is_reduce) and oid and sym_o and created_ms > 0:
+                    if (now_ms - created_ms) > (max_age_sec * 1000):
+                        c_path = "/v5/order/cancel"
+                        body_str = json.dumps({"category": "linear", "symbol": sym_o, "orderId": oid}, separators=(",", ":"))
+                        ep2 = str(int(time.time() * 1000))
+                        sig2 = _coinswitch_sign("POST", c_path, ep2, api_secret, body_str=body_str)
+                        _http_json(
+                            f"https://dma.coinswitch.co{c_path}",
+                            method="POST",
+                            data=body_str.encode("utf-8"),
+                            headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig2, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep2},
+                            timeout=5,
+                        )
+                        cancelled += 1
+    except Exception:
+        pass
+    return cancelled
+
+
 def _run_cloud_autopilot_once():
     if not CLOUD_AUTOPILOT["enabled"]:
         CLOUD_AUTOPILOT["last_status"] = "Paused by user"
@@ -4377,6 +4453,7 @@ def _run_cloud_autopilot_once():
 
     try:
         _manage_open_coinswitch_trailing_sl(live_pos)
+        _cs_cancel_stale_maker_orders(90)
     except Exception:
         pass
     open_syms = {str(p.get("symbol", "")).upper().replace("/", "") for p in live_pos if float(p.get("size", 0) or 0) > 0}
@@ -4466,11 +4543,13 @@ def _run_cloud_autopilot_once():
         if s_key in CLOUD_AUTOPILOT["executed_setup_keys"]:
             _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Duplicate Setup)", "Skipped: This exact A+ setup was already traded; waiting for a brand-new setup.")
             continue
+        _ae_cfg = (get_user_defaults().get("autoExec") or {})
+        _entry_ot = str(_ae_cfg.get("entryOrderType") or "MAKER_POST_ONLY").upper()
         oc, ores = execute_broker_order({
             "broker": "coinswitch_hft",
             "symbol": sym,
             "side": side,
-            "order_type": "MARKET",
+            "order_type": _entry_ot,
             "qty": (tier_margin * 10.0) / max(1e-8, setup["entry"]),
             "price": setup["entry"],
             "stop": setup["sl"],

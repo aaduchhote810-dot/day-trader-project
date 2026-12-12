@@ -910,7 +910,7 @@
         <div id="cloudBot247Bar" class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0B1117] text-white text-[11px] font-mono-num">
           <div class="flex flex-wrap items-center gap-2">
             <span id="cloudBotStatusPill" class="px-2 py-0.5 rounded-full bg-[#15803D] text-white font-bold text-[10px]">☁️ 24/7 CLOUD BOT: ON</span>
-            <span id="cloudBotDetailText" class="text-[#CBD5E1]">Runs on Render 24/7 · Valid CoinSwitch Coins Only (≥$10M 24h Vol, No NaN) · #1 Best Accuracy TF · 5s Hard 10% SL Auto-Close · Max Open 50</span>
+            <span id="cloudBotDetailText" class="text-[#CBD5E1]">Runs on Render 24/7 · Maker Post-Only Entries (50–75% Lower Fees) · Valid CoinSwitch Coins Only (≥$10M 24h Vol, No NaN) · #1 Best Accuracy TF · 5s Hard 10% SL Auto-Close · Max Open 50</span>
           </div>
           <button id="btnToggleCloudBot" type="button" class="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold">Pause Cloud Bot</button>
         </div>
@@ -5237,9 +5237,27 @@
       }, 600);
 
       // 1-second continuous live unrealized P&L + graph ticker
+      let _v69PrevOpenCount = null;
+      const _v69OrigPollLive = pollLivePnlEverySecond;
+      pollLivePnlEverySecond = async function() {
+        await _v69OrigPollLive();
+        try {
+          const curCnt = (state.liveCsPositions || []).length;
+          if (_v69PrevOpenCount !== null && curCnt !== _v69PrevOpenCount) {
+            setTimeout(() => {
+              if (typeof fetchRecentTrades2Days === 'function') fetchRecentTrades2Days(true);
+              if (typeof fetchDailyOverallPnl === 'function') fetchDailyOverallPnl(true);
+              if (typeof refreshCloudAutopilotStatus === 'function') refreshCloudAutopilotStatus();
+              const wBtn = document.getElementById('btnLoadCsWallet');
+              if (wBtn && typeof loadCsWallet === 'function') loadCsWallet();
+            }, 900);
+          }
+          _v69PrevOpenCount = curCnt;
+        } catch (_) {}
+      };
       setInterval(pollLivePnlEverySecond, 1000);
       // 60-second refresh of booked trades, fees & funding from CoinSwitch HFT API
-      setInterval(() => fetchDailyOverallPnl(false), 60000);
+      setInterval(() => fetchDailyOverallPnl(false), 15000);
 
       // v44: Update CSV Sync Status Pill clearly so user always knows if CSV or HFT API is synced
       window.updateCsvSyncStatusBadge = function updateCsvSyncStatusBadge() {
@@ -5587,12 +5605,12 @@
       });
 
       setTimeout(() => fetchRecentTrades2Days(false), 1200);
-      setInterval(() => fetchRecentTrades2Days(false), 45000);
+      setInterval(() => fetchRecentTrades2Days(false), 15000);
     })();
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v67';
+    const DT_CONFIG_VERSION = 'v69';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
@@ -5606,7 +5624,7 @@
       stPeriod: 10, stMult: 3.0, tp1QtyPct: 40, tp2QtyPct: 35,
       trailMode: 'TP2_TO_TP1', cloudTf: 'BEST_POS_AUTO', pnlStartDate: '2026-11-05',
       budget: { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 },
-      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50, minVolUsd: 5000000 },
+      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50, minVolUsd: 5000000, entryOrderType: 'MAKER_POST_ONLY' },
       topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
     };
 
@@ -5856,7 +5874,7 @@
           const lossV = aeLoss ? aeLoss.value : '10';
           const openV = aeOpen ? aeOpen.value : '50';
           const volV = aeVol ? aeVol.value : '10';
-          bar.textContent = `Runs on Render 24/7 · Valid CoinSwitch Coins Only (≥$${volV}M 24h Vol, No NaN) · #1 Best Accuracy TF (5m–1d) · 5s Hard ${lossV}% SL Auto-Close · Max Open ${openV}`;
+          bar.textContent = `Runs on Render 24/7 · Maker Post-Only Entries (50–75% Lower Fees) · Valid CoinSwitch Coins Only (≥$${volV}M 24h Vol, No NaN) · #1 Best Accuracy TF (5m–1d) · 5s Hard ${lossV}% SL Auto-Close · Max Open ${openV}`;
         }
       };
       ['autoTradeUsd', 'autoMaxLossPct', 'autoMaxOpen', 'autoMinVolM', 'cfgCapital', 'cfgRiskPct'].forEach(id => {
@@ -7122,7 +7140,7 @@
         }
       } catch (_) {}
     });
-    setInterval(refreshCloudAutopilotStatus, 20000);
+    setInterval(refreshCloudAutopilotStatus, 10000);
     setTimeout(refreshCloudAutopilotStatus, 2500);
     if (typeof fetchCoinSwitchWallet === 'function') setTimeout(fetchCoinSwitchWallet, 1500);
     if (typeof fetchCoinSwitchOptionsWallet === 'function') setTimeout(fetchCoinSwitchOptionsWallet, 2000);
@@ -7292,7 +7310,7 @@
       } catch (_) {}
     }
     hydrateExecutedCoinsToNotifs();
-    setInterval(hydrateExecutedCoinsToNotifs, 60000);
+    setInterval(hydrateExecutedCoinsToNotifs, 15000);
     if (window.lucide) lucide.createIcons();
   </script>
 </body>
