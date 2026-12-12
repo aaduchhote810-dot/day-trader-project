@@ -2478,14 +2478,14 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v72"
+DESK_CONFIG_VERSION = "v73"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True,
     },
     "tp1R": 1.0, "tp2R": 2.0, "tp3R": 3.2, "minRR": 1.5, "minRvol": 1.5, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 1.8, "slSwing": 6, "slAtrMult": 0.7,
@@ -3151,6 +3151,62 @@ def _ap_ema_series(vals, period):
     return out
 
 
+def _ap_check_liq_sweep(highs, lows, closes, opens, i_last, is_buy):
+    """v73 Smart Liquidity Sweep (#2): Detects either a stop-hunt sweep & reclaim within last 12 bars
+    OR clean institutional displacement beyond recent 4-bar structure without wick exhaustion.
+    Designed to preserve ~90% trade frequency while filtering chop & stop-hunt traps.
+    """
+    if i_last < 12 or i_last >= len(closes):
+        return True
+    # 1. Check for true stop-hunt sweep & reclaim in last 10 bars
+    for k in range(max(8, i_last - 9), i_last + 1):
+        prior_lo = min(lows[k - 8:k])
+        prior_hi = max(highs[k - 8:k])
+        if is_buy and lows[k] < prior_lo and closes[k] > prior_lo:
+            return True
+        if (not is_buy) and highs[k] > prior_hi and closes[k] < prior_hi:
+            return True
+    # 2. Clean displacement away from liquidity (strong body, close near extreme, no opposing wick trap)
+    c_bar, o_bar, h_bar, l_bar = closes[i_last], opens[i_last], highs[i_last], lows[i_last]
+    rng = max(1e-9, h_bar - l_bar)
+    body_ratio = abs(c_bar - o_bar) / rng
+    if is_buy:
+        prev4_hi = max(highs[i_last - 4:i_last])
+        close_pos = (c_bar - l_bar) / rng
+        return (c_bar >= prev4_hi * 0.998) and body_ratio >= 0.38 and close_pos >= 0.60
+    else:
+        prev4_lo = min(lows[i_last - 4:i_last])
+        close_pos = (h_bar - c_bar) / rng
+        return (c_bar <= prev4_lo * 1.002) and body_ratio >= 0.38 and close_pos >= 0.60
+
+
+def _ap_check_fvg_align(highs, lows, closes, i_last, is_buy):
+    """v73 Fair Value Gap (FVG) + VWAP Synergy: Checks for a real 3-candle FVG imbalance in trade direction
+    within last 12 bars AND ensures price is not firing directly into a fresh opposing FVG.
+    """
+    if i_last < 6 or i_last >= len(closes):
+        return True
+    c_now = closes[i_last]
+    has_aligned_fvg = False
+    opposing_trap = False
+    for k in range(max(2, i_last - 11), i_last + 1):
+        # Bullish FVG: candle[k].low > candle[k-2].high
+        if lows[k] > highs[k - 2] * 1.0005:
+            if is_buy:
+                has_aligned_fvg = True
+            elif k >= i_last - 3 and c_now >= highs[k - 2]:
+                opposing_trap = True
+        # Bearish FVG: candle[k].high < candle[k-2].low
+        if highs[k] < lows[k - 2] * 0.9995:
+            if not is_buy:
+                has_aligned_fvg = True
+            elif k >= i_last - 3 and c_now <= lows[k - 2]:
+                opposing_trap = True
+    if opposing_trap:
+        return False
+    return has_aligned_fvg
+
+
 def _ap_rsi14(closes):
     if len(closes) < 16:
         return 50.0
@@ -3738,6 +3794,18 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         ("instRsiMacd", f"RSI {rsi:.0f}", p9_rsi),
         ("instRsiMacd", "MACD", p10_macd),
     ]
+    # v73 SMC Institutional Synergy (Liquidity Sweep #2 + Fair Value Gap) — preserves trade frequency while boosting accuracy!
+    _use_liq = bool(fl.get("instLiqSweep", True))
+    _use_fvg = bool(fl.get("instFvg", True))
+    if _use_liq or _use_fvg:
+        p11_liq = _ap_check_liq_sweep(highs, lows, closes, opens, i_last, is_buy)
+        p12_fvg = _ap_check_fvg_align(highs, lows, closes, i_last, is_buy)
+        if _use_liq and _use_fvg:
+            all_checks.append(("instLiqSweep", "Liq Sweep / FVG", bool(p11_liq or p12_fvg)))
+        elif _use_liq:
+            all_checks.append(("instLiqSweep", "Liquidity Sweep", bool(p11_liq)))
+        else:
+            all_checks.append(("instFvg", "Fair Value Gap", bool(p12_fvg)))
     active_checks = [(name, ok) for key, name, ok in all_checks if fl.get(key, True)]
     if not active_checks:
         active_checks = [("Order-Block", p6_ob)]
@@ -4733,6 +4801,17 @@ def run_2day_setup_audit():
                 ("instEma", "EMA20/50", p_ema),
                 ("instVwap", "Session VWAP", p_vwap),
             ]
+            _a_liq = bool(fl.get("instLiqSweep", True))
+            _a_fvg = bool(fl.get("instFvg", True))
+            if _a_liq or _a_fvg:
+                _p_liq = _ap_check_liq_sweep(highs, lows, closes, opens, idx, is_buy)
+                _p_fvg = _ap_check_fvg_align(highs, lows, closes, idx, is_buy)
+                if _a_liq and _a_fvg:
+                    all_c.append(("instLiqSweep", "Liq Sweep / FVG", bool(_p_liq or _p_fvg)))
+                elif _a_liq:
+                    all_c.append(("instLiqSweep", "Liquidity Sweep", bool(_p_liq)))
+                else:
+                    all_c.append(("instFvg", "Fair Value Gap", bool(_p_fvg)))
             active_c = [(n, ok) for k, n, ok in all_c if fl.get(k, True)]
             failed = [n for n, ok in active_c if not ok]
             pts = len(active_c) - len(failed)
