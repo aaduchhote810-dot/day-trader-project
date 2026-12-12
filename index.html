@@ -1269,54 +1269,117 @@
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <!-- Daily Overall Profit & Loss ($) Graph: 05 Nov 2026 -> Today, Live 1s Updates -->
-          <div class="rounded-2xl border border-[#E5DAC8] bg-[#0B1117] p-4 space-y-2.5 text-white flex flex-col">
-            <div class="flex flex-wrap items-center justify-between gap-2">
+          <!-- v70 Verified P&L Calendar Heatmap + 3-Donut Live Portfolio Breakdown (Replaces Line Graph) -->
+          <div class="rounded-2xl border border-[#E5DAC8] bg-white p-4 space-y-3.5 text-[#1C1917] flex flex-col">
+            <!-- Header + CSV Sync + Net Realised P&L -->
+            <div class="flex flex-wrap items-start justify-between gap-2 border-b border-[#F1EAE0] pb-3">
               <div>
                 <div class="flex items-center gap-2">
-                  <h3 class="text-sm font-bold text-white tracking-tight">Cumulative Pool Growth Curve (%)</h3>
-                  <span id="wsLivePulseBadge" class="inline-flex items-center gap-1 text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#10D98D]/15 text-[#10D98D] border border-[#10D98D]/40">
-                    <span class="w-1.5 h-1.5 rounded-full bg-[#10D98D] animate-pulse"></span> Percentage Only
+                  <h3 class="text-sm font-bold text-[#1C1917] tracking-tight">Verified P&amp;L Heatmap &amp; Portfolio</h3>
+                  <span id="wsLivePulseBadge" class="inline-flex items-center gap-1 text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]">
+                    <span class="w-1.5 h-1.5 rounded-full bg-[#15803D] animate-pulse"></span> Live Sync
                   </span>
                 </div>
-                <p id="wsGraphSub" class="text-[11px] text-[#94A3B8]">05-11-2026 → Today · Date-wise % Growth &amp; Drawdown (Live 1s)</p>
+                <p id="wsGraphSub" class="text-[11px] text-[#78716C] mt-0.5">Net realised P&amp;L since 05 Nov 2026 · CoinSwitch PRO HFT</p>
               </div>
-              <div class="flex items-center gap-1.5">
-                <button id="btnImportHftCsv" type="button" class="text-[10px] font-mono-num px-2 py-1 rounded bg-[#1E3A5F] hover:bg-[#2563EB] text-[#93C5FD] font-semibold border border-[#3B82F6]/40" title="Upload downloaded CoinSwitch HFT CSV to merge &amp; sync with graph">Import HFT CSV</button>
-                <span id="csvSyncStatusPill" class="text-[10px] font-mono-num px-2 py-1 rounded bg-[#14532D]/70 text-[#86EFAC] border border-[#4ADE80]/30 font-semibold">✓ HFT API Auto-Synced</span>
-                <button id="btnClearHftCsv" type="button" class="hidden text-[10px] font-mono-num px-1.5 py-1 rounded bg-[#7F1D1D]/70 hover:bg-[#991B1B] text-[#FCA5A5] font-semibold" title="Remove uploaded CSV">✕</button>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btnImportHftCsv" type="button" class="text-[10px] font-mono-num px-2 py-1 rounded bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] font-semibold border border-[#BFDBFE]" title="Upload CoinSwitch HFT CSV">Import HFT CSV</button>
+                <span id="csvSyncStatusPill" class="text-[10px] font-mono-num px-2 py-1 rounded bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0] font-semibold">✓ HFT API Auto-Synced</span>
+                <button id="btnClearHftCsv" type="button" class="hidden text-[10px] font-mono-num px-1.5 py-1 rounded bg-[#FEE2E2] hover:bg-[#FECACA] text-[#DC2626] font-semibold" title="Remove uploaded CSV">✕</button>
                 <input id="hftCsvUploadInput" type="file" accept=".csv,text/csv" class="hidden" />
               </div>
             </div>
 
-            <!-- Live 1-Second KPI Strip (Booked, Fees, Today Live, Overall Net) -->
+            <!-- Feature 1A: Longest Streak Ring + Most Profitable Day + Net Realised P&L -->
+            <div class="flex flex-wrap items-center justify-between gap-3 px-1">
+              <div class="flex items-center gap-4">
+                <div class="flex items-center gap-2.5">
+                  <svg id="hmStreakRingSvg" width="46" height="46" viewBox="0 0 46 46" class="shrink-0">
+                    <circle cx="23" cy="23" r="18" fill="none" stroke="#E5E7EB" stroke-width="4.5"></circle>
+                    <circle id="hmStreakArc" cx="23" cy="23" r="18" fill="none" stroke="#16A34A" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="113.1" stroke-dashoffset="75" transform="rotate(-90 23 23)"></circle>
+                  </svg>
+                  <div>
+                    <div class="text-[10px] text-[#78716C] font-medium">Longest streak</div>
+                    <div id="hmStreakDates" class="text-[10px] text-[#A8A29E] font-mono-num">—</div>
+                    <div id="hmStreakDays" class="text-xs font-bold text-[#1C1917] font-mono-num">0 days</div>
+                  </div>
+                </div>
+                <div class="h-9 w-px bg-[#E5DAC8]"></div>
+                <div>
+                  <div class="text-[10px] text-[#78716C] font-medium">Most profitable day</div>
+                  <div id="hmBestDayDate" class="text-[10px] text-[#A8A29E] font-mono-num">—</div>
+                  <div id="hmBestDayPnl" class="text-xs font-bold text-[#16A34A] font-mono-num">+$0.00</div>
+                </div>
+              </div>
+              <div class="text-right bg-[#F0FDF4]/70 border border-[#DCFCE7] rounded-xl px-3 py-1.5">
+                <div class="text-[10px] text-[#57534E]">Net realised P&amp;L</div>
+                <div id="hmHeroNetPnl" class="text-base font-bold font-mono-num text-[#15803D]">+$0.00</div>
+              </div>
+            </div>
+
+            <!-- Feature 1B: Calendar P&L Heatmap Grid (Green = Profit Day, Red = Loss Day) -->
+            <div class="rounded-xl bg-[#FAF8F5] border border-[#EFE7DC] p-3">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-[11px] font-semibold text-[#57534E]">Daily P&amp;L Calendar Heatmap (Hover any day)</span>
+                <div class="flex items-center gap-1 text-[9px] text-[#78716C] font-mono-num">
+                  <span>Loss</span>
+                  <span class="w-2.5 h-2.5 rounded-[2px] bg-[#DC2626] inline-block"></span>
+                  <span class="w-2.5 h-2.5 rounded-[2px] bg-[#FCA5A5] inline-block"></span>
+                  <span class="w-2.5 h-2.5 rounded-[2px] bg-[#E5E7EB] inline-block"></span>
+                  <span class="w-2.5 h-2.5 rounded-[2px] bg-[#86EFAC] inline-block"></span>
+                  <span class="w-2.5 h-2.5 rounded-[2px] bg-[#16A34A] inline-block"></span>
+                  <span>Profit</span>
+                </div>
+              </div>
+              <div id="pnlCalendarHeatmap" class="flex flex-wrap gap-3 items-end overflow-x-auto pb-1"></div>
+              <div id="hmHoverReadout" class="text-[10px] font-mono-num text-[#57534E] mt-1.5 min-h-[14px]">Hover a calendar square to inspect exact daily P&amp;L.</div>
+            </div>
+
+            <!-- Category Summary Strip (Preserves Live 1s KPI IDs) -->
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-num">
-              <div class="rounded-lg bg-white/5 border border-white/10 px-2.5 py-1.5">
-                <div class="text-[9px] uppercase tracking-wider text-[#94A3B8]">Overall Net P&amp;L</div>
-                <div id="kpiOverallNet" class="text-sm font-bold text-[#4ADE80]">+$0.00</div>
+              <div class="rounded-xl bg-white border border-[#E5DAC8] border-b-2 border-b-[#2563EB] px-2.5 py-2">
+                <div class="text-[9px] uppercase tracking-wider text-[#78716C]">Overall Net P&amp;L</div>
+                <div id="kpiOverallNet" class="text-sm font-bold text-[#15803D] mt-0.5">+$0.00</div>
               </div>
-              <div class="rounded-lg bg-white/5 border border-white/10 px-2.5 py-1.5">
-                <div class="text-[9px] uppercase tracking-wider text-[#94A3B8]">Booked Profit</div>
-                <div id="kpiBookedGross" class="text-sm font-bold text-[#E2E8F0]">+$0.00</div>
+              <div class="rounded-xl bg-white border border-[#E5DAC8] px-2.5 py-2">
+                <div class="text-[9px] uppercase tracking-wider text-[#78716C]">Booked Profit</div>
+                <div id="kpiBookedGross" class="text-sm font-bold text-[#1C1917] mt-0.5">+$0.00</div>
               </div>
-              <div class="rounded-lg bg-white/5 border border-white/10 px-2.5 py-1.5">
-                <div class="text-[9px] uppercase tracking-wider text-[#94A3B8]">Fees &amp; Funding</div>
-                <div id="kpiFeesTotal" class="text-sm font-bold text-[#FBBF24]">-$0.00</div>
+              <div class="rounded-xl bg-white border border-[#E5DAC8] px-2.5 py-2">
+                <div class="text-[9px] uppercase tracking-wider text-[#78716C]">Fees &amp; Funding</div>
+                <div id="kpiFeesTotal" class="text-sm font-bold text-[#D97706] mt-0.5">-$0.00</div>
               </div>
-              <div class="rounded-lg bg-white/5 border border-white/10 px-2.5 py-1.5">
-                <div class="text-[9px] uppercase tracking-wider text-[#94A3B8]">Today Live P&amp;L</div>
-                <div id="kpiTodayLive" class="text-sm font-bold text-[#4ADE80]">+$0.00</div>
+              <div class="rounded-xl bg-white border border-[#E5DAC8] px-2.5 py-2">
+                <div class="text-[9px] uppercase tracking-wider text-[#78716C]">Today Live P&amp;L</div>
+                <div id="kpiTodayLive" class="text-sm font-bold text-[#15803D] mt-0.5">+$0.00</div>
               </div>
             </div>
 
-            <div class="w-full h-72 relative flex-1">
-              <canvas id="winStatsEquityCanvas" class="w-full h-full cursor-crosshair"></canvas>
-              <div id="dailyPnlTooltip" class="hidden pointer-events-none absolute z-20 rounded-lg bg-[#0F172A]/95 border border-[#334155] px-2.5 py-2 text-[11px] font-mono-num text-white shadow-xl whitespace-nowrap"></div>
+            <!-- Feature 2: 3-Donut Live Portfolio Overview (Account · Timeframes · Open Coins) -->
+            <div class="rounded-xl bg-[#FAF8F5] border border-[#EFE7DC] p-3 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold text-[#1C1917]">Live Portfolio Allocation (Overview)</span>
+                <span class="text-[10px] font-mono-num text-[#78716C]">Current · Auto-Updated</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="bg-white rounded-xl border border-[#EFE7DC] p-2.5 flex items-center gap-2.5">
+                  <div id="donutAccountSvg" class="shrink-0"></div>
+                  <div id="donutAccountLegend" class="text-[10px] font-mono-num space-y-1 flex-1 min-w-0"></div>
+                </div>
+                <div class="bg-white rounded-xl border border-[#EFE7DC] p-2.5 flex items-center gap-2.5">
+                  <div id="donutTfSvg" class="shrink-0"></div>
+                  <div id="donutTfLegend" class="text-[10px] font-mono-num space-y-1 flex-1 min-w-0"></div>
+                </div>
+                <div class="bg-white rounded-xl border border-[#EFE7DC] p-2.5 flex items-center gap-2.5">
+                  <div id="donutCoinsSvg" class="shrink-0"></div>
+                  <div id="donutCoinsLegend" class="text-[10px] font-mono-num space-y-1 flex-1 min-w-0"></div>
+                </div>
+              </div>
             </div>
 
-            <div class="flex items-center justify-between text-[10px] font-mono-num text-[#94A3B8] pt-0.5">
+            <div class="flex items-center justify-between text-[10px] font-mono-num text-[#78716C] pt-0.5">
               <span id="wsGraphSourceInfo">Source: CoinSwitch PRO HFT API (05 Nov 2026 → Today)</span>
-              <span id="wsGraphSummary" class="font-bold text-[#4ADE80]">Live Tick: --:--:--</span>
+              <span id="wsGraphSummary" class="font-bold text-[#15803D]">Live Tick: --:--:--</span>
             </div>
           </div>
 
@@ -4976,7 +5039,142 @@
       };
     }
 
+    function _buildDonutSvg(items, centerLabel) {
+      const total = items.reduce((a, b) => a + Math.max(0, Number(b.val || 0)), 0);
+      const r = 30, c = 2 * Math.PI * r;
+      let offset = 0;
+      const segs = total > 0 ? items.map(it => {
+        const pct = Math.max(0, Number(it.val || 0)) / total;
+        const len = pct * c;
+        const seg = `<circle cx="40" cy="40" r="${r}" fill="none" stroke="${it.color}" stroke-width="11" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 40 40)"></circle>`;
+        offset += len;
+        return seg;
+      }).join('') : `<circle cx="40" cy="40" r="${r}" fill="none" stroke="#E5E7EB" stroke-width="11"></circle>`;
+      return `<svg width="80" height="80" viewBox="0 0 80 80">${segs}<text x="40" y="43" text-anchor="middle" font-size="9.5" font-weight="600" fill="#57534E">${centerLabel}</text></svg>`;
+    }
+
+    function _renderDonutWidget(svgId, legId, centerLabel, rawItems) {
+      const svgEl = document.getElementById(svgId);
+      const legEl = document.getElementById(legId);
+      if (!svgEl || !legEl) return;
+      const clean = (rawItems || []).filter(x => Number(x.val || 0) > 0);
+      const total = clean.reduce((a, b) => a + Number(b.val || 0), 0);
+      svgEl.innerHTML = _buildDonutSvg(clean, centerLabel);
+      if (!clean.length || total <= 0) {
+        legEl.innerHTML = '<div class="text-[#A8A29E]">Waiting for live data...</div>';
+        return;
+      }
+      legEl.innerHTML = clean.slice(0, 5).map(it => {
+        const pct = (Number(it.val) / total) * 100;
+        return `<div class="flex items-center justify-between gap-1"><span class="truncate text-[#44403C]"><span class="inline-block w-2 h-2 rounded-full mr-1" style="background:${it.color}"></span>${it.label}</span><span class="font-bold text-[#1C1917] shrink-0">${pct.toFixed(1)}%</span></div>`;
+      }).join('');
+    }
+
+    function renderV70HeatmapAndDonuts() {
+      const hmEl = document.getElementById('pnlCalendarHeatmap');
+      if (!hmEl) return;
+      const { points } = _getDailyPctSeries();
+      // 1. Compute Longest Winning Streak & Most Profitable Day
+      let bestStreak = 0, curStreak = 0, curStart = '', bestStart = '', bestEnd = '';
+      let bestDay = null;
+      let totalNet = 0;
+      const absMax = Math.max(1, ...points.map(p => Math.abs(Number(p.daily_overall || 0))));
+      points.forEach(p => {
+        const v = Number(p.daily_overall || 0);
+        totalNet = Number(p.cum_overall || totalNet);
+        if (v > 0.005) {
+          if (curStreak === 0) curStart = p.date || p.mmdd;
+          curStreak++;
+          if (curStreak > bestStreak) { bestStreak = curStreak; bestStart = curStart; bestEnd = p.date || p.mmdd; }
+        } else if (v < -0.005) {
+          curStreak = 0;
+        }
+        if (!bestDay || v > Number(bestDay.daily_overall || -1e9)) bestDay = p;
+      });
+
+      const streakDaysEl = document.getElementById('hmStreakDays');
+      const streakDatesEl = document.getElementById('hmStreakDates');
+      const streakArcEl = document.getElementById('hmStreakArc');
+      if (streakDaysEl) streakDaysEl.textContent = `${bestStreak} day${bestStreak === 1 ? '' : 's'}`;
+      if (streakDatesEl) streakDatesEl.textContent = bestStreak > 0 ? `${bestStart.slice(5)} → ${bestEnd.slice(5)}` : 'No streak yet';
+      if (streakArcEl) {
+        const frac = Math.min(1, bestStreak / Math.max(7, points.length * 0.4));
+        streakArcEl.setAttribute('stroke-dashoffset', String((113.1 * (1 - Math.max(0.08, frac))).toFixed(1)));
+      }
+      const bestDtEl = document.getElementById('hmBestDayDate');
+      const bestPnlEl = document.getElementById('hmBestDayPnl');
+      if (bestDtEl && bestDay) bestDtEl.textContent = bestDay.date || bestDay.mmdd || '—';
+      if (bestPnlEl && bestDay) {
+        const bv = Number(bestDay.daily_overall || 0);
+        bestPnlEl.textContent = `${bv >= 0 ? '+' : '-'}$${Math.abs(bv).toFixed(2)}`;
+        bestPnlEl.className = `text-xs font-bold font-mono-num ${bv >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'}`;
+      }
+      const heroNetEl = document.getElementById('hmHeroNetPnl');
+      if (heroNetEl) {
+        heroNetEl.textContent = `${totalNet >= 0 ? '+' : '-'}$${Math.abs(totalNet).toFixed(2)}`;
+        heroNetEl.className = `text-base font-bold font-mono-num ${totalNet >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+      }
+
+      // 2. Group points by Month (YYYY-MM) and draw Zerodha-style calendar heatmap squares
+      const mNames = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+      const byMonth = {};
+      points.forEach(p => {
+        const mk = (p.date && p.date.length >= 7) ? p.date.slice(0, 7) : '2026-12';
+        if (!byMonth[mk]) byMonth[mk] = [];
+        byMonth[mk].push(p);
+      });
+      hmEl.innerHTML = Object.keys(byMonth).sort().map(mk => {
+        const mIdx = Math.max(0, Math.min(11, parseInt(mk.slice(5, 7), 10) - 1));
+        const mLbl = mNames[mIdx] || mk;
+        const cells = byMonth[mk].map(p => {
+          const v = Number(p.daily_overall || 0);
+          const ratio = Math.min(1, Math.abs(v) / absMax);
+          let bg = '#E5E7EB';
+          if (v > 0.005) bg = ratio > 0.65 ? '#15803D' : (ratio > 0.25 ? '#4ADE80' : '#BBF7D0');
+          else if (v < -0.005) bg = ratio > 0.65 ? '#DC2626' : (ratio > 0.25 ? '#F87171' : '#FECACA');
+          const tip = `${p.date || p.mmdd}: ${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)} (Cum: ${Number(p.cum_overall || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(p.cum_overall || 0)).toFixed(2)})`;
+          return `<div class="w-3.5 h-3.5 rounded-[3px] cursor-pointer transition-transform hover:scale-125" style="background:${bg}" title="${tip}" onmouseenter="const r=document.getElementById('hmHoverReadout');if(r)r.textContent='${tip.replace(/'/g, '')}';"></div>`;
+        }).join('');
+        return `<div class="flex flex-col items-start gap-1"><div class="grid grid-cols-7 gap-1">${cells}</div><span class="text-[9px] font-mono-num font-bold text-[#78716C] tracking-wider">${mLbl}</span></div>`;
+      }).join('');
+
+      // 3. Render 3 Live Donut Charts (Account · Timeframes · Open Coins)
+      const posList = Array.isArray(state.liveCsPositions) ? state.liveCsPositions : [];
+      let longM = 0, shortM = 0;
+      const coinMargins = [];
+      posList.forEach(p => {
+        const m = Math.max(0, Number(p.margin || 0) || (Number(p.entry || 0) * Number(p.size || 0) / Math.max(1, Number(String(p.leverage || '6').replace(/[^0-9.]/g, '')) || 6)));
+        const isBuy = String(p.side || '').toUpperCase().includes('BUY') || String(p.side || '').toUpperCase().includes('LONG');
+        if (isBuy) longM += m; else shortM += m;
+        if (m > 0) coinMargins.push({ label: String(p.symbol || '').replace('USDT', ''), val: m });
+      });
+      const hftEq = Math.max(longM + shortM, Number(state.hftEquity || 755));
+      const freeCash = Math.max(0, hftEq - longM - shortM);
+      _renderDonutWidget('donutAccountSvg', 'donutAccountLegend', 'Account', [
+        { label: 'Free Cash', val: freeCash, color: '#0284C7' },
+        { label: 'Longs', val: longM, color: '#16A34A' },
+        { label: 'Shorts', val: shortM, color: '#EA580C' },
+      ]);
+
+      const tfColors = { '5m': '#0284C7', '15m': '#6366F1', '30m': '#16A34A', '1h': '#0D9488', '2h': '#D97706', '4h': '#9333EA', '1d': '#E11D48' };
+      const tfStats = Array.isArray(state.recentTfStats) ? state.recentTfStats : [];
+      const tfItems = tfStats.filter(t => Number(t.trades || 0) > 0).sort((a, b) => b.trades - a.trades).map(t => ({
+        label: `${t.tf} (${Number(t.win_rate || 0).toFixed(0)}%)`,
+        val: Number(t.trades || 0),
+        color: tfColors[t.tf] || '#64748B',
+      }));
+      _renderDonutWidget('donutTfSvg', 'donutTfLegend', 'Timeframes', tfItems);
+
+      coinMargins.sort((a, b) => b.val - a.val);
+      const coinPalette = ['#0284C7', '#16A34A', '#6366F1', '#D97706', '#0D9488', '#94A3B8'];
+      const topCoins = coinMargins.slice(0, 4).map((c, idx) => ({ label: c.label, val: c.val, color: coinPalette[idx] }));
+      const restVal = coinMargins.slice(4).reduce((a, b) => a + b.val, 0);
+      if (restVal > 0) topCoins.push({ label: 'Others', val: restVal, color: '#94A3B8' });
+      _renderDonutWidget('donutCoinsSvg', 'donutCoinsLegend', 'Open Coins', topCoins);
+    }
+
     function drawWinStatsEquityGraph() {
+      renderV70HeatmapAndDonuts();
       const canvas = document.getElementById('winStatsEquityCanvas');
       if (!canvas) return;
       const dpr = window.devicePixelRatio || 1;
@@ -5343,6 +5541,12 @@
       const tfStrip = document.getElementById('intelTfWinStrip');
       const bestBanner = document.getElementById('intelBestTfBanner');
       const tfStats = Array.isArray(d.tf_stats) ? d.tf_stats : [];
+      state.recentTfStats = tfStats;
+      const _bigAccEl = document.getElementById('wsBigAccuracy');
+      if (_bigAccEl && d.summary && Number(d.summary.total_trades || 0) > 0) {
+        _bigAccEl.textContent = `${Number(d.summary.win_rate || 0).toFixed(1)}%`;
+      }
+      if (typeof renderV70HeatmapAndDonuts === 'function') renderV70HeatmapAndDonuts();
       const bestTf = d.best_tf || null;
       const isAutoPaused = Boolean(d.auto_paused) || (Array.isArray(d.active_tfs) && d.active_tfs.length === 0);
       state.autoPausedNoPosTf = isAutoPaused;
@@ -5610,7 +5814,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v69';
+    const DT_CONFIG_VERSION = 'v71';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
