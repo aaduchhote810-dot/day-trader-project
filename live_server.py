@@ -1410,7 +1410,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/brokers/coinswitch/daily-pnl":
             qs = urllib.parse.parse_qs(parsed.query)
-            start_dt = (qs.get("start") or ["2026-11-11"])[0]
+            start_dt = (qs.get("start") or ["2026-11-05"])[0]
             force_flag = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
             st, payload = get_coinswitch_daily_pnl(start_date=start_dt, force=force_flag)
             self._send_json(payload, status=st)
@@ -1604,7 +1604,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             except Exception:
                 self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
                 return
-            st, res = import_coinswitch_hft_csv(payload.get("csv_text", ""), start_date=payload.get("start_date", "2026-11-11"))
+            st, res = import_coinswitch_hft_csv(payload.get("csv_text", ""), start_date=payload.get("start_date", "2026-11-05"))
             self._send_json(res, status=st)
             return
         if parsed.path == "/api/webhook/tv":
@@ -1652,7 +1652,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
 # === v43 LIVE HFT DAILY OVERALL P&L ENGINE (11 NOV 2026 -> TODAY + 1s LIVE UNREALIZED TICK) ===
 IST_TZ = timezone(timedelta(hours=5, minutes=30))
 _CS_LIVE_TICK_CACHE = {"ts": 0.0, "payload": None}
-_CS_DAILY_PNL_CACHE = {"ts": 0.0, "start": "2026-11-11", "by_date": {}, "source": "none", "rows_count": 0}
+_CS_DAILY_PNL_CACHE = {"ts": 0.0, "start": "2026-11-05", "by_date": {}, "source": "none", "rows_count": 0}
 _CS_CSV_IMPORTED_BY_DATE = {}  # date_str -> {"booked": float, "fees": float, "funding": float, "net": float, "trades": int}
 
 
@@ -1796,7 +1796,7 @@ def _parse_any_date_to_ist_ymd(raw_dt):
     return None
 
 
-def import_coinswitch_hft_csv(csv_text, start_date="2026-11-11"):
+def import_coinswitch_hft_csv(csv_text, start_date="2026-11-05"):
     """Parses a downloaded CoinSwitch PRO HFT CSV (realized PnL, fees, funding) and merges into daily ledger."""
     global _CS_CSV_IMPORTED_BY_DATE
     if not csv_text or not str(csv_text).strip():
@@ -1862,12 +1862,12 @@ def import_coinswitch_hft_csv(csv_text, start_date="2026-11-11"):
     return st, data
 
 
-def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-11"):
+def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
     """Walks 7-day windows from start_date (IST) to now across CoinSwitch HFT transaction-log, closed-pnl, and execution/list."""
     try:
         start_dt = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=IST_TZ)
     except Exception:
-        start_dt = datetime(2026, 11, 11, tzinfo=IST_TZ)
+        start_dt = datetime(2026, 11, 5, tzinfo=IST_TZ)
     now_dt = datetime.now(IST_TZ)
     if start_dt > now_dt:
         start_dt = now_dt - timedelta(days=30)
@@ -2024,7 +2024,7 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-11"):
     return {}, "coinswitch-hft-empty", 0
 
 
-def get_coinswitch_daily_pnl(start_date="2026-11-11", force=False):
+def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
     """Returns full daily Overall P&L series from start_date (11 Nov 2026) through today (IST) + live unrealized P&L."""
     now = time.time()
     if (
@@ -2061,7 +2061,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-11", force=False):
     try:
         cur_dt = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=IST_TZ)
     except Exception:
-        cur_dt = datetime(2026, 11, 11, tzinfo=IST_TZ)
+        cur_dt = datetime(2026, 11, 5, tzinfo=IST_TZ)
     today_dt = datetime.now(IST_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
     today_ymd = today_dt.strftime("%Y-%m-%d")
 
@@ -2131,15 +2131,15 @@ DEFAULT_USER_SETTINGS = {
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
-        "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": True,
-        "gradeAPlusOnly": True, "instEma": True, "instVwap": True, "instRsiMacd": True,
+        "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
     },
-    "tp1R": 1.2, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.50, "minAdx": 22,
-    "minGrade": "A+", "maxSlPct": 1.5, "slSwing": 6, "slAtrMult": 0.5,
+    "tp1R": 1.2, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.4, "minRvol": 1.3, "minSlPct": 0.45, "minAdx": 18,
+    "minGrade": "A+", "maxSlPct": 1.6, "slSwing": 6, "slAtrMult": 0.5,
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 35, "tp2QtyPct": 40,
-    "trailMode": "TP2_TO_TP1", "cloudTf": "BEST_POS_AUTO", "pnlStartDate": "2026-11-11",
+    "trailMode": "TP2_TO_TP1", "cloudTf": "BEST_POS_AUTO", "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
-    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 3},
+    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "updated_at_ist": "",
 }
@@ -2335,6 +2335,8 @@ def save_user_defaults(payload):
         if "marginUsd" in ae and float(ae["marginUsd"] or 0) > 0:
             CLOUD_AUTOPILOT["active_margin_usd"] = float(ae["marginUsd"])
         _TOP2_TF_STATE["ts"] = 0.0
+        _CS_DAILY_PNL_CACHE["ts"] = 0.0
+        _CS_RECENT_TRADES_CACHE["ts"] = 0.0
     except Exception:
         pass
     try:
@@ -3596,11 +3598,11 @@ def get_coinswitch_recent_trades(days=0, force=False):
     if days and days > 0:
         start_dt = now_dt - timedelta(days=days)
     else:
-        start_str = str(get_user_defaults().get("pnlStartDate") or "2026-11-11").strip()
+        start_str = str(get_user_defaults().get("pnlStartDate") or "2026-11-05").strip()
         try:
             start_dt = datetime.strptime(start_str, "%Y-%m-%d").replace(tzinfo=IST_TZ)
         except Exception:
-            start_dt = datetime(2026, 11, 11, tzinfo=IST_TZ)
+            start_dt = datetime(2026, 11, 5, tzinfo=IST_TZ)
         if start_dt > now_dt:
             start_dt = now_dt - timedelta(days=7)
 

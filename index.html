@@ -293,7 +293,7 @@
           </label>
           <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
             <span class="text-[#78716C]">ADX≥</span>
-            <input id="prefMinAdx" type="number" step="1" min="5" max="60" value="22" class="w-11 font-mono-num font-bold bg-transparent text-[#1D4ED8] focus:outline-none" />
+            <input id="prefMinAdx" type="number" step="1" min="5" max="60" value="18" class="w-11 font-mono-num font-bold bg-transparent text-[#1D4ED8] focus:outline-none" />
           </label>
           <button id="btnSaveFilterDefault" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white" title="Lock current checkboxes &amp; R:R as your permanent default (syncs to 24/7 Cloud Bot)">Set as Default</button>
           <button id="btnResetPrefs" type="button" class="text-[11px] font-medium px-2.5 py-1 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]" title="Restore your saved default">Reset Default</button>
@@ -314,7 +314,7 @@
         </label>
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
           <span class="text-[#78716C]">MaxSL%:</span>
-          <input id="prefMaxSlPct" type="number" step="0.1" min="0.6" max="10" value="1.5" class="w-11 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
+          <input id="prefMaxSlPct" type="number" step="0.1" min="0.6" max="10" value="1.6" class="w-11 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
         </label>
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1" title="Swing Low/High lookback candles for initial SL">
           <span class="text-[#78716C]">SL Swing:</span>
@@ -350,7 +350,7 @@
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
           <span class="text-[#78716C]">Cloud TF:</span>
           <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#C84B28] focus:outline-none">
-            <option value="BEST_POS_AUTO" selected>AUTO #1 Best +Profit TF (Pause if None +)</option>
+            <option value="BEST_POS_AUTO" selected>AUTO #1 Best +Profit TF Only (Pause if None +)</option>
             <option value="TOP2_AUTO">AUTO Top-2 +Profit TFs</option>
             <option value="30M_2H">30m &amp; 2h Only (Locked)</option>
             <option value="ALL">ALL (5m/15m/30m/1h/2h)</option>
@@ -363,7 +363,7 @@
         </label>
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
           <span class="text-[#78716C]">P&amp;L From:</span>
-          <input id="prefPnlStartDate" type="date" value="2026-11-11" class="font-mono-num font-bold bg-transparent text-[#1C1917] focus:outline-none" />
+          <input id="prefPnlStartDate" type="date" value="2026-11-05" class="font-mono-num font-bold bg-transparent text-[#1C1917] focus:outline-none" />
         </label>
       </div>
 
@@ -889,7 +889,7 @@
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Max Open Trades</span>
-            <input id="autoMaxOpen" type="number" min="1" max="50" step="1" value="3" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
+            <input id="autoMaxOpen" type="number" min="1" max="50" step="1" value="50" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Type YES to Arm</span>
@@ -1050,7 +1050,7 @@
               <span class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1C1917] text-white">TRADE NOTIFICATIONS</span>
               <span id="intel2dRangeBadge" class="text-[11px] font-mono-num text-[#78716C]">Last 48 Hours (2 Days) · CoinSwitch PRO HFT</span>
             </div>
-            <h3 class="font-serif-display text-xl font-semibold text-[#1C1917] mt-0.5">Full Trade History (Since 11 Nov 2026), Live SL Updates &amp; Skip Reasons</h3>
+            <h3 class="font-serif-display text-xl font-semibold text-[#1C1917] mt-0.5">Full Trade History (Since 05 Nov 2026), Live SL Updates &amp; Skip Reasons</h3>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <button id="btnIntelSyncLiveSl" type="button" class="px-3 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold">Sync Live SLs on CoinSwitch</button>
@@ -1261,7 +1261,7 @@
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <!-- Daily Overall Profit & Loss ($) Graph: 11 Nov 2026 -> Today, Live 1s Updates -->
+          <!-- Daily Overall Profit & Loss ($) Graph: 05 Nov 2026 -> Today, Live 1s Updates -->
           <div class="rounded-2xl border border-[#E5DAC8] bg-[#0B1117] p-4 space-y-2.5 text-white flex flex-col">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1271,7 +1271,7 @@
                     <span class="w-1.5 h-1.5 rounded-full bg-[#10D98D] animate-pulse"></span> Percentage Only
                   </span>
                 </div>
-                <p id="wsGraphSub" class="text-[11px] text-[#94A3B8]">11-11-2026 → Today · Date-wise % Growth &amp; Drawdown (Live 1s)</p>
+                <p id="wsGraphSub" class="text-[11px] text-[#94A3B8]">05-11-2026 → Today · Date-wise % Growth &amp; Drawdown (Live 1s)</p>
               </div>
               <div class="flex items-center gap-1.5">
                 <button id="btnImportHftCsv" type="button" class="text-[10px] font-mono-num px-2 py-1 rounded bg-[#1E3A5F] hover:bg-[#2563EB] text-[#93C5FD] font-semibold border border-[#3B82F6]/40" title="Upload downloaded CoinSwitch HFT CSV to merge &amp; sync with graph">Import HFT CSV</button>
@@ -1307,7 +1307,7 @@
             </div>
 
             <div class="flex items-center justify-between text-[10px] font-mono-num text-[#94A3B8] pt-0.5">
-              <span id="wsGraphSourceInfo">Source: CoinSwitch PRO HFT API (11 Nov 2026 → Today)</span>
+              <span id="wsGraphSourceInfo">Source: CoinSwitch PRO HFT API (05 Nov 2026 → Today)</span>
               <span id="wsGraphSummary" class="font-bold text-[#4ADE80]">Live Tick: --:--:--</span>
             </div>
           </div>
@@ -4748,7 +4748,7 @@
     }
 
     // === v43 DAILY OVERALL P&L ($) GRAPH (11 NOV 2026 -> TODAY, LIVE 1s UPDATES + COINSWITCH HFT API & CSV) ===
-    let DAILY_PNL_START_DATE = '2026-11-11';
+    let DAILY_PNL_START_DATE = '2026-11-05';
     state.dailyPnlMode = 'combo'; // 'combo' | 'bars' | 'curve'
     state.dailyPnlData = null;
     state.dailyPnlHoverIdx = -1;
@@ -4875,7 +4875,7 @@
       const elSrc = document.getElementById('wsGraphSourceInfo');
       if (elSrc) {
         const srcLabel = (d.source || 'coinswitch-hft').replace('coinswitch-hft-', 'CoinSwitch HFT ');
-        elSrc.textContent = `Source: ${srcLabel} (${d.days ? d.days.length : 0} days · 11 Nov 2026 → ${todayRow.label || 'Today'})`;
+        elSrc.textContent = `Source: ${srcLabel} (${d.days ? d.days.length : 0} days · 05 Nov 2026 → ${todayRow.label || 'Today'})`;
       }
       const elSum = document.getElementById('wsGraphSummary');
       if (elSum) {
@@ -4939,7 +4939,7 @@
       }
     }
 
-    // Draws Cumulative Pool Growth Curve (%) — Percentage Only from 11-11-2026 -> Today (Live 1s)
+    // Draws Cumulative Pool Growth Curve (%) — Percentage Only from 05-11-2026 -> Today (Live 1s)
     function _getDailyPctSeries() {
       if (!state.dailyPnlData || !Array.isArray(state.dailyPnlData.days) || !state.dailyPnlData.days.length) {
         state.dailyPnlData = _buildDefaultDailySeries(DAILY_PNL_START_DATE);
@@ -4947,7 +4947,7 @@
       const days = state.dailyPnlData.days;
       const lastCum = Number(days[days.length - 1].cum_overall || 0);
       const curEq = Number(state.hftEquity || 0);
-      // Base starting pool equity on 11-11-2026 (fallback cleanly if equity not synced yet)
+      // Base starting pool equity on 05-11-2026 (fallback cleanly if equity not synced yet)
       let baseEq = curEq > 0 ? (curEq - lastCum) : 200;
       if (baseEq < 25) baseEq = Math.max(50, curEq || 100);
       return {
@@ -5196,7 +5196,7 @@
                 }));
               } catch (_) {}
               if (typeof window.updateCsvSyncStatusBadge === 'function') window.updateCsvSyncStatusBadge();
-              showToast(`✓ CSV Synced with Graph: ${res.csv_rows_imported || 0} rows from ${file.name} (11 Nov 2026 → Today).`, 'success');
+              showToast(`✓ CSV Synced with Graph: ${res.csv_rows_imported || 0} rows from ${file.name} (05 Nov 2026 → Today).`, 'success');
             } else {
               showToast(res.error || 'CSV import failed.', 'error');
             }
@@ -5583,15 +5583,15 @@
       filters: {
         orb: true, obv: true, rvol: true, supertrend: true,
         adx: true, squeeze: false, minSl: true, minRR: true,
-        istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: true,
-        gradeAPlusOnly: true, instEma: true, instVwap: true, instRsiMacd: true,
+        istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
+        gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
       },
-      tp1R: 1.2, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.6, minSlPct: 0.50, minAdx: 22,
-      minGrade: 'A+', maxSlPct: 1.5, slSwing: 6, slAtrMult: 0.5,
+      tp1R: 1.2, tp2R: 2.2, tp3R: 3.5, minRR: 1.4, minRvol: 1.3, minSlPct: 0.45, minAdx: 18,
+      minGrade: 'A+', maxSlPct: 1.6, slSwing: 6, slAtrMult: 0.5,
       stPeriod: 10, stMult: 3.0, tp1QtyPct: 35, tp2QtyPct: 40,
-      trailMode: 'TP2_TO_TP1', cloudTf: 'BEST_POS_AUTO', pnlStartDate: '2026-11-11',
+      trailMode: 'TP2_TO_TP1', cloudTf: 'BEST_POS_AUTO', pnlStartDate: '2026-11-05',
       budget: { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 },
-      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 3 },
+      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50 },
       topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
     };
 
@@ -5626,7 +5626,7 @@
         tp2QtyPct: numVal('prefTp2QtyPct', 40),
         trailMode: (document.getElementById('prefTrailMode') || {}).value || 'TP2_TO_TP1',
         cloudTf: (document.getElementById('prefCloudTf') || {}).value || 'ALL',
-        pnlStartDate: (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-11',
+        pnlStartDate: (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-05',
         budget: {
           capital: numVal('cfgCapital', 35),
           riskPct: numVal('cfgRiskPct', 15),
@@ -5733,7 +5733,10 @@
         }
       } catch (_) {}
       showToast(`✓ ${label} saved as Default${cloudMsg}`, 'success');
-      if (typeof window.fetch2DaySetupAudit === 'function') setTimeout(() => window.fetch2DaySetupAudit(), 500);
+      if (typeof fetchDailyPnlHistory === 'function') setTimeout(() => fetchDailyPnlHistory(true), 250);
+      if (typeof fetchRecentTrades2Days === 'function') setTimeout(() => fetchRecentTrades2Days(true), 350);
+      if (typeof refreshCloudAutopilotStatus === 'function') setTimeout(() => refreshCloudAutopilotStatus(), 450);
+      if (typeof window.fetch2DaySetupAudit === 'function') setTimeout(() => window.fetch2DaySetupAudit(), 600);
     }
 
     function restoreSavedDeskDefaults(sectionName = 'Desk') {
@@ -5879,6 +5882,18 @@
           }
           if (typeof syncTopBarTimeframeLabel === 'function') {
             syncTopBarTimeframeLabel(state.activeTop2Tfs || ['5m'], Boolean(state.autoPausedNoPosTf));
+          }
+          // Auto-re-sync saved CoinSwitch HFT CSV with Render so CSV + Live HFT Balance stay 100% merged from 05 Nov 2026
+          const savedCsv = localStorage.getItem('dt_v43_hft_csv');
+          if (savedCsv && savedCsv.trim().length > 20) {
+            const stDt = (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-05';
+            await fetch('/api/brokers/coinswitch/import-csv', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ csv_text: savedCsv, start_date: stDt }),
+            });
+            if (typeof fetchDailyPnlHistory === 'function') fetchDailyPnlHistory(true);
+            if (typeof window.updateCsvSyncStatusBadge === 'function') window.updateCsvSyncStatusBadge();
           }
         } catch (_) {}
       }, 900);
