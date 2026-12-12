@@ -2478,14 +2478,14 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v73"
+DESK_CONFIG_VERSION = "v74"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": True,
     },
     "tp1R": 1.0, "tp2R": 2.0, "tp3R": 3.2, "minRR": 1.5, "minRvol": 1.5, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 1.8, "slSwing": 6, "slAtrMult": 0.7,
@@ -4952,6 +4952,126 @@ def _cs_cancel_stale_maker_orders(max_age_sec=90):
     return cancelled
 
 
+# === v74 GLOBAL WHALE VOLUME + OPEN INTEREST + FUNDING COIN SELECTOR (BINANCE + BYBIT + OKX) ===
+_GLOBAL_WHALE_BIGDATA_CACHE = {"ts": 0.0, "data": {}}
+
+
+def _fetch_global_whale_bigdata_map(force=False):
+    """Fetches market-wide Open Interest (USD), Global Futures Volume (USD), and Live Funding Rates
+    from Bybit Linear Perps, Binance Futures, and OKX Swap in 3 bulk parallel calls (cached 60s, zero API keys).
+    """
+    now = time.time()
+    if (not force) and _GLOBAL_WHALE_BIGDATA_CACHE["data"] and (now - _GLOBAL_WHALE_BIGDATA_CACHE["ts"]) < 60.0:
+        return _GLOBAL_WHALE_BIGDATA_CACHE["data"]
+
+    merged = {}
+
+    def _f_bybit():
+        out = {}
+        try:
+            c, d = _http_json("https://api.bybit.com/v5/market/tickers?category=linear", method="GET", timeout=6)
+            if c == 200 and isinstance(d, dict) and int(d.get("retCode", -1)) == 0:
+                for row in ((d.get("result") or {}).get("list") or []):
+                    s = str(row.get("symbol") or "").upper()
+                    if not s.endswith("USDT"):
+                        continue
+                    out[s] = {
+                        "bybit_vol": float(row.get("turnover24h") or 0),
+                        "oi_usd": float(row.get("openInterestValue") or 0),
+                        "funding": float(row.get("fundingRate") or 0) * 100.0,
+                    }
+        except Exception:
+            pass
+        return out
+
+    def _f_binance_funding():
+        out = {}
+        try:
+            c, rows = _http_json("https://fapi.binance.com/fapi/v1/premiumIndex", method="GET", timeout=6)
+            if c == 200 and isinstance(rows, list):
+                for row in rows:
+                    s = str(row.get("symbol") or "").upper()
+                    if not s.endswith("USDT"):
+                        continue
+                    out[s] = float(row.get("lastFundingRate") or 0) * 100.0
+        except Exception:
+            pass
+        return out
+
+    def _f_okx_swap():
+        out = {}
+        try:
+            c, d = _http_json("https://www.okx.com/api/v5/market/tickers?instType=SWAP", method="GET", timeout=6)
+            if c == 200 and isinstance(d, dict) and d.get("data"):
+                for row in d["data"]:
+                    inst = str(row.get("instId") or "").upper()
+                    if not inst.endswith("-USDT-SWAP"):
+                        continue
+                    s = inst.replace("-USDT-SWAP", "USDT")
+                    vol_ccy = float(row.get("volCcy24h") or 0)
+                    last_p = float(row.get("last") or 0)
+                    if vol_ccy > 0 and last_p > 0:
+                        out[s] = vol_ccy * last_p
+        except Exception:
+            pass
+        return out
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+            fb = ex.submit(_f_bybit)
+            ff = ex.submit(_f_binance_funding)
+            fo = ex.submit(_f_okx_swap)
+            bybit_m = fb.result()
+            bin_f = ff.result()
+            okx_m = fo.result()
+        all_syms = set(bybit_m.keys()) | set(bin_f.keys()) | set(okx_m.keys())
+        for s in all_syms:
+            bm = bybit_m.get(s) or {}
+            merged[s] = {
+                "global_extra_vol": float(bm.get("bybit_vol") or 0.0) + float(okx_m.get(s) or 0.0),
+                "oi_usd": float(bm.get("oi_usd") or 0.0),
+                "funding_pct": float(bin_f.get(s) if s in bin_f else (bm.get("funding") or 0.0)),
+            }
+    except Exception:
+        pass
+
+    if merged:
+        _GLOBAL_WHALE_BIGDATA_CACHE["ts"] = now
+        _GLOBAL_WHALE_BIGDATA_CACHE["data"] = merged
+    return _GLOBAL_WHALE_BIGDATA_CACHE["data"]
+
+
+def _score_global_whale_candidate(sym, side, chg, qv, whale_map):
+    """Ranks CoinSwitch-listed candidates using Global Whale Volume (Binance+Bybit+OKX) + Open Interest + Funding Squeeze."""
+    info = (whale_map or {}).get(sym) or {}
+    tot_global_vol = max(float(qv or 0.0), float(qv or 0.0) + float(info.get("global_extra_vol") or 0.0))
+    oi_usd = float(info.get("oi_usd") or 0.0)
+    funding_pct = float(info.get("funding_pct") or 0.0)
+
+    # 1. Deep Global Volume + Open Interest weight (institutional capital concentration)
+    vol_score = math.log10(max(10.0, tot_global_vol)) * 2.2
+    oi_score = math.log10(max(10.0, oi_usd)) * 1.8 if oi_usd > 100_000 else 0.0
+
+    # 2. Funding Rate Squeeze / Crowd-Trap alignment
+    is_buy = str(side).upper() == "BUY"
+    fund_bonus = 0.0
+    if is_buy:
+        if funding_pct <= -0.01:
+            fund_bonus = 3.5   # Shorts overcrowded -> short squeeze fuel!
+        elif funding_pct >= 0.08:
+            fund_bonus = -3.0  # Longs overcrowded -> avoid blow-off top
+    else:
+        if funding_pct >= 0.02:
+            fund_bonus = 3.5   # Longs overcrowded -> long liquidation fuel!
+        elif funding_pct <= -0.08:
+            fund_bonus = -3.0  # Shorts overcrowded -> avoid short squeeze trap
+
+    # 3. Early-to-Mid Expansion Sweet Spot (prefer 1.2%-12% over exhausted >20% spikes)
+    abs_c = abs(float(chg or 0.0))
+    mom_score = min(abs_c, 12.0) * 0.45 + (2.0 if 1.5 <= abs_c <= 12.0 else (-2.5 if abs_c > 20.0 else 0.0))
+    return round(vol_score + oi_score + fund_bonus + mom_score, 4)
+
+
 def _run_cloud_autopilot_once():
     if not CLOUD_AUTOPILOT["enabled"]:
         CLOUD_AUTOPILOT["last_status"] = "Paused by user"
@@ -4992,6 +5112,9 @@ def _run_cloud_autopilot_once():
         return
 
     stable_skip = ("USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT", "EURUSDT", "BUSDUSDT", "DAIUSDT")
+    _ud_ws = get_user_defaults()
+    _use_whale_sel = bool((_ud_ws.get("filters") or {}).get("instWhaleSelect", True))
+    _whale_map = _fetch_global_whale_bigdata_map() if _use_whale_sel else {}
     cands = []
     for t in tickers:
         sym = str(t.get("symbol", "")).upper()
@@ -5015,9 +5138,11 @@ def _run_cloud_autopilot_once():
         rng = max(1e-10, hi - lo)
         pos_in_rng = (lp - lo) / rng
         if chg >= 1.2 and pos_in_rng >= 0.62:
-            cands.append((abs(chg) + math.log10(max(10.0, qv)), sym, "BUY", "5m" if abs(chg) >= 4.5 else "15m"))
+            sc_val = _score_global_whale_candidate(sym, "BUY", chg, qv, _whale_map) if _use_whale_sel else (abs(chg) + math.log10(max(10.0, qv)))
+            cands.append((sc_val, sym, "BUY", "5m" if abs(chg) >= 4.5 else "15m"))
         elif chg <= -1.2 and pos_in_rng <= 0.38:
-            cands.append((abs(chg) + math.log10(max(10.0, qv)), sym, "SELL", "5m" if abs(chg) >= 4.5 else "15m"))
+            sc_val = _score_global_whale_candidate(sym, "SELL", chg, qv, _whale_map) if _use_whale_sel else (abs(chg) + math.log10(max(10.0, qv)))
+            cands.append((sc_val, sym, "SELL", "5m" if abs(chg) >= 4.5 else "15m"))
 
     cands.sort(key=lambda x: x[0], reverse=True)
     top_cands = cands[:150]

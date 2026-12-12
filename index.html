@@ -446,6 +446,10 @@
           <input type="checkbox" data-flt="instFvg" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
           <span class="font-semibold text-[#6D28D9]">Fair Value Gap (FVG)</span>
         </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border border-[#F59E0B] cursor-pointer" title="Stage-1 Coin Selector: Ranks coins by Binance/Bybit/OKX Global Volume + Open Interest + Funding Squeeze">
+          <input type="checkbox" data-flt="instWhaleSelect" checked class="accent-[#B45309] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#B45309]">Global Whale Vol + OI Select</span>
+        </label>
       </div>
     </section>
 
@@ -5938,14 +5942,14 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v73';
+    const DT_CONFIG_VERSION = 'v74';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
         orb: true, obv: true, rvol: true, supertrend: true,
         adx: true, squeeze: false, minSl: true, minRR: true,
         istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
-        gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true,
+        gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: true,
       },
       tp1R: 1.0, tp2R: 2.0, tp3R: 3.2, minRR: 1.5, minRvol: 1.5, minSlPct: 0.75, minAdx: 22,
       minGrade: 'A+', maxSlPct: 1.8, slSwing: 6, slAtrMult: 0.7,
