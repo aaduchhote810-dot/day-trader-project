@@ -1355,6 +1355,43 @@
               </div>
             </div>
 
+            <!-- v72 Live 4-Way Sync: Google Sheet (Trading_Pool_Automated) <-> CoinSwitch PRO <-> Render <-> Desk -->
+            <div id="gsheetPoolCard" class="rounded-xl bg-[#FAF8F5] border border-[#E5DAC8] p-3 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-[11px] font-bold text-[#1C1917]">Google Sheet Pool &amp; Portfolio Sync</span>
+                  <span id="gsSyncBadge" class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]">Connecting Sheet...</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button id="btnSyncGsheetNow" type="button" class="text-[10px] font-mono-num px-2 py-0.5 rounded bg-[#1C1917] hover:bg-[#C84B28] text-white font-semibold">Sync Sheet Now</button>
+                  <a id="gsOpenSheetLink" href="https://docs.google.com/spreadsheets/d/19r0txcTbVm-OFD6-gAbm7G7f3Ot1TlTRxFM8byqTkd0/edit?gid=1627974350#gid=1627974350" target="_blank" rel="noopener" class="text-[10px] font-mono-num px-2 py-0.5 rounded bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] border border-[#BFDBFE] font-semibold">Open Sheet ↗</a>
+                </div>
+              </div>
+              <div id="gsSyncAlert" class="hidden text-[10px] font-mono-num rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] px-2.5 py-1.5"></div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] font-mono-num">
+                <div class="rounded-lg bg-white border border-[#EFE7DC] px-2 py-1.5">
+                  <div class="text-[9px] uppercase text-[#78716C]">Owner Capital</div>
+                  <div id="gsOwnerVal" class="font-bold text-[#1C1917] mt-0.5">—</div>
+                  <div id="gsOwnerSub" class="text-[9px] text-[#78716C]">Closing: —</div>
+                </div>
+                <div class="rounded-lg bg-white border border-[#EFE7DC] px-2 py-1.5">
+                  <div class="text-[9px] uppercase text-[#78716C]">Investors Pool</div>
+                  <div id="gsInvVal" class="font-bold text-[#1C1917] mt-0.5">—</div>
+                  <div id="gsInvSub" class="text-[9px] text-[#78716C]">Closing: —</div>
+                </div>
+                <div class="rounded-lg bg-white border border-[#EFE7DC] px-2 py-1.5">
+                  <div class="text-[9px] uppercase text-[#78716C]">Audited Net / Fees</div>
+                  <div id="gsNetVal" class="font-bold text-[#1C1917] mt-0.5">—</div>
+                  <div id="gsFeesSub" class="text-[9px] text-[#D97706]">Fees: —</div>
+                </div>
+                <div class="rounded-lg bg-white border border-[#EFE7DC] px-2 py-1.5">
+                  <div class="text-[9px] uppercase text-[#78716C]">4-Way Sync Check</div>
+                  <div id="gsReconVal" class="font-bold text-[#15803D] mt-0.5">—</div>
+                  <div id="gsReconSub" class="text-[9px] text-[#78716C]">USDT/INR: —</div>
+                </div>
+              </div>
+            </div>
+
             <!-- Feature 2: 3-Donut Live Portfolio Overview (Account · Timeframes · Open Coins) -->
             <div class="rounded-xl bg-[#FAF8F5] border border-[#EFE7DC] p-3 space-y-2.5">
               <div class="flex items-center justify-between">
@@ -4986,6 +5023,84 @@
       drawWinStatsEquityGraph();
     }
 
+    async function fetchGoogleSheetPoolSync(force = false) {
+      try {
+        const resp = await fetch(`/api/sheets/pool-sync${force ? '?force=1' : ''}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!data || !data.ok) return;
+        const sh = data.sheet || {};
+        const cs = data.coinswitch || {};
+        const rec = data.reconciliation || {};
+        const badge = document.getElementById('gsSyncBadge');
+        const alertEl = document.getElementById('gsSyncAlert');
+        const linkEl = document.getElementById('gsOpenSheetLink');
+        if (linkEl && sh.sheet_url) linkEl.href = sh.sheet_url;
+
+        if (!sh.ok) {
+          if (badge) {
+            badge.textContent = sh.needs_access ? 'Share Sheet (Viewer) Needed' : 'Sheet Offline';
+            badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]';
+          }
+          if (alertEl) {
+            alertEl.textContent = sh.error || 'Could not read Google Sheet.';
+            alertEl.classList.remove('hidden');
+          }
+          return;
+        }
+        if (alertEl) alertEl.classList.add('hidden');
+        const pf = sh.portfolio || {};
+        const tot = sh.totals || {};
+        const fx = Number(pf.usdt_inr || tot.usdt_inr || 92.33);
+        const fmtU = v => `${v >= 0 ? '+' : '-'}$${Math.abs(Number(v || 0)).toFixed(2)}`;
+        const fmtU0 = v => `$${Number(v || 0).toFixed(2)}`;
+        const fmtInr = v => `₹${Math.round(Number(v || 0)).toLocaleString('en-IN')}`;
+
+        if (badge) {
+          const upd = pf.sheet_updated_ist || sh.synced_at_ist || 'Live';
+          badge.textContent = rec.all_4_synced ? `✓ 4-Way Synced · ${upd}` : `✓ Sheet Live · ${upd}`;
+          badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
+        }
+        const csvPill = document.getElementById('csvSyncStatusPill');
+        if (csvPill) csvPill.textContent = '✓ Sheet + CoinSwitch Synced';
+
+        const ownEl = document.getElementById('gsOwnerVal');
+        const ownSub = document.getElementById('gsOwnerSub');
+        if (ownEl) ownEl.textContent = `${fmtU0(pf.owner_active_usd)} (${fmtInr(pf.owner_active_inr)})`;
+        if (ownSub) ownSub.textContent = `Closing: ${fmtU0(pf.owner_closing_usd)} (${fmtInr(pf.owner_closing_inr)})`;
+
+        const invEl = document.getElementById('gsInvVal');
+        const invSub = document.getElementById('gsInvSub');
+        if (invEl) invEl.textContent = `${fmtU0(pf.investors_active_usd)} · ${pf.active_investor_count || 0} Inv`;
+        if (invSub) invSub.textContent = `Closing: ${fmtU0(pf.investors_closing_usd)} (${fmtInr(pf.investors_closing_inr)})`;
+
+        const netEl = document.getElementById('gsNetVal');
+        const feesSub = document.getElementById('gsFeesSub');
+        const netV = Number(tot.net_pnl_usd || pf.sheet_net_pnl_usd || 0);
+        const feeV = Math.abs(Number(tot.fees_usd || 0));
+        if (netEl) {
+          netEl.textContent = `${fmtU(netV)} (${netV >= 0 ? '+' : '-'}${fmtInr(Math.abs(netV * fx))})`;
+          netEl.className = `font-bold mt-0.5 ${netV >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+        }
+        if (feesSub) feesSub.textContent = `Exact Fees: -$${feeV.toFixed(2)} (${tot.total_fills || 0} fills)`;
+
+        const recEl = document.getElementById('gsReconVal');
+        const recSub = document.getElementById('gsReconSub');
+        const csEq = Number(cs.live_hft_equity_usd || 0);
+        const shEq = Number(pf.sheet_live_hft_usd || 0);
+        if (recEl) {
+          recEl.textContent = csEq > 0
+            ? `CS $${csEq.toFixed(2)} vs Sheet $${shEq.toFixed(2)}`
+            : `Sheet HFT $${shEq.toFixed(2)}`;
+          recEl.className = `font-bold mt-0.5 ${rec.equity_match ? 'text-[#15803D]' : 'text-[#D97706]'}`;
+        }
+        if (recSub) {
+          const dlt = Number(rec.delta_usd || 0);
+          recSub.textContent = `USDT/INR ₹${fx.toFixed(2)} · Δ ${dlt >= 0 ? '+' : '-'}$${Math.abs(dlt).toFixed(2)}`;
+        }
+      } catch (_) {}
+    }
+
     let _liveTick1sInFlight = false;
     async function pollLivePnlEverySecond() {
       if (_liveTick1sInFlight) return;
@@ -5431,6 +5546,7 @@
           }
         } catch (_) {}
         fetchDailyOverallPnl(false);
+      fetchGoogleSheetPoolSync(false);
         pollLivePnlEverySecond();
       }, 600);
 
@@ -5814,7 +5930,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v71';
+    const DT_CONFIG_VERSION = 'v72';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {

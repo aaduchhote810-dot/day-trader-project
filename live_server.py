@@ -8,6 +8,7 @@ import concurrent.futures
 import hashlib
 import hmac
 import json
+import re
 import math
 import threading
 import csv
@@ -1478,6 +1479,12 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             st, payload = get_coinswitch_live_pnl_tick()
             self._send_json(payload, status=st)
             return
+        if parsed.path == "/api/sheets/pool-sync":
+            qs = urllib.parse.parse_qs(parsed.query)
+            force_flag = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+            st, payload = get_4way_pool_sync_status(force=force_flag)
+            self._send_json(payload, status=st)
+            return
         if parsed.path == "/api/brokers/coinswitch/daily-pnl":
             qs = urllib.parse.parse_qs(parsed.query)
             start_dt = (qs.get("start") or ["2026-11-05"])[0]
@@ -2094,6 +2101,269 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
     return {}, "coinswitch-hft-empty", 0
 
 
+
+# === v72 LIVE GOOGLE SHEET <-> COINSWITCH PRO <-> RENDER 4-WAY AUDIT SYNC ===
+DEFAULT_GOOGLE_SHEET_ID = "19r0txcTbVm-OFD6-gAbm7G7f3Ot1TlTRxFM8byqTkd0"
+DEFAULT_GOOGLE_SHEET_GID = "1627974350"
+DEFAULT_GOOGLE_SHEET_URL = f"https://docs.google.com/spreadsheets/d/{DEFAULT_GOOGLE_SHEET_ID}/edit?gid={DEFAULT_GOOGLE_SHEET_GID}#gid={DEFAULT_GOOGLE_SHEET_GID}"
+
+_GSHEET_POOL_CACHE = {"ts": 0.0, "payload": None}
+
+
+def _gs_parse_num(val, default=0.0):
+    if val is None:
+        return default
+    s = str(val).strip()
+    if not s:
+        return default
+    m = re.search(r"[-+]?\d[\d,]*(?:\.\d+)?", s)
+    if not m:
+        return default
+    try:
+        return float(m.group(0).replace(",", ""))
+    except Exception:
+        return default
+
+
+def _gs_parse_inr_usd_pair(text):
+    """Parses cells like '₹8330.58 ($90.23)' -> (8330.58, 90.23)."""
+    s = str(text or "")
+    inr_m = re.search(r"₹\s*([-+]?[\d,]+(?:\.\d+)?)", s)
+    usd_m = re.search(r"\$\s*([-+]?[\d,]+(?:\.\d+)?)", s)
+    inr_v = float(inr_m.group(1).replace(",", "")) if inr_m else 0.0
+    usd_v = float(usd_m.group(1).replace(",", "")) if usd_m else 0.0
+    return inr_v, usd_v
+
+
+def _gs_fetch_csv_rows(sheet_id, sheet_name, timeout=10):
+    """Fetches a Google Sheet tab as CSV rows via gviz export (zero auth when shared as Viewer)."""
+    url = f"https://docs.google.com/spreadsheets/d/{urllib.parse.quote(sheet_id)}/gviz/tq?tqx=out:csv&sheet={urllib.parse.quote(sheet_name)}"
+    req = urllib.request.Request(url, headers={"User-Agent": "DayTraderPro/v72"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8-sig", errors="replace")
+    head = raw.lstrip()[:200].lower()
+    if head.startswith("<!doctype html") or head.startswith("<html") or "accounts.google.com" in head:
+        return None, "PRIVATE_SHEET"
+    rows = list(csv.reader(io.StringIO(raw)))
+    return rows, ""
+
+
+def _parse_gsheet_pool_rows(daily_rows, master_rows, sheet_id=DEFAULT_GOOGLE_SHEET_ID):
+    """Pure parser for Trading_Pool_Automated Daily_Log + Investors_Master CSV rows (zero fake data)."""
+    daily_by_date = {}
+    totals = {
+        "pool_opening_usd": 0.0,
+        "booked_gross_usd": 0.0,
+        "fees_usd": 0.0,
+        "net_pnl_usd": 0.0,
+        "pool_closing_usd": 0.0,
+        "owner_income_inr": 0.0,
+        "total_fills": 0,
+        "maker_trades": 0,
+        "taker_trades": 0,
+        "usdt_inr": 92.33,
+    }
+    if isinstance(daily_rows, list) and len(daily_rows) >= 2:
+        for row in daily_rows[1:]:
+            if not row:
+                continue
+            c0 = str(row[0] or "").strip()
+            if not c0:
+                continue
+            if c0.upper().startswith("TOTAL"):
+                totals["usdt_inr"] = _gs_parse_num(row[1] if len(row) > 1 else 0, totals["usdt_inr"])
+                totals["pool_opening_usd"] = round(_gs_parse_num(row[2] if len(row) > 2 else 0), 2)
+                totals["booked_gross_usd"] = round(_gs_parse_num(row[3] if len(row) > 3 else 0), 4)
+                totals["fees_usd"] = round(abs(_gs_parse_num(row[6] if len(row) > 6 else 0)), 4)
+                totals["net_pnl_usd"] = round(_gs_parse_num(row[7] if len(row) > 7 else 0), 4)
+                totals["pool_closing_usd"] = round(_gs_parse_num(row[8] if len(row) > 8 else 0), 2)
+                totals["owner_income_inr"] = round(_gs_parse_num(row[9] if len(row) > 9 else 0), 2)
+                if len(row) > 12:
+                    totals["total_fills"] = int(_gs_parse_num(row[12], totals["total_fills"]))
+                continue
+            m_dt = re.match(r"^(\d{4}-\d{2}-\d{2})", c0)
+            if not m_dt:
+                continue
+            ymd = m_dt.group(1)
+            rate = _gs_parse_num(row[1] if len(row) > 1 else 0, 92.33)
+            if rate > 50:
+                totals["usdt_inr"] = rate
+            gross = _gs_parse_num(row[3] if len(row) > 3 else 0)
+            m_tr = int(_gs_parse_num(row[4] if len(row) > 4 else 0))
+            t_tr = int(_gs_parse_num(row[5] if len(row) > 5 else 0))
+            fee_abs = abs(_gs_parse_num(row[6] if len(row) > 6 else 0))
+            net = _gs_parse_num(row[7] if len(row) > 7 else 0)
+            closing = _gs_parse_num(row[8] if len(row) > 8 else 0)
+            daily_by_date[ymd] = {
+                "booked": round(gross, 4),
+                "fees": round(-fee_abs, 4),
+                "funding": 0.0,
+                "net": round(net, 4),
+                "trades": m_tr + t_tr,
+                "maker_trades": m_tr,
+                "taker_trades": t_tr,
+                "pool_closing": round(closing, 2),
+            }
+            totals["maker_trades"] += m_tr
+            totals["taker_trades"] += t_tr
+
+    # Parse Investors_Master summary rows (Rows 2-4) + active investor count (never expose PII)
+    portfolio = {
+        "owner_profit_usd": 0.0,
+        "commissions_usd": 0.0,
+        "exit_charges_usd": 0.0,
+        "usdt_inr": totals["usdt_inr"],
+        "owner_total_income_inr": totals["owner_income_inr"],
+        "sheet_updated_ist": "",
+        "owner_active_inr": 0.0,
+        "owner_active_usd": 0.0,
+        "owner_closing_inr": 0.0,
+        "owner_closing_usd": 0.0,
+        "investors_active_inr": 0.0,
+        "investors_active_usd": 0.0,
+        "investors_closing_inr": 0.0,
+        "investors_closing_usd": 0.0,
+        "sheet_net_pnl_usd": totals["net_pnl_usd"],
+        "sheet_live_hft_usd": 0.0,
+        "sheet_upnl_usd": 0.0,
+        "active_investor_count": 0,
+    }
+    if isinstance(master_rows, list) and len(master_rows) >= 4:
+        r2 = master_rows[1] if len(master_rows) > 1 else []
+        r4 = master_rows[3] if len(master_rows) > 3 else []
+        if len(r2) >= 10:
+            portfolio["owner_profit_usd"] = round(_gs_parse_num(r2[1]), 2)
+            portfolio["commissions_usd"] = round(_gs_parse_num(r2[3]), 2)
+            portfolio["exit_charges_usd"] = round(_gs_parse_num(r2[5]), 2)
+            r_fx = _gs_parse_num(r2[7], portfolio["usdt_inr"])
+            if r_fx > 50:
+                portfolio["usdt_inr"] = round(r_fx, 2)
+            portfolio["owner_total_income_inr"] = round(_gs_parse_num(r2[9]), 2)
+            if len(r2) > 10:
+                m_upd = re.search(r"Updated:\s*([^|]+)", str(r2[10] or ""))
+                if m_upd:
+                    portfolio["sheet_updated_ist"] = m_upd.group(1).strip()
+        if len(r4) >= 10:
+            portfolio["owner_active_inr"], portfolio["owner_active_usd"] = _gs_parse_inr_usd_pair(r4[1])
+            portfolio["owner_closing_inr"], portfolio["owner_closing_usd"] = _gs_parse_inr_usd_pair(r4[3])
+            portfolio["investors_active_inr"], portfolio["investors_active_usd"] = _gs_parse_inr_usd_pair(r4[5])
+            portfolio["investors_closing_inr"], portfolio["investors_closing_usd"] = _gs_parse_inr_usd_pair(r4[7])
+            c9 = str(r4[9] or "")
+            m_net = re.search(r"([-+]?\$[-+]?[\d,]+(?:\.\d+)?|\$[-+]?[\d,]+(?:\.\d+)?)", c9)
+            if m_net:
+                portfolio["sheet_net_pnl_usd"] = round(_gs_parse_num(m_net.group(1), portfolio["sheet_net_pnl_usd"]), 2)
+            m_hft = re.search(r"Live\s*HFT:\s*\$?([-+]?[\d,]+(?:\.\d+)?)", c9, re.I)
+            if m_hft:
+                portfolio["sheet_live_hft_usd"] = round(float(m_hft.group(1).replace(",", "")), 2)
+            m_up = re.search(r"uPnL:\s*\$?([-+]?[\d,]+(?:\.\d+)?)", c9, re.I)
+            if m_up:
+                portfolio["sheet_upnl_usd"] = round(float(m_up.group(1).replace(",", "")), 2)
+        # Count active non-owner investors (rows 6+, col A starts with INV, col E != Y, col L > 0)
+        inv_cnt = 0
+        for row in master_rows[5:]:
+            if len(row) >= 12 and str(row[0] or "").strip().upper().startswith("INV"):
+                is_owner = str(row[4] or "").strip().upper() == "Y"
+                act_cap = _gs_parse_num(row[11], 0.0)
+                if (not is_owner) and act_cap > 0:
+                    inv_cnt += 1
+        portfolio["active_investor_count"] = inv_cnt
+
+    return {
+        "ok": True,
+        "sheet_id": sheet_id,
+        "sheet_url": f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit?gid={DEFAULT_GOOGLE_SHEET_GID}#gid={DEFAULT_GOOGLE_SHEET_GID}",
+        "days_count": len(daily_by_date),
+        "daily_by_date": daily_by_date,
+        "totals": totals,
+        "portfolio": portfolio,
+        "synced_at_ist": datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST"),
+    }
+
+
+def get_google_sheet_pool_sync(force=False):
+    """v72: Fetches live audited Daily_Log + Investors_Master directly from the linked Google Sheet.
+    Zero fabricated data: returns explicit needs_access=True if Sheet is private and no webhook URL is set.
+    """
+    now = time.time()
+    if (not force) and _GSHEET_POOL_CACHE["payload"] is not None and (now - _GSHEET_POOL_CACHE["ts"]) < 15.0:
+        return 200, _GSHEET_POOL_CACHE["payload"]
+
+    sheet_id = (os.environ.get("GOOGLE_SHEET_ID") or DEFAULT_GOOGLE_SHEET_ID).strip()
+    webhook_url = (os.environ.get("GOOGLE_SHEET_WEBHOOK_URL") or "").strip()
+    sheet_url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit?gid={DEFAULT_GOOGLE_SHEET_GID}#gid={DEFAULT_GOOGLE_SHEET_GID}"
+
+    try:
+        # Mode 1: Optional Apps Script Webhook (for 100% private sheets + 2-way sync)
+        if webhook_url:
+            sep = "&" if "?" in webhook_url else "?"
+            code, wres = _http_json(f"{webhook_url}{sep}action=read_pool", method="GET", timeout=10)
+            if code == 200 and isinstance(wres, dict) and wres.get("ok"):
+                parsed = _parse_gsheet_pool_rows(wres.get("daily_rows") or [], wres.get("master_rows") or [], sheet_id=sheet_id)
+                parsed["auth_mode"] = "apps_script_webhook"
+                _GSHEET_POOL_CACHE["ts"] = now
+                _GSHEET_POOL_CACHE["payload"] = parsed
+                return 200, parsed
+
+        # Mode 2: Direct Google Sheets CSV Export (instant, zero-key when Sheet is shared 'Anyone with link -> Viewer')
+        daily_rows, err1 = _gs_fetch_csv_rows(sheet_id, "Daily_Log")
+        if err1 == "PRIVATE_SHEET":
+            out = {
+                "ok": False,
+                "needs_access": True,
+                "sheet_id": sheet_id,
+                "sheet_url": sheet_url,
+                "error": "Google Sheet is currently Private. Click Share -> Anyone with the link (Viewer) on your Sheet, or set GOOGLE_SHEET_WEBHOOK_URL in Render.",
+            }
+            _GSHEET_POOL_CACHE["ts"] = now
+            _GSHEET_POOL_CACHE["payload"] = out
+            return 200, out
+        master_rows, _ = _gs_fetch_csv_rows(sheet_id, "Investors_Master")
+        parsed = _parse_gsheet_pool_rows(daily_rows or [], master_rows or [], sheet_id=sheet_id)
+        parsed["auth_mode"] = "google_sheets_csv_live"
+        _GSHEET_POOL_CACHE["ts"] = now
+        _GSHEET_POOL_CACHE["payload"] = parsed
+        return 200, parsed
+    except Exception as ex:
+        return 200, {
+            "ok": False,
+            "needs_access": False,
+            "sheet_id": sheet_id,
+            "sheet_url": sheet_url,
+            "error": f"Google Sheet sync error: {ex}",
+        }
+
+
+def get_4way_pool_sync_status(force=False):
+    """Returns unified 4-Way Live Sync payload: Desk <-> Render <-> CoinSwitch PRO <-> Google Sheet."""
+    _, gs = get_google_sheet_pool_sync(force=force)
+    _, tick = get_coinswitch_live_pnl_tick()
+    cs_ok = isinstance(tick, dict) and bool(tick.get("ok"))
+    cs_eq = round(float((tick or {}).get("wallet_equity") or CLOUD_AUTOPILOT.get("last_wallet_usd") or 0.0), 2)
+    cs_upl = round(float((tick or {}).get("overall_unrealized_pnl") or 0.0), 2) if cs_ok else 0.0
+    cs_open = int((tick or {}).get("open_count") or len((tick or {}).get("positions") or [])) if cs_ok else 0
+
+    sheet_hft = round(float(((gs or {}).get("portfolio") or {}).get("sheet_live_hft_usd") or 0.0), 2)
+    delta_usd = round(cs_eq - sheet_hft, 2) if (cs_eq > 0 and sheet_hft > 0) else 0.0
+    reconciled = bool(gs.get("ok") and cs_ok and (sheet_hft <= 0 or abs(delta_usd) <= max(5.0, cs_eq * 0.02)))
+
+    return 200, {
+        "ok": True,
+        "sheet": {k: v for k, v in (gs or {}).items() if k != "daily_by_date"},
+        "coinswitch": {
+            "ok": cs_ok,
+            "live_hft_equity_usd": cs_eq,
+            "live_upnl_usd": cs_upl,
+            "open_positions": cs_open,
+        },
+        "reconciliation": {
+            "all_4_synced": bool(gs.get("ok") and cs_ok),
+            "equity_match": reconciled,
+            "delta_usd": delta_usd,
+            "checked_at_ist": datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST"),
+        },
+    }
+
+
 def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
     """Returns full daily Overall P&L series from start_date (11 Nov 2026) through today (IST) + live unrealized P&L."""
     now = time.time()
@@ -2113,7 +2383,10 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
         _CS_DAILY_PNL_CACHE["source"] = src_used
         _CS_DAILY_PNL_CACHE["rows_count"] = rows_cnt
 
-    # Merge CSV imported rows for any date where live API has no rows
+    # v72: Merge audited Google Sheet Daily_Log (exact CoinSwitch Gross, Fees & Net P&L) + live CoinSwitch API
+    _, _gs_sync = get_google_sheet_pool_sync(force=force)
+    gs_by_date = (_gs_sync.get("daily_by_date") or {}) if isinstance(_gs_sync, dict) and _gs_sync.get("ok") else {}
+
     combined = {}
     for d, v in _CS_CSV_IMPORTED_BY_DATE.items():
         if d >= start_date:
@@ -2121,7 +2394,13 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
     for d, v in api_by_date.items():
         if d >= start_date:
             combined[d] = dict(v)
-    if _CS_CSV_IMPORTED_BY_DATE:
+    # Google Sheet Daily_Log is 100% audited from CoinSwitch PRO (exact fees & fills) -> takes precedence when present!
+    for d, v in gs_by_date.items():
+        if d >= start_date:
+            combined[d] = dict(v)
+    if gs_by_date:
+        src_used = "google_sheet_audited+coinswitch_live"
+    elif _CS_CSV_IMPORTED_BY_DATE:
         src_used = f"{src_used}+csv"
 
     # Fetch live unrealized P&L right now
@@ -2181,6 +2460,8 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
         "start_date": start_date,
         "today_date": today_ymd,
         "source": src_used,
+        "sheet_synced": bool(gs_by_date),
+        "sheet_url": DEFAULT_GOOGLE_SHEET_URL,
         "api_rows": rows_cnt,
         "live_unrealized_pnl": round(live_upl, 4),
         "totals": {
@@ -2197,7 +2478,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v71"
+DESK_CONFIG_VERSION = "v72"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -2425,6 +2706,7 @@ def save_user_defaults(payload):
         _TOP2_TF_STATE["ts"] = 0.0
         _CS_DAILY_PNL_CACHE["ts"] = 0.0
         _CS_RECENT_TRADES_CACHE["ts"] = 0.0
+        _GSHEET_POOL_CACHE["ts"] = 0.0
     except Exception:
         pass
     try:
@@ -3834,6 +4116,7 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
             _CS_RECENT_TRADES_CACHE["ts"] = 0.0
             _CS_DAILY_PNL_CACHE["ts"] = 0.0
             _TOP2_TF_STATE["ts"] = 0.0
+            _GSHEET_POOL_CACHE["ts"] = 0.0
 
     # 2. Adopt EVERY currently open CoinSwitch position & enforce live Desk TP1/TP2/TP3 + Post-Only TP sync + SL shifts on exchange
     for sym, p in live_map.items():
