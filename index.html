@@ -266,7 +266,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 class="text-xs font-bold uppercase tracking-wide text-[#C84B28]">Custom Risk:Reward &amp; Institutional A+ Selection Filters (Check / Uncheck)</h3>
-          <p class="text-[11px] text-[#78716C]">Applies to ALL Timeframes 5m / 15m / 30m / 1h / 2h (AUTO Best-TF) — Toggle any MTF v12.7 or Institutional A+ indicator (EMA, VWAP, RSI, MACD) live</p>
+          <p class="text-[11px] text-[#78716C]">Applies to ALL Timeframes 5m / 15m / 30m / 1h / 2h / 4h / 1d (AUTO Best-TF) — Toggle any MTF v12.7 or Institutional A+ indicator (EMA, VWAP, RSI, MACD) live</p>
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
@@ -5592,16 +5592,18 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
+    const DT_CONFIG_VERSION = 'v65';
     const DT_V45_FACTORY_DEFAULTS = {
+      configVersion: DT_CONFIG_VERSION,
       filters: {
         orb: true, obv: true, rvol: true, supertrend: true,
         adx: true, squeeze: false, minSl: true, minRR: true,
         istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
         gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
       },
-      tp1R: 1.2, tp2R: 2.2, tp3R: 3.5, minRR: 1.4, minRvol: 1.3, minSlPct: 0.45, minAdx: 18,
-      minGrade: 'A+', maxSlPct: 1.6, slSwing: 6, slAtrMult: 0.5,
-      stPeriod: 10, stMult: 3.0, tp1QtyPct: 35, tp2QtyPct: 40,
+      tp1R: 1.0, tp2R: 2.0, tp3R: 3.2, minRR: 1.5, minRvol: 1.5, minSlPct: 0.75, minAdx: 22,
+      minGrade: 'A+', maxSlPct: 1.8, slSwing: 6, slAtrMult: 0.7,
+      stPeriod: 10, stMult: 3.0, tp1QtyPct: 40, tp2QtyPct: 35,
       trailMode: 'TP2_TO_TP1', cloudTf: 'BEST_POS_AUTO', pnlStartDate: '2026-11-05',
       budget: { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 },
       autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50, minVolUsd: 10000000 },
@@ -5621,6 +5623,7 @@
       const tfEl = document.getElementById('timeframeSelect');
       const dirEl = document.getElementById('directionFilterSelect');
       return {
+        configVersion: DT_CONFIG_VERSION,
         filters,
         tp1R: numVal('prefTp1R', 1.6),
         tp2R: numVal('prefTp2R', 2.8),
@@ -5824,17 +5827,42 @@
         });
       }
 
-      // Sync Top TF selector <-> Cloud TF selector (AUTO <-> ALL)
+      // Sync Top TF selector <-> Cloud TF selector (AUTO <-> BEST_POS_AUTO)
       const topTfEl = document.getElementById('timeframeSelect');
       const cloudTfEl = document.getElementById('prefCloudTf');
       if (topTfEl && cloudTfEl) {
         topTfEl.addEventListener('change', () => {
-          cloudTfEl.value = topTfEl.value === 'AUTO' ? 'ALL' : topTfEl.value;
+          cloudTfEl.value = topTfEl.value === 'AUTO' ? 'BEST_POS_AUTO' : topTfEl.value;
         });
         cloudTfEl.addEventListener('change', () => {
-          topTfEl.value = cloudTfEl.value === 'ALL' ? 'AUTO' : cloudTfEl.value;
+          topTfEl.value = (cloudTfEl.value === 'BEST_POS_AUTO' || cloudTfEl.value === 'TOP2_AUTO' || cloudTfEl.value === 'ALL') ? 'AUTO' : cloudTfEl.value;
         });
       }
+
+      // v65 Live Cross-Section Sync: Tab 07 Broker <-> Tab 06 Risk & Budget + Dark Cloud Bot Bar
+      const syncBrokerAndBudget = (srcId) => {
+        const aeMargin = document.getElementById('autoTradeUsd');
+        const aeLoss = document.getElementById('autoMaxLossPct');
+        const aeOpen = document.getElementById('autoMaxOpen');
+        const aeVol = document.getElementById('autoMinVolM');
+        const bCap = document.getElementById('cfgCapital');
+        const bRisk = document.getElementById('cfgRiskPct');
+        if (srcId === 'autoTradeUsd' && aeMargin && bCap) bCap.value = aeMargin.value;
+        if (srcId === 'cfgCapital' && bCap && aeMargin) aeMargin.value = bCap.value;
+        if (srcId === 'autoMaxLossPct' && aeLoss && bRisk) bRisk.value = aeLoss.value;
+        if (srcId === 'cfgRiskPct' && bRisk && aeLoss) aeLoss.value = bRisk.value;
+        const bar = document.getElementById('cloudBotDetailText');
+        if (bar) {
+          const lossV = aeLoss ? aeLoss.value : '10';
+          const openV = aeOpen ? aeOpen.value : '50';
+          const volV = aeVol ? aeVol.value : '10';
+          bar.textContent = `Runs on Render 24/7 · Valid CoinSwitch Coins Only (≥$${volV}M 24h Vol, No NaN) · #1 Best Accuracy TF (5m–1d) · 5s Hard ${lossV}% SL Auto-Close · Max Open ${openV}`;
+        }
+      };
+      ['autoTradeUsd', 'autoMaxLossPct', 'autoMaxOpen', 'autoMinVolM', 'cfgCapital', 'cfgRiskPct'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', () => syncBrokerAndBudget(id));
+      });
 
       // Live Runner % indicator when TP1% or TP2% changes
       ['prefTp1QtyPct', 'prefTp2QtyPct'].forEach(id => {
@@ -5870,28 +5898,37 @@
         }, true);
       }
 
-      // 1. Immediately apply localStorage saved defaults on boot
+      // 1. Auto-upgrade on new deploy (configVersion === v65) so EVERY section & Broker syncs immediately without clicking Factory!
+      let _upgradedOnDeploy = false;
       try {
         const localRaw = localStorage.getItem(DT_V45_DEFAULTS_KEY);
-        if (localRaw) {
-          applyDeskDefaultsObject(JSON.parse(localRaw));
+        const parsed = localRaw ? JSON.parse(localRaw) : null;
+        if (!parsed || parsed.configVersion !== DT_CONFIG_VERSION) {
+          _upgradedOnDeploy = true;
+          localStorage.setItem(DT_V45_DEFAULTS_KEY, JSON.stringify(DT_V45_FACTORY_DEFAULTS));
+          applyDeskDefaultsObject(DT_V45_FACTORY_DEFAULTS);
+        } else {
+          applyDeskDefaultsObject(parsed);
         }
-      } catch (_) {}
+        syncBrokerAndBudget('autoMaxLossPct');
+      } catch (_) {
+        applyDeskDefaultsObject(DT_V45_FACTORY_DEFAULTS);
+      }
 
-      // 2. Sync bidirectionally with Render: if user saved defaults in browser and Render restarted (empty updated_at_ist),
-      //    automatically push user's exact saved defaults back to Render so Render NEVER forgets your rules!
+      // 2. Sync bidirectionally with Render & CoinSwitch PRO: auto-push on fresh deploy or Render restart!
       setTimeout(async () => {
         try {
           const localRaw = localStorage.getItem(DT_V45_DEFAULTS_KEY);
           const resp = await fetch('/api/settings/defaults');
           if (!resp.ok) return;
           const data = await resp.json();
-          const serverHasSaved = Boolean(data && data.ok && data.defaults && data.defaults.updated_at_ist);
-          if (localRaw && !serverHasSaved) {
+          const serverVer = (data && data.ok && data.defaults) ? data.defaults.configVersion : '';
+          const serverHasSaved = Boolean(data && data.ok && data.defaults && data.defaults.updated_at_ist && serverVer === DT_CONFIG_VERSION);
+          if (_upgradedOnDeploy || (localRaw && !serverHasSaved)) {
             await fetch('/api/settings/defaults', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: localRaw,
+              body: localRaw || JSON.stringify(DT_V45_FACTORY_DEFAULTS),
             });
           } else if (!localRaw && serverHasSaved) {
             localStorage.setItem(DT_V45_DEFAULTS_KEY, JSON.stringify(data.defaults));

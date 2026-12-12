@@ -737,7 +737,7 @@ def execute_broker_order(payload):
                 if sl_pct > 0.0001:
                     # Loss at SL = Margin * Leverage * sl_pct <= Margin * (max_loss_pct / 100)
                     # => Leverage <= (max_loss_pct / 100) / sl_pct
-                    target_risk_lev = max(1, min(125, int(math.floor((max_loss_pct / 100.0) / sl_pct))))
+                    target_risk_lev = max(1, min(12, int(math.floor((max_loss_pct / 100.0) / sl_pct))))
 
             if target_risk_lev is not None:
                 # Cap ideal risk-based leverage at CoinSwitch's max allowed leverage for this coin
@@ -2164,16 +2164,18 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
+DESK_CONFIG_VERSION = "v65"
 DEFAULT_USER_SETTINGS = {
+    "configVersion": DESK_CONFIG_VERSION,
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
     },
-    "tp1R": 1.2, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.4, "minRvol": 1.3, "minSlPct": 0.45, "minAdx": 18,
-    "minGrade": "A+", "maxSlPct": 1.6, "slSwing": 6, "slAtrMult": 0.5,
-    "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 35, "tp2QtyPct": 40,
+    "tp1R": 1.0, "tp2R": 2.0, "tp3R": 3.2, "minRR": 1.5, "minRvol": 1.5, "minSlPct": 0.75, "minAdx": 22,
+    "minGrade": "A+", "maxSlPct": 1.8, "slSwing": 6, "slAtrMult": 0.7,
+    "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
     "trailMode": "TP2_TO_TP1", "cloudTf": "BEST_POS_AUTO", "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 10000000},
@@ -2185,7 +2187,7 @@ try:
     if os.path.exists(USER_DEFAULTS_FILE):
         with open(USER_DEFAULTS_FILE, "r", encoding="utf-8") as _df:
             _loaded = json.load(_df)
-            if isinstance(_loaded, dict):
+            if isinstance(_loaded, dict) and _loaded.get("configVersion") == DESK_CONFIG_VERSION:
                 for _k, _v in _loaded.items():
                     if isinstance(_v, dict) and isinstance(_USER_DEFAULTS_STATE.get(_k), dict):
                         _USER_DEFAULTS_STATE[_k].update(_v)
@@ -2362,7 +2364,7 @@ def save_user_defaults(payload):
     for k in ("filters", "budget", "autoExec", "topBar"):
         if isinstance(payload.get(k), dict):
             _USER_DEFAULTS_STATE.setdefault(k, {}).update(payload[k])
-    for k in ("minGrade", "trailMode", "cloudTf", "pnlStartDate"):
+    for k in ("configVersion", "minGrade", "trailMode", "cloudTf", "pnlStartDate"):
         if k in payload and payload[k] is not None and str(payload[k]).strip():
             _USER_DEFAULTS_STATE[k] = str(payload[k]).strip()
     for k in ("tp1R", "tp2R", "tp3R", "minRR", "minRvol", "minSlPct", "minAdx", "maxSlPct", "slSwing", "slAtrMult", "stPeriod", "stMult", "tp1QtyPct", "tp2QtyPct"):
@@ -3167,9 +3169,37 @@ def get_real_institutional_orderblock(sym, side="BUY"):
     }
 
 
+_BTC_REGIME_CACHE = {"ts": 0.0, "chg3": 0.0}
+
+
+def _get_btc_15m_regime_chg():
+    """v65 BTC 15m Regime Guard: returns BTCUSDT 3-candle (45m) % change (cached 20s) to block counter-BTC altcoin traps."""
+    now = time.time()
+    if (now - _BTC_REGIME_CACHE["ts"]) < 20.0:
+        return _BTC_REGIME_CACHE["chg3"]
+    try:
+        rows, _ = _fetch_multi_exchange_klines("BTCUSDT", interval="15m", limit=8)
+        if isinstance(rows, list) and len(rows) >= 5:
+            c_now = float(rows[-1][4])
+            c_prev = float(rows[-4][4])
+            if c_prev > 0:
+                chg = (c_now - c_prev) / c_prev * 100.0
+                _BTC_REGIME_CACHE["chg3"] = round(chg, 3)
+                _BTC_REGIME_CACHE["ts"] = now
+    except Exception:
+        pass
+    return _BTC_REGIME_CACHE["chg3"]
+
+
 def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     """Evaluates ALL 10/10 conditions using high-volume multi-exchange order-flow klines
-    (Binance Futures -> Bybit Perps -> Binance Spot -> CoinSwitch HFT) + real Taker Buy/Sell Delta."""
+    (Binance Futures -> Bybit Perps -> Binance Spot -> CoinSwitch HFT) + real Taker Buy/Sell Delta + BTC Regime Guard."""
+    if str(sym).upper() != "BTCUSDT":
+        btc_chg = _get_btc_15m_regime_chg()
+        if str(side).upper() == "BUY" and btc_chg <= -0.80:
+            return None, 0, [f"BTC Regime Guard: BTC dumping {btc_chg:+.2f}% (blocked alt LONG)"]
+        if str(side).upper() == "SELL" and btc_chg >= 0.80:
+            return None, 0, [f"BTC Regime Guard: BTC pumping {btc_chg:+.2f}% (blocked alt SHORT)"]
     rows, flow_source = _fetch_multi_exchange_klines(sym, interval=interval, limit=60)
     if not isinstance(rows, list) or len(rows) < 35:
         return None, 0, [f"No {interval} multi-exchange klines available"]
