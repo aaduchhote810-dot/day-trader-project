@@ -2124,12 +2124,12 @@ DEFAULT_USER_SETTINGS = {
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": True,
         "gradeAPlusOnly": True, "instEma": True, "instVwap": True, "instRsiMacd": True,
     },
-    "tp1R": 1.2, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.4, "minSlPct": 0.45, "minAdx": 20,
+    "tp1R": 1.2, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.50, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 1.5, "slSwing": 6, "slAtrMult": 0.5,
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 35, "tp2QtyPct": 40,
     "trailMode": "TP2_TO_TP1", "cloudTf": "BEST_POS_AUTO", "pnlStartDate": "2026-11-11",
-    "budget": {"capital": 35, "riskPct": 15, "maxPosPct": 100, "bufferPct": 15},
-    "autoExec": {"marginUsd": 35, "maxLossPct": 15, "maxOpen": 5},
+    "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
+    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 3},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "updated_at_ist": "",
 }
@@ -2346,7 +2346,7 @@ CLOUD_AUTOPILOT = {
     "running": False,
     "last_scan_utc": "",
     "last_wallet_usd": 0.0,
-    "active_margin_usd": 35.0,
+    "active_margin_usd": 30.0,
     "open_positions": 0,
     "coinswitch_listed_count": 0,
     "scans_completed": 0,
@@ -2699,14 +2699,15 @@ def get_all_coinswitch_multi_exchange_universe():
 
 
 def _ap_wallet_margin_tier(wallet_usd):
-    w = float(wallet_usd or 0)
-    if w <= 0:
-        return 35.0
-    if w < 250:
-        return 15.0
-    if w < 500:
-        return 25.0
-    return float(35 + int((w - 500) // 500) * 10)
+    """Fixed margin per trade (NO compounding) — strictly obeys user's fixed marginUsd (default $30)."""
+    try:
+        ae = (get_user_defaults() or {}).get("autoExec") or {}
+        fixed_m = float(ae.get("marginUsd") or 30.0)
+        if fixed_m > 0:
+            return round(fixed_m, 2)
+    except Exception:
+        pass
+    return 30.0
 
 
 def _ap_ema_series(vals, period):
@@ -3865,7 +3866,7 @@ def _run_cloud_autopilot_once():
             _ap_record_event(
                 "EXEC", sym, side,
                 f"EXECUTED {setup.get('tf','15m')} {side} {sym} ({mode_lbl})",
-                f"[{_fsrc}{_tbp}] · Margin ${tier_margin:.0f} · Entry ${setup['entry']:.5g} · SL ${setup['sl']:.5g} · TP1 ${setup['tp1']:.5g} · TP3 ${setup['tp3']:.5g}",
+                f"[{_fsrc}{_tbp}] · Fixed ${tier_margin:.0f} · {ores.get('leverage','Auto')}x (SL {abs(setup['entry']-setup['sl'])/max(1e-9,setup['entry'])*100:.2f}% · MaxLoss {CLOUD_AUTOPILOT['max_loss_pct']:.0f}%) · Entry ${setup['entry']:.5g} · SL ${setup['sl']:.5g} · TP1 ${setup['tp1']:.5g} · TP3 ${setup['tp3']:.5g}",
                 {"mode": mode_lbl, "margin": tier_margin, "entry": round(setup["entry"], 6), "sl": round(setup["sl"], 6), "tp1": round(setup["tp1"], 6)},
             )
             CLOUD_AUTOPILOT["last_status"] = f"Executed A+ {side} {sym} (${tier_margin:.0f} · {mode_lbl})"

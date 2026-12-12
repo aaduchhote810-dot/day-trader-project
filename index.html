@@ -293,7 +293,7 @@
           </label>
           <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
             <span class="text-[#78716C]">ADX≥</span>
-            <input id="prefMinAdx" type="number" step="1" min="5" max="60" value="20" class="w-11 font-mono-num font-bold bg-transparent text-[#1D4ED8] focus:outline-none" />
+            <input id="prefMinAdx" type="number" step="1" min="5" max="60" value="22" class="w-11 font-mono-num font-bold bg-transparent text-[#1D4ED8] focus:outline-none" />
           </label>
           <button id="btnSaveFilterDefault" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white" title="Lock current checkboxes &amp; R:R as your permanent default (syncs to 24/7 Cloud Bot)">Set as Default</button>
           <button id="btnResetPrefs" type="button" class="text-[11px] font-medium px-2.5 py-1 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]" title="Restore your saved default">Reset Default</button>
@@ -314,7 +314,7 @@
         </label>
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
           <span class="text-[#78716C]">MaxSL%:</span>
-          <input id="prefMaxSlPct" type="number" step="0.1" min="0.6" max="10" value="2.5" class="w-11 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
+          <input id="prefMaxSlPct" type="number" step="0.1" min="0.6" max="10" value="1.5" class="w-11 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
         </label>
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1" title="Swing Low/High lookback candles for initial SL">
           <span class="text-[#78716C]">SL Swing:</span>
@@ -885,11 +885,11 @@
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Max Loss % / Trade</span>
-            <input id="autoMaxLossPct" type="number" min="1" max="50" step="1" value="15" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
+            <input id="autoMaxLossPct" type="number" min="1" max="50" step="1" value="10" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Max Open Trades</span>
-            <input id="autoMaxOpen" type="number" min="1" max="50" step="1" value="20" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
+            <input id="autoMaxOpen" type="number" min="1" max="50" step="1" value="3" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Type YES to Arm</span>
@@ -4437,11 +4437,10 @@
     state.hftOpenSymbols = new Set();
     state.hftPositions = [];
     function computeWalletMarginTier(walletUsd) {
-      const w = Number(walletUsd || 0);
-      if (!Number.isFinite(w) || w <= 0) return 35;
-      if (w < 250) return 15;
-      if (w < 500) return 25;
-      return 35 + Math.floor((w - 500) / 500) * 10;
+      // Fixed margin per trade (NO compounding) — keeps user's fixed $30 setting untouched
+      const el = document.getElementById('autoTradeUsd');
+      const cur = el ? parseFloat(el.value) : NaN;
+      return (Number.isFinite(cur) && cur > 0) ? cur : 30;
     }
     state.hftEquity = null;
     state.optionsWalletBal = null;
@@ -5466,16 +5465,16 @@
     const DT_V45_FACTORY_DEFAULTS = {
       filters: {
         orb: true, obv: true, rvol: true, supertrend: true,
-        adx: true, squeeze: true, minSl: true, minRR: true,
-        istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
+        adx: true, squeeze: false, minSl: true, minRR: true,
+        istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: true,
         gradeAPlusOnly: true, instEma: true, instVwap: true, instRsiMacd: true,
       },
-      tp1R: 1.6, tp2R: 2.8, tp3R: 4.5, minRR: 1.6, minRvol: 1.6, minSlPct: 0.55, minAdx: 20,
-      minGrade: 'A+', maxSlPct: 2.5, slSwing: 6, slAtrMult: 0.5,
+      tp1R: 1.2, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.6, minSlPct: 0.50, minAdx: 22,
+      minGrade: 'A+', maxSlPct: 1.5, slSwing: 6, slAtrMult: 0.5,
       stPeriod: 10, stMult: 3.0, tp1QtyPct: 35, tp2QtyPct: 40,
-      trailMode: 'TP2_TO_TP1', cloudTf: 'ALL', pnlStartDate: '2026-11-11',
-      budget: { capital: 35, riskPct: 15, maxPosPct: 100, bufferPct: 15 },
-      autoExec: { marginUsd: 35, maxLossPct: 15, maxOpen: 20 },
+      trailMode: 'TP2_TO_TP1', cloudTf: 'BEST_POS_AUTO', pnlStartDate: '2026-11-11',
+      budget: { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 },
+      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 3 },
       topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
     };
 
