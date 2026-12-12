@@ -350,7 +350,8 @@
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
           <span class="text-[#78716C]">Cloud TF:</span>
           <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#C84B28] focus:outline-none">
-            <option value="TOP2_AUTO" selected>AUTO Top-2 Accuracy (30m &amp; 2h → Auto-Shift)</option>
+            <option value="BEST_POS_AUTO" selected>AUTO #1 Best +Profit TF (Pause if None +)</option>
+            <option value="TOP2_AUTO">AUTO Top-2 +Profit TFs</option>
             <option value="30M_2H">30m &amp; 2h Only (Locked)</option>
             <option value="ALL">ALL (5m/15m/30m/1h/2h)</option>
             <option value="5m">5m Only</option>
@@ -1049,30 +1050,30 @@
               <span class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1C1917] text-white">TRADE NOTIFICATIONS</span>
               <span id="intel2dRangeBadge" class="text-[11px] font-mono-num text-[#78716C]">Last 48 Hours (2 Days) · CoinSwitch PRO HFT</span>
             </div>
-            <h3 class="font-serif-display text-xl font-semibold text-[#1C1917] mt-0.5">Last 2 Days Trade History, Live SL Updates &amp; Skip Reasons</h3>
+            <h3 class="font-serif-display text-xl font-semibold text-[#1C1917] mt-0.5">Full Trade History (Since 11 Nov 2026), Live SL Updates &amp; Skip Reasons</h3>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <button id="btnIntelSyncLiveSl" type="button" class="px-3 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold">Sync Live SLs on CoinSwitch</button>
-            <button id="btnIntelRefresh2d" type="button" class="px-3 py-1.5 rounded-lg bg-[#1C1917] hover:bg-[#C84B28] text-white text-xs font-bold">Refresh 2-Day Trades</button>
+            <button id="btnIntelRefresh2d" type="button" class="px-3 py-1.5 rounded-lg bg-[#1C1917] hover:bg-[#C84B28] text-white text-xs font-bold">Refresh Full History</button>
           </div>
         </div>
 
         <!-- Last 2 Days KPI Summary -->
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono-num">
           <div class="rounded-xl bg-[#FBF7F0] border border-[#E5DAC8] px-3 py-2">
-            <div class="text-[10px] text-[#78716C] uppercase">Last 2 Days Trades</div>
+            <div class="text-[10px] text-[#78716C] uppercase">Total Trades (Since Start)</div>
             <div id="intel2dTotal" class="text-base font-bold text-[#1C1917]">0</div>
           </div>
           <div class="rounded-xl bg-[#FBF7F0] border border-[#E5DAC8] px-3 py-2">
-            <div class="text-[10px] text-[#78716C] uppercase">2-Day Win Rate</div>
+            <div class="text-[10px] text-[#78716C] uppercase">Overall Win Rate</div>
             <div id="intel2dWinRate" class="text-base font-bold text-[#15803D]">—%</div>
           </div>
           <div class="rounded-xl bg-[#FBF7F0] border border-[#E5DAC8] px-3 py-2">
-            <div class="text-[10px] text-[#78716C] uppercase">2-Day Booked Net P&amp;L</div>
+            <div class="text-[10px] text-[#78716C] uppercase">Overall Booked Net P&amp;L</div>
             <div id="intel2dNetPnl" class="text-base font-bold text-[#15803D]">+$0.00</div>
           </div>
           <div class="rounded-xl bg-[#FBF7F0] border border-[#E5DAC8] px-3 py-2">
-            <div class="text-[10px] text-[#78716C] uppercase">2-Day Fees Paid</div>
+            <div class="text-[10px] text-[#78716C] uppercase">Overall Fees Paid</div>
             <div id="intel2dFees" class="text-base font-bold text-[#B45309]">-$0.00</div>
           </div>
         </div>
@@ -1090,8 +1091,8 @@
 
         <!-- Filter Pills -->
         <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num">
-          <button type="button" data-intel-filter="ALL" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#1C1917] text-white font-bold">All (2-Day + Live)</button>
-          <button type="button" data-intel-filter="TRADES" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#F4EDE2] text-[#57534E] font-semibold">Last 2 Days Trades</button>
+          <button type="button" data-intel-filter="ALL" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#1C1917] text-white font-bold">All (Full History + Live)</button>
+          <button type="button" data-intel-filter="TRADES" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#F4EDE2] text-[#57534E] font-semibold">All Trades (Since Start)</button>
           <button type="button" data-intel-filter="SLTP" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#DCFCE7] text-[#15803D] font-semibold">SL / TP Updates</button>
           <button type="button" data-intel-filter="SKIP" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#FEE2E2] text-[#DC2626] font-semibold">Not Executed Reasons</button>
           <button type="button" data-intel-filter="AUDIT2D" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#EFF6FF] text-[#1D4ED8] font-bold border border-[#93C5FD]">2-Day Setup Audit (Would Execute vs Skipped)</button>
@@ -4026,18 +4027,38 @@
       return 100 - (100 / (1 + rs));
     }
 
+    function syncTopBarTimeframeLabel(activeTfs, autoPaused) {
+      const sel = document.getElementById('timeframeSelect');
+      if (!sel) return;
+      const validVals = ['AUTO', '5m', '15m', '30m', '1h', '2h'];
+      if (!validVals.includes(sel.value)) sel.value = 'AUTO';
+      const autoOpt = sel.querySelector('option[value="AUTO"]');
+      if (autoOpt) {
+        if (autoPaused || (Array.isArray(activeTfs) && activeTfs.length === 0)) {
+          autoOpt.textContent = 'TF: AUTO · ⛔ PAUSED (No +TF)';
+        } else if (Array.isArray(activeTfs) && activeTfs.length) {
+          autoOpt.textContent = `TF: AUTO → ${activeTfs.join(' + ')} (Best +TF)`;
+        } else {
+          autoOpt.textContent = 'TF: AUTO (Best +Profit TF)';
+        }
+      }
+    }
+
     function getActiveTop2Timeframes() {
-      const cloudSel = String((document.getElementById('prefCloudTf') || {}).value || state.prefCloudTf || 'TOP2_AUTO').toUpperCase();
+      const cloudSel = String((document.getElementById('prefCloudTf') || {}).value || state.prefCloudTf || 'BEST_POS_AUTO').toUpperCase();
       if (cloudSel === '30M_2H') return ['30m', '2h'];
       if (cloudSel === 'ALL') return ['5m', '15m', '30m', '1h', '2h'];
       if (['5M', '15M', '30M', '1H', '2H'].includes(cloudSel)) return [cloudSel.toLowerCase()];
-      const srvAct = Array.isArray(state.activeTop2Tfs) && state.activeTop2Tfs.length ? state.activeTop2Tfs : ['30m', '2h'];
+      if (state.autoPausedNoPosTf) return [];
+      const srvAct = Array.isArray(state.activeTop2Tfs) && state.activeTop2Tfs.length ? state.activeTop2Tfs : ['5m'];
       return srvAct;
     }
 
     async function verifyInstitutionalAPlusCrypto(cand) {
-      const topTf = (document.getElementById('timeframeSelect') || {}).value || 'AUTO';
+      const selEl = document.getElementById('timeframeSelect');
+      const topTf = (selEl && selEl.value) ? selEl.value : 'AUTO';
       const tfList = topTf === 'AUTO' ? getActiveTop2Timeframes() : [topTf];
+      if (!tfList.length) return null;
       let bestFail = null;
       for (const tfTry of tfList) {
         const res = await _verifyInstitutionalSingleTf(cand, tfTry);
@@ -5168,7 +5189,7 @@
       if (elFee) elFee.textContent = `-$${Math.abs(Number(s.total_fees || 0)).toFixed(2)}`;
       const elRng = document.getElementById('intel2dRangeBadge');
       if (elRng && d.from_ist && d.to_ist) {
-        elRng.textContent = `Last 2 Days (${d.from_ist} → ${d.to_ist} IST) · CoinSwitch PRO HFT`;
+        elRng.textContent = `Full History (${d.from_ist} → ${d.to_ist} IST) · CoinSwitch PRO HFT`;
       }
 
       // Render Per-Timeframe Win % Breakdown (5m / 15m / 30m / 1h / 2h)
@@ -5176,12 +5197,20 @@
       const bestBanner = document.getElementById('intelBestTfBanner');
       const tfStats = Array.isArray(d.tf_stats) ? d.tf_stats : [];
       const bestTf = d.best_tf || null;
-      const activeTfs = (Array.isArray(d.active_tfs) && d.active_tfs.length) ? d.active_tfs : getActiveTop2Timeframes();
+      const isAutoPaused = Boolean(d.auto_paused) || (Array.isArray(d.active_tfs) && d.active_tfs.length === 0);
+      state.autoPausedNoPosTf = isAutoPaused;
+      const activeTfs = Array.isArray(d.active_tfs) ? d.active_tfs : getActiveTop2Timeframes();
       state.activeTop2Tfs = activeTfs;
+      if (typeof syncTopBarTimeframeLabel === 'function') syncTopBarTimeframeLabel(activeTfs, isAutoPaused);
       const blockedTfs = ['5m', '15m', '30m', '1h', '2h'].filter(t => !activeTfs.includes(t));
       if (bestBanner) {
-        bestBanner.textContent = `✓ ACTIVE TOP-2: ${activeTfs.join(' + ')}  |  ⛔ BLOCKED: ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
-        bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
+        if (isAutoPaused) {
+          bestBanner.textContent = '⛔ AUTO-PAUSED: No timeframe in net positive growth (Waiting for +P&L TF)';
+          bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] border border-[#FCA5A5]';
+        } else {
+          bestBanner.textContent = `★ TRADING BEST +TF: ${activeTfs.join(' + ')}  |  ⛔ BLOCKED: ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
+          bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
+        }
       }
       if (tfStrip && tfStats.length) {
         tfStrip.innerHTML = tfStats.map(b => {
@@ -5380,7 +5409,7 @@
 
     async function fetchRecentTrades2Days(force = false) {
       try {
-        const resp = await fetch(`/api/brokers/coinswitch/recent-trades?days=2${force ? '&force=1' : ''}`);
+        const resp = await fetch(`/api/brokers/coinswitch/recent-trades?days=0${force ? '&force=1' : ''}`);
         if (!resp.ok) return;
         const data = await resp.json();
         if (data && data.ok) {
@@ -5443,7 +5472,7 @@
       },
       tp1R: 1.6, tp2R: 2.8, tp3R: 4.5, minRR: 1.6, minRvol: 1.6, minSlPct: 0.55, minAdx: 20,
       minGrade: 'A+', maxSlPct: 2.5, slSwing: 6, slAtrMult: 0.5,
-      stPeriod: 10, stMult: 3.0, tp1QtyPct: 40, tp2QtyPct: 35,
+      stPeriod: 10, stMult: 3.0, tp1QtyPct: 35, tp2QtyPct: 40,
       trailMode: 'TP2_TO_TP1', cloudTf: 'ALL', pnlStartDate: '2026-11-11',
       budget: { capital: 35, riskPct: 15, maxPosPct: 100, bufferPct: 15 },
       autoExec: { marginUsd: 35, maxLossPct: 15, maxOpen: 20 },
@@ -5713,18 +5742,27 @@
         }
       } catch (_) {}
 
-      // 2. Also fetch cloud-saved defaults from Render so Phone & PC stay synced automatically
+      // 2. Sync bidirectionally with Render: if user saved defaults in browser and Render restarted (empty updated_at_ist),
+      //    automatically push user's exact saved defaults back to Render so Render NEVER forgets your rules!
       setTimeout(async () => {
         try {
+          const localRaw = localStorage.getItem(DT_V45_DEFAULTS_KEY);
           const resp = await fetch('/api/settings/defaults');
           if (!resp.ok) return;
           const data = await resp.json();
-          if (data && data.ok && data.defaults && data.defaults.updated_at_ist) {
-            const localRaw = localStorage.getItem(DT_V45_DEFAULTS_KEY);
-            if (!localRaw) {
-              localStorage.setItem(DT_V45_DEFAULTS_KEY, JSON.stringify(data.defaults));
-              applyDeskDefaultsObject(data.defaults);
-            }
+          const serverHasSaved = Boolean(data && data.ok && data.defaults && data.defaults.updated_at_ist);
+          if (localRaw && !serverHasSaved) {
+            await fetch('/api/settings/defaults', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: localRaw,
+            });
+          } else if (!localRaw && serverHasSaved) {
+            localStorage.setItem(DT_V45_DEFAULTS_KEY, JSON.stringify(data.defaults));
+            applyDeskDefaultsObject(data.defaults);
+          }
+          if (typeof syncTopBarTimeframeLabel === 'function') {
+            syncTopBarTimeframeLabel(state.activeTop2Tfs || ['5m'], Boolean(state.autoPausedNoPosTf));
           }
         } catch (_) {}
       }, 900);
@@ -6848,8 +6886,12 @@
             if (btn) btn.textContent = 'Resume Cloud Bot';
           }
         }
-        if (Array.isArray(d.active_tfs) && d.active_tfs.length) state.activeTop2Tfs = d.active_tfs;
-        const tfTag = (Array.isArray(d.active_tfs) && d.active_tfs.length) ? ` · Active TF: ${d.active_tfs.join(' + ')}` : '';
+        if (Array.isArray(d.active_tfs)) {
+          state.activeTop2Tfs = d.active_tfs;
+          state.autoPausedNoPosTf = d.active_tfs.length === 0;
+          if (typeof syncTopBarTimeframeLabel === 'function') syncTopBarTimeframeLabel(d.active_tfs, d.active_tfs.length === 0);
+        }
+        const tfTag = (Array.isArray(d.active_tfs) && d.active_tfs.length) ? ` · Active TF: ${d.active_tfs.join(' + ')}` : ' · ⛔ PAUSED (No +TF)';
         const csCnt = d.coinswitch_listed_count ? ` · ${d.coinswitch_listed_count} CoinSwitch Coins` : '';
         if (det) det.textContent = `${d.last_status || 'Running 24/7'}${tfTag}${csCnt} · Margin $${Number(d.active_margin_usd || 35).toFixed(0)} · Scans: ${d.scans_completed || 0}`;
 
@@ -7036,7 +7078,7 @@
     fetchLiveCryptoMarket(true);
     async function hydrateExecutedCoinsToNotifs() {
       try {
-        const r = await fetch('/api/brokers/coinswitch/recent-trades?days=2');
+        const r = await fetch('/api/brokers/coinswitch/recent-trades?days=0');
         const d = await r.json();
         if (!r.ok || !d.ok || !Array.isArray(d.trades) || !d.trades.length) return;
         if (!state.seenExecTradeIds) state.seenExecTradeIds = new Set();

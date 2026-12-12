@@ -1417,9 +1417,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/brokers/coinswitch/recent-trades":
             qs = urllib.parse.parse_qs(parsed.query)
-            days_n = int((qs.get("days") or ["2"])[0] or "2")
+            raw_days = str((qs.get("days") or ["0"])[0] or "0").strip().lower()
+            days_n = 0 if raw_days in ("0", "all", "start") else max(1, min(90, int(raw_days)))
             force_flag = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
-            st, payload = get_coinswitch_recent_trades(days=max(1, min(7, days_n)), force=force_flag)
+            st, payload = get_coinswitch_recent_trades(days=days_n, force=force_flag)
             self._send_json(payload, status=st)
             return
         if parsed.path == "/api/brokers/coinswitch/audit-2d":
@@ -1566,6 +1567,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "recent_events": CLOUD_AUTOPILOT["recent_events"][:20],
             })
             return
+        self.send_error(404, "Not Found")
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/settings/defaults":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -1592,10 +1597,6 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             st, res = import_coinswitch_hft_csv(payload.get("csv_text", ""), start_date=payload.get("start_date", "2026-11-11"))
             self._send_json(res, status=st)
             return
-        self.send_error(404, "Not Found")
-
-    def do_POST(self):
-        parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/webhook/tv":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -2119,16 +2120,16 @@ USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
 DEFAULT_USER_SETTINGS = {
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
-        "adx": True, "squeeze": True, "minSl": True, "minRR": True,
-        "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
+        "adx": True, "squeeze": False, "minSl": True, "minRR": True,
+        "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": True,
         "gradeAPlusOnly": True, "instEma": True, "instVwap": True, "instRsiMacd": True,
     },
-    "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "minRR": 1.2, "minRvol": 1.3, "minSlPct": 0.50, "minAdx": 19,
-    "minGrade": "A", "maxSlPct": 2.5, "slSwing": 6, "slAtrMult": 0.5,
-    "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
-    "trailMode": "TP2_TO_TP1", "cloudTf": "TOP2_AUTO", "pnlStartDate": "2026-11-11",
+    "tp1R": 1.2, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.4, "minSlPct": 0.45, "minAdx": 20,
+    "minGrade": "A+", "maxSlPct": 1.5, "slSwing": 6, "slAtrMult": 0.5,
+    "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 35, "tp2QtyPct": 40,
+    "trailMode": "TP2_TO_TP1", "cloudTf": "BEST_POS_AUTO", "pnlStartDate": "2026-11-11",
     "budget": {"capital": 35, "riskPct": 15, "maxPosPct": 100, "bufferPct": 15},
-    "autoExec": {"marginUsd": 35, "maxLossPct": 15, "maxOpen": 20},
+    "autoExec": {"marginUsd": 35, "maxLossPct": 15, "maxOpen": 5},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "updated_at_ist": "",
 }
@@ -2218,38 +2219,49 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
 
 
 _ALL_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h"]
-_TOP2_TF_STATE = {"active": ["30m", "2h"], "blocked": ["5m", "15m", "1h"], "mode": "TOP2_AUTO", "ts": 0.0}
+_TOP2_TF_STATE = {"active": ["5m"], "blocked": ["15m", "30m", "1h", "2h"], "paused": False, "mode": "BEST_POS_AUTO", "ts": 0.0}
+
+
+def _compute_best_positive_tf(tf_stats):
+    """Picks ONLY the #1 Best Timeframe that is in NET POSITIVE GROWTH (net_pnl > 0).
+    If NO timeframe has net_pnl > 0 (once closed trades exist), returns ([], all_5, True) to PAUSE trading automatically!
+    """
+    valid = [b for b in (tf_stats or []) if b.get("tf") in _ALL_TFS_ORDER and int(b.get("trades", 0)) > 0]
+    if not valid:
+        # No closed trades yet — start on 5m until first trade results arrive
+        return ["5m"], ["15m", "30m", "1h", "2h"], False
+    pos_tfs = [b for b in valid if float(b.get("net_pnl", 0.0)) > 0.0]
+    if not pos_tfs:
+        # ZERO timeframes in net positive growth -> AUTO-PAUSE TRADING
+        return [], list(_ALL_TFS_ORDER), True
+    # Rank net-positive timeframes by highest Win Rate % & Net P&L ($)
+    pos_tfs.sort(key=lambda x: (float(x.get("net_pnl", 0.0)), float(x.get("win_rate", 0.0)), int(x.get("trades", 0))), reverse=True)
+    best = pos_tfs[0]["tf"]
+    blocked = [tf for tf in _ALL_TFS_ORDER if tf != best]
+    return [best], blocked, False
 
 
 def _compute_top2_from_tf_stats(tf_stats):
-    """Picks the Top-2 highest-accuracy timeframes (starting with 30m & 2h baseline) and blocks the other 3."""
-    ranked = [
+    """Picks up to Top-2 net-positive highest-accuracy timeframes; blocks negative timeframes."""
+    pos_tfs = [
         b for b in (tf_stats or [])
-        if b.get("tf") in _ALL_TFS_ORDER and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 2
+        if b.get("tf") in _ALL_TFS_ORDER and float(b.get("net_pnl", 0.0)) > 0.0
     ]
-    ranked.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0)), int(x.get("trades", 0))), reverse=True)
-    active = []
-    for b in ranked:
-        if b["tf"] not in active:
-            active.append(b["tf"])
-        if len(active) == 2:
-            break
-    # Fill remaining slots from preferred baseline (30m & 2h) until at least 2 TFs have >=2 trades
-    for fb in ("30m", "2h"):
-        if len(active) < 2 and fb not in active:
-            active.append(fb)
+    pos_tfs.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0)), int(x.get("trades", 0))), reverse=True)
+    active = [b["tf"] for b in pos_tfs[:2]]
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
 
 
 def _get_active_trading_timeframes(force_refresh=False):
     """Returns (active_tfs, blocked_tfs, mode_label) respecting user's Cloud TF mode:
-    - TOP2_AUTO (default): starts on 30m & 2h and auto-shifts to whichever 2 TFs hold highest accuracy, blocking the other 3.
-    - 30M_2H: strictly locked to 30m & 2h only (blocks 5m, 15m, 1h).
+    - BEST_POS_AUTO (default): trades ONLY the #1 Best Net-Positive timeframe (net_pnl > 0); AUTO-PAUSES if NONE are net positive!
+    - TOP2_AUTO: trades up to Top-2 net-positive timeframes; AUTO-PAUSES if NONE are net positive.
+    - 30M_2H: strictly 30m & 2h only.
     - ALL: all 5 timeframes.
     - Single TF (5m/15m/30m/1h/2h): strictly that 1 TF.
     """
-    cfg_tf = str(get_user_defaults().get("cloudTf") or "TOP2_AUTO").strip().upper()
+    cfg_tf = str(get_user_defaults().get("cloudTf") or "BEST_POS_AUTO").strip().upper()
     if cfg_tf == "30M_2H":
         return ["30m", "2h"], ["5m", "15m", "1h"], "30M_2H"
     if cfg_tf == "ALL":
@@ -2258,22 +2270,28 @@ def _get_active_trading_timeframes(force_refresh=False):
         one = cfg_tf.lower()
         return [one], [t for t in _ALL_TFS_ORDER if t != one], one
 
-    # TOP2_AUTO: continuously refresh Top-2 accuracy leaders from live 2-day trade stats (cached 45s)
     now = time.time()
-    if force_refresh or (now - _TOP2_TF_STATE["ts"]) >= 45.0:
+    if force_refresh or (now - _TOP2_TF_STATE["ts"]) >= 45.0 or _TOP2_TF_STATE.get("mode") != cfg_tf:
         try:
-            cached_2d = _CS_RECENT_TRADES_CACHE.get("payload")
-            if cached_2d and isinstance(cached_2d.get("tf_stats"), list):
-                act, blk = _compute_top2_from_tf_stats(cached_2d["tf_stats"])
+            cached = _CS_RECENT_TRADES_CACHE.get("payload")
+            if cached and isinstance(cached.get("tf_stats"), list):
+                tfs_src = cached["tf_stats"]
             else:
-                _st, _p2d = get_coinswitch_recent_trades(days=2, force=False)
-                act, blk = _compute_top2_from_tf_stats((_p2d or {}).get("tf_stats") or [])
+                _st, _p = get_coinswitch_recent_trades(days=0, force=False)
+                tfs_src = (_p or {}).get("tf_stats") or []
+            if cfg_tf == "TOP2_AUTO":
+                act, blk = _compute_top2_from_tf_stats(tfs_src)
+                paused = len(act) == 0 and any(int(b.get("trades", 0)) > 0 for b in tfs_src)
+            else:
+                act, blk, paused = _compute_best_positive_tf(tfs_src)
             _TOP2_TF_STATE["active"] = act
             _TOP2_TF_STATE["blocked"] = blk
+            _TOP2_TF_STATE["paused"] = paused
+            _TOP2_TF_STATE["mode"] = cfg_tf
             _TOP2_TF_STATE["ts"] = now
         except Exception:
             pass
-    return list(_TOP2_TF_STATE["active"]), list(_TOP2_TF_STATE["blocked"]), "TOP2_AUTO"
+    return list(_TOP2_TF_STATE["active"]), list(_TOP2_TF_STATE["blocked"]), cfg_tf
 
 
 def get_user_defaults():
@@ -2304,6 +2322,9 @@ def save_user_defaults(payload):
             CLOUD_AUTOPILOT["max_open"] = max(1, min(50, int(float(ae["maxOpen"]))))
         if "maxLossPct" in ae:
             CLOUD_AUTOPILOT["max_loss_pct"] = max(1.0, min(50.0, float(ae["maxLossPct"])))
+        if "marginUsd" in ae and float(ae["marginUsd"] or 0) > 0:
+            CLOUD_AUTOPILOT["active_margin_usd"] = float(ae["marginUsd"])
+        _TOP2_TF_STATE["ts"] = 0.0
     except Exception:
         pass
     try:
@@ -3228,64 +3249,90 @@ def sync_all_open_positions_live_sl_now():
 _CS_RECENT_TRADES_CACHE = {"ts": 0.0, "days": 2, "payload": None}
 
 
-def get_coinswitch_recent_trades(days=2, force=False):
-    """Returns full CoinSwitch PRO HFT trade history for the last N days (default 2 days / 48h) + live notifications."""
+def get_coinswitch_recent_trades(days=0, force=False):
+    """Returns full CoinSwitch PRO HFT trade history from start date (default 2026-11-11 -> Today) in 7-day chunks + overall accuracy & per-TF win %."""
     now = time.time()
     if (
         not force
         and _CS_RECENT_TRADES_CACHE["payload"] is not None
         and _CS_RECENT_TRADES_CACHE["days"] == days
-        and (now - _CS_RECENT_TRADES_CACHE["ts"]) < 30.0
+        and (now - _CS_RECENT_TRADES_CACHE["ts"]) < 45.0
     ):
-        # Always attach fresh autopilot notifications
         out = dict(_CS_RECENT_TRADES_CACHE["payload"])
         out["autopilot_events"] = list(CLOUD_AUTOPILOT.get("events", []))[:40]
+        _ea, _eb, _em = _get_active_trading_timeframes(force_refresh=False)
+        out["active_tfs"] = _ea
+        out["blocked_tfs"] = _eb
+        out["tf_mode"] = _em
+        out["auto_paused"] = len(_ea) == 0
         return 200, out
 
     now_dt = datetime.now(IST_TZ)
-    start_dt = now_dt - timedelta(days=days)
+    if days and days > 0:
+        start_dt = now_dt - timedelta(days=days)
+    else:
+        start_str = str(get_user_defaults().get("pnlStartDate") or "2026-11-11").strip()
+        try:
+            start_dt = datetime.strptime(start_str, "%Y-%m-%d").replace(tzinfo=IST_TZ)
+        except Exception:
+            start_dt = datetime(2026, 11, 11, tzinfo=IST_TZ)
+        if start_dt > now_dt:
+            start_dt = now_dt - timedelta(days=7)
+
     s_ms = int(start_dt.timestamp() * 1000)
     e_ms = int(now_dt.timestamp() * 1000)
 
+    # Chunk into 7-day windows so CoinSwitch/Bybit v5 closed-pnl returns 100% of trades from 11 Nov 2026 -> Today
     trades = []
-    # 1. Closed positions in last N days (exact entry, exit, qty, closedPnl)
-    cursor = ""
-    for _ in range(5):
-        p = f"/v5/position/closed-pnl?category=linear&limit=100&startTime={s_ms}&endTime={e_ms}"
-        if cursor:
-            p += f"&cursor={urllib.parse.quote(cursor)}"
-        code, res = _cs_dma_get(p)
-        if code != 200 or not isinstance(res, dict) or res.get("retCode") != 0:
+    seen_ids = set()
+    chunk_end = e_ms
+    chunk_step = 7 * 24 * 3600 * 1000
+    for _win in range(12):
+        if chunk_end <= s_ms:
             break
-        r_obj = res.get("result") or {}
-        for r in (r_obj.get("list") or []):
-            cr_ms = int(float(r.get("createdTime") or 0))
-            ts_ms = int(float(r.get("updatedTime") or cr_ms or 0))
-            t_ist = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else ""
-            cpnl = float(r.get("closedPnl") or 0)
-            _sym_u = str(r.get("symbol") or "").upper()
-            _ent_p = float(r.get("avgEntryPrice") or 0)
-            _ext_p = float(r.get("avgExitPrice") or 0)
-            trades.append({
-                "id": f"cp-{r.get('orderId') or ts_ms}-{_sym_u}",
-                "ts_ms": ts_ms,
-                "time_ist": t_ist,
-                "symbol": _sym_u,
-                "side": str(r.get("side") or "").upper(),
-                "tf": _resolve_trade_tf(_sym_u, _ent_p, _ext_p, cr_ms, ts_ms),
-                "qty": float(r.get("qty") or r.get("closedSize") or 0),
-                "entry": _ent_p,
-                "exit": _ext_p,
-                "pnl": round(cpnl, 4),
-                "fee": 0.0,
-                "net_pnl": round(cpnl, 4),
-                "type": "CLOSED TRADE",
-                "status": "PROFIT BOOKED" if cpnl >= 0 else "LOSS BOOKED",
-            })
-        nxt = str(r_obj.get("nextPageCursor") or "").strip()
-        if not nxt or nxt == cursor:
-            break
-        cursor = nxt
+        chunk_start = max(s_ms, chunk_end - chunk_step)
+        cursor = ""
+        for _ in range(5):
+            p = f"/v5/position/closed-pnl?category=linear&limit=100&startTime={chunk_start}&endTime={chunk_end}"
+            if cursor:
+                p += f"&cursor={urllib.parse.quote(cursor)}"
+            code, res = _cs_dma_get(p)
+            if code != 200 or not isinstance(res, dict) or res.get("retCode") != 0:
+                break
+            r_obj = res.get("result") or {}
+            for r in (r_obj.get("list") or []):
+                cr_ms = int(float(r.get("createdTime") or 0))
+                ts_ms = int(float(r.get("updatedTime") or cr_ms or 0))
+                _sym_u = str(r.get("symbol") or "").upper()
+                tid = f"cp-{r.get('orderId') or ts_ms}-{_sym_u}"
+                if tid in seen_ids:
+                    continue
+                seen_ids.add(tid)
+                t_ist = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else ""
+                cpnl = float(r.get("closedPnl") or 0)
+                _ent_p = float(r.get("avgEntryPrice") or 0)
+                _ext_p = float(r.get("avgExitPrice") or 0)
+                trades.append({
+                    "id": tid,
+                    "ts_ms": ts_ms,
+                    "time_ist": t_ist,
+                    "symbol": _sym_u,
+                    "side": str(r.get("side") or "").upper(),
+                    "tf": _resolve_trade_tf(_sym_u, _ent_p, _ext_p, cr_ms, ts_ms),
+                    "qty": float(r.get("qty") or r.get("closedSize") or 0),
+                    "entry": _ent_p,
+                    "exit": _ext_p,
+                    "pnl": round(cpnl, 4),
+                    "fee": 0.0,
+                    "net_pnl": round(cpnl, 4),
+                    "type": "CLOSED TRADE",
+                    "status": "PROFIT BOOKED" if cpnl >= 0 else "LOSS BOOKED",
+                })
+            nxt = str(r_obj.get("nextPageCursor") or "").strip()
+            if not nxt or nxt == cursor:
+                break
+            cursor = nxt
+        chunk_end = chunk_start - 1
 
     # 2. Executions / fills in last N days (fees + fills if closed-pnl was empty or to enrich fees)
     fee_by_sym_window = {}
@@ -3399,9 +3446,16 @@ def get_coinswitch_recent_trades(days=2, force=False):
     tot_net = round(sum(float(t.get("net_pnl", 0)) for t in trades), 2)
     tot_fees = round(sum(float(t.get("fee", 0)) for t in trades), 2)
 
-    _act_tfs, _blk_tfs = _compute_top2_from_tf_stats(tf_stats)
+    _cfg_mode_now = str(get_user_defaults().get("cloudTf") or "BEST_POS_AUTO").strip().upper()
+    if _cfg_mode_now == "TOP2_AUTO":
+        _act_tfs, _blk_tfs = _compute_top2_from_tf_stats(tf_stats)
+        _is_paused = len(_act_tfs) == 0 and any(int(b.get("trades", 0)) > 0 for b in tf_stats)
+    else:
+        _act_tfs, _blk_tfs, _is_paused = _compute_best_positive_tf(tf_stats)
     _TOP2_TF_STATE["active"] = _act_tfs
     _TOP2_TF_STATE["blocked"] = _blk_tfs
+    _TOP2_TF_STATE["paused"] = _is_paused
+    _TOP2_TF_STATE["mode"] = _cfg_mode_now
     _TOP2_TF_STATE["ts"] = time.time()
     _eff_act, _eff_blk, _eff_mode = _get_active_trading_timeframes(force_refresh=False)
 
@@ -3411,6 +3465,7 @@ def get_coinswitch_recent_trades(days=2, force=False):
         "active_tfs": _eff_act,
         "blocked_tfs": _eff_blk,
         "tf_mode": _eff_mode,
+        "auto_paused": len(_eff_act) == 0,
         "ok": True,
         "days": days,
         "from_ist": start_dt.strftime("%d %b %I:%M %p"),
@@ -3715,6 +3770,11 @@ def _run_cloud_autopilot_once():
 
     cands.sort(key=lambda x: x[0], reverse=True)
     top_cands = cands[:80]
+
+    _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes()
+    if not _act_tfs_now:
+        CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe in net positive growth (waiting for +P&L TF)"
+        return
 
     if len(live_pos) >= CLOUD_AUTOPILOT["max_open"]:
         CLOUD_AUTOPILOT["last_status"] = f"At max open cap ({len(live_pos)}/{CLOUD_AUTOPILOT['max_open']}) · Monitoring {len(cs_listed) or len(cands)} CoinSwitch coins"
