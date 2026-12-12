@@ -2233,20 +2233,22 @@ _TOP2_TF_STATE = {"active": ["5m"], "blocked": ["15m", "30m", "1h", "2h"], "paus
 
 
 def _compute_best_positive_tf(tf_stats):
-    """Picks ONLY the #1 Best Timeframe that is in NET POSITIVE GROWTH (net_pnl > 0).
-    If NO timeframe has net_pnl > 0 (once closed trades exist), returns ([], all_5, True) to PAUSE trading automatically!
+    """Picks ONLY the #1 HIGHEST ACCURACY (Win Rate %) Timeframe across 5m/15m/30m/1h/2h and blocks the other 4.
+    If NO timeframe has >= 50% accuracy (once closed trades exist), returns ([], all_5, True) to PAUSE trading automatically!
     """
-    valid = [b for b in (tf_stats or []) if b.get("tf") in _ALL_TFS_ORDER and int(b.get("trades", 0)) > 0]
+    valid = [
+        b for b in (tf_stats or [])
+        if b.get("tf") in _ALL_TFS_ORDER and (int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0
+    ]
     if not valid:
-        # No closed trades yet — start on 5m until first trade results arrive
         return ["5m"], ["15m", "30m", "1h", "2h"], False
-    pos_tfs = [b for b in valid if float(b.get("net_pnl", 0.0)) > 0.0]
-    if not pos_tfs:
-        # ZERO timeframes in net positive growth -> AUTO-PAUSE TRADING
+    qual = [b for b in valid if float(b.get("win_rate", 0.0)) >= 50.0 and int(b.get("wins", 0)) >= 1]
+    if not qual:
+        # ZERO timeframes >= 50% accuracy -> AUTO-PAUSE TRADING
         return [], list(_ALL_TFS_ORDER), True
-    # Rank net-positive timeframes by highest Win Rate % & Net P&L ($)
-    pos_tfs.sort(key=lambda x: (float(x.get("net_pnl", 0.0)), float(x.get("win_rate", 0.0)), int(x.get("trades", 0))), reverse=True)
-    best = pos_tfs[0]["tf"]
+    # Rank strictly by Highest Accuracy (win_rate %), breaking ties by net_pnl and trade count
+    qual.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
+    best = qual[0]["tf"]
     blocked = [tf for tf in _ALL_TFS_ORDER if tf != best]
     return [best], blocked, False
 
@@ -2711,15 +2713,17 @@ def get_all_coinswitch_multi_exchange_universe():
 
 
 def _ap_wallet_margin_tier(wallet_usd):
-    """Fixed margin per trade (NO compounding) — strictly obeys user's fixed marginUsd (default $30)."""
-    try:
-        ae = (get_user_defaults() or {}).get("autoExec") or {}
-        fixed_m = float(ae.get("marginUsd") or 30.0)
-        if fixed_m > 0:
-            return round(fixed_m, 2)
-    except Exception:
-        pass
-    return 30.0
+    """Auto-Compounding Wallet Tier Ladder (strict 10% Max Loss in EVERY tier):
+      Wallet < $1,000         -> $30 / trade (10% max loss = $3.00)
+      Wallet $1,000 - $1,499  -> $35 / trade (10% max loss = $3.50)
+      Wallet $1,500 - $1,999  -> $40 / trade (10% max loss = $4.00)
+      Wallet $2,000 - $2,499  -> $45 / trade ... (+$5 per +$500)
+    """
+    w = float(wallet_usd or 0.0)
+    if w < 1000.0:
+        return 30.0
+    steps = int((w - 1000.0) // 500.0) + 1
+    return float(30 + steps * 5)
 
 
 def _ap_ema_series(vals, period):
@@ -4100,7 +4104,7 @@ def _run_cloud_autopilot_once():
 
     _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes()
     if not _act_tfs_now:
-        CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe in net positive growth (waiting for +P&L TF)"
+        CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe ≥ 50% accuracy (waiting for winning TF)"
         return
 
     if len(live_pos) >= CLOUD_AUTOPILOT["max_open"]:

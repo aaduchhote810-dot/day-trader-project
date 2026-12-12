@@ -350,7 +350,7 @@
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
           <span class="text-[#78716C]">Cloud TF:</span>
           <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#C84B28] focus:outline-none">
-            <option value="BEST_POS_AUTO" selected>AUTO #1 Best +Profit TF Only (Pause if None +)</option>
+            <option value="BEST_POS_AUTO" selected>AUTO #1 Best Accuracy TF Only (Pause if <50%)</option>
             <option value="TOP2_AUTO">AUTO Top-2 +Profit TFs</option>
             <option value="30M_2H">30m &amp; 2h Only (Locked)</option>
             <option value="ALL">ALL (5m/15m/30m/1h/2h)</option>
@@ -902,12 +902,12 @@
         <div id="cloudBot247Bar" class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0B1117] text-white text-[11px] font-mono-num">
           <div class="flex flex-wrap items-center gap-2">
             <span id="cloudBotStatusPill" class="px-2 py-0.5 rounded-full bg-[#15803D] text-white font-bold text-[10px]">☁️ 24/7 CLOUD BOT: ON</span>
-            <span id="cloudBotDetailText" class="text-[#CBD5E1]">Runs on Render 24/7 even when PC/browser is OFF · ALL 10/10 A+ Conditions (ORB + Order-Block + OBV + Supertrend + ADX + EMA + VWAP + RSI + MACD) · 15% Max Loss</span>
+            <span id="cloudBotDetailText" class="text-[#CBD5E1]">Runs on Render 24/7 even when PC/browser is OFF · Real 4-Feed Institutional Order-Block + Best Accuracy TF · Strict 10% Max Loss · Max Open 50</span>
           </div>
           <button id="btnToggleCloudBot" type="button" class="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold">Pause Cloud Bot</button>
         </div>
         <div id="autoMarginTierInfo" class="text-[11px] font-mono-num px-3 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534]">
-          Auto-Scaling Fixed Margin: $25 (&lt;$500) · $35 ($500–$999) · $45 ($1k–$1.5k) · $55 ($1.5k–$2k) · +$10/+$500 · Leverage auto-adjusted for exact 15% Max Loss (capped at CoinSwitch max)
+          Auto-Compounding Margin: $30 (&lt;$1,000) · $35 ($1k–$1.5k) · $40 ($1.5k–$2k) · $45 ($2k–$2.5k) · +$5/+$500 · Leverage auto-calculated for STRICT 10% Max Loss in every tier (capped at CoinSwitch max)
         </div>
       </div>
 
@@ -4075,9 +4075,11 @@
           if (mInp) mInp.value = String(tierMargin);
           const tierEl = document.getElementById('autoMarginTierInfo');
           if (tierEl) {
-            const nextThreshold = liveEq < 500 ? 500 : (Math.floor(liveEq / 500) + 1) * 500;
+            const nextThreshold = liveEq < 1000 ? 1000 : (Math.floor(liveEq / 500) + 1) * 500;
             const nextMargin = computeWalletMarginTier(nextThreshold);
-            tierEl.textContent = `Live HFT Wallet $${liveEq.toFixed(2)} → Fixed Margin: $${tierMargin}/trade · Max Loss: 15% (Auto-Leverage) · Next Tier: $${nextMargin} @ $${nextThreshold.toLocaleString()}`;
+            const curMaxLossPct = Number((document.getElementById('autoMaxLossPct') || {}).value || 10);
+            const maxLossUsd = (tierMargin * curMaxLossPct / 100).toFixed(2);
+            tierEl.textContent = `Live HFT Wallet $${liveEq.toFixed(2)} → Auto-Tier Margin: $${tierMargin}/trade · Strict Max Loss: ${curMaxLossPct}% ($${maxLossUsd}) · Next Tier: $${nextMargin} @ $${nextThreshold.toLocaleString()}`;
           }
         }
         if (typeof recordEquityPoint === 'function') {
@@ -4152,9 +4154,9 @@
       const autoOpt = sel.querySelector('option[value="AUTO"]');
       if (autoOpt) {
         if (autoPaused || (Array.isArray(activeTfs) && activeTfs.length === 0)) {
-          autoOpt.textContent = 'TF: AUTO · ⛔ PAUSED (No +TF)';
+          autoOpt.textContent = 'TF: AUTO · ⛔ PAUSED (<50% Acc)';
         } else if (Array.isArray(activeTfs) && activeTfs.length) {
-          autoOpt.textContent = `TF: AUTO → ${activeTfs.join(' + ')} (Best +TF)`;
+          autoOpt.textContent = `TF: AUTO → ${activeTfs.join(' + ')} (Best Acc%)`;
         } else {
           autoOpt.textContent = 'TF: AUTO (Best +Profit TF)';
         }
@@ -4554,10 +4556,11 @@
     state.hftOpenSymbols = new Set();
     state.hftPositions = [];
     function computeWalletMarginTier(walletUsd) {
-      // Fixed margin per trade (NO compounding) — keeps user's fixed $30 setting untouched
-      const el = document.getElementById('autoTradeUsd');
-      const cur = el ? parseFloat(el.value) : NaN;
-      return (Number.isFinite(cur) && cur > 0) ? cur : 30;
+      // Auto-Compounding Wallet Tier Ladder (Strict 10% Max Loss in EVERY tier):
+      // <$1,000 -> $30 | $1,000-$1,499 -> $35 | $1,500-$1,999 -> $40 | +$5 per +$500
+      const w = Number(walletUsd || 0);
+      if (!Number.isFinite(w) || w < 1000) return 30;
+      return 30 + (Math.floor((w - 1000) / 500) + 1) * 5;
     }
     state.hftEquity = null;
     state.optionsWalletBal = null;
@@ -5321,10 +5324,10 @@
       const blockedTfs = ['5m', '15m', '30m', '1h', '2h'].filter(t => !activeTfs.includes(t));
       if (bestBanner) {
         if (isAutoPaused) {
-          bestBanner.textContent = '⛔ AUTO-PAUSED: No timeframe in net positive growth (Waiting for +P&L TF)';
+          bestBanner.textContent = '⛔ AUTO-PAUSED: No timeframe ≥ 50% accuracy (Waiting for winning TF)';
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] border border-[#FCA5A5]';
         } else {
-          bestBanner.textContent = `★ TRADING BEST +TF: ${activeTfs.join(' + ')}  |  ⛔ BLOCKED: ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
+          bestBanner.textContent = `★ TRADING #1 ACCURACY TF: ${activeTfs.join(' + ')}  |  ⛔ BLOCKED: ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
         }
       }
@@ -7024,7 +7027,7 @@
         }
         const tfTag = (Array.isArray(d.active_tfs) && d.active_tfs.length) ? ` · Active TF: ${d.active_tfs.join(' + ')}` : ' · ⛔ PAUSED (No +TF)';
         const csCnt = d.coinswitch_listed_count ? ` · ${d.coinswitch_listed_count} CoinSwitch Coins` : '';
-        if (det) det.textContent = `${d.last_status || 'Running 24/7'}${tfTag}${csCnt} · Margin $${Number(d.active_margin_usd || 35).toFixed(0)} · Scans: ${d.scans_completed || 0}`;
+        if (det) det.textContent = `${d.last_status || 'Running 24/7'}${tfTag}${csCnt} · Margin $${Number(d.active_margin_usd || 30).toFixed(0)} · MaxLoss ${Number(d.max_loss_pct || 10).toFixed(0)}% · MaxOpen ${Number(d.max_open || 50)} · Scans: ${d.scans_completed || 0}`;
 
         // Hydrate Trade Notifications with the last 20 Cloud Bot decisions (Executed trades + exact Skip reasons)
         if (Array.isArray(d.recent_events) && d.recent_events.length) {
