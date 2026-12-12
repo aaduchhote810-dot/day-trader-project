@@ -271,19 +271,19 @@
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
             <span class="text-[#78716C]">TP1 R:</span>
-            <input id="prefTp1R" type="number" step="0.1" min="0.5" max="10" value="1.6" class="w-12 font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none" />
+            <input id="prefTp1R" type="number" step="0.1" min="0.5" max="10" value="1.2" class="w-12 font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none" />
           </label>
           <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
             <span class="text-[#78716C]">TP2 R:</span>
-            <input id="prefTp2R" type="number" step="0.1" min="1.0" max="15" value="2.8" class="w-12 font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none" />
+            <input id="prefTp2R" type="number" step="0.1" min="1.0" max="15" value="2.4" class="w-12 font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none" />
           </label>
           <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
             <span class="text-[#78716C]">TP3 R:</span>
-            <input id="prefTp3R" type="number" step="0.1" min="1.5" max="25" value="4.5" class="w-12 font-mono-num font-bold bg-transparent text-[#166534] focus:outline-none" />
+            <input id="prefTp3R" type="number" step="0.1" min="1.5" max="25" value="4.0" class="w-12 font-mono-num font-bold bg-transparent text-[#166534] focus:outline-none" />
           </label>
           <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
             <span class="text-[#78716C]">Min R:R:</span>
-            <input id="prefMinRR" type="number" step="0.1" min="1.0" max="10" value="1.6" class="w-12 font-mono-num font-bold bg-transparent text-[#1C1917] focus:outline-none" />
+            <input id="prefMinRR" type="number" step="0.1" min="1.0" max="10" value="1.8" class="w-12 font-mono-num font-bold bg-transparent text-[#1C1917] focus:outline-none" />
           </label>
           <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
             <span class="text-[#78716C]">RVOL≥</span>
@@ -5942,7 +5942,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v74';
+    const DT_CONFIG_VERSION = 'v75';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
@@ -5951,9 +5951,9 @@
         istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
         gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: true,
       },
-      tp1R: 1.0, tp2R: 2.0, tp3R: 3.2, minRR: 1.5, minRvol: 1.5, minSlPct: 0.75, minAdx: 22,
+      tp1R: 1.2, tp2R: 2.4, tp3R: 4.0, minRR: 1.8, minRvol: 1.5, minSlPct: 0.75, minAdx: 22,
       minGrade: 'A+', maxSlPct: 1.8, slSwing: 6, slAtrMult: 0.7,
-      stPeriod: 10, stMult: 3.0, tp1QtyPct: 40, tp2QtyPct: 35,
+      stPeriod: 10, stMult: 3.0, tp1QtyPct: 35, tp2QtyPct: 35,
       trailMode: 'TP2_TO_TP1', cloudTf: 'BEST_POS_AUTO', pnlStartDate: '2026-11-05',
       budget: { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 },
       autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50, minVolUsd: 5000000, entryOrderType: 'MAKER_POST_ONLY' },

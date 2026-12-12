@@ -903,7 +903,7 @@ def execute_broker_order(payload):
                 # Step C (v71): Place automatic Reduce-Only Take-Profit Limit orders using live Desk TP1% / TP2% (default 40% / 35% / 25% Runner)
                 if auto_tpsl:
                     _ud_tp = get_user_defaults()
-                    _tp1_frac = max(0.05, min(0.80, float(_ud_tp.get("tp1QtyPct") or 40.0) / 100.0))
+                    _tp1_frac = max(0.05, min(0.80, float(_ud_tp.get("tp1QtyPct") or 35.0) / 100.0))
                     _tp2_frac = max(0.05, min(0.80, float(_ud_tp.get("tp2QtyPct") or 35.0) / 100.0))
                     if _tp1_frac + _tp2_frac > 0.95:
                         _tp2_frac = max(0.05, 0.95 - _tp1_frac)
@@ -2478,7 +2478,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v74"
+DESK_CONFIG_VERSION = "v75"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -2487,9 +2487,9 @@ DEFAULT_USER_SETTINGS = {
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": True,
     },
-    "tp1R": 1.0, "tp2R": 2.0, "tp3R": 3.2, "minRR": 1.5, "minRvol": 1.5, "minSlPct": 0.75, "minAdx": 22,
+    "tp1R": 1.2, "tp2R": 2.4, "tp3R": 4.0, "minRR": 1.8, "minRvol": 1.5, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 1.8, "slSwing": 6, "slAtrMult": 0.7,
-    "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
+    "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 35, "tp2QtyPct": 35,
     "trailMode": "TP2_TO_TP1", "cloudTf": "BEST_POS_AUTO", "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 5000000, "entryOrderType": "MAKER_POST_ONLY"},
@@ -2716,9 +2716,9 @@ def save_user_defaults(payload):
         pass
     # v71: Recalculate tracked_positions TP1/TP2/TP3 from updated Desk R-multipliers & auto-sync CoinSwitch PRO immediately!
     try:
-        _tp1_r = max(0.5, float(_USER_DEFAULTS_STATE.get("tp1R") or 1.0))
-        _tp2_r = max(_tp1_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp2R") or 2.0))
-        _tp3_r = max(_tp2_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp3R") or 3.2))
+        _tp1_r = max(0.5, float(_USER_DEFAULTS_STATE.get("tp1R") or 1.2))
+        _tp2_r = max(_tp1_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp2R") or 2.4))
+        _tp3_r = max(_tp2_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp3R") or 4.0))
         for _sym, _tr in (CLOUD_AUTOPILOT.get("tracked_positions") or {}).items():
             _ent = float(_tr.get("entry") or 0)
             _isl = float(_tr.get("init_sl") or _tr.get("current_sl") or 0)
@@ -4146,10 +4146,10 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
     - On Close: Logs exact realized P&L and busts win-rate/curve caches immediately!
     """
     _ud = get_user_defaults()
-    _tp1_r = max(0.5, float(_ud.get("tp1R") or 1.0))
-    _tp2_r = max(_tp1_r + 0.2, float(_ud.get("tp2R") or 2.0))
-    _tp3_r = max(_tp2_r + 0.2, float(_ud.get("tp3R") or 3.2))
-    _tp1_pct = max(5.0, min(80.0, float(_ud.get("tp1QtyPct") or 40.0)))
+    _tp1_r = max(0.5, float(_ud.get("tp1R") or 1.2))
+    _tp2_r = max(_tp1_r + 0.2, float(_ud.get("tp2R") or 2.4))
+    _tp3_r = max(_tp2_r + 0.2, float(_ud.get("tp3R") or 4.0))
+    _tp1_pct = max(5.0, min(80.0, float(_ud.get("tp1QtyPct") or 35.0)))
     _tp2_pct = max(5.0, min(80.0, float(_ud.get("tp2QtyPct") or 35.0)))
     _run_pct = max(5.0, round(100.0 - _tp1_pct - _tp2_pct, 1))
     _trail_mode = str(_ud.get("trailMode") or "TP2_TO_TP1").strip().upper()
