@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v78)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v80)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -464,6 +464,10 @@
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#10B981] cursor-pointer" title="Deep Pre-Trade Scan: Checks Live CPI/Fed/NFP Macro Calendar (±30m blackout) + Live Breaking News Sentiment before entering any trade">
           <input type="checkbox" data-flt="newsMacroGuard" checked class="accent-[#047857] w-3.5 h-3.5" />
           <span class="font-semibold text-[#047857]">Deep News &amp; Macro Guard</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#F87171] cursor-pointer" title="Anti-Chase (skip >12% 24h stretched coins) + Rejection-Wick Filter (reject >35% opposite wick)">
+          <input type="checkbox" data-flt="antiChaseWick" checked class="accent-[#DC2626] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#B91C1C]">Anti-Chase (≤12%) + Wick ≤35%</span>
         </label>
       </div>
     </section>
@@ -996,7 +1000,7 @@
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Min 24h Vol ($M)</span>
-            <input id="autoMinVolM" type="number" min="0" max="500" step="1" value="5" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5 font-bold text-[#0F766E]" />
+            <input id="autoMinVolM" type="number" min="0" max="500" step="1" value="15" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5 font-bold text-[#0F766E]" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Type YES to Arm</span>
@@ -6146,21 +6150,21 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v78';
+    const DT_CONFIG_VERSION = 'v80';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
         orb: true, obv: true, rvol: true, supertrend: true,
         adx: true, squeeze: false, minSl: true, minRR: true,
         istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
-        gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true,
+        gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true,
       },
       tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.5, minSlPct: 0.75, minAdx: 22,
       minGrade: 'A+', maxSlPct: 1.8, slSwing: 6, slAtrMult: 0.7,
       stPeriod: 10, stMult: 3.0, tp1QtyPct: 40, tp2QtyPct: 35,
       trailMode: 'TP2_TO_TP1', cloudTf: 'BEST_POS_AUTO', pnlStartDate: '2026-11-05',
       budget: { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 },
-      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50, minVolUsd: 5000000, entryOrderType: 'MAKER_POST_ONLY' },
+      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50, minVolUsd: 15000000, entryOrderType: 'MAKER_POST_ONLY' },
       topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
     };
 
@@ -6207,7 +6211,7 @@
           marginUsd: numVal('autoTradeUsd', 30),
           maxLossPct: numVal('autoMaxLossPct', 10),
           maxOpen: numVal('autoMaxOpen', 50),
-          minVolUsd: Math.max(0, numVal('autoMinVolM', 5)) * 1000000,
+          minVolUsd: Math.max(0, numVal('autoMinVolM', 15)) * 1000000,
         },
         topBar: {
           timeframe: tfEl ? tfEl.value : 'AUTO',
@@ -7848,7 +7852,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v78)', 'High-Accuracy 1.0/2.2/3.5R + Deep News/Macro Guard Active', 'v78 Auto-Applied (Instant Margin Sweeper ON): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
+    addNotification('SIGNAL', 'DESK READY (v80)', 'High-Accuracy 1.0/2.2/3.5R + Deep News/Macro Guard Active', 'v80 Auto-Applied ($15M Min Vol · Anti-Chase ≤12% · Wick ≤35% · Fast Orphan Sweeper): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
     loadStock('BTCUSDT');
     startOrStopLivePolling();
     fetchLiveCryptoMarket(true);

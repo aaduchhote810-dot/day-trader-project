@@ -1472,7 +1472,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/sw.js":
             sw = (
-                b"const CACHE='dtp-v78';\n"
+                b"const CACHE='dtp-v80';\n"
                 b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
                 b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
                 b"self.addEventListener('fetch',e=>{\n"
@@ -2520,21 +2520,21 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v78"
+DESK_CONFIG_VERSION = "v80"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": True,
     },
     "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.5, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 1.8, "slSwing": 6, "slAtrMult": 0.7,
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
     "trailMode": "TP2_TO_TP1", "cloudTf": "BEST_POS_AUTO", "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
-    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 5000000, "entryOrderType": "MAKER_POST_ONLY"},
+    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 15000000, "entryOrderType": "MAKER_POST_ONLY"},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "updated_at_ist": "",
 }
@@ -2788,7 +2788,7 @@ CLOUD_AUTOPILOT = {
     "interval_sec": max(20, int(os.environ.get("AUTO_PILOT_INTERVAL", "20") or 20)),
     "max_open": max(1, min(50, int(float(_BOOT_AE.get("maxOpen") or os.environ.get("AUTO_PILOT_MAX_OPEN", "50") or 50)))),
     "max_loss_pct": max(1.0, min(50.0, float(_BOOT_AE.get("maxLossPct") or os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "10") or 10.0))),
-    "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 5_000_000)),
+    "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 15_000_000)),
     "running": False,
     "last_scan_utc": "",
     "last_wallet_usd": 0.0,
@@ -4256,6 +4256,11 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         ("instRsiMacd", f"RSI {rsi:.0f}", p9_rsi),
         ("instRsiMacd", "MACD", p10_macd),
     ]
+    # v79 Rejection-Wick Filter (>35% opposite rejection wick on signal candle blocks fakeout spikes)
+    if bool(fl.get("antiChaseWick", True)):
+        opp_wick = (h_bar - max(o_bar, c_bar)) if is_buy else (min(o_bar, c_bar) - l_bar)
+        wick_ratio = opp_wick / max(1e-10, bar_rng)
+        all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>35%", wick_ratio <= 0.35))
     # v73 SMC Institutional Synergy (Liquidity Sweep #2 + Fair Value Gap) — preserves trade frequency while boosting accuracy!
     _use_liq = bool(fl.get("instLiqSweep", True))
     _use_fvg = bool(fl.get("instFvg", True))
@@ -4885,6 +4890,14 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
                             f"SUPERTREND SL UPDATED · {sym} → ${_cs_fmt_sl_price(st_px)}",
                             f"Live CoinSwitch PRO SL trailed by Supertrend({_st_p},{_st_m}) · UPL {'+' if upl >= 0 else '-'}${abs(upl):.2f}",
                         )
+    # v79 Fast Orphan Margin Sweeper (runs every 15s on live 5s tick to release frozen margin immediately)
+    try:
+        _now_sw = time.time()
+        if (_now_sw - float(_CS_LIVE_TICK_CACHE.get("last_orphan_sweep", 0.0))) >= 15.0:
+            _CS_LIVE_TICK_CACHE["last_orphan_sweep"] = _now_sw
+            _cs_cancel_stale_maker_orders(45, open_syms=set(live_map.keys()))
+    except Exception:
+        pass
     return updates_made
 
 def sync_all_open_positions_live_sl_now():
@@ -5464,7 +5477,7 @@ def _cs_cancel_stale_maker_orders(max_age_sec=90, open_syms=None):
                 sym_o = str(o.get("symbol") or "").upper()
                 created_ms = int(float(o.get("createdTime") or 0))
                 is_reduce = bool(o.get("reduceOnly"))
-                is_orphan_reduce = is_reduce and (open_syms is not None) and (sym_o not in open_syms) and ((now_ms - created_ms) > 10000)
+                is_orphan_reduce = is_reduce and (open_syms is not None) and (sym_o not in open_syms) and ((now_ms - created_ms) > 2000)
                 if oid and sym_o and created_ms > 0 and (
                     is_orphan_reduce or (link_id.startswith("dtp-") and (not is_reduce) and (now_ms - created_ms) > (max_age_sec * 1000))
                 ):
@@ -5634,7 +5647,7 @@ def _run_cloud_autopilot_once():
     open_syms = {str(p.get("symbol", "")).upper().replace("/", "") for p in live_pos if float(p.get("size", 0) or 0) > 0}
     try:
         _manage_open_coinswitch_trailing_sl(live_pos)
-        _cs_cancel_stale_maker_orders(90, open_syms=open_syms)
+        _cs_cancel_stale_maker_orders(45, open_syms=open_syms)
     except Exception:
         pass
 
@@ -5671,10 +5684,11 @@ def _run_cloud_autopilot_once():
             lo = float(t.get("lowPrice") or lp)
         except Exception:
             continue
-        min_vol_gate = max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 5_000_000))
+        min_vol_gate = max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 15_000_000))
         if not t.get("csValid", True):
             continue
-        if lp <= 0 or qv < min_vol_gate or abs(chg) < 1.2 or abs(chg) > 35.0:
+        _max_chg_cap = 12.0 if bool((_ud_ws.get("filters") or {}).get("antiChaseWick", True)) else 35.0
+        if lp <= 0 or qv < min_vol_gate or abs(chg) < 1.2 or abs(chg) > _max_chg_cap:
             continue
         rng = max(1e-10, hi - lo)
         pos_in_rng = (lp - lo) / rng
