@@ -2164,7 +2164,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v65"
+DESK_CONFIG_VERSION = "v66"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -2178,7 +2178,7 @@ DEFAULT_USER_SETTINGS = {
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
     "trailMode": "TP2_TO_TP1", "cloudTf": "BEST_POS_AUTO", "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
-    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 10000000},
+    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 5000000},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "updated_at_ist": "",
 }
@@ -2279,25 +2279,31 @@ _ALL_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h", "4h", "1d"]
 _TOP2_TF_STATE = {"active": ["5m"], "blocked": ["15m", "30m", "1h", "2h", "4h", "1d"], "paused": False, "mode": "BEST_POS_AUTO", "ts": 0.0}
 
 
+_INTRADAY_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h"]
+
+
 def _compute_best_positive_tf(tf_stats):
-    """Picks ONLY the #1 HIGHEST ACCURACY (Win Rate %) Timeframe across 5m/15m/30m/1h/2h and blocks the other 4.
-    If NO timeframe has >= 50% accuracy (once closed trades exist), returns ([], all_5, True) to PAUSE trading automatically!
+    """v66 ULTRA INTRADAY: Auto-selects the Top-2 Highest-Accuracy INTRADAY Timeframes (5m/15m/30m/1h/2h)
+    with >= 55% win rate (or #1 best intraday TF >= 50%) so 4h/1d never starve intraday trade count!
+    4h & 1d remain tracked on the 7-card strip and act as Higher-Timeframe Macro Trend Confirmation.
+    If NO intraday timeframe has >= 50% accuracy (once closed trades exist), returns ([], all_7, True) to AUTO-PAUSE!
     """
     valid = [
         b for b in (tf_stats or [])
-        if b.get("tf") in _ALL_TFS_ORDER and (int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0
+        if b.get("tf") in _INTRADAY_TFS_ORDER and (int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0
     ]
     if not valid:
-        return ["5m"], ["15m", "30m", "1h", "2h", "4h", "1d"], False
+        return ["5m", "15m"], ["30m", "1h", "2h", "4h", "1d"], False
     qual = [b for b in valid if float(b.get("win_rate", 0.0)) >= 50.0 and int(b.get("wins", 0)) >= 1]
     if not qual:
-        # ZERO timeframes >= 50% accuracy -> AUTO-PAUSE TRADING
         return [], list(_ALL_TFS_ORDER), True
-    # Rank strictly by Highest Accuracy (win_rate %), breaking ties by net_pnl and trade count
     qual.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
-    best = qual[0]["tf"]
-    blocked = [tf for tf in _ALL_TFS_ORDER if tf != best]
-    return [best], blocked, False
+    active = [qual[0]["tf"]]
+    # Add 2nd highest-accuracy intraday TF if it also has strong >= 55% accuracy (doubles intraday trade count safely!)
+    if len(qual) >= 2 and float(qual[1].get("win_rate", 0.0)) >= 55.0:
+        active.append(qual[1]["tf"])
+    blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
+    return active, blocked, False
 
 
 def _compute_top2_from_tf_stats(tf_stats):
@@ -2410,10 +2416,10 @@ _CS_UNIVERSE_CACHE = {"ts": 0.0, "symbols": set()}
 _BOOT_AE = _USER_DEFAULTS_STATE.get("autoExec") or {}
 CLOUD_AUTOPILOT = {
     "enabled": os.environ.get("AUTO_PILOT_24X7", "true").strip().lower() not in ("0", "false", "off", "no"),
-    "interval_sec": max(30, int(os.environ.get("AUTO_PILOT_INTERVAL", "30") or 30)),
+    "interval_sec": max(20, int(os.environ.get("AUTO_PILOT_INTERVAL", "20") or 20)),
     "max_open": max(1, min(50, int(float(_BOOT_AE.get("maxOpen") or os.environ.get("AUTO_PILOT_MAX_OPEN", "50") or 50)))),
     "max_loss_pct": max(1.0, min(50.0, float(_BOOT_AE.get("maxLossPct") or os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "10") or 10.0))),
-    "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 10_000_000)),
+    "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 5_000_000)),
     "running": False,
     "last_scan_utc": "",
     "last_wallet_usd": 0.0,
@@ -3191,6 +3197,36 @@ def _get_btc_15m_regime_chg():
     return _BTC_REGIME_CACHE["chg3"]
 
 
+_HTF_4H_CACHE = {}
+
+
+def _get_htf_4h_trend_bias(sym):
+    """v66 4h Macro Trend Confirmation (cached 5m): returns STRONG_BULL, STRONG_BEAR, or NEUTRAL."""
+    s = str(sym or "").upper()
+    now = time.time()
+    ent = _HTF_4H_CACHE.get(s)
+    if ent and (now - ent["ts"]) < 300.0:
+        return ent["bias"]
+    bias = "NEUTRAL"
+    try:
+        rows, _ = _fetch_multi_exchange_klines(s, interval="4h", limit=55)
+        if isinstance(rows, list) and len(rows) >= 52:
+            cl = [float(r[4]) for r in rows]
+            e20 = _ap_ema_series(cl, 20)[-1]
+            e50 = _ap_ema_series(cl, 50)[-1]
+            px = cl[-1]
+            if px > e20 * 1.005 and e20 > e50 * 1.008:
+                bias = "STRONG_BULL"
+            elif px < e20 * 0.995 and e20 < e50 * 0.992:
+                bias = "STRONG_BEAR"
+    except Exception:
+        pass
+    _HTF_4H_CACHE[s] = {"ts": now, "bias": bias}
+    if len(_HTF_4H_CACHE) > 400:
+        _HTF_4H_CACHE.clear()
+    return bias
+
+
 def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     """Evaluates ALL 10/10 conditions using high-volume multi-exchange order-flow klines
     (Binance Futures -> Bybit Perps -> Binance Spot -> CoinSwitch HFT) + real Taker Buy/Sell Delta + BTC Regime Guard."""
@@ -3200,6 +3236,13 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
             return None, 0, [f"BTC Regime Guard: BTC dumping {btc_chg:+.2f}% (blocked alt LONG)"]
         if str(side).upper() == "SELL" and btc_chg >= 0.80:
             return None, 0, [f"BTC Regime Guard: BTC pumping {btc_chg:+.2f}% (blocked alt SHORT)"]
+    # v66 4h Higher-Timeframe (HTF) Macro Trend Alignment (cached 5m per coin) — never fight a strong 4h trend!
+    if interval in ("5m", "15m", "30m", "1h"):
+        htf_bias = _get_htf_4h_trend_bias(sym)
+        if str(side).upper() == "BUY" and htf_bias == "STRONG_BEAR":
+            return None, 0, ["4h HTF Guard: Strong 4h downtrend (blocked counter-trend LONG)"]
+        if str(side).upper() == "SELL" and htf_bias == "STRONG_BULL":
+            return None, 0, ["4h HTF Guard: Strong 4h uptrend (blocked counter-trend SHORT)"]
     rows, flow_source = _fetch_multi_exchange_klines(sym, interval=interval, limit=60)
     if not isinstance(rows, list) or len(rows) < 35:
         return None, 0, [f"No {interval} multi-exchange klines available"]
@@ -3683,14 +3726,23 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
         except Exception:
             pass
 
-        # Stage 1: TP1 Hit -> SL stays UNCHANGED
+        # v66 Stage 1: TP1 Hit (1.0R) -> Immediately move live SL on CoinSwitch PRO to Fee-Covered Break-Even (+0.1R)!
         if not tr["tp1_hit"] and ((is_buy and mark >= tp1) or ((not is_buy) and mark <= tp1)):
             tr["tp1_hit"] = True
-            est_p1 = abs(tp1 - entry) * (tr["init_qty"] * 0.30)
+            est_p1 = abs(tp1 - entry) * (tr["init_qty"] * 0.40)
+            be_pad = abs(tp1 - entry) * 0.10
+            be_sl = (entry + be_pad) if is_buy else (entry - be_pad)
+            if not _is_sl_already_at_or_better(ex_sl, be_sl):
+                safe_be = min(be_sl, mark * 0.998) if is_buy else max(be_sl, mark * 1.002)
+                ok_be, _ = _cs_set_trading_stop(sym, safe_be, side=side, clear_tp=False, trigger_by="LastPrice")
+                if ok_be:
+                    tr["current_sl"] = safe_be
+                    ex_sl = safe_be
+                    updates_made.append({"symbol": sym, "action": "TP1 -> Break-Even SL", "new_sl": round(safe_be, 6), "ok": True})
             _ap_record_event(
                 "TP", sym, side,
-                f"TP1 HIT · {sym} Profit Booked +${est_p1:.2f}",
-                f"30% zone @ ${_cs_fmt_sl_price(tp1)} · SL kept unchanged @ ${_cs_fmt_sl_price(tr['current_sl'])} per your rule",
+                f"TP1 HIT · {sym} Profit Booked +${est_p1:.2f} · SL → Break-Even",
+                f"40% booked @ ${_cs_fmt_sl_price(tp1)} · Live CoinSwitch SL shifted to Break-Even (${_cs_fmt_sl_price(tr['current_sl'])}) — risk-free trade!",
             )
 
         # Stage 2: TP2 Hit -> Shift live SL on CoinSwitch PRO to TP1 (retries until exchange confirms!)
@@ -4302,7 +4354,7 @@ def _run_cloud_autopilot_once():
             lo = float(t.get("lowPrice") or lp)
         except Exception:
             continue
-        min_vol_gate = max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 10_000_000))
+        min_vol_gate = max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 5_000_000))
         if not t.get("csValid", True):
             continue
         if lp <= 0 or qv < min_vol_gate or abs(chg) < 1.2 or abs(chg) > 35.0:
@@ -4315,7 +4367,7 @@ def _run_cloud_autopilot_once():
             cands.append((abs(chg) + math.log10(max(10.0, qv)), sym, "SELL", "5m" if abs(chg) >= 4.5 else "15m"))
 
     cands.sort(key=lambda x: x[0], reverse=True)
-    top_cands = cands[:120]
+    top_cands = cands[:150]
 
     _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes()
     if not _act_tfs_now:
@@ -4418,7 +4470,7 @@ def _run_cloud_autopilot_once():
             executed_any = True
             open_syms.add(sym)
             exec_this_scan = locals().get("exec_this_scan", 0) + 1
-            if exec_this_scan >= 3 or (len(live_pos) + exec_this_scan) >= CLOUD_AUTOPILOT["max_open"]:
+            if exec_this_scan >= 4 or (len(live_pos) + exec_this_scan) >= CLOUD_AUTOPILOT["max_open"]:
                 break
         elif isinstance(ores, dict) and ores.get("duplicate"):
             _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Already Open)", "Skipped: Live CoinSwitch PRO already has an open position on this coin.")
