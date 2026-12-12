@@ -112,12 +112,14 @@
           <option value="30m">TF: 30m</option>
           <option value="1h">TF: 1h</option>
           <option value="2h">TF: 2h</option>
+          <option value="4h">TF: 4h</option>
+          <option value="1d">TF: 1d</option>
         </select>
 
         <!-- All Coins Live Trade Popup Button -->
         <button id="btnOpenLiveTradesPopup" type="button" class="text-xs font-mono-num font-bold px-2.5 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white flex items-center gap-1.5 shadow-sm">
           <span class="inline-block w-2 h-2 rounded-full bg-[#86EFAC] animate-ping"></span>
-          <span>Live Trades (AUTO 5m–2h)</span>
+          <span>Live Trades (AUTO 5m–1d)</span>
           <span id="livePopupCount" class="px-1.5 py-0.5 rounded bg-white/20 text-[10px]">0</span>
         </button>
 
@@ -203,7 +205,7 @@
           <span id="readyBannerTitle" class="text-sm font-bold text-[#14532D]">YOU CAN TAKE TRADE — Ready Setups Found</span>
         </div>
         <div class="flex items-center gap-1.5">
-          <button id="btnBannerOpenLivePopup" type="button" class="text-xs font-bold px-2.5 py-1 rounded bg-[#15803D] text-white hover:bg-[#166534]">Open All 5m–2h Popup</button>
+          <button id="btnBannerOpenLivePopup" type="button" class="text-xs font-bold px-2.5 py-1 rounded bg-[#15803D] text-white hover:bg-[#166534]">Open All 5m–1d Popup</button>
           <button id="btnDismissReadyBanner" type="button" class="text-xs font-medium px-2 py-0.5 rounded bg-white border border-[#BBF7D0] text-[#15803D] hover:bg-[#DCFCE7]">Hide</button>
         </div>
       </div>
@@ -359,6 +361,8 @@
             <option value="30m">30m Only</option>
             <option value="1h">1h Only</option>
             <option value="2h">2h Only</option>
+            <option value="4h">4h Only</option>
+            <option value="1d">1d Only</option>
           </select>
         </label>
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
@@ -878,10 +882,10 @@
             <span id="autoExecStatusBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#FEE2E2] text-[#DC2626] animate-pulse">AUTO-EXECUTE: ON (COINSWITCH_HFT)</span>
           </div>
         </div>
-        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs font-mono-num">
+        <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs font-mono-num">
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Fixed Margin ($) · Auto-Tier</span>
-            <input id="autoTradeUsd" type="number" min="5" step="1" value="35" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5 font-bold text-[#15803D]" />
+            <input id="autoTradeUsd" type="number" min="5" step="1" value="30" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5 font-bold text-[#15803D]" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Max Loss % / Trade</span>
@@ -890,6 +894,10 @@
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Max Open Trades</span>
             <input id="autoMaxOpen" type="number" min="1" max="50" step="1" value="50" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5" />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-[#78716C]">Min 24h Vol ($M)</span>
+            <input id="autoMinVolM" type="number" min="0" max="500" step="1" value="10" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5 font-bold text-[#0F766E]" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Type YES to Arm</span>
@@ -902,7 +910,7 @@
         <div id="cloudBot247Bar" class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0B1117] text-white text-[11px] font-mono-num">
           <div class="flex flex-wrap items-center gap-2">
             <span id="cloudBotStatusPill" class="px-2 py-0.5 rounded-full bg-[#15803D] text-white font-bold text-[10px]">☁️ 24/7 CLOUD BOT: ON</span>
-            <span id="cloudBotDetailText" class="text-[#CBD5E1]">Runs on Render 24/7 even when PC/browser is OFF · Real 4-Feed Institutional Order-Block + Best Accuracy TF · Strict 10% Max Loss · Max Open 50</span>
+            <span id="cloudBotDetailText" class="text-[#CBD5E1]">Runs on Render 24/7 · Valid CoinSwitch Coins Only (≥$10M 24h Vol, No NaN) · #1 Best Accuracy TF · 5s Hard 10% SL Auto-Close · Max Open 50</span>
           </div>
           <button id="btnToggleCloudBot" type="button" class="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold">Pause Cloud Bot</button>
         </div>
@@ -1081,10 +1089,10 @@
         <!-- Per-Timeframe Win % Breakdown (5m / 15m / 30m / 1h / 2h) -->
         <div class="rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] p-3 space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-[11px] font-mono-num font-bold uppercase tracking-wider text-[#57534E]">Timeframe Win % Breakdown (5m · 15m · 30m · 1h · 2h)</span>
+            <span class="text-[11px] font-mono-num font-bold uppercase tracking-wider text-[#57534E]">Timeframe Win % Breakdown (5m · 15m · 30m · 1h · 2h · 4h · 1d)</span>
             <span id="intelBestTfBanner" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]">Winning TF: Calculating…</span>
           </div>
-          <div id="intelTfWinStrip" class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs font-mono-num">
+          <div id="intelTfWinStrip" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-xs font-mono-num">
             <div class="rounded-lg bg-[#FBF7F0] border border-[#E5DAC8] px-2.5 py-2 text-center text-[11px] text-[#78716C]">Loading timeframes…</div>
           </div>
         </div>
@@ -1561,19 +1569,21 @@
           <h2 class="text-sm sm:text-base font-bold">LIVE TRADE POPUP — All Qualified Coins (5m / 15m / 30m / 1h / 2h Auto)</h2>
         </div>
         <div class="flex items-center gap-2">
-          <span id="livePopupSummary" class="text-[11px] font-mono-num bg-white/15 px-2.5 py-1 rounded-full">Scanning 5m–2h...</span>
+          <span id="livePopupSummary" class="text-[11px] font-mono-num bg-white/15 px-2.5 py-1 rounded-full">Scanning 5m–1d...</span>
           <button id="btnCloseLiveTradesPopup" type="button" class="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-bold">Close ✕</button>
         </div>
       </div>
 
       <div class="px-4 py-2.5 bg-[#F0FDF4] border-b border-[#BBF7D0] flex flex-wrap items-center justify-between gap-2 text-xs">
         <div class="flex flex-wrap items-center gap-1.5 font-mono-num">
-          <button type="button" data-pop-tf="ALL" class="live-pop-tf-btn px-3 py-1 rounded-lg bg-[#14532D] text-white font-bold">All (5m–2h)</button>
+          <button type="button" data-pop-tf="ALL" class="live-pop-tf-btn px-3 py-1 rounded-lg bg-[#14532D] text-white font-bold">All (5m–1d)</button>
           <button type="button" data-pop-tf="5m" class="live-pop-tf-btn px-2.5 py-1 rounded-lg bg-white border border-[#BBF7D0] text-[#14532D] font-semibold">5m</button>
           <button type="button" data-pop-tf="15m" class="live-pop-tf-btn px-2.5 py-1 rounded-lg bg-white border border-[#BBF7D0] text-[#14532D] font-semibold">15m</button>
           <button type="button" data-pop-tf="30m" class="live-pop-tf-btn px-2.5 py-1 rounded-lg bg-white border border-[#BBF7D0] text-[#14532D] font-semibold">30m</button>
           <button type="button" data-pop-tf="1h" class="live-pop-tf-btn px-2.5 py-1 rounded-lg bg-white border border-[#BBF7D0] text-[#14532D] font-semibold">1h</button>
           <button type="button" data-pop-tf="2h" class="live-pop-tf-btn px-2.5 py-1 rounded-lg bg-white border border-[#BBF7D0] text-[#14532D] font-semibold">2h</button>
+          <button type="button" data-pop-tf="4h" class="live-pop-tf-btn px-2.5 py-1 rounded-lg bg-white border border-[#BBF7D0] text-[#14532D] font-semibold">4h</button>
+          <button type="button" data-pop-tf="1d" class="live-pop-tf-btn px-2.5 py-1 rounded-lg bg-white border border-[#BBF7D0] text-[#14532D] font-semibold">1d</button>
         </div>
         <span class="text-[11px] text-[#166534] font-medium">Auto-Execute trades ANY matching 5m / 15m / 30m / 1h / 2h setup automatically · Click any coin to trade immediately.</span>
       </div>
@@ -4149,7 +4159,7 @@
     function syncTopBarTimeframeLabel(activeTfs, autoPaused) {
       const sel = document.getElementById('timeframeSelect');
       if (!sel) return;
-      const validVals = ['AUTO', '5m', '15m', '30m', '1h', '2h'];
+      const validVals = ['AUTO', '5m', '15m', '30m', '1h', '2h', '4h', '1d'];
       if (!validVals.includes(sel.value)) sel.value = 'AUTO';
       const autoOpt = sel.querySelector('option[value="AUTO"]');
       if (autoOpt) {
@@ -4166,7 +4176,7 @@
     function getActiveTop2Timeframes() {
       const cloudSel = String((document.getElementById('prefCloudTf') || {}).value || state.prefCloudTf || 'BEST_POS_AUTO').toUpperCase();
       if (cloudSel === '30M_2H') return ['30m', '2h'];
-      if (cloudSel === 'ALL') return ['5m', '15m', '30m', '1h', '2h'];
+      if (cloudSel === 'ALL') return ['5m', '15m', '30m', '1h', '2h', '4h', '1d'];
       if (['5M', '15M', '30M', '1H', '2H'].includes(cloudSel)) return [cloudSel.toLowerCase()];
       if (state.autoPausedNoPosTf) return [];
       const srvAct = Array.isArray(state.activeTop2Tfs) && state.activeTop2Tfs.length ? state.activeTop2Tfs : ['5m'];
@@ -4420,10 +4430,10 @@
 
     
     function getActiveApiInterval(symObj) {
-      if (['5m', '15m', '30m', '1h', '2h'].includes(state.timeframe)) return state.timeframe;
+      if (['5m', '15m', '30m', '1h', '2h', '4h', '1d'].includes(state.timeframe)) return state.timeframe;
       // AUTO mode: pick best timeframe across 5m / 15m / 30m / 1h / 2h
       const s = symObj || (STOCK_DATA[state.market] || []).find(x => x.symbol === state.symbol);
-      if (s && s.bestTf && ['5m', '15m', '30m', '1h', '2h'].includes(s.bestTf)) return s.bestTf;
+      if (s && s.bestTf && ['5m', '15m', '30m', '1h', '2h', '4h', '1d'].includes(s.bestTf)) return s.bestTf;
       if (s && (Number(s.rvol || 0) >= 2.2 || Math.abs(Number(s.chg || 0)) >= 4.0)) return '5m';
       return '15m';
     }
@@ -5321,7 +5331,7 @@
       const activeTfs = Array.isArray(d.active_tfs) ? d.active_tfs : getActiveTop2Timeframes();
       state.activeTop2Tfs = activeTfs;
       if (typeof syncTopBarTimeframeLabel === 'function') syncTopBarTimeframeLabel(activeTfs, isAutoPaused);
-      const blockedTfs = ['5m', '15m', '30m', '1h', '2h'].filter(t => !activeTfs.includes(t));
+      const blockedTfs = ['5m', '15m', '30m', '1h', '2h', '4h', '1d'].filter(t => !activeTfs.includes(t));
       if (bestBanner) {
         if (isAutoPaused) {
           bestBanner.textContent = '⛔ AUTO-PAUSED: No timeframe ≥ 50% accuracy (Waiting for winning TF)';
@@ -5594,7 +5604,7 @@
       stPeriod: 10, stMult: 3.0, tp1QtyPct: 35, tp2QtyPct: 40,
       trailMode: 'TP2_TO_TP1', cloudTf: 'BEST_POS_AUTO', pnlStartDate: '2026-11-05',
       budget: { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 },
-      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50 },
+      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50, minVolUsd: 10000000 },
       topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
     };
 
@@ -5637,9 +5647,10 @@
           bufferPct: numVal('cfgBufferPct', 15),
         },
         autoExec: {
-          marginUsd: numVal('autoTradeUsd', 35),
-          maxLossPct: numVal('autoMaxLossPct', 15),
-          maxOpen: numVal('autoMaxOpen', 20),
+          marginUsd: numVal('autoTradeUsd', 30),
+          maxLossPct: numVal('autoMaxLossPct', 10),
+          maxOpen: numVal('autoMaxOpen', 50),
+          minVolUsd: Math.max(0, numVal('autoMinVolM', 10)) * 1000000,
         },
         topBar: {
           timeframe: tfEl ? tfEl.value : 'AUTO',
@@ -5708,6 +5719,9 @@
         setV('autoTradeUsd', cfg.autoExec.marginUsd);
         setV('autoMaxLossPct', cfg.autoExec.maxLossPct);
         setV('autoMaxOpen', cfg.autoExec.maxOpen);
+        if (cfg.autoExec.minVolUsd !== undefined) {
+          setV('autoMinVolM', Math.round((Number(cfg.autoExec.minVolUsd) / 1000000) * 10) / 10);
+        }
       }
       if (cfg.topBar) {
         setV('timeframeSelect', cfg.topBar.timeframe);
@@ -7206,7 +7220,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY', 'Whole-Market Scanner & 3-TP Monitor Active', 'v24 MAX SCAN + LIVE HOURS: 300+ Crypto + 50 NSE + 50 US · Closed Markets Auto-Paused · AUTO 5m–2h · Auto-Exec ON (20 Max · $35 · 15% Loss).');
+    addNotification('SIGNAL', 'DESK READY', 'Whole-Market Scanner & 3-TP Monitor Active', 'v24 MAX SCAN + LIVE HOURS: 300+ Crypto + 50 NSE + 50 US · Closed Markets Auto-Paused · AUTO 5m–1d · Auto-Exec ON (20 Max · $35 · 15% Loss).');
     loadStock('BTCUSDT');
     startOrStopLivePolling();
     fetchLiveCryptoMarket(true);

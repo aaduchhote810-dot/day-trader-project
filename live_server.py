@@ -690,7 +690,44 @@ def execute_broker_order(payload):
                                 hft_min_notional = max(5.0, float(lf.get("minNotionalValue")))
                         except Exception:
                             pass
+                        pf = match.get("priceFilter") or {}
+                        try:
+                            hft_tick_size = float(pf.get("tickSize") or 0)
+                        except Exception:
+                            hft_tick_size = 0.0
                         break
+
+            # v63 PRE-ORDER LIVE COINSWITCH TICKER & TICK-PRECISION GUARD (blocks NaN / Last Price 0.00 / coarse SL coins!)
+            try:
+                tc_live, tr_live = cs_get_hft(f"/v5/market/tickers?category=linear&symbol={urllib.parse.quote(hft_sym)}")
+                if tc_live == 200 and isinstance(tr_live, dict) and int(tr_live.get("retCode", -1)) == 0:
+                    t_list = (tr_live.get("result") or {}).get("list") or []
+                    t_live = t_list[0] if t_list else None
+                    if t_live:
+                        cs_lp_now = float(t_live.get("lastPrice") or 0)
+                        cs_mp_now = float(t_live.get("markPrice") or 0)
+                        if cs_lp_now <= 0 or cs_mp_now <= 0:
+                            return 400, {
+                                "ok": False,
+                                "broker": "coinswitch_hft",
+                                "error": f"{hft_sym} blocked: CoinSwitch PRO live ticker is inactive (Last Price {cs_lp_now}, Mark {cs_mp_now}) — NaN guard.",
+                            }
+                        if price > 0 and abs(cs_lp_now - price) / price > 0.04:
+                            return 400, {
+                                "ok": False,
+                                "broker": "coinswitch_hft",
+                                "error": f"{hft_sym} blocked: CoinSwitch price (${cs_lp_now}) diverges >4% from signal price (${price}).",
+                            }
+                        if locals().get("hft_tick_size", 0.0) > 0 and stop_loss > 0:
+                            ts_v = float(locals()["hft_tick_size"])
+                            if (ts_v / cs_lp_now) > 0.004 or round(stop_loss / ts_v) == round(cs_lp_now / ts_v):
+                                return 400, {
+                                    "ok": False,
+                                    "broker": "coinswitch_hft",
+                                    "error": f"{hft_sym} blocked: coarse tickSize ({ts_v}) collapses SL onto Entry.",
+                                }
+            except Exception:
+                pass
 
             # v33: Compute exact leverage for Max Loss % (default 15% of fixed margin), capped at CoinSwitch's max allowed leverage
             max_loss_pct = float(payload.get("max_loss_pct") or 0)
@@ -1514,7 +1551,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             sym = qs.get("symbol", ["RELIANCE.NS"])[0]
             interval = qs.get("interval", ["15m"])[0]
-            if interval not in ("5m", "15m", "30m", "1h", "2h"):
+            if interval not in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
                 interval = "15m"
             try:
                 lim = max(10, min(200, int(qs.get("limit", ["60"])[0])))
@@ -2139,7 +2176,7 @@ DEFAULT_USER_SETTINGS = {
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 35, "tp2QtyPct": 40,
     "trailMode": "TP2_TO_TP1", "cloudTf": "BEST_POS_AUTO", "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
-    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50},
+    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 10000000},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "updated_at_ist": "",
 }
@@ -2173,7 +2210,7 @@ except Exception:
 def _record_trade_tf(sym, tf, side=""):
     s = str(sym or "").upper().replace("/", "").strip()
     t = str(tf or "").strip()
-    if not s or t not in ("5m", "15m", "30m", "1h", "2h"):
+    if not s or t not in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
         return
     hist = _TRADE_TF_MAP.get(s)
     if not isinstance(hist, list):
@@ -2191,7 +2228,7 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
     """Returns exact recorded timeframe (5m/15m/30m/1h/2h) for a trade, or infers cleanly from hold duration / move %."""
     s = str(sym or "").upper().replace("/", "").strip()
     tr = (CLOUD_AUTOPILOT.get("tracked_positions") or {}).get(s) or {}
-    if tr.get("tf") in ("5m", "15m", "30m", "1h", "2h"):
+    if tr.get("tf") in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
         return tr["tf"]
     hist = _TRADE_TF_MAP.get(s)
     if isinstance(hist, list) and hist:
@@ -2212,7 +2249,11 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
             return "30m"
         if dur_min <= 210:
             return "1h"
-        return "2h"
+        if dur_min <= 420:
+            return "2h"
+        if dur_min <= 1080:
+            return "4h"
+        return "1d"
     if entry_px > 0 and exit_px > 0:
         move_pct = abs(exit_px - entry_px) / entry_px * 100.0
         if move_pct < 0.85:
@@ -2223,13 +2264,17 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
             return "30m"
         if move_pct < 5.5:
             return "1h"
-        return "2h"
+        if move_pct < 9.0:
+            return "2h"
+        if move_pct < 15.0:
+            return "4h"
+        return "1d"
     cfg_tf = str(get_user_defaults().get("cloudTf") or "15m").strip()
-    return cfg_tf if cfg_tf in ("5m", "15m", "30m", "1h", "2h") else "15m"
+    return cfg_tf if cfg_tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d") else "15m"
 
 
-_ALL_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h"]
-_TOP2_TF_STATE = {"active": ["5m"], "blocked": ["15m", "30m", "1h", "2h"], "paused": False, "mode": "BEST_POS_AUTO", "ts": 0.0}
+_ALL_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h", "4h", "1d"]
+_TOP2_TF_STATE = {"active": ["5m"], "blocked": ["15m", "30m", "1h", "2h", "4h", "1d"], "paused": False, "mode": "BEST_POS_AUTO", "ts": 0.0}
 
 
 def _compute_best_positive_tf(tf_stats):
@@ -2241,7 +2286,7 @@ def _compute_best_positive_tf(tf_stats):
         if b.get("tf") in _ALL_TFS_ORDER and (int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0
     ]
     if not valid:
-        return ["5m"], ["15m", "30m", "1h", "2h"], False
+        return ["5m"], ["15m", "30m", "1h", "2h", "4h", "1d"], False
     qual = [b for b in valid if float(b.get("win_rate", 0.0)) >= 50.0 and int(b.get("wins", 0)) >= 1]
     if not qual:
         # ZERO timeframes >= 50% accuracy -> AUTO-PAUSE TRADING
@@ -2275,7 +2320,7 @@ def _get_active_trading_timeframes(force_refresh=False):
     """
     cfg_tf = str(get_user_defaults().get("cloudTf") or "BEST_POS_AUTO").strip().upper()
     if cfg_tf == "30M_2H":
-        return ["30m", "2h"], ["5m", "15m", "1h"], "30M_2H"
+        return ["30m", "2h"], ["5m", "15m", "1h", "4h", "1d"], "30M_2H"
     if cfg_tf == "ALL":
         return list(_ALL_TFS_ORDER), [], "ALL"
     if cfg_tf.lower() in _ALL_TFS_ORDER:
@@ -2336,6 +2381,8 @@ def save_user_defaults(payload):
             CLOUD_AUTOPILOT["max_loss_pct"] = max(1.0, min(50.0, float(ae["maxLossPct"])))
         if "marginUsd" in ae and float(ae["marginUsd"] or 0) > 0:
             CLOUD_AUTOPILOT["active_margin_usd"] = float(ae["marginUsd"])
+        if "minVolUsd" in ae and float(ae["minVolUsd"] or 0) >= 0:
+            CLOUD_AUTOPILOT["min_vol_usd"] = max(0.0, float(ae["minVolUsd"]))
         _TOP2_TF_STATE["ts"] = 0.0
         _CS_DAILY_PNL_CACHE["ts"] = 0.0
         _CS_RECENT_TRADES_CACHE["ts"] = 0.0
@@ -2346,17 +2393,25 @@ def save_user_defaults(payload):
             json.dump(_USER_DEFAULTS_STATE, _wf, indent=2)
     except Exception:
         pass
+    # v63: Auto-sync live CoinSwitch PRO positions immediately whenever defaults are saved!
+    try:
+        if "sync_all_open_positions_live_sl_now" in globals():
+            threading.Thread(target=sync_all_open_positions_live_sl_now, daemon=True).start()
+    except Exception:
+        pass
     return _USER_DEFAULTS_STATE
 
 
 # === v39 TRUE 24/7 CLOUD AUTOPILOT ENGINE (ALL COINSWITCH PRO COINS + 20-ALERT REASON AUDIT) ===
 _CS_UNIVERSE_CACHE = {"ts": 0.0, "symbols": set()}
 
+_BOOT_AE = _USER_DEFAULTS_STATE.get("autoExec") or {}
 CLOUD_AUTOPILOT = {
     "enabled": os.environ.get("AUTO_PILOT_24X7", "true").strip().lower() not in ("0", "false", "off", "no"),
-    "interval_sec": max(30, int(os.environ.get("AUTO_PILOT_INTERVAL", "60") or 60)),
-    "max_open": max(1, int(os.environ.get("AUTO_PILOT_MAX_OPEN", "20") or 20)),
-    "max_loss_pct": float(os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "15") or 15.0),
+    "interval_sec": max(30, int(os.environ.get("AUTO_PILOT_INTERVAL", "30") or 30)),
+    "max_open": max(1, min(50, int(float(_BOOT_AE.get("maxOpen") or os.environ.get("AUTO_PILOT_MAX_OPEN", "50") or 50)))),
+    "max_loss_pct": max(1.0, min(50.0, float(_BOOT_AE.get("maxLossPct") or os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "10") or 10.0))),
+    "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 10_000_000)),
     "running": False,
     "last_scan_utc": "",
     "last_wallet_usd": 0.0,
@@ -2478,7 +2533,7 @@ def _fetch_multi_exchange_klines(sym, interval="15m", limit=60):
     Returns (binance_style_rows, flow_source_label).
     """
     clean_sym = str(sym or "").upper().replace(".P", "").replace("/", "").strip()
-    bybit_iv_map = {"5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120"}
+    bybit_iv_map = {"5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120", "4h": "240", "1d": "D"}
     bybit_iv = bybit_iv_map.get(interval, "15")
 
     # 1. Binance USDT-M Futures (best global futures volume + real taker buy volume at index 9)
@@ -2645,11 +2700,19 @@ def get_all_coinswitch_multi_exchange_universe():
                 s = str(t.get("symbol") or "").upper()
                 if s.endswith("USDT") and s not in stable_skip:
                     lp = float(t.get("lastPrice") or 0)
+                    mp = float(t.get("markPrice") or 0)
+                    b1 = float(t.get("bid1Price") or 0)
+                    a1 = float(t.get("ask1Price") or 0)
                     op = float(t.get("prevPrice24h") or lp)
                     chg = float(t.get("price24hPcnt") or 0) * 100.0
+                    spr = ((a1 - b1) / lp * 100.0) if (lp > 0 and b1 > 0 and a1 > b1) else 0.0
                     out[s] = {
                         "symbol": s,
                         "lastPrice": lp,
+                        "markPrice": mp,
+                        "bid1Price": b1,
+                        "ask1Price": a1,
+                        "spreadPct": round(spr, 4),
                         "openPrice": op,
                         "highPrice": float(t.get("highPrice24h") or lp),
                         "lowPrice": float(t.get("lowPrice24h") or lp),
@@ -2692,6 +2755,23 @@ def get_all_coinswitch_multi_exchange_universe():
                 if row["flowSource"] == "Binance Futures":
                     break
         if row and row["lastPrice"] > 0:
+            # v63 CoinSwitch PRO live contract validator (eliminates NaN / Last Price 0.00 / dead tickers like 1000000MOG)
+            cs_row = cs_t.get(sym)
+            if cs_t:
+                cs_lp = float((cs_row or {}).get("lastPrice") or 0)
+                cs_mp = float((cs_row or {}).get("markPrice") or 0)
+                cs_spr = float((cs_row or {}).get("spreadPct") or 0)
+                cs_tv = float((cs_row or {}).get("quoteVolume") or 0)
+                price_diff = abs(cs_lp - row["lastPrice"]) / max(1e-12, row["lastPrice"]) if cs_lp > 0 else 9.9
+                bad_mult = sym.startswith("1000000") and cs_lp <= 0.1
+                cs_valid = (cs_lp > 0) and (cs_mp > 0) and (price_diff <= 0.035) and (cs_spr <= 0.45) and (not bad_mult)
+                row["csLastPrice"] = cs_lp
+                row["csMarkPrice"] = cs_mp
+                row["csSpreadPct"] = cs_spr
+                row["csTurnover24h"] = cs_tv
+                row["csValid"] = bool(cs_valid)
+            else:
+                row["csValid"] = not sym.startswith("1000000")
             merged.append(row)
             src_counts[row["flowSource"]] = src_counts.get(row["flowSource"], 0) + 1
 
@@ -3275,7 +3355,56 @@ def _cs_fmt_sl_price(px):
     return f"{v:.6f}"
 
 
-def _cs_set_trading_stop(symbol, new_sl, side="BUY", clear_tp=False):
+def _cs_close_position_market(symbol, side="BUY", qty=0.0):
+    """v63 Emergency Hard-Close on CoinSwitch PRO via Market reduceOnly order when SL breached or Max Loss % reached."""
+    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+    if not (api_key and api_secret and float(qty or 0) > 0):
+        return False, "Missing keys or qty"
+    path = "/v5/order/create"
+    is_buy = str(side or "BUY").upper() in ("BUY", "LONG")
+    close_side = "Sell" if is_buy else "Buy"
+    q_val = float(qty)
+    q_str = str(int(round(q_val))) if abs(q_val - round(q_val)) < 1e-6 else f"{q_val:.6f}".rstrip("0").rstrip(".")
+    idx_candidates = [0, 1 if is_buy else 2]
+    last_err = ""
+    for pos_idx in idx_candidates:
+        body_obj = {
+            "category": "linear",
+            "symbol": str(symbol).upper(),
+            "side": close_side,
+            "orderType": "Market",
+            "qty": q_str,
+            "reduceOnly": True,
+            "closeOnTrigger": True,
+            "positionIdx": pos_idx,
+            "orderLinkId": f"dtclose-{int(time.time() * 1000)}",
+        }
+        body_str = json.dumps(body_obj, separators=(",", ":"))
+        ep = str(int(time.time() * 1000))
+        sig = _coinswitch_sign("POST", path, ep, api_secret, body_str=body_str)
+        code, res = _http_json(
+            f"https://dma.coinswitch.co{path}",
+            method="POST",
+            data=body_str.encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "X-AUTH-SIGNATURE": sig,
+                "X-AUTH-APIKEY": api_key,
+                "X-AUTH-EPOCH": ep,
+            },
+            timeout=8,
+        )
+        ok = code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0
+        if ok:
+            return True, ""
+        last_err = str((res or {}).get("retMsg") if isinstance(res, dict) else res)
+        if "position idx" not in last_err.lower() and "positionidx" not in last_err.lower():
+            break
+    return False, last_err
+
+
+def _cs_set_trading_stop(symbol, new_sl, side="BUY", clear_tp=False, trigger_by="LastPrice"):
     """Updates live Stop-Loss directly on CoinSwitch PRO HFT app via POST /v5/position/trading-stop.
     Auto-retries Hedge positionIdx (1=BUY, 2=SELL) if One-Way (0) is rejected.
     """
@@ -3292,7 +3421,7 @@ def _cs_set_trading_stop(symbol, new_sl, side="BUY", clear_tp=False):
             "category": "linear",
             "symbol": str(symbol).upper(),
             "stopLoss": _cs_fmt_sl_price(new_sl),
-            "slTriggerBy": "MarkPrice",
+            "slTriggerBy": trigger_by,
             "positionIdx": pos_idx,
         }
         if clear_tp:
@@ -3470,6 +3599,59 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
             if is_buy:
                 return cur_ex_sl >= target_sl * 0.9985
             return cur_ex_sl <= target_sl * 1.0015
+
+        # v63 Stage 0: HARD MAX-LOSS (10%) & BREACHED-SL ENFORCEMENT ON COINSWITCH PRO!
+        try:
+            max_loss_cap = max(1.0, float(CLOUD_AUTOPILOT.get("max_loss_pct") or 10.0))
+            pos_lev = 0.0
+            try:
+                pos_lev = float(str(p.get("leverage") or "0").replace("x", "").replace("X", "").strip() or 0)
+            except Exception:
+                pos_lev = 0.0
+            pos_margin = float(p.get("margin") or 0)
+            if pos_margin <= 0:
+                pos_val = float(p.get("positionValue") or (entry * sz))
+                pos_margin = (pos_val / pos_lev) if (pos_lev > 0 and pos_val > 0) else float(CLOUD_AUTOPILOT.get("active_margin_usd") or 30.0)
+            if pos_lev <= 0 and pos_margin > 0:
+                pos_lev = max(1.0, (entry * sz) / pos_margin)
+
+            loss_pct_now = ((-upl) / max(1.0, pos_margin)) * 100.0 if upl < 0 else 0.0
+            sl_breached = (ex_sl > 0) and ((is_buy and mark <= ex_sl) or ((not is_buy) and mark >= ex_sl))
+
+            # 0A. If live loss >= max_loss_cap (e.g. >= 10% of margin) OR mark already breached SL -> IMMEDIATELY MARKET CLOSE!
+            if (loss_pct_now >= max_loss_cap) or sl_breached:
+                ok_cl, err_cl = _cs_close_position_market(sym, side=side, qty=sz)
+                if ok_cl:
+                    why_cl = f"Loss -{loss_pct_now:.1f}% ≥ {max_loss_cap:.0f}% Max Loss" if loss_pct_now >= max_loss_cap else f"Price ${_cs_fmt_sl_price(mark)} breached SL ${_cs_fmt_sl_price(ex_sl)}"
+                    updates_made.append({"symbol": sym, "action": "HARD SL MARKET CLOSE", "reason": why_cl, "ok": True})
+                    _ap_record_event(
+                        "SL", sym, side,
+                        f"HARD SL CLOSED · {sym} ({why_cl})",
+                        f"Auto-closed on CoinSwitch PRO via Market reduceOnly · UPL {'+' if upl >= 0 else '-'}${abs(upl):.2f}",
+                    )
+                    continue
+                else:
+                    updates_made.append({"symbol": sym, "action": "HARD SL CLOSE FAILED", "error": err_cl, "ok": False})
+
+            # 0B. Enforce strict 10% Max-Loss SL directly on CoinSwitch PRO if current SL is missing or too wide!
+            if not tr.get("tp2_hit") and pos_lev > 0:
+                max_sl_dist = (max_loss_cap / 100.0) / max(1.0, pos_lev)
+                strict_sl = entry * (1.0 - max_sl_dist) if is_buy else entry * (1.0 + max_sl_dist)
+                sl_too_wide = (ex_sl <= 0) or (is_buy and ex_sl < strict_sl * 0.9985) or ((not is_buy) and ex_sl > strict_sl * 1.0015)
+                sl_valid_side = (is_buy and strict_sl < mark * 0.999) or ((not is_buy) and strict_sl > mark * 1.001)
+                if sl_too_wide and sl_valid_side:
+                    ok_ts, err_ts = _cs_set_trading_stop(sym, strict_sl, side=side, clear_tp=False, trigger_by="LastPrice")
+                    if ok_ts:
+                        tr["current_sl"] = strict_sl
+                        ex_sl = strict_sl
+                        updates_made.append({"symbol": sym, "action": f"SL -> Strict {max_loss_cap:.0f}% Cap", "new_sl": round(strict_sl, 6), "ok": True})
+                        _ap_record_event(
+                            "SL", sym, side,
+                            f"LIVE SL TIGHTENED · {sym} → ${_cs_fmt_sl_price(strict_sl)}",
+                            f"Auto-updated on CoinSwitch PRO to strictly cap loss at {max_loss_cap:.0f}% ({pos_lev:.0f}x · SL {max_sl_dist*100:.2f}%)",
+                        )
+        except Exception:
+            pass
 
         # Stage 1: TP1 Hit -> SL stays UNCHANGED
         if not tr["tp1_hit"] and ((is_buy and mark >= tp1) or ((not is_buy) and mark <= tp1)):
@@ -3748,7 +3930,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
 
     trades.sort(key=lambda x: x.get("ts_ms", 0), reverse=True)
     # Ensure every trade has a timeframe tag and compute per-timeframe Win % & Net P&L
-    tf_buckets = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "net_pnl": 0.0} for tf in ("5m", "15m", "30m", "1h", "2h")}
+    tf_buckets = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "net_pnl": 0.0} for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d")}
     for t in trades:
         tf_val = t.get("tf") or _resolve_trade_tf(t.get("symbol"), float(t.get("entry") or 0), float(t.get("exit") or 0), 0, int(t.get("ts_ms") or 0))
         if tf_val not in tf_buckets:
@@ -3763,7 +3945,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
         elif npnl < 0:
             b["losses"] += 1
     tf_stats = []
-    for tf in ("5m", "15m", "30m", "1h", "2h"):
+    for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
         b = tf_buckets[tf]
         dec_tf = b["wins"] + b["losses"]
         b["win_rate"] = round((b["wins"] / dec_tf) * 100.0, 1) if dec_tf > 0 else 0.0
@@ -4090,7 +4272,10 @@ def _run_cloud_autopilot_once():
             lo = float(t.get("lowPrice") or lp)
         except Exception:
             continue
-        if lp <= 0 or qv < 150_000 or abs(chg) < 1.2 or abs(chg) > 35.0:
+        min_vol_gate = max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 10_000_000))
+        if not t.get("csValid", True):
+            continue
+        if lp <= 0 or qv < min_vol_gate or abs(chg) < 1.2 or abs(chg) > 35.0:
             continue
         rng = max(1e-10, hi - lo)
         pos_in_rng = (lp - lo) / rng
@@ -4201,7 +4386,10 @@ def _run_cloud_autopilot_once():
             )
             CLOUD_AUTOPILOT["last_status"] = f"Executed A+ {side} {sym} (${tier_margin:.0f} · {mode_lbl})"
             executed_any = True
-            break
+            open_syms.add(sym)
+            exec_this_scan = locals().get("exec_this_scan", 0) + 1
+            if exec_this_scan >= 3 or (len(live_pos) + exec_this_scan) >= CLOUD_AUTOPILOT["max_open"]:
+                break
         elif isinstance(ores, dict) and ores.get("duplicate"):
             _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Already Open)", "Skipped: Live CoinSwitch PRO already has an open position on this coin.")
         else:
@@ -4223,6 +4411,21 @@ def _run_cloud_autopilot_once():
         CLOUD_AUTOPILOT["last_status"] = f"Active 24/7 · Scanned {len(top_cands)}/{len(cs_listed) or len(cands)} CoinSwitch coins · Max Open {len(live_pos)}/{CLOUD_AUTOPILOT['max_open']}"
 
 
+def _fast_sl_guard_loop():
+    """v63: Runs every 5 seconds 24/7 on Render (even when browser is closed) to enforce strict 10% Max-Loss,
+    auto-close breached SLs, and trail TP1/TP2/TP3/Supertrend live on CoinSwitch PRO.
+    Also runs immediately on boot/deploy so CoinSwitch PRO auto-updates right after deployment!
+    """
+    time.sleep(3)
+    while True:
+        try:
+            if os.environ.get("COINSWITCH_API_KEY") and (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY")):
+                sync_all_open_positions_live_sl_now()
+        except Exception:
+            pass
+        time.sleep(5)
+
+
 def _cloud_autopilot_loop():
     CLOUD_AUTOPILOT["running"] = True
     time.sleep(6)
@@ -4235,6 +4438,8 @@ def _cloud_autopilot_loop():
 
 
 def start_cloud_autopilot_thread():
+    t_sl = threading.Thread(target=_fast_sl_guard_loop, name="coinswitch-sl-guard-5s", daemon=True)
+    t_sl.start()
     t = threading.Thread(target=_cloud_autopilot_loop, name="cloud-autopilot-24x7", daemon=True)
     t.start()
 
