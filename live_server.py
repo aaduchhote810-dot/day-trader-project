@@ -1472,7 +1472,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/sw.js":
             sw = (
-                b"const CACHE='dtp-v77';\n"
+                b"const CACHE='dtp-v78';\n"
                 b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
                 b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
                 b"self.addEventListener('fetch',e=>{\n"
@@ -2520,7 +2520,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v77"
+DESK_CONFIG_VERSION = "v78"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -4626,10 +4626,12 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
         if sym and float(p.get("size", 0) or 0) > 0:
             live_map[sym] = p
 
-    # 1. Detect closed positions -> log exact Profit Booked or Loss Booked notification
+    # 1. Detect closed positions -> v78 Instant Post-Close Order Sweeper + log exact Profit/Loss Booked
     for sym in list(tracked.keys()):
         if sym not in live_map:
             tr = tracked.pop(sym)
+            _sw_ok, _sw_cnt = _cs_sweep_closed_symbol_orders(sym)
+            _CS_LIVE_TICK_CACHE["ts"] = 0.0
             realized = _cs_fetch_last_closed_pnl(sym)
             if realized is None:
                 realized = float(tr.get("last_upl", 0.0) or 0.0)
@@ -4750,6 +4752,8 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
             if (loss_pct_now >= max_loss_cap) or sl_breached:
                 ok_cl, err_cl = _cs_close_position_market(sym, side=side, qty=sz)
                 if ok_cl:
+                    _cs_sweep_closed_symbol_orders(sym)
+                    _CS_LIVE_TICK_CACHE["ts"] = 0.0
                     why_cl = f"Loss -{loss_pct_now:.1f}% ≥ {max_loss_cap:.0f}% Max Loss" if loss_pct_now >= max_loss_cap else f"Price ${_cs_fmt_sl_price(mark)} breached SL ${_cs_fmt_sl_price(ex_sl)}"
                     updates_made.append({"symbol": sym, "action": "HARD SL MARKET CLOSE", "reason": why_cl, "ok": True})
                     _ap_record_event(
@@ -5370,7 +5374,72 @@ def run_2day_setup_audit():
     return 200, payload
 
 
-def _cs_cancel_stale_maker_orders(max_age_sec=90):
+def _cs_sweep_closed_symbol_orders(symbol):
+    """v78 Instant Post-Close Order Sweeper:
+    Immediately cancels ALL leftover open orders (partial Maker entry remainders, stray TP1/TP2 reduceOnly limits)
+    on CoinSwitch PRO the moment a position closes so frozen order margin releases right away.
+    """
+    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+    sym_u = str(symbol or "").upper().replace("/", "")
+    if not (api_key and api_secret and sym_u):
+        return False, 0
+    try:
+        # Fast path: single atomic /v5/order/cancel-all for this symbol
+        ca_path = "/v5/order/cancel-all"
+        ca_body = json.dumps({"category": "linear", "symbol": sym_u}, separators=(",", ":"))
+        ep = str(int(time.time() * 1000))
+        sig = _coinswitch_sign("POST", ca_path, ep, api_secret, body_str=ca_body)
+        code, res = _http_json(
+            f"https://dma.coinswitch.co{ca_path}",
+            method="POST",
+            data=ca_body.encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep},
+            timeout=5,
+        )
+        if code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+            lst = ((res.get("result") or {}).get("list") or [])
+            return True, len(lst)
+    except Exception:
+        pass
+
+    # Fallback path: query open orders for symbol and cancel individually
+    cancelled = 0
+    try:
+        q_path = f"/v5/order/realtime?category=linear&symbol={urllib.parse.quote(sym_u)}&openOnly=0&limit=50"
+        ep = str(int(time.time() * 1000))
+        sig = _coinswitch_sign("GET", q_path, ep, api_secret)
+        code, res = _http_json(
+            f"https://dma.coinswitch.co{q_path}",
+            method="GET",
+            headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep},
+            timeout=5,
+        )
+        if code == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+            for o in ((res.get("result") or {}).get("list") or []):
+                oid = str(o.get("orderId") or "")
+                if not oid:
+                    continue
+                c_path = "/v5/order/cancel"
+                body_str = json.dumps({"category": "linear", "symbol": sym_u, "orderId": oid}, separators=(",", ":"))
+                ep2 = str(int(time.time() * 1000))
+                sig2 = _coinswitch_sign("POST", c_path, ep2, api_secret, body_str=body_str)
+                cc, cr = _http_json(
+                    f"https://dma.coinswitch.co{c_path}",
+                    method="POST",
+                    data=body_str.encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig2, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep2},
+                    timeout=5,
+                )
+                if cc in (200, 201) and isinstance(cr, dict) and int(cr.get("retCode", -1)) == 0:
+                    cancelled += 1
+            return True, cancelled
+    except Exception:
+        pass
+    return False, cancelled
+
+
+def _cs_cancel_stale_maker_orders(max_age_sec=90, open_syms=None):
     """v68: Cancels any unfilled dtp-* Maker Limit entry orders older than 90s so stale setups never fill late."""
     api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
     api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
@@ -5395,8 +5464,11 @@ def _cs_cancel_stale_maker_orders(max_age_sec=90):
                 sym_o = str(o.get("symbol") or "").upper()
                 created_ms = int(float(o.get("createdTime") or 0))
                 is_reduce = bool(o.get("reduceOnly"))
-                if link_id.startswith("dtp-") and (not is_reduce) and oid and sym_o and created_ms > 0:
-                    if (now_ms - created_ms) > (max_age_sec * 1000):
+                is_orphan_reduce = is_reduce and (open_syms is not None) and (sym_o not in open_syms) and ((now_ms - created_ms) > 10000)
+                if oid and sym_o and created_ms > 0 and (
+                    is_orphan_reduce or (link_id.startswith("dtp-") and (not is_reduce) and (now_ms - created_ms) > (max_age_sec * 1000))
+                ):
+                    if True:
                         c_path = "/v5/order/cancel"
                         body_str = json.dumps({"category": "linear", "symbol": sym_o, "orderId": oid}, separators=(",", ":"))
                         ep2 = str(int(time.time() * 1000))
@@ -5559,12 +5631,12 @@ def _run_cloud_autopilot_once():
     CLOUD_AUTOPILOT["active_margin_usd"] = tier_margin
     CLOUD_AUTOPILOT["open_positions"] = len(live_pos)
 
+    open_syms = {str(p.get("symbol", "")).upper().replace("/", "") for p in live_pos if float(p.get("size", 0) or 0) > 0}
     try:
         _manage_open_coinswitch_trailing_sl(live_pos)
-        _cs_cancel_stale_maker_orders(90)
+        _cs_cancel_stale_maker_orders(90, open_syms=open_syms)
     except Exception:
         pass
-    open_syms = {str(p.get("symbol", "")).upper().replace("/", "") for p in live_pos if float(p.get("size", 0) or 0) > 0}
 
     # 2. Fetch 100% of ALL CoinSwitch PRO listed coins with highest-volume multi-exchange order-flow tickers
     uni = get_all_coinswitch_multi_exchange_universe()
