@@ -1493,6 +1493,16 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             _MARKET_CACHE[cache_key] = {"ts": time.time(), "data": payload_out}
             self._send_json(payload_out)
             return
+        if parsed.path == "/api/orderblock/live":
+            qs = urllib.parse.parse_qs(parsed.query)
+            sym = str((qs.get("symbol") or ["BTCUSDT"])[0] or "BTCUSDT").upper().replace(".P", "").replace("/", "")
+            side = str((qs.get("side") or ["BUY"])[0] or "BUY").upper()
+            try:
+                ob_data = get_real_institutional_orderblock(sym, side=side)
+                self._send_json(ob_data, status=200)
+            except Exception as exc:
+                self._send_json({"ok": False, "symbol": sym, "error": str(exc)}, status=500)
+            return
         if parsed.path == "/api/market/coinswitch-universe":
             try:
                 uni = get_all_coinswitch_multi_exchange_universe()
@@ -2770,6 +2780,307 @@ def _ap_calc_adx14(highs, lows, closes):
     return sum(dxs[-period:]) / min(period, len(dxs))
 
 
+_REAL_OB_CACHE = {}
+
+
+def get_real_institutional_orderblock(sym, side="BUY"):
+    """Fetches 4 REAL institutional Order-Block & Order-Flow data feeds in parallel from the deepest global exchanges
+    (Binance USDT-M Futures -> Bybit Linear Perps -> OKX Swap, zero API keys required, cached 15s):
+      1. Level-2 Order Book Liquidity Walls & Bid/Ask Imbalance (±1.5% depth)
+      2. Live Aggregated Trades & Whale Cumulative Volume Delta (CVD)
+      3. 5m Open Interest Δ% & Top-Trader Long/Short Positioning
+      4. Live Funding Rate Crowd-Trap & Squeeze Detector
+    """
+    clean_sym = str(sym or "BTCUSDT").upper().replace(".P", "").replace("/", "").strip()
+    is_buy = str(side or "BUY").upper() in ("BUY", "LONG")
+    now = time.time()
+    ck = clean_sym
+    cached = _REAL_OB_CACHE.get(ck)
+    if cached and (now - cached["ts"]) < 15.0:
+        raw = dict(cached["raw"])
+    else:
+        def _fetch_l2_depth():
+            # 1a. Binance USDT-M Futures L2 Depth (top 100 levels)
+            try:
+                c, d = _http_json(f"https://fapi.binance.com/fapi/v1/depth?symbol={urllib.parse.quote(clean_sym)}&limit=100", method="GET", timeout=4)
+                if c == 200 and isinstance(d, dict) and d.get("bids") and d.get("asks"):
+                    bids = [(float(p), float(q)) for p, q in d["bids"]]
+                    asks = [(float(p), float(q)) for p, q in d["asks"]]
+                    return "Binance Futures", bids, asks
+            except Exception:
+                pass
+            # 1b. Bybit Linear Perps L2 Depth (top 50 levels)
+            try:
+                c, d = _http_json(f"https://api.bybit.com/v5/market/orderbook?category=linear&symbol={urllib.parse.quote(clean_sym)}&limit=50", method="GET", timeout=4)
+                if c == 200 and isinstance(d, dict) and int(d.get("retCode", -1)) == 0:
+                    res = d.get("result") or {}
+                    if res.get("b") and res.get("a"):
+                        bids = [(float(p), float(q)) for p, q in res["b"]]
+                        asks = [(float(p), float(q)) for p, q in res["a"]]
+                        return "Bybit Perps", bids, asks
+            except Exception:
+                pass
+            # 1c. OKX Perpetual Swap L2 Depth
+            try:
+                base = clean_sym.replace("USDT", "")
+                c, d = _http_json(f"https://www.okx.com/api/v5/market/books?instId={urllib.parse.quote(base)}-USDT-SWAP&sz=50", method="GET", timeout=4)
+                if c == 200 and isinstance(d, dict) and d.get("data"):
+                    row = d["data"][0]
+                    if row.get("bids") and row.get("asks"):
+                        bids = [(float(x[0]), float(x[1])) for x in row["bids"]]
+                        asks = [(float(x[0]), float(x[1])) for x in row["asks"]]
+                        return "OKX Swap", bids, asks
+            except Exception:
+                pass
+            return None, [], []
+
+        def _fetch_live_cvd():
+            # 2a. Binance Futures Aggregated Trades (last 500 fills; m=False => Aggressive Buyer!)
+            try:
+                c, rows = _http_json(f"https://fapi.binance.com/fapi/v1/aggTrades?symbol={urllib.parse.quote(clean_sym)}&limit=500", method="GET", timeout=4)
+                if c == 200 and isinstance(rows, list) and len(rows) >= 10:
+                    buy_usd = sell_usd = 0.0
+                    whale_buys = whale_sells = 0
+                    for r in rows:
+                        usd = float(r.get("p") or 0) * float(r.get("q") or 0)
+                        if not bool(r.get("m")):
+                            buy_usd += usd
+                            if usd >= 25000:
+                                whale_buys += 1
+                        else:
+                            sell_usd += usd
+                            if usd >= 25000:
+                                whale_sells += 1
+                    tot = buy_usd + sell_usd
+                    if tot > 0:
+                        return {
+                            "source": "Binance Futures",
+                            "buy_usd": round(buy_usd, 0),
+                            "sell_usd": round(sell_usd, 0),
+                            "cvd_usd": round(buy_usd - sell_usd, 0),
+                            "buy_pct": round((buy_usd / tot) * 100.0, 1),
+                            "whale_buys": whale_buys,
+                            "whale_sells": whale_sells,
+                        }
+            except Exception:
+                pass
+            # 2b. Bybit Linear Recent Trades (last 200 fills)
+            try:
+                c, d = _http_json(f"https://api.bybit.com/v5/market/recent-trade?category=linear&symbol={urllib.parse.quote(clean_sym)}&limit=200", method="GET", timeout=4)
+                if c == 200 and isinstance(d, dict) and int(d.get("retCode", -1)) == 0:
+                    rows = (d.get("result") or {}).get("list") or []
+                    if len(rows) >= 10:
+                        buy_usd = sell_usd = 0.0
+                        whale_buys = whale_sells = 0
+                        for r in rows:
+                            usd = float(r.get("price") or 0) * float(r.get("size") or 0)
+                            if str(r.get("side") or "").lower() == "buy":
+                                buy_usd += usd
+                                if usd >= 25000:
+                                    whale_buys += 1
+                            else:
+                                sell_usd += usd
+                                if usd >= 25000:
+                                    whale_sells += 1
+                        tot = buy_usd + sell_usd
+                        if tot > 0:
+                            return {
+                                "source": "Bybit Perps",
+                                "buy_usd": round(buy_usd, 0),
+                                "sell_usd": round(sell_usd, 0),
+                                "cvd_usd": round(buy_usd - sell_usd, 0),
+                                "buy_pct": round((buy_usd / tot) * 100.0, 1),
+                                "whale_buys": whale_buys,
+                                "whale_sells": whale_sells,
+                            }
+            except Exception:
+                pass
+            return None
+
+        def _fetch_oi_and_traders():
+            oi_chg_pct = None
+            top_long_pct = None
+            oi_src = None
+            # 3a. Binance Futures 5m Open Interest History + Top Trader Position Ratio
+            try:
+                c, rows = _http_json(f"https://fapi.binance.com/futures/data/openInterestHist?symbol={urllib.parse.quote(clean_sym)}&period=5m&limit=6", method="GET", timeout=4)
+                if c == 200 and isinstance(rows, list) and len(rows) >= 2:
+                    o0 = float(rows[0].get("sumOpenInterest") or 0)
+                    o1 = float(rows[-1].get("sumOpenInterest") or 0)
+                    if o0 > 0:
+                        oi_chg_pct = round(((o1 - o0) / o0) * 100.0, 2)
+                        oi_src = "Binance Futures"
+            except Exception:
+                pass
+            try:
+                c, rows = _http_json(f"https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol={urllib.parse.quote(clean_sym)}&period=5m&limit=2", method="GET", timeout=4)
+                if c == 200 and isinstance(rows, list) and rows:
+                    top_long_pct = round(float(rows[-1].get("longAccount") or 0.5) * 100.0, 1)
+            except Exception:
+                pass
+            # 3b. Bybit 5m Open Interest fallback
+            if oi_chg_pct is None:
+                try:
+                    c, d = _http_json(f"https://api.bybit.com/v5/market/open-interest?category=linear&symbol={urllib.parse.quote(clean_sym)}&intervalTime=5min&limit=6", method="GET", timeout=4)
+                    if c == 200 and isinstance(d, dict) and int(d.get("retCode", -1)) == 0:
+                        rows = (d.get("result") or {}).get("list") or []
+                        if len(rows) >= 2:
+                            # Bybit returns newest-first
+                            o_new = float(rows[0].get("openInterest") or 0)
+                            o_old = float(rows[-1].get("openInterest") or 0)
+                            if o_old > 0:
+                                oi_chg_pct = round(((o_new - o_old) / o_old) * 100.0, 2)
+                                oi_src = "Bybit Perps"
+                except Exception:
+                    pass
+            return {"source": oi_src, "oi_chg_pct": oi_chg_pct, "top_long_pct": top_long_pct}
+
+        def _fetch_funding():
+            # 4a. Binance Futures Premium Index
+            try:
+                c, d = _http_json(f"https://fapi.binance.com/fapi/v1/premiumIndex?symbol={urllib.parse.quote(clean_sym)}", method="GET", timeout=4)
+                if c == 200 and isinstance(d, dict) and d.get("lastFundingRate") is not None:
+                    return {
+                        "source": "Binance Futures",
+                        "funding_pct": round(float(d.get("lastFundingRate") or 0) * 100.0, 4),
+                        "mark_price": float(d.get("markPrice") or 0),
+                    }
+            except Exception:
+                pass
+            # 4b. Bybit Linear Ticker Funding Rate fallback
+            try:
+                c, d = _http_json(f"https://api.bybit.com/v5/market/tickers?category=linear&symbol={urllib.parse.quote(clean_sym)}", method="GET", timeout=4)
+                if c == 200 and isinstance(d, dict) and int(d.get("retCode", -1)) == 0:
+                    lst = (d.get("result") or {}).get("list") or []
+                    if lst:
+                        return {
+                            "source": "Bybit Perps",
+                            "funding_pct": round(float(lst[0].get("fundingRate") or 0) * 100.0, 4),
+                            "mark_price": float(lst[0].get("markPrice") or 0),
+                        }
+            except Exception:
+                pass
+            return None
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            f_l2 = ex.submit(_fetch_l2_depth)
+            f_cvd = ex.submit(_fetch_live_cvd)
+            f_oi = ex.submit(_fetch_oi_and_traders)
+            f_fund = ex.submit(_fetch_funding)
+            l2_src, bids, asks = f_l2.result()
+            cvd_info = f_cvd.result()
+            oi_info = f_oi.result()
+            fund_info = f_fund.result()
+
+        # Analyze Level-2 Order Book Liquidity Walls within ±1.5% of mid-price
+        l2_summary = None
+        if bids and asks:
+            mid = (bids[0][0] + asks[0][0]) / 2.0
+            band = mid * 0.015
+            bid_usd = 0.0
+            ask_usd = 0.0
+            best_bid_wall = (bids[0][0], 0.0)
+            best_ask_wall = (asks[0][0], 0.0)
+            for p, q in bids:
+                if mid - p <= band:
+                    u = p * q
+                    bid_usd += u
+                    if u > best_bid_wall[1]:
+                        best_bid_wall = (p, u)
+            for p, q in asks:
+                if p - mid <= band:
+                    u = p * q
+                    ask_usd += u
+                    if u > best_ask_wall[1]:
+                        best_ask_wall = (p, u)
+            tot_book = bid_usd + ask_usd
+            if tot_book > 0:
+                bid_pct = (bid_usd / tot_book) * 100.0
+                imbalance_pct = round(bid_pct - (100.0 - bid_pct), 1)  # +100% all bids, -100% all asks
+                l2_summary = {
+                    "source": l2_src,
+                    "mid_price": mid,
+                    "bid_usd": round(bid_usd, 0),
+                    "ask_usd": round(ask_usd, 0),
+                    "bid_pct": round(bid_pct, 1),
+                    "imbalance_pct": imbalance_pct,
+                    "bid_wall_price": best_bid_wall[0],
+                    "bid_wall_usd": round(best_bid_wall[1], 0),
+                    "ask_wall_price": best_ask_wall[0],
+                    "ask_wall_usd": round(best_ask_wall[1], 0),
+                }
+
+        raw = {
+            "symbol": clean_sym,
+            "l2": l2_summary,
+            "cvd": cvd_info,
+            "oi": oi_info,
+            "funding": fund_info,
+        }
+        _REAL_OB_CACHE[ck] = {"ts": now, "raw": raw}
+        if len(_REAL_OB_CACHE) > 250:
+            _REAL_OB_CACHE.clear()
+
+    # Score directional institutional alignment across all available live feeds
+    pillars = []
+    l2 = raw.get("l2")
+    cvd = raw.get("cvd")
+    oi = raw.get("oi") or {}
+    fund = raw.get("funding")
+
+    l2_strong = False
+    if l2:
+        imb = float(l2["imbalance_pct"])
+        l2_ok = (imb >= 3.0) if is_buy else (imb <= -3.0)
+        l2_strong = (imb >= 12.0) if is_buy else (imb <= -12.0)
+        pillars.append({"name": "L2 Order Book", "ok": l2_ok, "detail": f"{l2['bid_pct']:.0f}% Bids vs {100-l2['bid_pct']:.0f}% Asks ({l2['source']})"})
+
+    cvd_strong = False
+    if cvd:
+        bp = float(cvd["buy_pct"])
+        cvd_ok = (bp >= 52.0) if is_buy else (bp <= 48.0)
+        cvd_strong = (bp >= 58.0) if is_buy else (bp <= 42.0)
+        pillars.append({"name": "Live Whale CVD", "ok": cvd_ok, "detail": f"{bp:.1f}% Aggressive Buys ({cvd['source']})"})
+
+    if oi.get("oi_chg_pct") is not None:
+        oic = float(oi["oi_chg_pct"])
+        tlp = oi.get("top_long_pct")
+        oi_ok = (oic >= -0.05) or (tlp is not None and ((tlp >= 52.0) if is_buy else (tlp <= 48.0)))
+        pillars.append({"name": "Open Interest", "ok": oi_ok, "detail": f"5m OI {oic:+.2f}%" + (f" · TopTraders {tlp:.0f}%L" if tlp is not None else "")})
+
+    squeeze_bonus = False
+    if fund:
+        fp = float(fund["funding_pct"])
+        # Healthy funding: not overcrowded against our side
+        fund_ok = (fp <= 0.06) if is_buy else (fp >= -0.06)
+        squeeze_bonus = (fp <= -0.01) if is_buy else (fp >= 0.02)
+        pillars.append({"name": "Funding Guard", "ok": fund_ok, "detail": f"{fp:+.4f}%" + (" (Squeeze!)" if squeeze_bonus else "")})
+
+    avail = len(pillars)
+    passed = sum(1 for p in pillars if p["ok"])
+    ratio = (passed / avail) if avail > 0 else 1.0
+    confirmed = (avail == 0) or (ratio >= 0.65)
+    whale_override = bool(l2_strong and cvd_strong and confirmed)
+
+    return {
+        "ok": True,
+        "symbol": clean_sym,
+        "side": "BUY" if is_buy else "SELL",
+        "confirmed": confirmed,
+        "whale_override": whale_override,
+        "squeeze_bonus": squeeze_bonus,
+        "passed": passed,
+        "total": avail,
+        "score_pct": round(ratio * 100.0, 1),
+        "pillars": pillars,
+        "l2": l2,
+        "cvd": cvd,
+        "oi": oi,
+        "funding": fund,
+        "primary_source": (l2 or {}).get("source") or (cvd or {}).get("source") or (fund or {}).get("source") or "Multi-Exch",
+    }
+
+
 def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     """Evaluates ALL 10/10 conditions using high-volume multi-exchange order-flow klines
     (Binance Futures -> Bybit Perps -> Binance Spot -> CoinSwitch HFT) + real Taker Buy/Sell Delta."""
@@ -2896,10 +3207,21 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     passed_cnt = len(active_checks) - len(failed)
     min_grade = str(ud.get("minGrade") or ("A+" if fl.get("gradeAPlusOnly", True) else "A")).upper()
     max_misses = 0 if min_grade == "A+" else (1 if min_grade == "A" else (2 if min_grade == "B" else 99))
-    # Order-Block must still pass when checked on
+    # Order-Block must still pass when checked on; allow 1-miss near-A+ setups to be checked by Real Whale Order-Flow Override!
     ob_failed = fl.get("obZone", True) and ("Order-Block" in failed)
-    if ob_failed or len(failed) > max_misses:
+    if ob_failed or len(failed) > (max_misses + 1):
         return None, passed_cnt, failed
+
+    real_ob_info = None
+    if fl.get("obZone", True):
+        real_ob_info = get_real_institutional_orderblock(sym, side)
+        if real_ob_info and real_ob_info.get("total", 0) >= 2 and not real_ob_info.get("confirmed", True):
+            failed.append(f"Real OB Flow {real_ob_info['passed']}/{real_ob_info['total']}")
+            return None, passed_cnt, failed
+    if len(failed) > max_misses:
+        # Only allow a 1-miss candle setup through if REAL L2 Order Book Wall + Live Whale CVD BOTH strongly confirm!
+        if not (real_ob_info and real_ob_info.get("whale_override")):
+            return None, passed_cnt, failed
 
     min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.55) / 100.0) if fl.get("minSl", True) else 0.002
     max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.5) / 100.0)
@@ -2925,8 +3247,10 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         "rsi": round(rsi, 1),
         "adx": round(adx14, 1),
         "tf": interval,
-        "flow_source": flow_source,
+        "flow_source": (real_ob_info or {}).get("primary_source") or flow_source,
         "taker_buy_pct": round(taker_buy_pct * 100.0, 1) if has_taker_flow else None,
+        "real_ob_score": f"{real_ob_info['passed']}/{real_ob_info['total']}" if (real_ob_info and real_ob_info.get("total")) else None,
+        "whale_override": bool(real_ob_info and real_ob_info.get("whale_override")),
     }, len(active_checks), []
 
 
@@ -3760,17 +4084,17 @@ def _run_cloud_autopilot_once():
             lo = float(t.get("lowPrice") or lp)
         except Exception:
             continue
-        if lp <= 0 or qv < 200_000 or abs(chg) < 1.5 or abs(chg) > 35.0:
+        if lp <= 0 or qv < 150_000 or abs(chg) < 1.2 or abs(chg) > 35.0:
             continue
         rng = max(1e-10, hi - lo)
         pos_in_rng = (lp - lo) / rng
-        if chg >= 1.5 and pos_in_rng >= 0.65:
+        if chg >= 1.2 and pos_in_rng >= 0.62:
             cands.append((abs(chg) + math.log10(max(10.0, qv)), sym, "BUY", "5m" if abs(chg) >= 4.5 else "15m"))
-        elif chg <= -1.5 and pos_in_rng <= 0.35:
+        elif chg <= -1.2 and pos_in_rng <= 0.38:
             cands.append((abs(chg) + math.log10(max(10.0, qv)), sym, "SELL", "5m" if abs(chg) >= 4.5 else "15m"))
 
     cands.sort(key=lambda x: x[0], reverse=True)
-    top_cands = cands[:80]
+    top_cands = cands[:120]
 
     _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes()
     if not _act_tfs_now:
@@ -3804,7 +4128,7 @@ def _run_cloud_autopilot_once():
                 best_tf = tf_try
         return (sym, side, None, max(0, best_pts), best_failed or [f"No match on {best_tf}"])
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
         results = list(ex.map(_eval_one, top_cands))
 
     executed_any = False

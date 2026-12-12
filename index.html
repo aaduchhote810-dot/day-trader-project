@@ -1138,6 +1138,45 @@
 
     <!-- VIEW 8: ORDER-BLOCK LIQUIDITY FLOW MACHINE -->
     <section id="view-orderblock" class="hidden space-y-4">
+      <!-- v59 REAL MULTI-EXCHANGE INSTITUTIONAL ORDER-BLOCK TELEMETRY (BINANCE FUTURES + BYBIT + OKX) -->
+      <div class="rounded-2xl border border-[#1E293B] bg-[#0B1220] text-white p-4 space-y-3 shadow-md">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-mono-num font-bold uppercase tracking-wider text-[#10D98D]">Live Multi-Exchange Institutional Order-Block</span>
+              <span id="realObSourceBadge" class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#10D98D]/15 text-[#10D98D] border border-[#10D98D]/40">Binance Futures · Bybit · OKX</span>
+            </div>
+            <p class="text-[11px] text-[#94A3B8] mt-0.5">Real Level-2 Order Book Walls · Live Whale CVD · 5m Open Interest Δ% · Funding Squeeze Guard</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="realObVerdictPill" class="text-[11px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-white/10 text-[#E2E8F0]">Syncing Live OB…</span>
+            <button id="btnRefreshRealOb" type="button" class="text-[11px] font-mono-num font-bold px-2.5 py-1 rounded-lg bg-[#10D98D] text-[#0B1220] hover:bg-[#34D399]">Refresh Live</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs font-mono-num">
+          <div class="rounded-xl bg-white/5 border border-white/10 p-3 space-y-1">
+            <div class="text-[10px] uppercase text-[#94A3B8]">1. L2 Order Book Walls (±1.5%)</div>
+            <div id="realObL2Imb" class="text-sm font-bold text-[#10D98D]">—</div>
+            <div id="realObL2Walls" class="text-[10px] text-[#CBD5E1]">Bid Wall: — · Ask Wall: —</div>
+          </div>
+          <div class="rounded-xl bg-white/5 border border-white/10 p-3 space-y-1">
+            <div class="text-[10px] uppercase text-[#94A3B8]">2. Live Whale CVD (AggTrades)</div>
+            <div id="realObCvdMain" class="text-sm font-bold text-[#38BDF8]">—</div>
+            <div id="realObCvdSub" class="text-[10px] text-[#CBD5E1]">Net Delta: — · Whales: —</div>
+          </div>
+          <div class="rounded-xl bg-white/5 border border-white/10 p-3 space-y-1">
+            <div class="text-[10px] uppercase text-[#94A3B8]">3. 5m Open Interest &amp; Top Traders</div>
+            <div id="realObOiMain" class="text-sm font-bold text-[#FBBF24]">—</div>
+            <div id="realObOiSub" class="text-[10px] text-[#CBD5E1]">Top Traders: —</div>
+          </div>
+          <div class="rounded-xl bg-white/5 border border-white/10 p-3 space-y-1">
+            <div class="text-[10px] uppercase text-[#94A3B8]">4. Funding Rate &amp; Squeeze Guard</div>
+            <div id="realObFundMain" class="text-sm font-bold text-[#E2E8F0]">—</div>
+            <div id="realObFundSub" class="text-[10px] text-[#CBD5E1]">Status: —</div>
+          </div>
+        </div>
+      </div>
       <div class="rounded-2xl bg-[#0B1117] text-[#E5E7EB] border border-[#1F2937] p-4 sm:p-5 shadow-xl space-y-4">
         <!-- Machine Header -->
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#1F2937] pb-3">
@@ -3567,7 +3606,85 @@
       });
     }
 
+    let _realObLastKey = '';
+    let _realObLastTs = 0;
+    async function fetchRealInstitutionalOrderBlock(force = false) {
+      const sym = String(state.symbol || 'BTCUSDT').toUpperCase().replace('.P', '');
+      const side = String(state.side || 'BUY').toUpperCase();
+      if (!sym.includes('USDT')) return;
+      const key = `${sym}:${side}`;
+      const now = Date.now();
+      if (!force && key === _realObLastKey && (now - _realObLastTs) < 12000) return;
+      _realObLastKey = key;
+      _realObLastTs = now;
+      const fmtK = (v) => {
+        const n = Math.abs(Number(v || 0));
+        if (n >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
+        if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+        return `$${n.toFixed(0)}`;
+      };
+      try {
+        const resp = await fetch(`/api/orderblock/live?symbol=${encodeURIComponent(sym)}&side=${encodeURIComponent(side)}`);
+        if (!resp.ok) return;
+        const d = await resp.json();
+        if (!d || !d.ok) return;
+        const srcEl = document.getElementById('realObSourceBadge');
+        if (srcEl) srcEl.textContent = `${sym} · ${d.primary_source || 'Multi-Exch'} Live`;
+        const vEl = document.getElementById('realObVerdictPill');
+        if (vEl) {
+          if (d.whale_override) {
+            vEl.textContent = `★ WHALE OB CONFIRMED (${d.passed}/${d.total})`;
+            vEl.className = 'text-[11px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#10D98D] text-[#0B1220]';
+          } else if (d.confirmed) {
+            vEl.textContent = `✓ REAL OB CONFIRMED (${d.passed}/${d.total})`;
+            vEl.className = 'text-[11px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#15803D] text-white';
+          } else {
+            vEl.textContent = `⛔ WEAK / FAKEOUT (${d.passed}/${d.total})`;
+            vEl.className = 'text-[11px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#DC2626] text-white';
+          }
+        }
+        const l2Imb = document.getElementById('realObL2Imb');
+        const l2Walls = document.getElementById('realObL2Walls');
+        if (d.l2 && l2Imb && l2Walls) {
+          const imb = Number(d.l2.imbalance_pct || 0);
+          l2Imb.textContent = `${d.l2.bid_pct}% Bids / ${(100 - d.l2.bid_pct).toFixed(1)}% Asks (${imb >= 0 ? '+' : ''}${imb}%)`;
+          l2Imb.className = `text-sm font-bold ${imb >= 0 ? 'text-[#10D98D]' : 'text-[#F87171]'}`;
+          l2Walls.textContent = `Bid Wall: $${d.l2.bid_wall_price} (${fmtK(d.l2.bid_wall_usd)}) · Ask Wall: $${d.l2.ask_wall_price} (${fmtK(d.l2.ask_wall_usd)})`;
+        }
+        const cvdM = document.getElementById('realObCvdMain');
+        const cvdS = document.getElementById('realObCvdSub');
+        if (d.cvd && cvdM && cvdS) {
+          const bp = Number(d.cvd.buy_pct || 50);
+          const netD = Number(d.cvd.cvd_usd || 0);
+          cvdM.textContent = `${bp.toFixed(1)}% Aggressive Buys`;
+          cvdM.className = `text-sm font-bold ${bp >= 52 ? 'text-[#10D98D]' : (bp <= 48 ? 'text-[#F87171]' : 'text-[#38BDF8]')}`;
+          cvdS.textContent = `Net CVD: ${netD >= 0 ? '+' : '-'}${fmtK(netD)} · Whales: ${d.cvd.whale_buys}B / ${d.cvd.whale_sells}S`;
+        }
+        const oiM = document.getElementById('realObOiMain');
+        const oiS = document.getElementById('realObOiSub');
+        if (d.oi && oiM && oiS) {
+          const oic = d.oi.oi_chg_pct;
+          oiM.textContent = (oic !== null && oic !== undefined) ? `5m OI ${Number(oic) >= 0 ? '+' : ''}${Number(oic).toFixed(2)}%` : 'OI N/A on altcoin';
+          oiM.className = `text-sm font-bold ${Number(oic || 0) >= 0 ? 'text-[#10D98D]' : 'text-[#F87171]'}`;
+          oiS.textContent = (d.oi.top_long_pct !== null && d.oi.top_long_pct !== undefined)
+            ? `Top Traders: ${Number(d.oi.top_long_pct).toFixed(1)}% Long / ${(100 - Number(d.oi.top_long_pct)).toFixed(1)}% Short`
+            : `Feed: ${d.oi.source || 'Multi-Exch'}`;
+        }
+        const fM = document.getElementById('realObFundMain');
+        const fS = document.getElementById('realObFundSub');
+        if (d.funding && fM && fS) {
+          const fp = Number(d.funding.funding_pct || 0);
+          fM.textContent = `${fp >= 0 ? '+' : ''}${fp.toFixed(4)}%`;
+          fM.className = `text-sm font-bold ${Math.abs(fp) > 0.06 ? 'text-[#F87171]' : 'text-[#10D98D]'}`;
+          fS.textContent = d.squeeze_bonus ? '★ Squeeze Fuel Active!' : (Math.abs(fp) > 0.06 ? '⚠ Crowded Funding' : '✓ Healthy Positioning');
+        }
+      } catch (_) {}
+    }
+    const _btnRefOb = document.getElementById('btnRefreshRealOb');
+    if (_btnRefOb) _btnRefOb.addEventListener('click', () => fetchRealInstitutionalOrderBlock(true));
+
     function renderOrderBlockMachine() {
+      fetchRealInstitutionalOrderBlock(false);
       const list = [...(STOCK_DATA[state.market] || [])];
       const bulls = list.filter(x => x.chg >= 0).sort((a, b) => b.chg - a.chg);
       const bears = list.filter(x => x.chg < 0).sort((a, b) => a.chg - b.chg);
