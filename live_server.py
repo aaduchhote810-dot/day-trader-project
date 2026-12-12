@@ -1472,7 +1472,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/sw.js":
             sw = (
-                b"const CACHE='dtp-v80';\n"
+                b"const CACHE='dtp-v81';\n"
                 b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
                 b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
                 b"self.addEventListener('fetch',e=>{\n"
@@ -1498,7 +1498,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json({"ok": True, "items": TV_WEBHOOK_LOG[:20]})
             return
         if parsed.path == "/health":
-            self._send_json({"ok": True, "status": "alive", "ts": int(time.time())})
+            self._send_json({"ok": True, "status": "alive", "version": DESK_CONFIG_VERSION, "ts": int(time.time())})
             return
         if parsed.path == "/api/brokers/status":
             self._send_json(get_brokers_status())
@@ -2520,7 +2520,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v80"
+DESK_CONFIG_VERSION = "v81"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -2612,6 +2612,16 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
         if dur_min <= 1080:
             return "4h"
         return "1d"
+    # v81: For live OPEN positions adopted after a Render restart (no close timestamp yet),
+    # default to the currently active Cloud TF (e.g. 30m) instead of falsely labeling small moves as 5m!
+    if created_ms == 0 and updated_ms == 0:
+        try:
+            _act_tfs_fb, _, _ = _get_active_trading_timeframes()
+            if _act_tfs_fb:
+                return str(_act_tfs_fb[0])
+        except Exception:
+            pass
+        return "30m"
     if entry_px > 0 and exit_px > 0:
         move_pct = abs(exit_px - entry_px) / entry_px * 100.0
         if move_pct < 0.85:
@@ -4684,9 +4694,18 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
                 tp1 = entry + sign * risk * _tp1_r
                 tp2 = entry + sign * risk * _tp2_r
                 tp3 = entry + sign * risk * _tp3_r
+            _adopt_tf = "30m"
+            try:
+                _act_adopt, _, _ = _get_active_trading_timeframes()
+                if _act_adopt:
+                    _adopt_tf = str(_act_adopt[0])
+            except Exception:
+                pass
+            _record_trade_tf(sym, _adopt_tf, side)
             tracked[sym] = {
                 "symbol": sym,
                 "side": side,
+                "tf": _adopt_tf,
                 "entry": entry,
                 "init_qty": sz,
                 "init_sl": ex_sl if ex_sl > 0 else (entry - sign * risk),
