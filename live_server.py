@@ -850,10 +850,13 @@ def execute_broker_order(payload):
             maker_px = 0.0
             if is_maker_post:
                 ref_px = cs_lp_now if cs_lp_now > 0 else price
+                _early_pb = bool((get_user_defaults().get("filters") or {}).get("earlyEntryGuard", True))
                 if side == "BUY":
-                    maker_px = cs_bid1_now if cs_bid1_now > 0 else (ref_px * 0.9999)
+                    base_bid = cs_bid1_now if cs_bid1_now > 0 else (ref_px * 0.9999)
+                    maker_px = min(base_bid, ref_px * 0.9990) if _early_pb else base_bid
                 else:
-                    maker_px = cs_ask1_now if cs_ask1_now > 0 else (ref_px * 1.0001)
+                    base_ask = cs_ask1_now if cs_ask1_now > 0 else (ref_px * 1.0001)
+                    maker_px = max(base_ask, ref_px * 1.0010) if _early_pb else base_ask
                 ts_snap = float(locals().get("hft_tick_size") or 0)
                 if ts_snap > 0 and maker_px > 0:
                     maker_px = round(math.floor(maker_px / ts_snap) * ts_snap if side == "BUY" else math.ceil(maker_px / ts_snap) * ts_snap, 8)
@@ -1472,7 +1475,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/sw.js":
             sw = (
-                b"const CACHE='dtp-v81';\n"
+                b"const CACHE='dtp-v83';\n"
                 b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
                 b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
                 b"self.addEventListener('fetch',e=>{\n"
@@ -2520,21 +2523,21 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v81"
+DESK_CONFIG_VERSION = "v83"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": True,
+        "gradeAPlusOnly": True, "instEma": True, "instVwap": True, "instRsiMacd": True, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": True, "earlyEntryGuard": True,
     },
-    "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.5, "minSlPct": 0.75, "minAdx": 22,
+    "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 1.8, "slSwing": 6, "slAtrMult": 0.7,
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
     "trailMode": "TP2_TO_TP1", "cloudTf": "BEST_POS_AUTO", "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
-    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 15000000, "entryOrderType": "MAKER_POST_ONLY"},
+    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "entryOrderType": "MAKER_POST_ONLY"},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "updated_at_ist": "",
 }
@@ -2798,7 +2801,7 @@ CLOUD_AUTOPILOT = {
     "interval_sec": max(20, int(os.environ.get("AUTO_PILOT_INTERVAL", "20") or 20)),
     "max_open": max(1, min(50, int(float(_BOOT_AE.get("maxOpen") or os.environ.get("AUTO_PILOT_MAX_OPEN", "50") or 50)))),
     "max_loss_pct": max(1.0, min(50.0, float(_BOOT_AE.get("maxLossPct") or os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "10") or 10.0))),
-    "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 15_000_000)),
+    "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 20_000_000)),
     "running": False,
     "last_scan_utc": "",
     "last_wallet_usd": 0.0,
@@ -4238,7 +4241,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     p8_vwap = (c_now > vwap) if is_buy else (c_now < vwap)
 
     rsi = _ap_rsi14(closes[:i_last + 1])
-    p9_rsi = (52.0 <= rsi <= 73.0) if is_buy else (27.0 <= rsi <= 48.0)
+    p9_rsi = (50.0 <= rsi <= 66.0) if is_buy else (34.0 <= rsi <= 50.0)
 
     ema12 = _ap_ema_series(closes, 12)
     ema26 = _ap_ema_series(closes, 26)
@@ -4266,6 +4269,12 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         ("instRsiMacd", f"RSI {rsi:.0f}", p9_rsi),
         ("instRsiMacd", "MACD", p10_macd),
     ]
+    # v82 Early-Entry Guard (No Late Entries: blocks price stretched >1.35 ATR from EMA20 or exhaustion bars >2.2 ATR)
+    if bool(fl.get("earlyEntryGuard", True)) and atr14 > 0:
+        ema_dist_atr = abs(c_now - e20) / max(1e-10, atr14)
+        bar_atr_ratio = bar_rng / max(1e-10, atr14)
+        p_early = (ema_dist_atr <= 1.35) and (bar_atr_ratio <= 2.20)
+        all_checks.append(("earlyEntryGuard", f"Late/Extended ({ema_dist_atr:.1f}ATR)", p_early))
     # v79 Rejection-Wick Filter (>35% opposite rejection wick on signal candle blocks fakeout spikes)
     if bool(fl.get("antiChaseWick", True)):
         opp_wick = (h_bar - max(o_bar, c_bar)) if is_buy else (min(o_bar, c_bar) - l_bar)
@@ -5703,10 +5712,10 @@ def _run_cloud_autopilot_once():
             lo = float(t.get("lowPrice") or lp)
         except Exception:
             continue
-        min_vol_gate = max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 15_000_000))
+        min_vol_gate = max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 20_000_000))
         if not t.get("csValid", True):
             continue
-        _max_chg_cap = 12.0 if bool((_ud_ws.get("filters") or {}).get("antiChaseWick", True)) else 35.0
+        _max_chg_cap = 10.0 if bool((_ud_ws.get("filters") or {}).get("antiChaseWick", True)) else 35.0
         if lp <= 0 or qv < min_vol_gate or abs(chg) < 1.2 or abs(chg) > _max_chg_cap:
             continue
         rng = max(1e-10, hi - lo)
