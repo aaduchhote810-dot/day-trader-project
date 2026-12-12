@@ -18,6 +18,9 @@ import os
 import time
 import urllib.error
 import urllib.parse
+import xml.etree.ElementTree as ET
+import zlib
+import struct
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -1426,15 +1429,38 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 return
         if parsed.path == "/manifest.json":
             manifest = {
-                "name": "Day Trader Pro — 11-Skill Live Desk",
+                "id": "/",
+                "name": "Day Trader Pro — 11-Skill Live Trading App",
                 "short_name": "DayTrader Pro",
-                "start_url": "/",
+                "description": "24/7 Institutional Crypto, Macro Calendar & Live CoinSwitch PRO Trading App",
+                "start_url": "/?source=pwa",
+                "scope": "/",
                 "display": "standalone",
+                "orientation": "any",
                 "background_color": "#FBF7F0",
                 "theme_color": "#C84B28",
-                "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}]
+                "categories": ["finance", "business"],
+                "icons": [
+                    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+                    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+                    {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}
+                ],
+                "shortcuts": [
+                    {"name": "Macro Calendar & News", "short_name": "Macro News", "url": "/?tab=news"},
+                    {"name": "Live Positions & Graph", "short_name": "Positions", "url": "/?tab=livepos"}
+                ]
             }
             self._send_json(manifest)
+            return
+        if parsed.path in ("/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"):
+            sz_px = 512 if "512" in parsed.path else (180 if "apple" in parsed.path else 192)
+            png_bytes = _build_pwa_png_icon(sz_px)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Cache-Control", "public, max-age=604800")
+            self.send_header("Content-Length", str(len(png_bytes)))
+            self.end_headers()
+            self.wfile.write(png_bytes)
             return
         if parsed.path == "/icon.svg":
             svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#C84B28"/><text x="64" y="80" font-family="Arial,sans-serif" font-size="54" font-weight="bold" fill="#FFFFFF" text-anchor="middle">DT</text></svg>'
@@ -1445,12 +1471,28 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self.wfile.write(svg)
             return
         if parsed.path == "/sw.js":
-            sw = b"self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',()=>{});"
+            sw = (
+                b"const CACHE='dtp-v76';\n"
+                b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
+                b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
+                b"self.addEventListener('fetch',e=>{\n"
+                b"  if(e.request.method!=='GET'||e.request.url.includes('/api/')) return;\n"
+                b"  e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));\n"
+                b"});\n"
+            )
             self.send_response(200)
             self.send_header("Content-Type", "application/javascript")
+            self.send_header("Cache-Control", "no-cache")
             self.send_header("Content-Length", str(len(sw)))
             self.end_headers()
             self.wfile.write(sw)
+            return
+        if parsed.path == "/api/news/macro-intel":
+            qs = urllib.parse.parse_qs(parsed.query)
+            sym_q = (qs.get("symbol") or [""])[0]
+            force_q = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+            payload = get_macro_calendar_and_news(symbol=sym_q, force=force_q)
+            self._send_json(payload)
             return
         if parsed.path == "/api/webhook/recent":
             self._send_json({"ok": True, "items": TV_WEBHOOK_LOG[:20]})
@@ -2478,14 +2520,14 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v75"
+DESK_CONFIG_VERSION = "v76"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": True,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True,
     },
     "tp1R": 1.2, "tp2R": 2.4, "tp3R": 4.0, "minRR": 1.8, "minRvol": 1.5, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 1.8, "slSwing": 6, "slAtrMult": 0.7,
@@ -3660,6 +3702,426 @@ def _get_htf_4h_trend_bias(sym, entry_iv="15m"):
         if b1 != "BEAR" and b2 != "BEAR":
             return f"STRONG_BULL ({htf1}/{htf2})"
     return "NEUTRAL"
+
+
+
+# ==============================================================================
+# v76 CROSS-PLATFORM PWA ICON GENERATOR + LIVE MACRO CALENDAR & NEWS ENGINE
+# ==============================================================================
+_PWA_PNG_CACHE = {}
+
+def _build_pwa_png_icon(size=192):
+    """Pure-Python stdlib PNG generator for crisp Android / iOS / Windows app icons (zero Pillow dependency)."""
+    if size in _PWA_PNG_CACHE:
+        return _PWA_PNG_CACHE[size]
+    w = h = int(size)
+    # Terracotta brand badge (#C84B28) with crisp cream inner emblem (#FBF7F0) and bullish upward bars
+    bg = (200, 75, 40, 255)
+    cream = (251, 247, 240, 255)
+    gold = (253, 224, 71, 255)
+    dark = (28, 25, 23, 255)
+    rad = int(w * 0.22)
+    rows = []
+    for y in range(h):
+        row = bytearray([0])
+        for x in range(w):
+            # Rounded corners transparency
+            in_corner = False
+            if x < rad and y < rad and (x - rad) ** 2 + (y - rad) ** 2 > rad ** 2:
+                in_corner = True
+            elif x >= w - rad and y < rad and (x - (w - rad)) ** 2 + (y - rad) ** 2 > rad ** 2:
+                in_corner = True
+            elif x < rad and y >= h - rad and (x - rad) ** 2 + (y - (h - rad)) ** 2 > rad ** 2:
+                in_corner = True
+            elif x >= w - rad and y >= h - rad and (x - (w - rad)) ** 2 + (y - (h - rad)) ** 2 > rad ** 2:
+                in_corner = True
+            if in_corner:
+                row.extend((0, 0, 0, 0))
+                continue
+            nx = x / float(w)
+            ny = y / float(h)
+            # Three ascending candlestick bars inside clean dark-cream emblem
+            px = bg
+            if 0.14 <= nx <= 0.86 and 0.14 <= ny <= 0.86:
+                # Subtle inner frame
+                if (0.14 <= nx <= 0.165 or 0.835 <= nx <= 0.86 or 0.14 <= ny <= 0.165 or 0.835 <= ny <= 0.86):
+                    px = (245, 225, 200, 255)
+            # Bar 1 (left)
+            if 0.24 <= nx <= 0.34 and 0.56 <= ny <= 0.76:
+                px = cream
+            elif 0.28 <= nx <= 0.30 and 0.48 <= ny <= 0.80:
+                px = cream
+            # Bar 2 (middle)
+            elif 0.45 <= nx <= 0.55 and 0.42 <= ny <= 0.76:
+                px = cream
+            elif 0.49 <= nx <= 0.51 and 0.34 <= ny <= 0.80:
+                px = cream
+            # Bar 3 (right breakout gold bar)
+            elif 0.66 <= nx <= 0.76 and 0.26 <= ny <= 0.76:
+                px = gold
+            elif 0.70 <= nx <= 0.72 and 0.20 <= ny <= 0.80:
+                px = gold
+            # Subtle base axis line
+            elif 0.20 <= nx <= 0.80 and 0.78 <= ny <= 0.81:
+                px = dark
+            row.extend(px)
+        rows.append(bytes(row))
+
+    def _chunk(ctype, data):
+        c = ctype + data
+        return struct.pack(">I", len(data)) + c + struct.pack(">I", zlib.crc32(c) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    idat = zlib.compress(b"".join(rows), 6)
+    png = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
+    _PWA_PNG_CACHE[size] = png
+    return png
+
+
+_MACRO_INTEL_CACHE = {"ts": 0.0, "data": None}
+
+def _parse_macro_num(val_str):
+    """Parses economic strings like '3.2%', '-0.1%', '215K', '1.45M', '$2.3B', '4.75%' into comparable floats."""
+    s = str(val_str or "").strip().replace(",", "").replace("$", "").replace("€", "").replace("£", "")
+    if not s or s.lower() in ("—", "-", "n/a", "pending", "none", "tbd"):
+        return None
+    mult = 1.0
+    if s.endswith("%"):
+        s = s[:-1]
+    elif s.upper().endswith("K"):
+        mult = 1e3
+        s = s[:-1]
+    elif s.upper().endswith("M"):
+        mult = 1e6
+        s = s[:-1]
+    elif s.upper().endswith("B"):
+        mult = 1e9
+        s = s[:-1]
+    elif s.upper().endswith("T"):
+        mult = 1e12
+        s = s[:-1]
+    try:
+        return float(s) * mult
+    except Exception:
+        return None
+
+
+def _classify_macro_event_impact(title, country, previous_s, forecast_s, actual_s):
+    """Determines sector, directional polarity, and BULLISH / BEARISH / NEUTRAL impact for Crypto & Overall Markets."""
+    tl = str(title or "").lower()
+    ctry = str(country or "USD").upper()
+
+    # Sector & overall market scope tagging
+    if any(k in tl for k in ("fomc", "fed ", "federal funds", "powell", "cpi", "pce", "ppi", "inflation", "treasury", "rate decision", "interest rate")):
+        sector = f"{ctry} Central Bank & Inflation · Overall Market (Crypto + Equities + USD)"
+    elif any(k in tl for k in ("non-farm", "nfp", "payroll", "unemployment", "jobless", "adp", "jolts", "employment", "wage")):
+        sector = f"{ctry} Labor Market · Overall Market (Crypto + US Stocks)"
+    elif any(k in tl for k in ("gdp", "pmi", "retail sales", "consumer", "ism", "manufacturing", "services", "housing", "durable")):
+        sector = f"{ctry} Economic Growth · Overall Market (Equities + Crypto)"
+    elif any(k in tl for k in ("oil", "crude", "opec", "gold", "inventory")):
+        sector = "Commodities & Energy · Inflation & Risk Sentiment"
+    elif any(k in tl for k in ("ecb", "boj", "boe", "rbi", "rba", "snb", "boc")):
+        sector = f"{ctry} Central Bank Policy · Global Liquidity & FX"
+    else:
+        sector = f"{ctry} Macro Data · Overall Market"
+
+    # Inverse-polarity events: HIGHER than forecast = BEARISH for Crypto/Stocks (tighter Fed / higher yields / recession fear)
+    is_inverse = any(k in tl for k in (
+        "cpi", "ppi", "pce", "inflation", "federal funds", "interest rate", "rate decision",
+        "unemployment", "jobless claims", "import price", "employment cost"
+    ))
+    is_growth_pos = any(k in tl for k in (
+        "gdp", "retail sales", "pmi", "consumer confidence", "consumer sentiment",
+        "durable goods", "industrial production", "housing", "payroll", "non-farm", "nfp"
+    ))
+
+    p_num = _parse_macro_num(previous_s)
+    f_num = _parse_macro_num(forecast_s)
+    a_num = _parse_macro_num(actual_s)
+
+    if is_inverse:
+        rule_txt = "Actual < Forecast → BULLISH (Crypto/Stocks) · Actual > Forecast → BEARISH"
+    elif is_growth_pos:
+        rule_txt = "Actual > Forecast → BULLISH (Growth) · Actual < Forecast → BEARISH"
+    else:
+        rule_txt = "Dovish / Liquidity-friendly → BULLISH · Hawkish surprise → BEARISH"
+
+    if a_num is not None:
+        ref = f_num if f_num is not None else p_num
+        if ref is None:
+            return sector, "NEUTRAL", "ACTUAL", rule_txt
+        diff = a_num - ref
+        tol = max(1e-6, abs(ref) * 0.01)
+        if abs(diff) <= tol:
+            verdict = "NEUTRAL"
+        elif is_inverse:
+            verdict = "BEARISH" if diff > 0 else "BULLISH"
+        else:
+            verdict = "BULLISH" if diff > 0 else "BEARISH"
+        return sector, verdict, "ACTUAL", rule_txt
+
+    # Upcoming (Actual not yet released): show Forecast vs Previous lean
+    if f_num is not None and p_num is not None:
+        diff = f_num - p_num
+        tol = max(1e-6, abs(p_num) * 0.01)
+        if abs(diff) <= tol:
+            lean = "NEUTRAL"
+        elif is_inverse:
+            lean = "BEARISH" if diff > 0 else "BULLISH"
+        else:
+            lean = "BULLISH" if diff > 0 else "BEARISH"
+        return sector, lean, "FORECAST_LEAN", rule_txt
+
+    return sector, "NEUTRAL", "UPCOMING", rule_txt
+
+
+def _classify_news_headline(title, summary=""):
+    """Classifies a real live news headline into BULLISH / BEARISH / NEUTRAL + sector + severe-risk flag."""
+    txt = f"{title} {summary}".lower()
+    bull_kw = (
+        "etf inflow", "rate cut", "dovish", "approved", "approval", "surge", "rally", "breakout",
+        "all-time high", "ath", "accumulation", "whale buy", "institutional buy", "partnership",
+        "adoption", "cooler cpi", "inflation cools", "softer inflation", "rebound", "bullish", "upgrade"
+    )
+    bear_kw = (
+        "hack", "hacked", "exploit", "drained", "delist", "delisting", "bankrupt", "insolvent",
+        "sec lawsuit", "sued", "indicted", "rate hike", "hawkish", "hotter cpi", "inflation rises",
+        "crash", "plunge", "selloff", "sell-off", "liquidation", "outflow", "ban", "crackdown", "bearish", "warning"
+    )
+    severe_kw = ("hack", "hacked", "exploit", "drained", "delist", "delisting", "bankrupt", "insolvent", "emergency hike")
+    b_sc = sum(1 for k in bull_kw if k in txt)
+    r_sc = sum(1 for k in bear_kw if k in txt)
+    severe = any(k in txt for k in severe_kw)
+
+    if any(k in txt for k in ("fed", "fomc", "cpi", "inflation", "powell", "treasury", "dollar", "dxy", "gdp", "jobs", "nfp", "macro")):
+        sector = "Overall Market · US Macro & Fed"
+    elif any(k in txt for k in ("bitcoin", "btc", "ethereum", "eth", "crypto", "etf", "solana", "sol", "altcoin", "binance", "coinbase")):
+        sector = "Crypto & Digital Assets"
+    elif any(k in txt for k in ("nasdaq", "s&p", "nvda", "nvidia", "apple", "tesla", "stocks", "equities", "wall street")):
+        sector = "US Equities & Tech"
+    elif any(k in txt for k in ("nifty", "sensex", "rbi", "india", "nse")):
+        sector = "India / NSE & RBI"
+    else:
+        sector = "Global Markets"
+
+    if severe or r_sc > b_sc:
+        sent = "BEARISH"
+    elif b_sc > r_sc:
+        sent = "BULLISH"
+    else:
+        sent = "NEUTRAL"
+    return sent, sector, severe
+
+
+def _fetch_live_economic_calendar_events():
+    """Fetches real live economic calendar releases from ForexFactory public JSON (this week + next week, zero fake data)."""
+    events = []
+    urls = [
+        "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+        "https://nfs.faireconomy.media/ff_calendar_nextweek.json",
+    ]
+    now_utc = datetime.now(timezone.utc)
+    seen = set()
+    for u in urls:
+        code, data = _http_json(u, timeout=7)
+        if code != 200 or not isinstance(data, list):
+            continue
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()
+            country = str(item.get("country") or "").strip().upper()
+            impact_raw = str(item.get("impact") or "Low").strip().upper()
+            if impact_raw not in ("HIGH", "MEDIUM", "LOW"):
+                impact_raw = "LOW"
+            # Focus on high/medium market-moving USD & major central bank releases so table stays crisp and actionable
+            if country not in ("USD", "EUR", "GBP", "JPY", "CNY", "AUD", "CAD", "CHF", "INR"):
+                continue
+            if impact_raw == "LOW" and country != "USD":
+                continue
+            dt_raw = str(item.get("date") or "").strip()
+            ev_dt_utc = None
+            mins_until = None
+            dt_ist_str = dt_raw
+            countdown_str = "Scheduled"
+            try:
+                ev_dt = datetime.fromisoformat(dt_raw.replace("Z", "+00:00"))
+                ev_dt_utc = ev_dt.astimezone(timezone.utc)
+                ev_ist = ev_dt_utc.astimezone(IST_TZ)
+                dt_ist_str = ev_ist.strftime("%d %b · %I:%M %p IST")
+                mins_until = int(round((ev_dt_utc - now_utc).total_seconds() / 60.0))
+                if mins_until < -30:
+                    countdown_str = "Released"
+                elif -30 <= mins_until <= 30:
+                    countdown_str = f"LIVE WINDOW ({mins_until:+d}m)"
+                elif mins_until < 60:
+                    countdown_str = f"In {mins_until}m"
+                elif mins_until < 1440:
+                    countdown_str = f"In {mins_until // 60}h {mins_until % 60}m"
+                else:
+                    countdown_str = f"In {mins_until // 1440}d {(mins_until % 1440) // 60}h"
+            except Exception:
+                pass
+
+            prev_s = str(item.get("previous") or "").strip() or "—"
+            fore_s = str(item.get("forecast") or "").strip() or "—"
+            act_s = str(item.get("actual") or "").strip() or "Pending"
+            dedup_k = f"{country}:{title}:{dt_raw}"
+            if dedup_k in seen:
+                continue
+            seen.add(dedup_k)
+
+            sector, verdict, verdict_basis, rule_txt = _classify_macro_event_impact(title, country, prev_s, fore_s, act_s)
+            events.append({
+                "title": title,
+                "country": country,
+                "impact": impact_raw,
+                "sector": sector,
+                "date_raw": dt_raw,
+                "date_ist": dt_ist_str,
+                "mins_until": mins_until,
+                "countdown": countdown_str,
+                "previous": prev_s,
+                "forecast": fore_s,
+                "actual": act_s,
+                "verdict": verdict,
+                "verdict_basis": verdict_basis,
+                "rule": rule_txt,
+                "ts_sort": ev_dt_utc.timestamp() if ev_dt_utc else 9e12,
+            })
+
+    events.sort(key=lambda x: x["ts_sort"])
+    return events
+
+
+def _fetch_live_market_news_rss():
+    """Fetches real live market & crypto breaking news from public RSS feeds (zero fabricated headlines)."""
+    feeds = [
+        ("CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss/"),
+        ("CoinTelegraph", "https://cointelegraph.com/rss"),
+        ("Yahoo Finance", "https://finance.yahoo.com/news/rssindex"),
+    ]
+    out = []
+    seen_titles = set()
+    for src_name, url in feeds:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 DayTraderPro/v76"})
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                raw_xml = resp.read()
+            root = ET.fromstring(raw_xml)
+            for item in root.findall(".//item")[:10]:
+                t_el = item.find("title")
+                l_el = item.find("link")
+                d_el = item.find("pubDate")
+                desc_el = item.find("description")
+                title = (t_el.text or "").strip() if t_el is not None else ""
+                if not title or title.lower() in seen_titles:
+                    continue
+                seen_titles.add(title.lower())
+                link = (l_el.text or "").strip() if l_el is not None else ""
+                pub = (d_el.text or "").strip() if d_el is not None else ""
+                desc_txt = re.sub(r"<[^>]+>", " ", (desc_el.text or ""))[:240] if desc_el is not None else ""
+                sent, sector, severe = _classify_news_headline(title, desc_txt)
+                out.append({
+                    "title": title,
+                    "source": src_name,
+                    "link": link,
+                    "time": pub[:22] if pub else "Live",
+                    "sentiment": sent,
+                    "sector": sector,
+                    "severe": severe,
+                })
+        except Exception:
+            continue
+    return out[:24]
+
+
+def get_macro_calendar_and_news(symbol="", force=False):
+    """Returns live upcoming macro meetings (CPI/Fed/NFP/PCE/PPI/GDP with Previous/Forecast/Actual + Bullish/Bearish/Neutral)
+    and live global market news headlines, cached for 5 minutes."""
+    now = time.time()
+    if (not force) and _MACRO_INTEL_CACHE["data"] and (now - _MACRO_INTEL_CACHE["ts"] < 300):
+        base = dict(_MACRO_INTEL_CACHE["data"])
+    else:
+        events = _fetch_live_economic_calendar_events()
+        news_items = _fetch_live_market_news_rss()
+
+        # Compute blackout window (±30 mins around HIGH-impact USD macro release) & next high-impact meeting
+        active_blackout = False
+        blackout_reason = ""
+        next_high = None
+        for ev in events:
+            m = ev.get("mins_until")
+            if m is None:
+                continue
+            if ev["impact"] == "HIGH" and ev["country"] == "USD":
+                if -30 <= m <= 30:
+                    active_blackout = True
+                    blackout_reason = f"{ev['country']} {ev['title']} ({ev['countdown']})"
+                if m >= -30 and next_high is None:
+                    next_high = ev
+            elif ev["impact"] == "HIGH" and m >= 0 and next_high is None:
+                next_high = ev
+
+        # Overall Market Macro & News Bias
+        bull_ev = sum(1 for e in events if e["impact"] in ("HIGH", "MEDIUM") and e["verdict"] == "BULLISH")
+        bear_ev = sum(1 for e in events if e["impact"] in ("HIGH", "MEDIUM") and e["verdict"] == "BEARISH")
+        bull_nw = sum(1 for n in news_items if n["sentiment"] == "BULLISH")
+        bear_nw = sum(1 for n in news_items if n["sentiment"] == "BEARISH")
+        neut_nw = sum(1 for n in news_items if n["sentiment"] == "NEUTRAL")
+        net_score = (bull_ev * 2 + bull_nw) - (bear_ev * 2 + bear_nw)
+        overall_bias = "BULLISH" if net_score >= 2 else ("BEARISH" if net_score <= -2 else "NEUTRAL")
+
+        base = {
+            "ok": True,
+            "updated_ist": datetime.now(IST_TZ).strftime("%d %b %Y · %I:%M:%S %p IST"),
+            "overall_bias": overall_bias,
+            "net_score": net_score,
+            "active_blackout": active_blackout,
+            "blackout_reason": blackout_reason,
+            "next_high_impact": next_high,
+            "events": events,
+            "news": news_items,
+            "news_counts": {"bullish": bull_nw, "bearish": bear_nw, "neutral": neut_nw},
+            "calendar_source": "ForexFactory Live Economic Calendar" if events else "Calendar feed temporarily unreachable",
+            "news_source": "CoinDesk + CoinTelegraph + Yahoo Finance Live RSS" if news_items else "News feed temporarily unreachable",
+        }
+        _MACRO_INTEL_CACHE["ts"] = now
+        _MACRO_INTEL_CACHE["data"] = base
+
+    # Optional per-symbol severe news check
+    sym_u = str(symbol or "").upper().replace("USDT", "").replace(".P", "").replace("/", "")
+    sym_alerts = []
+    if sym_u and len(sym_u) >= 2:
+        for n in base.get("news") or []:
+            if re.search(rf"\b{re.escape(sym_u)}\b", str(n.get("title") or "").upper()):
+                sym_alerts.append(n)
+    base["symbol_alerts"] = sym_alerts
+    return base
+
+
+def _ap_check_deep_news_macro_guard(sym, side):
+    """v76 Deep Pre-Trade News & Macro Gate:
+    1) Pauses new entries during ±30m HIGH-impact USD macro release windows (CPI, FOMC/Fed, NFP, PCE, PPI).
+    2) Blocks entries if a breaking severe bearish headline (hack/exploit/delist) directly hits the target coin.
+    3) Blocks counter-trend longs during severe macro bearish shock (net_score <= -4).
+    """
+    ud = get_user_defaults()
+    fl = ud.get("filters") or {}
+    if not bool(fl.get("newsMacroGuard", True)):
+        return True, "News/Macro Guard OFF", {}
+    intel = get_macro_calendar_and_news(symbol=sym, force=False)
+    if intel.get("active_blackout"):
+        return False, f"Macro Event Blackout (±30m): {intel.get('blackout_reason')}", intel
+    is_buy = str(side or "BUY").upper() in ("BUY", "LONG")
+    for al in intel.get("symbol_alerts") or []:
+        if is_buy and al.get("severe"):
+            return False, f"Breaking Coin Risk News ({al.get('source')}): {al.get('title')[:70]}", intel
+    if is_buy and intel.get("overall_bias") == "BEARISH" and int(intel.get("net_score") or 0) <= -4:
+        return False, f"Deep Macro/News Bearish Shock (Score {intel.get('net_score')}) — Longs paused", intel
+    if (not is_buy) and intel.get("overall_bias") == "BULLISH" and int(intel.get("net_score") or 0) >= 4:
+        return False, f"Deep Macro/News Bullish Surge (Score +{intel.get('net_score')}) — Shorts paused", intel
+    return True, f"Macro {intel.get('overall_bias','NEUTRAL')} · Clear", intel
 
 
 def _ap_verify_institutional_aplus(sym, side, interval="15m"):
@@ -5113,7 +5575,14 @@ def _run_cloud_autopilot_once():
 
     stable_skip = ("USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT", "EURUSDT", "BUSDUSDT", "DAIUSDT")
     _ud_ws = get_user_defaults()
-    _use_whale_sel = bool((_ud_ws.get("filters") or {}).get("instWhaleSelect", True))
+    _use_whale_sel = bool((_ud_ws.get("filters") or {}).get("instWhaleSelect", False))
+    _use_news_guard = bool((_ud_ws.get("filters") or {}).get("newsMacroGuard", True))
+    if _use_news_guard:
+        _mg_ok, _mg_msg, _mg_intel = _ap_check_deep_news_macro_guard("BTCUSDT", "BUY")
+        if (not _mg_ok) and _mg_intel.get("active_blackout"):
+            CLOUD_AUTOPILOT["last_status"] = f"⛔ MACRO EVENT GUARD: {_mg_msg}"
+            _ap_record_event("SKIP", "MACRO", "WAIT", "Macro Event Blackout (±30m)", _mg_msg)
+            return
     _whale_map = _fetch_global_whale_bigdata_map() if _use_whale_sel else {}
     cands = []
     for t in tickers:
@@ -5189,6 +5658,10 @@ def _run_cloud_autopilot_once():
             if failed and "Already open" not in failed[0]:
                 if best_near_miss is None or pts > best_near_miss[2]:
                     best_near_miss = (sym, side, pts, failed)
+            continue
+        _ng_ok, _ng_reason, _ = _ap_check_deep_news_macro_guard(sym, side)
+        if not _ng_ok:
+            _ap_record_event("SKIP", sym, side, f"{sym} Blocked by Deep News/Macro Guard", _ng_reason)
             continue
         s_key = f"{sym}:{side}:{setup['sl']:.4f}"
         if s_key in CLOUD_AUTOPILOT["executed_setup_keys"]:

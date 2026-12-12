@@ -2,12 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Day Trader Pro — 11-Skill Live App</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Day Trader Pro — 11-Skill Live App (v76)</title>
   <meta name="theme-color" content="#C84B28" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="DayTrader Pro" />
+  <meta name="msapplication-TileColor" content="#C84B28" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="manifest" href="/manifest.json" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
@@ -30,6 +34,13 @@
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       background-color: var(--bg-paper);
       color: var(--ink);
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      -webkit-tap-highlight-color: transparent;
+    }
+    @media (max-width: 640px) {
+      .card { border-radius: 12px; }
+      button, select, input { min-height: 34px; }
     }
     .font-serif-display { font-family: 'Newsreader', Georgia, serif; }
     .font-mono-num { font-family: 'JetBrains Mono', ui-monospace, monospace; }
@@ -99,7 +110,7 @@
           <i data-lucide="bell" class="w-3.5 h-3.5"></i>
           <span>Alerts: ON</span>
         </button>
-        <button id="btnInstallPwa" type="button" class="hidden inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-[#C84B28] text-white hover:bg-[#A93D1E] transition-colors">
+        <button id="btnInstallPwa" type="button" class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-[#C84B28] text-white hover:bg-[#A93D1E] transition-colors" title="Install as native App on Android, iOS, or Windows">
           <i data-lucide="download" class="w-3.5 h-3.5"></i>
           <span>Install App</span>
         </button>
@@ -447,8 +458,12 @@
           <span class="font-semibold text-[#6D28D9]">Fair Value Gap (FVG)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border border-[#F59E0B] cursor-pointer" title="Stage-1 Coin Selector: Ranks coins by Binance/Bybit/OKX Global Volume + Open Interest + Funding Squeeze">
-          <input type="checkbox" data-flt="instWhaleSelect" checked class="accent-[#B45309] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="instWhaleSelect" class="accent-[#B45309] w-3.5 h-3.5" />
           <span class="font-semibold text-[#B45309]">Global Whale Vol + OI Select</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#10B981] cursor-pointer" title="Deep Pre-Trade Scan: Checks Live CPI/Fed/NFP Macro Calendar (±30m blackout) + Live Breaking News Sentiment before entering any trade">
+          <input type="checkbox" data-flt="newsMacroGuard" checked class="accent-[#047857] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#047857]">Deep News &amp; Macro Guard</span>
         </label>
       </div>
     </section>
@@ -480,35 +495,107 @@
       <div id="scannerGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
     </section>
 
-    <!-- VIEW 2: NEWS -->
-    <section id="view-news" class="hidden space-y-4">
-      <div class="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-news</div>
-          <h2 class="font-serif-display text-2xl font-semibold">News &amp; Catalyst Monitor for <span id="newsTickerTitle" class="font-mono-num"></span></h2>
+    <!-- VIEW 2: NEWS & MACRO ECONOMIC CALENDAR -->
+    <section id="view-news" class="hidden space-y-5">
+      <!-- Top Macro Readiness & Deep Pre-Trade Status Strip -->
+      <div class="card p-4 bg-gradient-to-r from-[#FFFDF9] to-[#F4EDE2] border-[#E5DAC8]">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-mono-num text-[#C84B28] font-semibold">/trader-news · Deep Pre-Trade Macro &amp; News Intelligence</span>
+              <span id="macroGuardBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]">DEEP SCAN: CLEAR</span>
+            </div>
+            <h2 class="font-serif-display text-2xl font-semibold mt-0.5">Overall Market Macro Meetings, Data Releases &amp; Live News</h2>
+            <p id="macroUpdatedSub" class="text-xs text-[#78716C] mt-0.5">Live CPI · Fed/FOMC · NFP · PPI · GDP · PCE Calendar + Global Market Headlines (Scanned before every trade)</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnRefreshMacroIntel" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#1C1917] text-white hover:bg-[#342F2B] transition-colors">
+              ↻ Refresh Live Macro &amp; News
+            </button>
+            <button data-goto="entry" type="button" class="goto-btn text-xs font-medium px-3 py-1.5 rounded-lg bg-[#C84B28] text-white hover:bg-[#A93D1E]">
+              Next: Entry Timer →
+            </button>
+          </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+          <div class="rounded-xl bg-white border border-[#E5DAC8] p-3">
+            <div class="text-[10px] font-mono-num uppercase text-[#78716C]">Overall Market Macro + News Bias</div>
+            <div id="macroOverallBiasVal" class="text-lg font-bold font-mono-num mt-0.5 text-[#1C1917]">Loading...</div>
+            <div id="macroOverallBiasNote" class="text-[11px] text-[#78716C]">Combining live economic releases &amp; breaking news</div>
+          </div>
+          <div class="rounded-xl bg-white border border-[#E5DAC8] p-3">
+            <div class="text-[10px] font-mono-num uppercase text-[#78716C]">Next High-Impact Market Meeting / Data</div>
+            <div id="macroNextEventVal" class="text-sm font-bold text-[#1C1917] mt-0.5">Checking live calendar...</div>
+            <div id="macroNextEventSub" class="text-[11px] font-mono-num text-[#C84B28]">±30m blackout auto-protects entries</div>
+          </div>
+          <div class="rounded-xl bg-white border border-[#E5DAC8] p-3">
+            <div class="text-[10px] font-mono-num uppercase text-[#78716C]">Live Overall Market News Breakdown</div>
+            <div id="macroNewsCountVal" class="text-sm font-bold font-mono-num mt-0.5 text-[#1C1917]">—</div>
+            <div id="macroNewsSourceSub" class="text-[11px] text-[#78716C]">CoinDesk · CoinTelegraph · Yahoo Finance</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION A: UPCOMING MACRO MEETINGS & ECONOMIC DATA RELEASES (CPI / FED / NFP / PPI / GDP / PCE) -->
+      <div class="card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-mono-num font-bold uppercase tracking-wider text-[#C84B28]">Section 1 · Economic Calendar &amp; Central Bank Meetings</span>
+            <h3 class="font-serif-display text-xl font-semibold">Upcoming CPI, Fed/FOMC, US &amp; Global Data Releases (Previous · Forecast · Actual)</h3>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <button data-mflt="HIGH" type="button" class="macro-flt-btn px-2.5 py-1 rounded-md bg-[#1C1917] text-white font-medium">High Impact</button>
+            <button data-mflt="ALL" type="button" class="macro-flt-btn px-2.5 py-1 rounded-md bg-[#F4EDE2] text-[#57534E] font-medium">All Events</button>
+            <button data-mflt="BULLISH" type="button" class="macro-flt-btn px-2.5 py-1 rounded-md bg-[#DCFCE7] text-[#15803D] font-medium">Bullish</button>
+            <button data-mflt="BEARISH" type="button" class="macro-flt-btn px-2.5 py-1 rounded-md bg-[#FEE2E2] text-[#DC2626] font-medium">Bearish</button>
+            <button data-mflt="NEUTRAL" type="button" class="macro-flt-btn px-2.5 py-1 rounded-md bg-[#F4EDE2] text-[#57534E] font-medium">Neutral</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto -mx-2 px-2">
+          <table class="w-full text-left border-collapse text-xs min-w-[680px]">
+            <thead>
+              <tr class="border-b border-[#E5DAC8] text-[10px] font-mono-num uppercase text-[#78716C]">
+                <th class="py-2 pr-3">Date / Time (IST)</th>
+                <th class="py-2 pr-3">Meeting / Data Release &amp; Sector</th>
+                <th class="py-2 pr-2 text-center">Impact</th>
+                <th class="py-2 pr-2 text-right">Previous</th>
+                <th class="py-2 pr-2 text-right">Forecast</th>
+                <th class="py-2 pr-2 text-right">Actual</th>
+                <th class="py-2 pl-2 text-right">Market Impact</th>
+              </tr>
+            </thead>
+            <tbody id="macroCalendarBody" class="divide-y divide-[#F4EDE2]">
+              <tr><td colspan="7" class="py-6 text-center text-[#78716C]">Fetching live CPI, Fed/FOMC &amp; global macro calendar...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- SECTION B: OVERALL MARKET & COIN LIVE NEWS MONITOR -->
+      <div class="space-y-3">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <span class="text-[11px] font-mono-num font-bold uppercase tracking-wider text-[#C84B28]">Section 2 · Overall Market &amp; Sector Breaking News</span>
+            <h3 class="font-serif-display text-xl font-semibold">Live Market-Moving News &amp; Catalysts (<span id="newsTickerTitle" class="font-mono-num"></span> + Overall Market)</h3>
+          </div>
           <div class="inline-flex rounded-lg border border-[#E5DAC8] bg-white p-0.5 text-xs">
             <button data-sent="ALL" type="button" class="news-filter-btn px-2.5 py-1 rounded-md bg-[#1C1917] text-white">All</button>
             <button data-sent="BULLISH" type="button" class="news-filter-btn px-2.5 py-1 rounded-md text-[#78716C]">Bullish</button>
             <button data-sent="BEARISH" type="button" class="news-filter-btn px-2.5 py-1 rounded-md text-[#78716C]">Bearish</button>
             <button data-sent="NEUTRAL" type="button" class="news-filter-btn px-2.5 py-1 rounded-md text-[#78716C]">Neutral</button>
           </div>
-          <button data-goto="entry" type="button" class="goto-btn text-xs font-medium px-3 py-1.5 rounded-lg bg-[#C84B28] text-white hover:bg-[#A93D1E]">
-            Next: Entry Timer →
-          </button>
         </div>
+        <div id="newsList" class="space-y-2.5"></div>
+        <form id="addNewsForm" class="card p-4 flex flex-wrap items-center gap-2">
+          <input id="customNewsTitle" type="text" required placeholder="Log a manual breaking headline or catalyst note..." class="flex-1 min-w-[200px] text-xs bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-3 py-2" />
+          <select id="customNewsSent" class="text-xs bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-2">
+            <option value="BULLISH">Bullish</option>
+            <option value="NEUTRAL">Neutral</option>
+            <option value="BEARISH">Bearish</option>
+          </select>
+          <button type="submit" class="text-xs font-medium px-3.5 py-2 rounded-lg bg-[#1C1917] text-white hover:bg-[#342F2B]">Add Catalyst</button>
+        </form>
       </div>
-      <div id="newsList" class="space-y-3"></div>
-      <form id="addNewsForm" class="card p-4 flex flex-wrap items-center gap-2">
-        <input id="customNewsTitle" type="text" required placeholder="Log a manual breaking headline or catalyst note..." class="flex-1 min-w-[200px] text-xs bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-3 py-2" />
-        <select id="customNewsSent" class="text-xs bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-2">
-          <option value="BULLISH">Bullish</option>
-          <option value="NEUTRAL">Neutral</option>
-          <option value="BEARISH">Bearish</option>
-        </select>
-        <button type="submit" class="text-xs font-medium px-3.5 py-2 rounded-lg bg-[#1C1917] text-white hover:bg-[#342F2B]">Add Catalyst</button>
-      </form>
     </section>
 
     <!-- VIEW 3: ENTRY TIMER -->
@@ -2831,21 +2918,138 @@
       return [...(state.customNews[sym] || []), ...base];
     }
 
+    state.macroIntel = null;
+    state.macroFilter = 'HIGH';
+
+    async function fetchMacroIntel(force = false) {
+      try {
+        const r = await fetch(`/api/news/macro-intel?symbol=${encodeURIComponent(state.symbol || '')}&force=${force ? '1' : '0'}`);
+        const d = await r.json();
+        if (r.ok && d && d.ok) {
+          state.macroIntel = d;
+          renderMacroCalendar();
+          renderNews();
+        }
+      } catch (_) {}
+    }
+
+    function renderMacroCalendar() {
+      const d = state.macroIntel;
+      const tbody = document.getElementById('macroCalendarBody');
+      if (!tbody) return;
+      if (!d) {
+        tbody.innerHTML = '<tr><td colspan="7" class="py-5 text-center text-[#78716C]">Loading live CPI, Fed/FOMC &amp; global economic calendar...</td></tr>';
+        return;
+      }
+      const guardEl = document.getElementById('macroGuardBadge');
+      if (guardEl) {
+        if (d.active_blackout) {
+          guardEl.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] border border-[#FCA5A5]';
+          guardEl.textContent = `MACRO BLACKOUT: ${d.blackout_reason || 'HIGH IMPACT ±30M'}`;
+        } else {
+          guardEl.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
+          guardEl.textContent = 'DEEP SCAN: CLEAR TO TRADE';
+        }
+      }
+      const updEl = document.getElementById('macroUpdatedSub');
+      if (updEl) updEl.textContent = `Updated ${d.updated_ist || ''} · ${d.calendar_source || ''}`;
+
+      const biasEl = document.getElementById('macroOverallBiasVal');
+      if (biasEl) {
+        const b = d.overall_bias || 'NEUTRAL';
+        biasEl.textContent = `${b} (Score ${d.net_score >= 0 ? '+' : ''}${d.net_score || 0})`;
+        biasEl.className = `text-lg font-bold font-mono-num mt-0.5 ${b === 'BULLISH' ? 'text-[#15803D]' : b === 'BEARISH' ? 'text-[#DC2626]' : 'text-[#57534E]'}`;
+      }
+      const nextEl = document.getElementById('macroNextEventVal');
+      const nextSub = document.getElementById('macroNextEventSub');
+      if (nextEl && nextSub) {
+        if (d.next_high_impact) {
+          const ne = d.next_high_impact;
+          nextEl.textContent = `${ne.country} · ${ne.title}`;
+          nextSub.textContent = `${ne.countdown} (${ne.date_ist}) · Forecast: ${ne.forecast} | Prev: ${ne.previous}`;
+        } else {
+          nextEl.textContent = 'No imminent High-Impact release';
+          nextSub.textContent = 'All clear — Deep News & Macro Guard monitoring 24/7';
+        }
+      }
+      const nc = d.news_counts || { bullish: 0, bearish: 0, neutral: 0 };
+      const ncEl = document.getElementById('macroNewsCountVal');
+      if (ncEl) {
+        ncEl.innerHTML = `<span class="text-[#15803D]">${nc.bullish} Bullish</span> · <span class="text-[#DC2626]">${nc.bearish} Bearish</span> · <span class="text-[#78716C]">${nc.neutral} Neutral</span>`;
+      }
+
+      const flt = state.macroFilter || 'HIGH';
+      const rows = (d.events || []).filter(ev => {
+        if (flt === 'HIGH') return ev.impact === 'HIGH';
+        if (flt === 'BULLISH' || flt === 'BEARISH' || flt === 'NEUTRAL') return ev.verdict === flt;
+        return true;
+      });
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-5 text-center text-[#78716C]">No ${flt.toLowerCase()} macro events in this week / next week window.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.slice(0, 40).map(ev => {
+        const impCls = ev.impact === 'HIGH' ? 'bg-[#FEE2E2] text-[#DC2626] border-[#FCA5A5]' : ev.impact === 'MEDIUM' ? 'bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]' : 'bg-[#F4EDE2] text-[#57534E] border-[#E5DAC8]';
+        const vCls = ev.verdict === 'BULLISH' ? 'bg-[#DCFCE7] text-[#15803D]' : ev.verdict === 'BEARISH' ? 'bg-[#FEE2E2] text-[#DC2626]' : 'bg-[#F4EDE2] text-[#57534E]';
+        const basisLbl = ev.verdict_basis === 'ACTUAL' ? 'Actual' : (ev.verdict_basis === 'FORECAST_LEAN' ? 'Forecast Lean' : 'Pending');
+        const actCls = ev.actual && ev.actual !== 'Pending' ? 'font-bold text-[#1C1917]' : 'text-[#78716C] italic';
+        return `
+          <tr class="hover:bg-[#FFFDF9]">
+            <td class="py-2.5 pr-3 whitespace-nowrap">
+              <div class="font-mono-num font-semibold text-[#1C1917]">${ev.date_ist}</div>
+              <div class="text-[10px] font-mono-num ${String(ev.countdown).includes('LIVE') ? 'text-[#DC2626] font-bold' : 'text-[#78716C]'}">${ev.countdown}</div>
+            </td>
+            <td class="py-2.5 pr-3">
+              <div class="font-semibold text-[#1C1917]"><span class="font-mono-num text-[#C84B28] mr-1">[${ev.country}]</span>${ev.title}</div>
+              <div class="text-[10px] text-[#78716C]">${ev.sector}</div>
+              <div class="text-[10px] text-[#A8A29E] mt-0.5">${ev.rule}</div>
+            </td>
+            <td class="py-2.5 pr-2 text-center">
+              <span class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full border ${impCls}">${ev.impact}</span>
+            </td>
+            <td class="py-2.5 pr-2 text-right font-mono-num text-[#57534E]">${ev.previous}</td>
+            <td class="py-2.5 pr-2 text-right font-mono-num font-semibold text-[#1C1917]">${ev.forecast}</td>
+            <td class="py-2.5 pr-2 text-right font-mono-num ${actCls}">${ev.actual}</td>
+            <td class="py-2.5 pl-2 text-right whitespace-nowrap">
+              <span class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full ${vCls}">${ev.verdict}</span>
+              <div class="text-[9px] text-[#78716C] mt-0.5">${basisLbl}</div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
     function renderNews() {
       document.getElementById('newsTickerTitle').textContent = state.symbol;
       const list = document.getElementById('newsList');
-      const items = getNewsForSymbol(state.symbol).filter(n => state.newsFilter === 'ALL' || n.sentiment === state.newsFilter);
+      const liveNews = (state.macroIntel && Array.isArray(state.macroIntel.news)) ? state.macroIntel.news.map(n => ({
+        title: n.title,
+        sentiment: n.sentiment || 'NEUTRAL',
+        tag: `${n.sector || 'Overall Market'} · ${n.source || 'Live'}`,
+        time: n.time || 'Live',
+        link: n.link || ''
+      })) : [];
+      const manual = (state.customNews[state.symbol] || []);
+      const combined = [...manual, ...(liveNews.length ? liveNews : getNewsForSymbol(state.symbol))];
+      const items = combined.filter(n => state.newsFilter === 'ALL' || n.sentiment === state.newsFilter);
+      if (!items.length) {
+        list.innerHTML = '<div class="card p-4 text-xs text-[#78716C]">No matching headlines for this filter right now.</div>';
+        return;
+      }
       list.innerHTML = items.map(n => {
         const badge = n.sentiment === 'BULLISH' ? 'bg-[#DCFCE7] text-[#15803D]' : n.sentiment === 'BEARISH' ? 'bg-[#FEE2E2] text-[#DC2626]' : 'bg-[#F4EDE2] text-[#57534E]';
+        const titleHtml = n.link
+          ? `<a href="${n.link}" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-[#1C1917] hover:text-[#C84B28] underline decoration-[#E5DAC8]">${n.title}</a>`
+          : `<p class="text-sm font-medium text-[#1C1917]">${n.title}</p>`;
         return `
-          <div class="card p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="card p-3.5 flex flex-wrap items-center justify-between gap-2.5">
             <div class="space-y-1">
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <span class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full ${badge}">${n.sentiment}</span>
                 <span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#FBF7F0] border border-[#E5DAC8] text-[#78716C]">${n.tag}</span>
                 <span class="text-[11px] text-[#78716C]">${n.time}</span>
               </div>
-              <p class="text-sm font-medium text-[#1C1917]">${n.title}</p>
+              ${titleHtml}
             </div>
           </div>
         `;
@@ -5942,14 +6146,14 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v75';
+    const DT_CONFIG_VERSION = 'v76';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
         orb: true, obv: true, rvol: true, supertrend: true,
         adx: true, squeeze: false, minSl: true, minRR: true,
         istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
-        gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: true,
+        gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true,
       },
       tp1R: 1.2, tp2R: 2.4, tp3R: 4.0, minRR: 1.8, minRvol: 1.5, minSlPct: 0.75, minAdx: 22,
       minGrade: 'A+', maxSlPct: 1.8, slSwing: 6, slAtrMult: 0.7,
@@ -7568,19 +7772,50 @@
       showToast('Restored optimal default settings (15m · 24/7 · 1.5/2.5/4.0R).', 'success');
     });
 
-    // Free Mobile + Desktop App (PWA) Install Support
+    // Cross-Platform App (Android + iOS + Windows PWA) Install Support
+    const _isStandaloneApp = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    if (_isStandaloneApp) {
+      const ib = document.getElementById('btnInstallPwa');
+      if (ib) ib.classList.add('hidden');
+    }
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       state.deferredInstallPrompt = e;
-      document.getElementById('btnInstallPwa').classList.remove('hidden');
+      const ib = document.getElementById('btnInstallPwa');
+      if (ib) ib.classList.remove('hidden');
     });
     document.getElementById('btnInstallPwa').addEventListener('click', async () => {
-      if (!state.deferredInstallPrompt) return;
-      state.deferredInstallPrompt.prompt();
-      try { await state.deferredInstallPrompt.userChoice; } catch (_) {}
-      state.deferredInstallPrompt = null;
-      document.getElementById('btnInstallPwa').classList.add('hidden');
+      if (state.deferredInstallPrompt) {
+        state.deferredInstallPrompt.prompt();
+        try { await state.deferredInstallPrompt.userChoice; } catch (_) {}
+        state.deferredInstallPrompt = null;
+        return;
+      }
+      const ua = navigator.userAgent || '';
+      const isIOS = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+      if (isIOS) {
+        alert('Install on iPhone / iPad (iOS):\n1. Tap the Share button (square with up arrow) at the bottom of Safari.\n2. Scroll down and tap "Add to Home Screen".\n3. Tap "Add" — DayTrader Pro opens full-screen like a native iOS app!');
+      } else if (/Android/i.test(ua)) {
+        alert('Install on Android:\n1. Tap the 3-dot menu (⋮) in Chrome.\n2. Tap "Install app" or "Add to Home screen".\n3. Tap "Install" to launch DayTrader Pro from your home screen!');
+      } else {
+        alert('Install on Windows / Desktop:\n1. Click the Install App icon (monitor with arrow) in the right side of the Edge/Chrome address bar, OR open Browser Menu (⋮) → Apps → "Install Day Trader Pro".');
+      }
     });
+    // Wire Macro Calendar filter pills & refresh button
+    document.querySelectorAll('.macro-flt-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.macroFilter = btn.getAttribute('data-mflt') || 'HIGH';
+        document.querySelectorAll('.macro-flt-btn').forEach(b => {
+          b.className = 'macro-flt-btn px-2.5 py-1 rounded-md bg-[#F4EDE2] text-[#57534E] font-medium';
+        });
+        btn.className = 'macro-flt-btn px-2.5 py-1 rounded-md bg-[#1C1917] text-white font-medium';
+        renderMacroCalendar();
+      });
+    });
+    const _btnRefMacro = document.getElementById('btnRefreshMacroIntel');
+    if (_btnRefMacro) _btnRefMacro.addEventListener('click', () => fetchMacroIntel(true));
+    fetchMacroIntel(false);
+    setInterval(() => fetchMacroIntel(false), 300000);
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
