@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v88)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v89)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -4971,7 +4971,16 @@
 
       // Update top accuracy badge & live sync badge
       const bigAcc = document.getElementById('wsBigAccuracy');
-      if (bigAcc) bigAcc.textContent = closed.length > 0 ? `${netWR.toFixed(1)}%` : '—%';
+      const _s2dLive = (state.recentTrades2d && state.recentTrades2d.summary_2d) ? state.recentTrades2d.summary_2d : null;
+      if (bigAcc) {
+        if (_s2dLive && (Number(_s2dLive.wins || 0) + Number(_s2dLive.losses || 0)) > 0) {
+          bigAcc.textContent = `${Number(_s2dLive.win_rate || 0).toFixed(1)}%`;
+        } else if (closed.length > 0) {
+          bigAcc.textContent = `${netWR.toFixed(1)}%`;
+        } else {
+          bigAcc.textContent = '—%';
+        }
+      }
 
       const vBadge = document.getElementById('wsVerdictBadge');
       if (vBadge) {
@@ -5421,7 +5430,11 @@
     function renderV70HeatmapAndDonuts() {
       const hmEl = document.getElementById('pnlCalendarHeatmap');
       if (!hmEl) return;
-      const { points } = _getDailyPctSeries();
+      const _liveDailySeries = (state.recentTrades2d && Array.isArray(state.recentTrades2d.daily_pnl_series) && state.recentTrades2d.daily_pnl_series.length > 0)
+        ? state.recentTrades2d.daily_pnl_series
+        : null;
+      const { points: _fallbackPts } = _getDailyPctSeries();
+      const points = _liveDailySeries || _fallbackPts;
       // 1. Compute Longest Winning Streak & Most Profitable Day
       let bestStreak = 0, curStreak = 0, curStart = '', bestStart = '', bestEnd = '';
       let bestDay = null;
@@ -6185,7 +6198,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v88';
+    const DT_CONFIG_VERSION = 'v89';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
@@ -7914,7 +7927,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v88)', 'High-Accuracy 1.0/2.2/3.5R + Deep News/Macro Guard Active', 'v88 Early-Entry Sniper FINAL Auto-Applied (Zero-Lag · No Late Chase ≤1.35 ATR + 0.10% Pullback + Anti-Chase ≤10% + Wick ≤35% + $20M Vol · 24/7): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
+    addNotification('SIGNAL', 'DESK READY (v89)', 'High-Accuracy 1.0/2.2/3.5R + Deep News/Macro Guard Active', 'v89 Early-Entry Sniper FINAL Auto-Applied (Zero-Lag · No Late Chase ≤1.35 ATR + 0.10% Pullback + Anti-Chase ≤10% + Wick ≤35% + $20M Vol · 24/7): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
     loadStock('BTCUSDT');
     startOrStopLivePolling();
     fetchLiveCryptoMarket(true);
