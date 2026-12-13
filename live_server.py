@@ -850,7 +850,7 @@ def execute_broker_order(payload):
             maker_px = 0.0
             if is_maker_post:
                 ref_px = cs_lp_now if cs_lp_now > 0 else price
-                _early_pb = bool((get_user_defaults().get("filters") or {}).get("earlyEntryGuard", False))
+                _early_pb = bool((get_user_defaults().get("filters") or {}).get("earlyEntryGuard", True))
                 if side == "BUY":
                     base_bid = cs_bid1_now if cs_bid1_now > 0 else (ref_px * 0.9999)
                     maker_px = min(base_bid, ref_px * 0.9990) if _early_pb else base_bid
@@ -1475,7 +1475,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/sw.js":
             sw = (
-                b"const CACHE='dtp-v89';\n"
+                b"const CACHE='dtp-v90';\n"
                 b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
                 b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
                 b"self.addEventListener('fetch',e=>{\n"
@@ -2523,14 +2523,14 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v89"
+DESK_CONFIG_VERSION = "v90"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": True, "earlyEntryGuard": False,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": False, "earlyEntryGuard": True,
     },
     "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 1.8, "slSwing": 6, "slAtrMult": 0.7,
@@ -4270,13 +4270,13 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         ("instRsiMacd", "MACD", p10_macd),
     ]
     # v82 Early-Entry Guard (No Late Entries: blocks price stretched >1.35 ATR from EMA20 or exhaustion bars >2.2 ATR)
-    if bool(fl.get("earlyEntryGuard", False)) and atr14 > 0:
+    if bool(fl.get("earlyEntryGuard", True)) and atr14 > 0:
         ema_dist_atr = abs(c_now - e20) / max(1e-10, atr14)
         bar_atr_ratio = bar_rng / max(1e-10, atr14)
         p_early = (ema_dist_atr <= 1.35) and (bar_atr_ratio <= 2.20)
         all_checks.append(("earlyEntryGuard", f"Late/Extended ({ema_dist_atr:.1f}ATR)", p_early))
     # v79 Rejection-Wick Filter (>35% opposite rejection wick on signal candle blocks fakeout spikes)
-    if bool(fl.get("antiChaseWick", True)):
+    if bool(fl.get("antiChaseWick", False)):
         opp_wick = (h_bar - max(o_bar, c_bar)) if is_buy else (min(o_bar, c_bar) - l_bar)
         wick_ratio = opp_wick / max(1e-10, bar_rng)
         all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>35%", wick_ratio <= 0.35))
@@ -4946,7 +4946,7 @@ def sync_all_open_positions_live_sl_now():
 
 
 
-# v89 Verified CoinSwitch PRO Historical Baseline (05 Nov 2026 -> 13 Dec 2026 15:30 IST) + Live Exchange Delta Merge
+# v90 Verified CoinSwitch PRO Historical Baseline (05 Nov 2026 -> 13 Dec 2026 15:30 IST) + Live Exchange Delta Merge
 _CSV_VERIFIED_BASELINE = {"source":"CoinSwitch_PRO_History_2026-11-05_to_2026-12-13.csv","cutoff_ms":1797156060000,"cutoff_ist":"13 Dec 2026 03:30 PM IST","trades":1525,"wins":1192,"losses":333,"net_pnl":-170.15,"fees":144.81,"daily":{"2026-11-05":{"pnl":13.62,"trades":30,"wins":26,"losses":4},"2026-11-06":{"pnl":-11.31,"trades":54,"wins":40,"losses":14},"2026-11-07":{"pnl":1.74,"trades":12,"wins":10,"losses":2},"2026-11-08":{"pnl":-27.53,"trades":19,"wins":12,"losses":7},"2026-11-09":{"pnl":22.82,"trades":38,"wins":35,"losses":3},"2026-11-10":{"pnl":-13.28,"trades":29,"wins":22,"losses":7},"2026-11-11":{"pnl":9.7,"trades":22,"wins":16,"losses":6},"2026-11-12":{"pnl":-10.79,"trades":15,"wins":7,"losses":8},"2026-11-13":{"pnl":-0.59,"trades":27,"wins":19,"losses":8},"2026-11-14":{"pnl":25.55,"trades":33,"wins":30,"losses":3},"2026-11-15":{"pnl":15.12,"trades":23,"wins":20,"losses":3},"2026-11-16":{"pnl":-8.16,"trades":3,"wins":1,"losses":2},"2026-11-17":{"pnl":25.68,"trades":25,"wins":23,"losses":2},"2026-11-18":{"pnl":-7.1,"trades":37,"wins":30,"losses":7},"2026-11-19":{"pnl":-2.97,"trades":35,"wins":31,"losses":4},"2026-11-20":{"pnl":-9.06,"trades":17,"wins":14,"losses":3},"2026-11-21":{"pnl":-0.8,"trades":13,"wins":11,"losses":2},"2026-11-22":{"pnl":49.7,"trades":37,"wins":36,"losses":1},"2026-11-23":{"pnl":-28.15,"trades":47,"wins":37,"losses":10},"2026-11-24":{"pnl":-4.26,"trades":11,"wins":9,"losses":2},"2026-11-25":{"pnl":3.91,"trades":35,"wins":30,"losses":5},"2026-11-26":{"pnl":-0.81,"trades":71,"wins":63,"losses":8},"2026-11-27":{"pnl":45.32,"trades":77,"wins":69,"losses":8},"2026-11-28":{"pnl":-16.42,"trades":12,"wins":6,"losses":6},"2026-11-29":{"pnl":51.38,"trades":88,"wins":74,"losses":14},"2026-11-30":{"pnl":-58.84,"trades":58,"wins":44,"losses":14},"2026-12-01":{"pnl":-54.12,"trades":41,"wins":31,"losses":10},"2026-12-02":{"pnl":-58.88,"trades":40,"wins":30,"losses":10},"2026-12-03":{"pnl":-9.8,"trades":18,"wins":13,"losses":5},"2026-12-04":{"pnl":-12.6,"trades":5,"wins":2,"losses":3},"2026-12-05":{"pnl":-7.35,"trades":20,"wins":16,"losses":4},"2026-12-06":{"pnl":7.28,"trades":29,"wins":21,"losses":8},"2026-12-07":{"pnl":4.23,"trades":35,"wins":30,"losses":5},"2026-12-08":{"pnl":-10.51,"trades":50,"wins":44,"losses":6},"2026-12-09":{"pnl":-33.83,"trades":44,"wins":35,"losses":9},"2026-12-10":{"pnl":-9.66,"trades":24,"wins":15,"losses":9},"2026-12-11":{"pnl":-54.81,"trades":74,"wins":46,"losses":28},"2026-12-12":{"pnl":-15.72,"trades":227,"wins":150,"losses":77},"2026-12-13":{"pnl":21.14,"trades":50,"wins":44,"losses":6}}}
 _CS_RECENT_TRADES_CACHE = {"ts": 0.0, "days": 2, "payload": None}
 
@@ -5036,7 +5036,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
             cursor = nxt
         chunk_end = chunk_start - 1
 
-    # 2. v89 LIVE HFT FEES: Chunk /v5/execution/list in 7-day windows (CoinSwitch/Bybit DMA rejects >7d spans!)
+    # 2. v90 LIVE HFT FEES: Chunk /v5/execution/list in 7-day windows (CoinSwitch/Bybit DMA rejects >7d spans!)
     fee_by_sym_window = {}
     seen_exec_ids = set()
     total_live_hft_fees = 0.0
@@ -5828,7 +5828,7 @@ def _run_cloud_autopilot_once():
         min_vol_gate = max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 20_000_000))
         if not t.get("csValid", True):
             continue
-        _max_chg_cap = 10.0 if bool((_ud_ws.get("filters") or {}).get("antiChaseWick", True)) else 35.0
+        _max_chg_cap = 10.0 if bool((_ud_ws.get("filters") or {}).get("antiChaseWick", False)) else 35.0
         if lp <= 0 or qv < min_vol_gate or abs(chg) < 1.2 or abs(chg) > _max_chg_cap:
             continue
         rng = max(1e-10, hi - lo)
