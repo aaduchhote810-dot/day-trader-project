@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v91)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v92)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1253,6 +1253,90 @@
 
     <!-- VIEW 8: ORDER-BLOCK LIQUIDITY FLOW MACHINE -->
     <section id="view-orderblock" class="hidden space-y-4">
+      <!-- v92 READ-ONLY LIVE ALL-EXCHANGE OVERALL VOLUME BIAS SPEEDOMETER (FEAR & GREED STYLE · ZERO TRADE IMPACT) -->
+      <div class="rounded-2xl border border-[#1E293B] bg-[#0B1220] text-white p-4 sm:p-5 space-y-4 shadow-lg">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex h-2 w-2 rounded-full bg-[#10D98D] animate-pulse"></span>
+              <span class="text-xs font-mono-num font-bold uppercase tracking-wider text-[#10D98D]">Today's Global All-Exchange Volume Bias Meter</span>
+              <span class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E293B] text-[#94A3B8] border border-white/10">READ-ONLY · NO TRADE IMPACT</span>
+            </div>
+            <p class="text-[11px] text-[#94A3B8] mt-0.5">Live 24h Buy vs Sell Volume Flow across Binance Futures · Bybit · OKX · CoinSwitch PRO</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="gvbUpdatedIst" class="text-[10px] font-mono-num text-[#94A3B8]">Syncing live…</span>
+            <button id="btnRefreshGlobalVolBias" type="button" class="text-[11px] font-mono-num font-bold px-2.5 py-1 rounded-lg bg-[#10D98D] text-[#0B1220] hover:bg-[#34D399]">Refresh Volume</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+          <!-- Left: Fear & Greed Style 5-Zone SVG Speedometer -->
+          <div class="lg:col-span-5 flex flex-col items-center justify-center rounded-xl bg-[#070C16] border border-white/10 p-3.5">
+            <svg viewBox="0 0 260 155" class="w-full max-w-[270px] overflow-visible">
+              <!-- 5 Colored Speedometer Arcs: Strong Sell, Sell, Neutral, Buy, Strong Buy -->
+              <path d="M 22 132 A 108 108 0 0 1 56 53" fill="none" stroke="#EF4444" stroke-width="18" stroke-linecap="butt"></path>
+              <path d="M 59 50 A 108 108 0 0 1 106 27" fill="none" stroke="#F97316" stroke-width="18" stroke-linecap="butt"></path>
+              <path d="M 110 26 A 108 108 0 0 1 150 26" fill="none" stroke="#FACC15" stroke-width="18" stroke-linecap="butt"></path>
+              <path d="M 154 27 A 108 108 0 0 1 201 50" fill="none" stroke="#4ADE80" stroke-width="18" stroke-linecap="butt"></path>
+              <path d="M 204 53 A 108 108 0 0 1 238 132" fill="none" stroke="#10D98D" stroke-width="18" stroke-linecap="butt"></path>
+              <!-- Arc Zone Labels -->
+              <text x="16" y="148" fill="#FCA5A5" font-size="8.5" font-weight="700" font-family="monospace">STRONG SELL</text>
+              <text x="58" y="34" fill="#FDBA74" font-size="8" font-weight="700" font-family="monospace">SELL</text>
+              <text x="130" y="14" text-anchor="middle" fill="#FDE047" font-size="8" font-weight="700" font-family="monospace">NEUTRAL</text>
+              <text x="190" y="34" fill="#86EFAC" font-size="8" font-weight="700" font-family="monospace">BUY</text>
+              <text x="244" y="148" text-anchor="end" fill="#6EE7B7" font-size="8.5" font-weight="700" font-family="monospace">STRONG BUY</text>
+              <!-- Rotating Speedometer Needle (0 = -90deg, 50 = 0deg, 100 = +90deg) -->
+              <g id="gvbNeedleGroup" transform="rotate(0 130 132)" style="transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);">
+                <polygon points="126,132 134,132 130,38" fill="#F8FAFC"></polygon>
+                <circle cx="130" cy="132" r="9" fill="#0B1220" stroke="#F8FAFC" stroke-width="3"></circle>
+              </g>
+            </svg>
+            <div class="flex items-center gap-2.5 -mt-1">
+              <span id="gvbScoreNum" class="text-2xl font-mono-num font-extrabold text-white">50</span>
+              <span id="gvbVerdictBadge" class="text-xs font-mono-num font-bold px-3 py-1 rounded-full bg-[#FACC15]/20 text-[#FDE047] border border-[#FACC15]/40">NEUTRAL</span>
+            </div>
+          </div>
+
+          <!-- Right: Live Volume Flow Stats + Pressure Bar + Per-Exchange Cards -->
+          <div class="lg:col-span-7 space-y-3">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono-num">
+              <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                <div class="text-[10px] text-[#94A3B8] uppercase">All-Exch 24h Vol</div>
+                <div id="gvbTotalVol" class="text-sm font-bold text-white mt-0.5">—</div>
+              </div>
+              <div class="rounded-xl bg-[#052E16]/60 border border-[#166534] p-2.5">
+                <div class="text-[10px] text-[#86EFAC] uppercase">Buy Vol Flow</div>
+                <div id="gvbBuyVol" class="text-sm font-bold text-[#4ADE80] mt-0.5">—</div>
+              </div>
+              <div class="rounded-xl bg-[#450A0A]/60 border border-[#991B1B] p-2.5">
+                <div class="text-[10px] text-[#FCA5A5] uppercase">Sell Vol Flow</div>
+                <div id="gvbSellVol" class="text-sm font-bold text-[#F87171] mt-0.5">—</div>
+              </div>
+              <div class="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                <div class="text-[10px] text-[#94A3B8] uppercase">Net Flow Bias</div>
+                <div id="gvbNetFlow" class="text-sm font-bold text-[#FDE047] mt-0.5">—</div>
+              </div>
+            </div>
+
+            <!-- Live Buy vs Sell Volume Flow Bar -->
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-[11px] font-mono-num font-semibold">
+                <span id="gvbBuyPctLbl" class="text-[#4ADE80]">BUY FLOW: 50.0%</span>
+                <span id="gvbSellPctLbl" class="text-[#F87171]">SELL FLOW: 50.0%</span>
+              </div>
+              <div class="w-full h-3 rounded-full bg-[#7F1D1D] overflow-hidden flex border border-white/10">
+                <div id="gvbBuyBar" class="h-full bg-gradient-to-r from-[#16A34A] to-[#10D98D] transition-all duration-700" style="width:50%"></div>
+              </div>
+            </div>
+
+            <!-- Per-Exchange Live Breakdown -->
+            <div id="gvbExchangeGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-num">
+              <div class="rounded-lg bg-white/5 border border-white/10 p-2 text-[#94A3B8]">Loading live exchanges…</div>
+            </div>
+          </div>
+        </div>
+      </div>
       <!-- v59 REAL MULTI-EXCHANGE INSTITUTIONAL ORDER-BLOCK TELEMETRY (BINANCE FUTURES + BYBIT + OKX) -->
       <div class="rounded-2xl border border-[#1E293B] bg-[#0B1220] text-white p-4 space-y-3 shadow-md">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -6198,7 +6282,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v91';
+    const DT_CONFIG_VERSION = 'v92';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
@@ -7929,7 +8013,85 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v91)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Sync Active', 'v91 Auto-Applied (Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · BEST_POS_AUTO · $20M Vol · 24/7): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
+    addNotification('SIGNAL', 'DESK READY (v92)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Sync Active', 'v92 Auto-Applied (Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · BEST_POS_AUTO · $20M Vol · 24/7): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
+    // v92 READ-ONLY Live All-Exchange Overall Volume Bias Speedometer (Zero Trade Impact)
+    function _fmtVolUsd(v) {
+      const n = Number(v || 0);
+      const a = Math.abs(n);
+      const s = n < 0 ? '-' : '';
+      if (a >= 1e9) return `${s}$${(a / 1e9).toFixed(2)}B`;
+      if (a >= 1e6) return `${s}$${(a / 1e6).toFixed(1)}M`;
+      if (a >= 1e3) return `${s}$${(a / 1e3).toFixed(1)}K`;
+      return `${s}$${a.toFixed(0)}`;
+    }
+    async function fetchGlobalVolumeBias(force = false) {
+      try {
+        const r = await fetch(`/api/orderblock/global-volume-bias${force ? '?force=1' : ''}`, { cache: 'no-store' });
+        if (!r.ok) return;
+        const d = await r.json();
+        if (!d || !d.ok) return;
+        const score = Math.max(0, Math.min(100, Number(d.score || 50)));
+        const angle = ((score / 100) * 180) - 90;
+        const needle = document.getElementById('gvbNeedleGroup');
+        if (needle) needle.setAttribute('transform', `rotate(${angle.toFixed(1)} 130 132)`);
+        const scEl = document.getElementById('gvbScoreNum');
+        if (scEl) scEl.textContent = String(score);
+        const vEl = document.getElementById('gvbVerdictBadge');
+        if (vEl) {
+          const vd = String(d.verdict || 'NEUTRAL');
+          vEl.textContent = vd;
+          let cls = 'bg-[#FACC15]/20 text-[#FDE047] border-[#FACC15]/40';
+          if (vd === 'STRONG BUY') cls = 'bg-[#10D98D]/20 text-[#10D98D] border-[#10D98D]/50';
+          else if (vd === 'BUY') cls = 'bg-[#4ADE80]/20 text-[#4ADE80] border-[#4ADE80]/40';
+          else if (vd === 'SELL') cls = 'bg-[#F97316]/20 text-[#FDBA74] border-[#F97316]/40';
+          else if (vd === 'STRONG SELL') cls = 'bg-[#EF4444]/20 text-[#FCA5A5] border-[#EF4444]/50';
+          vEl.className = `text-xs font-mono-num font-bold px-3 py-1 rounded-full border ${cls}`;
+        }
+        const totEl = document.getElementById('gvbTotalVol');
+        if (totEl) totEl.textContent = _fmtVolUsd(d.total_volume_usd);
+        const buyEl = document.getElementById('gvbBuyVol');
+        if (buyEl) buyEl.textContent = _fmtVolUsd(d.buy_volume_usd);
+        const sellEl = document.getElementById('gvbSellVol');
+        if (sellEl) sellEl.textContent = _fmtVolUsd(d.sell_volume_usd);
+        const netEl = document.getElementById('gvbNetFlow');
+        if (netEl) {
+          const nf = Number(d.net_flow_usd || 0);
+          netEl.textContent = `${nf >= 0 ? '+' : ''}${_fmtVolUsd(nf)}`;
+          netEl.className = `text-sm font-bold mt-0.5 ${nf >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'}`;
+        }
+        const bp = Number(d.buy_pct || 50);
+        const sp = Number(d.sell_pct || 50);
+        const bpEl = document.getElementById('gvbBuyPctLbl');
+        if (bpEl) bpEl.textContent = `BUY FLOW: ${bp.toFixed(1)}%`;
+        const spEl = document.getElementById('gvbSellPctLbl');
+        if (spEl) spEl.textContent = `SELL FLOW: ${sp.toFixed(1)}%`;
+        const barEl = document.getElementById('gvbBuyBar');
+        if (barEl) barEl.style.width = `${Math.max(4, Math.min(96, bp)).toFixed(1)}%`;
+        const updEl = document.getElementById('gvbUpdatedIst');
+        if (updEl && d.updated_ist) updEl.textContent = `Live · ${d.updated_ist}`;
+        const gridEl = document.getElementById('gvbExchangeGrid');
+        if (gridEl && Array.isArray(d.exchanges) && d.exchanges.length) {
+          gridEl.innerHTML = d.exchanges.map(ex => {
+            const isB = Number(ex.buy_pct || 50) >= 52;
+            const isS = Number(ex.buy_pct || 50) <= 48;
+            const bClr = isB ? 'text-[#4ADE80]' : (isS ? 'text-[#F87171]' : 'text-[#FDE047]');
+            return `<div class="rounded-lg bg-white/5 border border-white/10 p-2 space-y-0.5">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-bold text-white truncate">${ex.name}</span>
+                <span class="text-[9px] font-bold ${bClr}">${ex.bias}</span>
+              </div>
+              <div class="text-xs font-bold text-[#E2E8F0]">${_fmtVolUsd(ex.total_usd)}</div>
+              <div class="text-[9px] text-[#94A3B8]">B ${Number(ex.buy_pct).toFixed(1)}% · S ${Number(ex.sell_pct).toFixed(1)}%</div>
+            </div>`;
+          }).join('');
+        }
+      } catch (_) {}
+    }
+    const _btnGvb = document.getElementById('btnRefreshGlobalVolBias');
+    if (_btnGvb) _btnGvb.addEventListener('click', () => fetchGlobalVolumeBias(true));
+    fetchGlobalVolumeBias(false);
+    setInterval(() => fetchGlobalVolumeBias(false), 30000);
+
     loadStock('BTCUSDT');
     startOrStopLivePolling();
     fetchLiveCryptoMarket(true);

@@ -1475,7 +1475,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/sw.js":
             sw = (
-                b"const CACHE='dtp-v91';\n"
+                b"const CACHE='dtp-v92';\n"
                 b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
                 b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
                 b"self.addEventListener('fetch',e=>{\n"
@@ -1614,6 +1614,15 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             payload_out = {"market": mkt, "live": live_count > 0, "count": len(cards), "items": cards}
             _MARKET_CACHE[cache_key] = {"ts": time.time(), "data": payload_out}
             self._send_json(payload_out)
+            return
+        if parsed.path == "/api/orderblock/global-volume-bias":
+            qs = urllib.parse.parse_qs(parsed.query)
+            frc = str((qs.get("force") or ["0"])[0]).strip().lower() in ("1", "true", "yes")
+            try:
+                vb = get_global_all_exchange_volume_bias(force=frc)
+                self._send_json(vb, status=200)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
             return
         if parsed.path == "/api/orderblock/live":
             qs = urllib.parse.parse_qs(parsed.query)
@@ -2523,7 +2532,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v91"
+DESK_CONFIG_VERSION = "v92"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -3313,6 +3322,170 @@ def _ap_calc_adx14(highs, lows, closes):
 
 
 _REAL_OB_CACHE = {}
+
+
+
+_GLOBAL_VOL_BIAS_CACHE = {"ts": 0.0, "payload": None}
+
+
+def get_global_all_exchange_volume_bias(force=False):
+    """v92 READ-ONLY: Live All-Exchange 24h Volume Flow & Directional Bias Speedometer
+    (Binance Futures + Bybit Linear + OKX Perps + CoinSwitch PRO).
+    Strictly informational — ZERO impact on any trade execution or signal filter.
+    """
+    now = time.time()
+    if not force and _GLOBAL_VOL_BIAS_CACHE["payload"] and (now - _GLOBAL_VOL_BIAS_CACHE["ts"]) < 25.0:
+        return _GLOBAL_VOL_BIAS_CACHE["payload"]
+
+    exchanges = []
+
+    def _agg_exchange(name, rows_list):
+        tot_v = 0.0
+        buy_v = 0.0
+        sell_v = 0.0
+        pairs = 0
+        for qv, chg in rows_list:
+            if qv <= 0:
+                continue
+            pairs += 1
+            tot_v += qv
+            # Soft directional weighting: split flat moves 50/50, smooth ramp up to +/-3% -> 100% directional
+            w = max(-1.0, min(1.0, chg / 3.0))
+            b_share = 0.5 + 0.5 * w
+            buy_v += qv * b_share
+            sell_v += qv * (1.0 - b_share)
+        if tot_v <= 0:
+            return None
+        bp = round((buy_v / tot_v) * 100.0, 1)
+        sp = round(100.0 - bp, 1)
+        return {
+            "name": name,
+            "pairs": pairs,
+            "total_usd": round(tot_v, 2),
+            "buy_usd": round(buy_v, 2),
+            "sell_usd": round(sell_v, 2),
+            "net_usd": round(buy_v - sell_v, 2),
+            "buy_pct": bp,
+            "sell_pct": sp,
+            "bias": "STRONG BUY" if bp >= 62 else ("BUY" if bp >= 53 else ("STRONG SELL" if bp <= 38 else ("SELL" if bp <= 47 else "NEUTRAL"))),
+        }
+
+    # 1. Binance Futures 24h tickers
+    try:
+        raw = http_get_json("https://fapi.binance.com/fapi/v1/ticker/24hr", timeout=6)
+        if isinstance(raw, list):
+            pts = []
+            for r in raw:
+                sym = str(r.get("symbol") or "")
+                if not sym.endswith("USDT"):
+                    continue
+                qv = float(r.get("quoteVolume") or 0)
+                chg = float(r.get("priceChangePercent") or 0)
+                if qv > 0:
+                    pts.append((qv, chg))
+            ex = _agg_exchange("Binance Futures", pts)
+            if ex:
+                exchanges.append(ex)
+    except Exception:
+        pass
+
+    # 2. Bybit Linear Futures 24h tickers
+    try:
+        raw = http_get_json("https://api.bybit.com/v5/market/tickers?category=linear", timeout=6)
+        lst = ((raw or {}).get("result") or {}).get("list") if isinstance(raw, dict) else None
+        if isinstance(lst, list):
+            pts = []
+            for r in lst:
+                sym = str(r.get("symbol") or "")
+                if not sym.endswith("USDT"):
+                    continue
+                qv = float(r.get("turnover24h") or 0)
+                chg = float(r.get("price24hPcnt") or 0) * 100.0
+                if qv > 0:
+                    pts.append((qv, chg))
+            ex = _agg_exchange("Bybit Futures", pts)
+            if ex:
+                exchanges.append(ex)
+    except Exception:
+        pass
+
+    # 3. OKX USDT Perpetual Swaps
+    try:
+        raw = http_get_json("https://www.okx.com/api/v5/market/tickers?instType=SWAP", timeout=6)
+        lst = (raw or {}).get("data") if isinstance(raw, dict) else None
+        if isinstance(lst, list):
+            pts = []
+            for r in lst:
+                inst = str(r.get("instId") or "")
+                if "-USDT-SWAP" not in inst:
+                    continue
+                last_p = float(r.get("last") or 0)
+                open_p = float(r.get("open24h") or 0)
+                v_ccy = float(r.get("volCcy24h") or 0)
+                qv = v_ccy * last_p if (v_ccy > 0 and last_p > 0) else 0.0
+                chg = ((last_p - open_p) / open_p * 100.0) if (open_p > 0 and last_p > 0) else 0.0
+                if qv > 0:
+                    pts.append((qv, chg))
+            ex = _agg_exchange("OKX Perps", pts)
+            if ex:
+                exchanges.append(ex)
+    except Exception:
+        pass
+
+    # 4. CoinSwitch PRO Live Universe (fallback/4th venue)
+    try:
+        uni = get_all_coinswitch_multi_exchange_universe()
+        items = (uni or {}).get("items") or []
+        if items:
+            pts = []
+            for it in items:
+                qv = float(it.get("quoteVolume") or it.get("volUsd") or 0)
+                chg = float(it.get("changePct") or it.get("change") or 0)
+                if qv > 0:
+                    pts.append((qv, chg))
+            ex = _agg_exchange("CoinSwitch PRO", pts)
+            if ex:
+                exchanges.append(ex)
+    except Exception:
+        pass
+
+    tot_all = sum(e["total_usd"] for e in exchanges)
+    buy_all = sum(e["buy_usd"] for e in exchanges)
+    sell_all = sum(e["sell_usd"] for e in exchanges)
+    net_all = buy_all - sell_all
+    buy_pct = round((buy_all / tot_all) * 100.0, 1) if tot_all > 0 else 50.0
+    sell_pct = round(100.0 - buy_pct, 1)
+    # Amplify 35%..65% raw global buy share into 0..100 Fear-&-Greed style speedometer score
+    score = int(round(max(0.0, min(100.0, 50.0 + (buy_pct - 50.0) * 2.8))))
+    if score >= 80:
+        verdict = "STRONG BUY"
+    elif score >= 58:
+        verdict = "BUY"
+    elif score <= 20:
+        verdict = "STRONG SELL"
+    elif score <= 42:
+        verdict = "SELL"
+    else:
+        verdict = "NEUTRAL"
+
+    payload = {
+        "ok": True,
+        "read_only": True,
+        "score": score,
+        "verdict": verdict,
+        "total_volume_usd": round(tot_all, 2),
+        "buy_volume_usd": round(buy_all, 2),
+        "sell_volume_usd": round(sell_all, 2),
+        "net_flow_usd": round(net_all, 2),
+        "buy_pct": buy_pct,
+        "sell_pct": sell_pct,
+        "exchange_count": len(exchanges),
+        "exchanges": exchanges,
+        "updated_ist": datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST"),
+    }
+    _GLOBAL_VOL_BIAS_CACHE["ts"] = now
+    _GLOBAL_VOL_BIAS_CACHE["payload"] = payload
+    return payload
 
 
 def get_real_institutional_orderblock(sym, side="BUY"):
@@ -4946,7 +5119,7 @@ def sync_all_open_positions_live_sl_now():
 
 
 
-# v91 Verified CoinSwitch PRO Historical Baseline (05 Nov 2026 -> 13 Dec 2026 15:30 IST) + Live Exchange Delta Merge
+# v92 Verified CoinSwitch PRO Historical Baseline (05 Nov 2026 -> 13 Dec 2026 15:30 IST) + Live Exchange Delta Merge
 _CSV_VERIFIED_BASELINE = {"source":"CoinSwitch_PRO_History_2026-11-05_to_2026-12-13.csv","cutoff_ms":1797156060000,"cutoff_ist":"13 Dec 2026 03:30 PM IST","trades":1525,"wins":1192,"losses":333,"net_pnl":-170.15,"fees":144.81,"daily":{"2026-11-05":{"pnl":13.62,"trades":30,"wins":26,"losses":4},"2026-11-06":{"pnl":-11.31,"trades":54,"wins":40,"losses":14},"2026-11-07":{"pnl":1.74,"trades":12,"wins":10,"losses":2},"2026-11-08":{"pnl":-27.53,"trades":19,"wins":12,"losses":7},"2026-11-09":{"pnl":22.82,"trades":38,"wins":35,"losses":3},"2026-11-10":{"pnl":-13.28,"trades":29,"wins":22,"losses":7},"2026-11-11":{"pnl":9.7,"trades":22,"wins":16,"losses":6},"2026-11-12":{"pnl":-10.79,"trades":15,"wins":7,"losses":8},"2026-11-13":{"pnl":-0.59,"trades":27,"wins":19,"losses":8},"2026-11-14":{"pnl":25.55,"trades":33,"wins":30,"losses":3},"2026-11-15":{"pnl":15.12,"trades":23,"wins":20,"losses":3},"2026-11-16":{"pnl":-8.16,"trades":3,"wins":1,"losses":2},"2026-11-17":{"pnl":25.68,"trades":25,"wins":23,"losses":2},"2026-11-18":{"pnl":-7.1,"trades":37,"wins":30,"losses":7},"2026-11-19":{"pnl":-2.97,"trades":35,"wins":31,"losses":4},"2026-11-20":{"pnl":-9.06,"trades":17,"wins":14,"losses":3},"2026-11-21":{"pnl":-0.8,"trades":13,"wins":11,"losses":2},"2026-11-22":{"pnl":49.7,"trades":37,"wins":36,"losses":1},"2026-11-23":{"pnl":-28.15,"trades":47,"wins":37,"losses":10},"2026-11-24":{"pnl":-4.26,"trades":11,"wins":9,"losses":2},"2026-11-25":{"pnl":3.91,"trades":35,"wins":30,"losses":5},"2026-11-26":{"pnl":-0.81,"trades":71,"wins":63,"losses":8},"2026-11-27":{"pnl":45.32,"trades":77,"wins":69,"losses":8},"2026-11-28":{"pnl":-16.42,"trades":12,"wins":6,"losses":6},"2026-11-29":{"pnl":51.38,"trades":88,"wins":74,"losses":14},"2026-11-30":{"pnl":-58.84,"trades":58,"wins":44,"losses":14},"2026-12-01":{"pnl":-54.12,"trades":41,"wins":31,"losses":10},"2026-12-02":{"pnl":-58.88,"trades":40,"wins":30,"losses":10},"2026-12-03":{"pnl":-9.8,"trades":18,"wins":13,"losses":5},"2026-12-04":{"pnl":-12.6,"trades":5,"wins":2,"losses":3},"2026-12-05":{"pnl":-7.35,"trades":20,"wins":16,"losses":4},"2026-12-06":{"pnl":7.28,"trades":29,"wins":21,"losses":8},"2026-12-07":{"pnl":4.23,"trades":35,"wins":30,"losses":5},"2026-12-08":{"pnl":-10.51,"trades":50,"wins":44,"losses":6},"2026-12-09":{"pnl":-33.83,"trades":44,"wins":35,"losses":9},"2026-12-10":{"pnl":-9.66,"trades":24,"wins":15,"losses":9},"2026-12-11":{"pnl":-54.81,"trades":74,"wins":46,"losses":28},"2026-12-12":{"pnl":-15.72,"trades":227,"wins":150,"losses":77},"2026-12-13":{"pnl":21.14,"trades":50,"wins":44,"losses":6}}}
 _CS_RECENT_TRADES_CACHE = {"ts": 0.0, "days": 2, "payload": None}
 
@@ -5036,7 +5209,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
             cursor = nxt
         chunk_end = chunk_start - 1
 
-    # 2. v91 LIVE HFT FEES: Chunk /v5/execution/list in 7-day windows (CoinSwitch/Bybit DMA rejects >7d spans!)
+    # 2. v92 LIVE HFT FEES: Chunk /v5/execution/list in 7-day windows (CoinSwitch/Bybit DMA rejects >7d spans!)
     fee_by_sym_window = {}
     seen_exec_ids = set()
     total_live_hft_fees = 0.0
