@@ -1475,7 +1475,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/sw.js":
             sw = (
-                b"const CACHE='dtp-v92';\n"
+                b"const CACHE='dtp-v93';\n"
                 b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
                 b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
                 b"self.addEventListener('fetch',e=>{\n"
@@ -2532,7 +2532,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v92"
+DESK_CONFIG_VERSION = "v93"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -2546,21 +2546,95 @@ DEFAULT_USER_SETTINGS = {
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
     "trailMode": "TP2_TO_TP1", "cloudTf": "BEST_POS_AUTO", "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
-    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "entryOrderType": "MAKER_POST_ONLY"},
+    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 15000000, "entryOrderType": "MAKER_POST_ONLY"},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "updated_at_ist": "",
 }
+
+GITHUB_DEFAULTS_REPO = os.environ.get("GITHUB_REPO", "aaduchhote810-dot/day-trader-project").strip()
+GITHUB_DEFAULTS_BRANCH = os.environ.get("GITHUB_BRANCH", "main").strip()
+GITHUB_DEFAULTS_PATH = os.environ.get("GITHUB_DEFAULTS_PATH", "user_defaults.json").strip()
+
+
+def _github_load_user_defaults():
+    """Fetch persisted user_defaults.json from GitHub on Render boot so Set as Default survives restarts."""
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not GITHUB_DEFAULTS_REPO:
+        return None
+    url = f"https://api.github.com/repos/{GITHUB_DEFAULTS_REPO}/contents/{GITHUB_DEFAULTS_PATH}?ref={GITHUB_DEFAULTS_BRANCH}"
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "DayTraderPro/v93"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        b64 = data.get("content") or ""
+        if b64:
+            raw = base64.b64decode(b64).decode("utf-8", errors="replace")
+            obj = json.loads(raw)
+            if isinstance(obj, dict):
+                return obj
+    except Exception:
+        pass
+    return None
+
+
+def _github_push_user_defaults(state_dict):
+    """Commit updated user_defaults.json to GitHub asynchronously when GITHUB_TOKEN is set on Render."""
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not token or not GITHUB_DEFAULTS_REPO:
+        return False
+    url = f"https://api.github.com/repos/{GITHUB_DEFAULTS_REPO}/contents/{GITHUB_DEFAULTS_PATH}"
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "DayTraderPro/v93",
+        "Content-Type": "application/json",
+    }
+    try:
+        sha = None
+        try:
+            req_g = urllib.request.Request(f"{url}?ref={GITHUB_DEFAULTS_BRANCH}", headers=headers)
+            with urllib.request.urlopen(req_g, timeout=6) as rg:
+                sha = (json.loads(rg.read().decode("utf-8", errors="replace")) or {}).get("sha")
+        except Exception:
+            sha = None
+        body_bytes = json.dumps(state_dict, indent=2).encode("utf-8")
+        payload_gh = {
+            "message": f"chore: sync desk Set-as-Default ({state_dict.get('updated_at_ist', '')})",
+            "content": base64.b64encode(body_bytes).decode("ascii"),
+            "branch": GITHUB_DEFAULTS_BRANCH,
+        }
+        if sha:
+            payload_gh["sha"] = sha
+        req_p = urllib.request.Request(url, data=json.dumps(payload_gh).encode("utf-8"), headers=headers, method="PUT")
+        with urllib.request.urlopen(req_p, timeout=8) as rp:
+            return 200 <= rp.status < 300
+    except Exception:
+        return False
+
 _USER_DEFAULTS_STATE = json.loads(json.dumps(DEFAULT_USER_SETTINGS))
+_USER_DEFAULTS_STATE["updated_at_ts"] = 0
 try:
+    _loaded = None
     if os.path.exists(USER_DEFAULTS_FILE):
         with open(USER_DEFAULTS_FILE, "r", encoding="utf-8") as _df:
             _loaded = json.load(_df)
-            if isinstance(_loaded, dict) and _loaded.get("configVersion") == DESK_CONFIG_VERSION:
-                for _k, _v in _loaded.items():
-                    if isinstance(_v, dict) and isinstance(_USER_DEFAULTS_STATE.get(_k), dict):
-                        _USER_DEFAULTS_STATE[_k].update(_v)
-                    else:
-                        _USER_DEFAULTS_STATE[_k] = _v
+    _gh_loaded = _github_load_user_defaults()
+    # Pick whichever saved v93 config is newer (GitHub survives Render restarts!)
+    _cand = None
+    if isinstance(_loaded, dict) and _loaded.get("configVersion") == DESK_CONFIG_VERSION:
+        _cand = _loaded
+    if isinstance(_gh_loaded, dict) and _gh_loaded.get("configVersion") == DESK_CONFIG_VERSION:
+        if not _cand or float(_gh_loaded.get("updated_at_ts") or 0) >= float(_cand.get("updated_at_ts") or 0):
+            _cand = _gh_loaded
+    if _cand:
+        for _k, _v in _cand.items():
+            if isinstance(_v, dict) and isinstance(_USER_DEFAULTS_STATE.get(_k), dict):
+                _USER_DEFAULTS_STATE[_k].update(_v)
+            else:
+                _USER_DEFAULTS_STATE[_k] = _v
 except Exception:
     pass
 
@@ -2756,6 +2830,7 @@ def save_user_defaults(payload):
             except Exception:
                 pass
     _USER_DEFAULTS_STATE["updated_at_ist"] = datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST")
+    _USER_DEFAULTS_STATE["updated_at_ts"] = int(time.time() * 1000)
     # Sync directly into live 24/7 Cloud Autopilot settings
     try:
         ae = _USER_DEFAULTS_STATE.get("autoExec") or {}
@@ -2776,6 +2851,13 @@ def save_user_defaults(payload):
     try:
         with open(USER_DEFAULTS_FILE, "w", encoding="utf-8") as _wf:
             json.dump(_USER_DEFAULTS_STATE, _wf, indent=2)
+    except Exception:
+        pass
+    try:
+        _USER_DEFAULTS_STATE["github_synced"] = bool(os.environ.get("GITHUB_TOKEN", "").strip())
+        if _USER_DEFAULTS_STATE["github_synced"]:
+            _snap = json.loads(json.dumps(_USER_DEFAULTS_STATE))
+            threading.Thread(target=_github_push_user_defaults, args=(_snap,), daemon=True).start()
     except Exception:
         pass
     # v71: Recalculate tracked_positions TP1/TP2/TP3 from updated Desk R-multipliers & auto-sync CoinSwitch PRO immediately!
@@ -2810,7 +2892,7 @@ CLOUD_AUTOPILOT = {
     "interval_sec": max(20, int(os.environ.get("AUTO_PILOT_INTERVAL", "20") or 20)),
     "max_open": max(1, min(50, int(float(_BOOT_AE.get("maxOpen") or os.environ.get("AUTO_PILOT_MAX_OPEN", "50") or 50)))),
     "max_loss_pct": max(1.0, min(50.0, float(_BOOT_AE.get("maxLossPct") or os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "10") or 10.0))),
-    "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 20_000_000)),
+    "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 15_000_000)),
     "running": False,
     "last_scan_utc": "",
     "last_wallet_usd": 0.0,
@@ -3329,7 +3411,7 @@ _GLOBAL_VOL_BIAS_CACHE = {"ts": 0.0, "payload": None}
 
 
 def get_global_all_exchange_volume_bias(force=False):
-    """v92 READ-ONLY: Live All-Exchange 24h Volume Flow & Directional Bias Speedometer
+    """v93 READ-ONLY: Live All-Exchange 24h Volume Flow & Directional Bias Speedometer
     (Binance Futures + Bybit Linear + OKX Perps + CoinSwitch PRO).
     Strictly informational — ZERO impact on any trade execution or signal filter.
     """
@@ -3468,9 +3550,90 @@ def get_global_all_exchange_volume_bias(force=False):
     else:
         verdict = "NEUTRAL"
 
+    # 5. Fixed MON -> SUN 7-Day Live Volume Strip (constant MON..SUN slots; today's slot updates live!)
+    _WEEK_LABELS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+    _now_ist = datetime.now(IST_TZ)
+    _today_wd = _now_ist.weekday()  # 0=MON .. 6=SUN
+    _wd_map = {}
+    try:
+        _majors = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT"]
+        _by_day_raw = {}  # iso_date -> [tot_qv, buy_qv, sell_qv, wd_idx, label_dt]
+        for _msym in _majors:
+            try:
+                _kl = http_get_json(f"https://fapi.binance.com/fapi/v1/klines?symbol={_msym}&interval=1d&limit=7", timeout=5)
+                if not isinstance(_kl, list):
+                    continue
+                for _k in _kl:
+                    if not isinstance(_k, list) or len(_k) < 11:
+                        continue
+                    _ot = int(float(_k[0]))
+                    _dt_i = datetime.fromtimestamp(_ot / 1000.0, tz=IST_TZ)
+                    _iso = _dt_i.strftime("%Y-%m-%d")
+                    _qv = float(_k[7] or 0)          # quote asset volume (USDT)
+                    _tb_qv = float(_k[10] or 0)      # taker buy quote asset volume (USDT)
+                    _ts_qv = max(0.0, _qv - _tb_qv)  # taker sell quote asset volume (USDT)
+                    if _qv <= 0:
+                        continue
+                    _cur = _by_day_raw.get(_iso)
+                    if not _cur:
+                        _by_day_raw[_iso] = [_qv, _tb_qv, _ts_qv, _dt_i.weekday(), _dt_i.strftime("%d %b")]
+                    else:
+                        _cur[0] += _qv
+                        _cur[1] += _tb_qv
+                        _cur[2] += _ts_qv
+            except Exception:
+                continue
+        # Scale major-6 volume to all-exchange volume scale using today's live all-exchange / major-6 ratio
+        _today_iso = _now_ist.strftime("%Y-%m-%d")
+        _today_maj = (_by_day_raw.get(_today_iso) or [0.0])[0]
+        _scale_mult = (tot_all / _today_maj) if (_today_maj > 0 and tot_all > 0) else 2.2
+        _scale_mult = max(1.0, min(8.0, _scale_mult))
+        for _iso in sorted(_by_day_raw.keys()):
+            _qv, _bq, _sq, _wd, _lbl = _by_day_raw[_iso]
+            _est_tot = _qv * _scale_mult
+            _bp = round((_bq / _qv) * 100.0, 1) if _qv > 0 else 50.0
+            _sp = round(100.0 - _bp, 1)
+            _wd_map[_wd] = {
+                "day": _WEEK_LABELS[_wd],
+                "date_lbl": _lbl,
+                "total_usd": round(_est_tot, 2),
+                "buy_pct": _bp,
+                "sell_pct": _sp,
+                "bias": "STRONG BUY" if _bp >= 54 else ("BUY" if _bp >= 51 else ("STRONG SELL" if _bp <= 46 else ("SELL" if _bp <= 49 else "NEUTRAL"))),
+                "is_today": (_wd == _today_wd),
+            }
+    except Exception:
+        pass
+
+    # Always override Today's weekday slot with exact LIVE all-exchange volume & bias
+    _wd_map[_today_wd] = {
+        "day": _WEEK_LABELS[_today_wd],
+        "date_lbl": _now_ist.strftime("%d %b"),
+        "total_usd": round(tot_all, 2),
+        "buy_pct": buy_pct,
+        "sell_pct": sell_pct,
+        "bias": verdict,
+        "is_today": True,
+    }
+    weekly_days = []
+    for _wd in range(7):
+        if _wd in _wd_map:
+            weekly_days.append(_wd_map[_wd])
+        else:
+            weekly_days.append({
+                "day": _WEEK_LABELS[_wd],
+                "date_lbl": "—",
+                "total_usd": 0.0,
+                "buy_pct": 50.0,
+                "sell_pct": 50.0,
+                "bias": "NEUTRAL",
+                "is_today": (_wd == _today_wd),
+            })
+
     payload = {
         "ok": True,
         "read_only": True,
+        "weekly_days": weekly_days,
         "score": score,
         "verdict": verdict,
         "total_volume_usd": round(tot_all, 2),
@@ -5119,7 +5282,7 @@ def sync_all_open_positions_live_sl_now():
 
 
 
-# v92 Verified CoinSwitch PRO Historical Baseline (05 Nov 2026 -> 13 Dec 2026 15:30 IST) + Live Exchange Delta Merge
+# v93 Verified CoinSwitch PRO Historical Baseline (05 Nov 2026 -> 13 Dec 2026 15:30 IST) + Live Exchange Delta Merge
 _CSV_VERIFIED_BASELINE = {"source":"CoinSwitch_PRO_History_2026-11-05_to_2026-12-13.csv","cutoff_ms":1797156060000,"cutoff_ist":"13 Dec 2026 03:30 PM IST","trades":1525,"wins":1192,"losses":333,"net_pnl":-170.15,"fees":144.81,"daily":{"2026-11-05":{"pnl":13.62,"trades":30,"wins":26,"losses":4},"2026-11-06":{"pnl":-11.31,"trades":54,"wins":40,"losses":14},"2026-11-07":{"pnl":1.74,"trades":12,"wins":10,"losses":2},"2026-11-08":{"pnl":-27.53,"trades":19,"wins":12,"losses":7},"2026-11-09":{"pnl":22.82,"trades":38,"wins":35,"losses":3},"2026-11-10":{"pnl":-13.28,"trades":29,"wins":22,"losses":7},"2026-11-11":{"pnl":9.7,"trades":22,"wins":16,"losses":6},"2026-11-12":{"pnl":-10.79,"trades":15,"wins":7,"losses":8},"2026-11-13":{"pnl":-0.59,"trades":27,"wins":19,"losses":8},"2026-11-14":{"pnl":25.55,"trades":33,"wins":30,"losses":3},"2026-11-15":{"pnl":15.12,"trades":23,"wins":20,"losses":3},"2026-11-16":{"pnl":-8.16,"trades":3,"wins":1,"losses":2},"2026-11-17":{"pnl":25.68,"trades":25,"wins":23,"losses":2},"2026-11-18":{"pnl":-7.1,"trades":37,"wins":30,"losses":7},"2026-11-19":{"pnl":-2.97,"trades":35,"wins":31,"losses":4},"2026-11-20":{"pnl":-9.06,"trades":17,"wins":14,"losses":3},"2026-11-21":{"pnl":-0.8,"trades":13,"wins":11,"losses":2},"2026-11-22":{"pnl":49.7,"trades":37,"wins":36,"losses":1},"2026-11-23":{"pnl":-28.15,"trades":47,"wins":37,"losses":10},"2026-11-24":{"pnl":-4.26,"trades":11,"wins":9,"losses":2},"2026-11-25":{"pnl":3.91,"trades":35,"wins":30,"losses":5},"2026-11-26":{"pnl":-0.81,"trades":71,"wins":63,"losses":8},"2026-11-27":{"pnl":45.32,"trades":77,"wins":69,"losses":8},"2026-11-28":{"pnl":-16.42,"trades":12,"wins":6,"losses":6},"2026-11-29":{"pnl":51.38,"trades":88,"wins":74,"losses":14},"2026-11-30":{"pnl":-58.84,"trades":58,"wins":44,"losses":14},"2026-12-01":{"pnl":-54.12,"trades":41,"wins":31,"losses":10},"2026-12-02":{"pnl":-58.88,"trades":40,"wins":30,"losses":10},"2026-12-03":{"pnl":-9.8,"trades":18,"wins":13,"losses":5},"2026-12-04":{"pnl":-12.6,"trades":5,"wins":2,"losses":3},"2026-12-05":{"pnl":-7.35,"trades":20,"wins":16,"losses":4},"2026-12-06":{"pnl":7.28,"trades":29,"wins":21,"losses":8},"2026-12-07":{"pnl":4.23,"trades":35,"wins":30,"losses":5},"2026-12-08":{"pnl":-10.51,"trades":50,"wins":44,"losses":6},"2026-12-09":{"pnl":-33.83,"trades":44,"wins":35,"losses":9},"2026-12-10":{"pnl":-9.66,"trades":24,"wins":15,"losses":9},"2026-12-11":{"pnl":-54.81,"trades":74,"wins":46,"losses":28},"2026-12-12":{"pnl":-15.72,"trades":227,"wins":150,"losses":77},"2026-12-13":{"pnl":21.14,"trades":50,"wins":44,"losses":6}}}
 _CS_RECENT_TRADES_CACHE = {"ts": 0.0, "days": 2, "payload": None}
 
@@ -5209,7 +5372,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
             cursor = nxt
         chunk_end = chunk_start - 1
 
-    # 2. v92 LIVE HFT FEES: Chunk /v5/execution/list in 7-day windows (CoinSwitch/Bybit DMA rejects >7d spans!)
+    # 2. v93 LIVE HFT FEES: Chunk /v5/execution/list in 7-day windows (CoinSwitch/Bybit DMA rejects >7d spans!)
     fee_by_sym_window = {}
     seen_exec_ids = set()
     total_live_hft_fees = 0.0
@@ -5998,7 +6161,7 @@ def _run_cloud_autopilot_once():
             lo = float(t.get("lowPrice") or lp)
         except Exception:
             continue
-        min_vol_gate = max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 20_000_000))
+        min_vol_gate = max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 15_000_000))
         if not t.get("csValid", True):
             continue
         _max_chg_cap = 10.0 if bool((_ud_ws.get("filters") or {}).get("antiChaseWick", False)) else 35.0

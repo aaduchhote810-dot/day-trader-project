@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v92)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v93)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1004,7 +1004,7 @@
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Min 24h Vol ($M)</span>
-            <input id="autoMinVolM" type="number" min="0" max="500" step="1" value="20" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5 font-bold text-[#0F766E]" />
+            <input id="autoMinVolM" type="number" min="0" max="500" step="1" value="15" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5 font-bold text-[#0F766E]" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Type YES to Arm</span>
@@ -1253,7 +1253,7 @@
 
     <!-- VIEW 8: ORDER-BLOCK LIQUIDITY FLOW MACHINE -->
     <section id="view-orderblock" class="hidden space-y-4">
-      <!-- v92 READ-ONLY LIVE ALL-EXCHANGE OVERALL VOLUME BIAS SPEEDOMETER (FEAR & GREED STYLE · ZERO TRADE IMPACT) -->
+      <!-- v93 READ-ONLY LIVE ALL-EXCHANGE OVERALL VOLUME BIAS SPEEDOMETER (FEAR & GREED STYLE · ZERO TRADE IMPACT) -->
       <div class="rounded-2xl border border-[#1E293B] bg-[#0B1220] text-white p-4 sm:p-5 space-y-4 shadow-lg">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
           <div>
@@ -1334,6 +1334,23 @@
             <div id="gvbExchangeGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-num">
               <div class="rounded-lg bg-white/5 border border-white/10 p-2 text-[#94A3B8]">Loading live exchanges…</div>
             </div>
+          </div>
+        </div>
+
+        <!-- Constant MON -> SUN 7-Day Live Volume Strip (Fixed Weekday Order · Today Updates Live) -->
+        <div class="border-t border-white/10 pt-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num">
+            <span class="font-bold uppercase tracking-wider text-[#CBD5E1]">Weekly Live Volume Flow (Fixed MON → SUN)</span>
+            <span class="text-[10px] text-[#94A3B8]">Constant Mon–Sun slots · Today's day updates live every 30s</span>
+          </div>
+          <div id="gvbWeeklyGrid" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px] font-mono-num">
+            <div class="rounded-lg bg-white/5 border border-white/10 p-2 text-[#94A3B8]">MON…</div>
+            <div class="rounded-lg bg-white/5 border border-white/10 p-2 text-[#94A3B8]">TUE…</div>
+            <div class="rounded-lg bg-white/5 border border-white/10 p-2 text-[#94A3B8]">WED…</div>
+            <div class="rounded-lg bg-white/5 border border-white/10 p-2 text-[#94A3B8]">THU…</div>
+            <div class="rounded-lg bg-white/5 border border-white/10 p-2 text-[#94A3B8]">FRI…</div>
+            <div class="rounded-lg bg-white/5 border border-white/10 p-2 text-[#94A3B8]">SAT…</div>
+            <div class="rounded-lg bg-white/5 border border-white/10 p-2 text-[#94A3B8]">SUN…</div>
           </div>
         </div>
       </div>
@@ -6282,7 +6299,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v92';
+    const DT_CONFIG_VERSION = 'v93';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
@@ -6296,7 +6313,7 @@
       stPeriod: 10, stMult: 3.0, tp1QtyPct: 40, tp2QtyPct: 35,
       trailMode: 'TP2_TO_TP1', cloudTf: 'BEST_POS_AUTO', pnlStartDate: '2026-11-05',
       budget: { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 },
-      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50, minVolUsd: 20000000, entryOrderType: 'MAKER_POST_ONLY' },
+      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50, minVolUsd: 15000000, entryOrderType: 'MAKER_POST_ONLY' },
       topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
     };
 
@@ -6314,6 +6331,7 @@
       const dirEl = document.getElementById('directionFilterSelect');
       return {
         configVersion: DT_CONFIG_VERSION,
+        updated_at_ts: Date.now(),
         filters,
         tp1R: numVal('prefTp1R', 1.0),
         tp2R: numVal('prefTp2R', 2.2),
@@ -6343,7 +6361,7 @@
           marginUsd: numVal('autoTradeUsd', 30),
           maxLossPct: numVal('autoMaxLossPct', 10),
           maxOpen: numVal('autoMaxOpen', 50),
-          minVolUsd: Math.max(0, numVal('autoMinVolM', 20)) * 1000000,
+          minVolUsd: Math.max(0, numVal('autoMinVolM', 15)) * 1000000,
         },
         topBar: {
           timeframe: tfEl ? tfEl.value : 'AUTO',
@@ -6614,15 +6632,20 @@
           const data = await resp.json();
           const serverVer = (data && data.ok && data.defaults) ? data.defaults.configVersion : '';
           const serverHasSaved = Boolean(data && data.ok && data.defaults && data.defaults.updated_at_ist && serverVer === DT_CONFIG_VERSION);
-          if (_upgradedOnDeploy || (localRaw && !serverHasSaved)) {
+          let localParsed = null;
+          try { localParsed = localRaw ? JSON.parse(localRaw) : null; } catch (_) {}
+          const localTs = Number((localParsed && localParsed.updated_at_ts) || 0);
+          const serverTs = Number((data && data.defaults && data.defaults.updated_at_ts) || 0);
+          if (serverHasSaved && (serverTs >= localTs || !localRaw)) {
+            // Pull latest saved Set-as-Default from Render/GitHub so reopening app on ANY device shows user's saved defaults!
+            localStorage.setItem(DT_V45_DEFAULTS_KEY, JSON.stringify(data.defaults));
+            applyDeskDefaultsObject(data.defaults);
+          } else if (_upgradedOnDeploy || (localRaw && !serverHasSaved) || (localTs > serverTs)) {
             await fetch('/api/settings/defaults', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: localRaw || JSON.stringify(DT_V45_FACTORY_DEFAULTS),
             });
-          } else if (!localRaw && serverHasSaved) {
-            localStorage.setItem(DT_V45_DEFAULTS_KEY, JSON.stringify(data.defaults));
-            applyDeskDefaultsObject(data.defaults);
           }
           if (typeof syncTopBarTimeframeLabel === 'function') {
             syncTopBarTimeframeLabel(state.activeTop2Tfs || ['5m'], Boolean(state.autoPausedNoPosTf));
@@ -8013,8 +8036,8 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v92)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Sync Active', 'v92 Auto-Applied (Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · BEST_POS_AUTO · $20M Vol · 24/7): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
-    // v92 READ-ONLY Live All-Exchange Overall Volume Bias Speedometer (Zero Trade Impact)
+    addNotification('SIGNAL', 'DESK READY (v93)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Sync Active', 'v93 Auto-Applied (Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · BEST_POS_AUTO · $15M Vol · 24/7): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
+    // v93 READ-ONLY Live All-Exchange Overall Volume Bias Speedometer (Zero Trade Impact)
     function _fmtVolUsd(v) {
       const n = Number(v || 0);
       const a = Math.abs(n);
@@ -8082,6 +8105,29 @@
               </div>
               <div class="text-xs font-bold text-[#E2E8F0]">${_fmtVolUsd(ex.total_usd)}</div>
               <div class="text-[9px] text-[#94A3B8]">B ${Number(ex.buy_pct).toFixed(1)}% · S ${Number(ex.sell_pct).toFixed(1)}%</div>
+            </div>`;
+          }).join('');
+        }
+        const wkEl = document.getElementById('gvbWeeklyGrid');
+        if (wkEl && Array.isArray(d.weekly_days) && d.weekly_days.length) {
+          wkEl.innerHTML = d.weekly_days.map(wd => {
+            const isT = Boolean(wd.is_today);
+            const bp = Number(wd.buy_pct || 50);
+            const bias = String(wd.bias || 'NEUTRAL');
+            const bClr = bias.includes('BUY') ? 'text-[#4ADE80]' : (bias.includes('SELL') ? 'text-[#F87171]' : 'text-[#FDE047]');
+            const boxCls = isT
+              ? 'bg-[#052E16]/70 border-[#10D98D] ring-1 ring-[#10D98D]/40'
+              : 'bg-white/5 border-white/10';
+            return `<div class="rounded-xl border p-2.5 space-y-1 ${boxCls}">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-extrabold text-xs text-white">${wd.day}</span>
+                ${isT
+                  ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#10D98D] text-[#0B1220]">● LIVE</span>'
+                  : `<span class="text-[9px] text-[#94A3B8]">${wd.date_lbl || '—'}</span>`}
+              </div>
+              <div class="text-xs font-bold text-[#F8FAFC]">${Number(wd.total_usd || 0) > 0 ? _fmtVolUsd(wd.total_usd) : '—'}</div>
+              <div class="text-[9px] font-bold ${bClr}">${bias}</div>
+              <div class="text-[9px] text-[#94A3B8]">B ${bp.toFixed(0)}% · S ${(100 - bp).toFixed(0)}%</div>
             </div>`;
           }).join('');
         }
