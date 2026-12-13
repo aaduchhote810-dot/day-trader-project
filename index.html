@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v85)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v87)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1367,6 +1367,14 @@
             <p class="text-xs text-[#78716C]">Real-time open coins from your CoinSwitch PRO app with TP1/TP2/TP3 &amp; SL hit ticks, live unrealized P&amp;L, and live wallet graph.</p>
           </div>
           <div class="flex items-center gap-2">
+            <div class="px-3 py-1.5 rounded-xl bg-[#FAF8F5] border border-[#E5DAC8] text-right">
+              <span class="text-[10px] text-[#57534E] block font-semibold">BOOKED NET P&amp;L</span>
+              <span id="wsLiveBookedNetPnl" class="font-mono-num font-bold text-sm text-[#1C1917]">$0.00</span>
+            </div>
+            <div class="px-3 py-1.5 rounded-xl bg-[#FFF7ED] border border-[#FED7AA] text-right">
+              <span class="text-[10px] text-[#9A3412] block font-semibold">HFT FEES PAID</span>
+              <span id="wsLiveHftFeesPaid" class="font-mono-num font-bold text-sm text-[#C2410C]">-$0.00</span>
+            </div>
             <div class="px-3 py-1.5 rounded-xl bg-[#F0FDF4] border border-[#86EFAC] text-right">
               <span class="text-[10px] text-[#166534] block font-semibold">OVERALL ACCURACY</span>
               <span id="wsBigAccuracy" class="font-mono-num font-bold text-lg text-[#15803D]">—%</span>
@@ -1419,8 +1427,9 @@
                 </div>
               </div>
               <div class="text-right bg-[#F0FDF4]/70 border border-[#DCFCE7] rounded-xl px-3 py-1.5">
-                <div class="text-[10px] text-[#57534E]">Net realised P&amp;L</div>
+                <div class="text-[10px] text-[#57534E]">Net realised P&amp;L (Live HFT)</div>
                 <div id="hmHeroNetPnl" class="text-base font-bold font-mono-num text-[#15803D]">+$0.00</div>
+                <div id="hmHeroFeesPaid" class="text-[10px] font-mono-num font-semibold text-[#C2410C]">HFT Fees: -$0.00</div>
               </div>
             </div>
 
@@ -5449,9 +5458,11 @@
         bestPnlEl.className = `text-xs font-bold font-mono-num ${bv >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'}`;
       }
       const heroNetEl = document.getElementById('hmHeroNetPnl');
+      const _liveS2d = (state.recentTrades2d && state.recentTrades2d.summary_2d && Number(state.recentTrades2d.summary_2d.total_trades || 0) > 0) ? state.recentTrades2d.summary_2d : null;
+      const _effNet = _liveS2d ? Number(_liveS2d.net_pnl || 0) : totalNet;
       if (heroNetEl) {
-        heroNetEl.textContent = `${totalNet >= 0 ? '+' : '-'}$${Math.abs(totalNet).toFixed(2)}`;
-        heroNetEl.className = `text-base font-bold font-mono-num ${totalNet >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+        heroNetEl.textContent = `${_effNet >= 0 ? '+' : '-'}$${Math.abs(_effNet).toFixed(2)}`;
+        heroNetEl.className = `text-base font-bold font-mono-num ${_effNet >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
       }
 
       // 2. Group points by Month (YYYY-MM) and draw Zerodha-style calendar heatmap squares
@@ -5883,8 +5894,28 @@
       const tfStats = Array.isArray(d.tf_stats) ? d.tf_stats : [];
       state.recentTfStats = tfStats;
       const _bigAccEl = document.getElementById('wsBigAccuracy');
-      if (_bigAccEl && d.summary && Number(d.summary.total_trades || 0) > 0) {
-        _bigAccEl.textContent = `${Number(d.summary.win_rate || 0).toFixed(1)}%`;
+      if (_bigAccEl && s && Number(s.total_trades || 0) > 0) {
+        _bigAccEl.textContent = `${Number(s.win_rate || 0).toFixed(1)}%`;
+      }
+      const _deskNetEl = document.getElementById('wsLiveBookedNetPnl');
+      if (_deskNetEl && s && Number(s.total_trades || 0) > 0) {
+        const _nv = Number(s.net_pnl || 0);
+        _deskNetEl.textContent = fmtS(_nv);
+        _deskNetEl.className = `font-mono-num font-bold text-sm ${_nv >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+      }
+      const _deskFeeEl = document.getElementById('wsLiveHftFeesPaid');
+      if (_deskFeeEl && s && Number(s.total_trades || 0) > 0) {
+        _deskFeeEl.textContent = `-$${Math.abs(Number(s.total_fees || 0)).toFixed(2)}`;
+      }
+      const _hmHeroNet = document.getElementById('hmHeroNetPnl');
+      if (_hmHeroNet && s && Number(s.total_trades || 0) > 0) {
+        const _nv = Number(s.net_pnl || 0);
+        _hmHeroNet.textContent = fmtS(_nv);
+        _hmHeroNet.className = `text-base font-bold font-mono-num ${_nv >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+      }
+      const _hmHeroFee = document.getElementById('hmHeroFeesPaid');
+      if (_hmHeroFee && s && Number(s.total_trades || 0) > 0) {
+        _hmHeroFee.textContent = `HFT Fees: -$${Math.abs(Number(s.total_fees || 0)).toFixed(2)}`;
       }
       if (typeof renderV70HeatmapAndDonuts === 'function') renderV70HeatmapAndDonuts();
       const bestTf = d.best_tf || null;
@@ -6154,7 +6185,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v85';
+    const DT_CONFIG_VERSION = 'v87';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
@@ -7883,7 +7914,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v85)', 'High-Accuracy 1.0/2.2/3.5R + Deep News/Macro Guard Active', 'v85 Early-Entry Sniper FINAL Auto-Applied (Zero-Lag · No Late Chase ≤1.35 ATR + 0.10% Pullback + Anti-Chase ≤10% + Wick ≤35% + $20M Vol · 24/7): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
+    addNotification('SIGNAL', 'DESK READY (v87)', 'High-Accuracy 1.0/2.2/3.5R + Deep News/Macro Guard Active', 'v87 Early-Entry Sniper FINAL Auto-Applied (Zero-Lag · No Late Chase ≤1.35 ATR + 0.10% Pullback + Anti-Chase ≤10% + Wick ≤35% + $20M Vol · 24/7): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
     loadStock('BTCUSDT');
     startOrStopLivePolling();
     fetchLiveCryptoMarket(true);

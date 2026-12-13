@@ -1475,7 +1475,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/sw.js":
             sw = (
-                b"const CACHE='dtp-v85';\n"
+                b"const CACHE='dtp-v87';\n"
                 b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
                 b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
                 b"self.addEventListener('fetch',e=>{\n"
@@ -2523,7 +2523,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v85"
+DESK_CONFIG_VERSION = "v87"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -5033,50 +5033,102 @@ def get_coinswitch_recent_trades(days=0, force=False):
             cursor = nxt
         chunk_end = chunk_start - 1
 
-    # 2. Executions / fills in last N days (fees + fills if closed-pnl was empty or to enrich fees)
+    # 2. v87 LIVE HFT FEES: Chunk /v5/execution/list in 7-day windows (CoinSwitch/Bybit DMA rejects >7d spans!)
     fee_by_sym_window = {}
+    seen_exec_ids = set()
+    total_live_hft_fees = 0.0
     exec_trades = []
-    cursor = ""
-    for _ in range(5):
-        p = f"/v5/execution/list?category=linear&limit=100&startTime={s_ms}&endTime={e_ms}"
-        if cursor:
-            p += f"&cursor={urllib.parse.quote(cursor)}"
-        code, res = _cs_dma_get(p)
-        if code != 200 or not isinstance(res, dict) or res.get("retCode") != 0:
+    _exec_chunk_end = e_ms
+    _seven_days_ms = 7 * 86400 * 1000
+    for _chunk_idx in range(12):
+        if _exec_chunk_end <= s_ms:
             break
-        r_obj = res.get("result") or {}
-        for r in (r_obj.get("list") or []):
-            ts_ms = int(float(r.get("execTime") or 0))
-            sym = str(r.get("symbol") or "").upper()
-            efee = abs(float(r.get("execFee") or 0))
-            fee_by_sym_window[sym] = fee_by_sym_window.get(sym, 0.0) + efee
-            if not trades:
-                t_ist = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else ""
-                epnl = float(r.get("execPnl") or 0)
-                exec_trades.append({
-                    "id": f"ex-{r.get('execId') or ts_ms}",
-                    "ts_ms": ts_ms,
-                    "time_ist": t_ist,
-                    "symbol": sym,
-                    "side": str(r.get("side") or "").upper(),
-                    "qty": float(r.get("execQty") or 0),
-                    "entry": float(r.get("execPrice") or 0),
-                    "exit": float(r.get("execPrice") or 0),
-                    "pnl": round(epnl, 4),
-                    "fee": round(efee, 4),
-                    "net_pnl": round(epnl - efee, 4),
-                    "type": str(r.get("execType") or "FILL").upper(),
-                    "status": "PROFIT BOOKED" if epnl > 0 else ("LOSS BOOKED" if epnl < 0 else "EXECUTED"),
-                })
-        nxt = str(r_obj.get("nextPageCursor") or "").strip()
-        if not nxt or nxt == cursor:
-            break
-        cursor = nxt
+        _exec_chunk_start = max(s_ms, _exec_chunk_end - _seven_days_ms + 1000)
+        cursor = ""
+        for _ in range(8):
+            p = f"/v5/execution/list?category=linear&limit=100&startTime={_exec_chunk_start}&endTime={_exec_chunk_end}"
+            if cursor:
+                p += f"&cursor={urllib.parse.quote(cursor)}"
+            code, res = _cs_dma_get(p)
+            if code != 200 or not isinstance(res, dict) or res.get("retCode") != 0:
+                break
+            r_obj = res.get("result") or {}
+            rows_ex = r_obj.get("list") or []
+            if not rows_ex:
+                break
+            for r in rows_ex:
+                ex_id = str(r.get("execId") or f"{r.get('orderId')}-{r.get('execTime')}-{r.get('execQty')}")
+                if ex_id in seen_exec_ids:
+                    continue
+                seen_exec_ids.add(ex_id)
+                ts_ms = int(float(r.get("execTime") or 0))
+                sym = str(r.get("symbol") or "").upper()
+                efee = abs(float(r.get("execFee") or 0))
+                total_live_hft_fees += efee
+                fee_by_sym_window[sym] = fee_by_sym_window.get(sym, 0.0) + efee
+                if not trades:
+                    t_ist = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else ""
+                    epnl = float(r.get("execPnl") or 0)
+                    exec_trades.append({
+                        "id": f"ex-{ex_id}",
+                        "ts_ms": ts_ms,
+                        "time_ist": t_ist,
+                        "symbol": sym,
+                        "side": str(r.get("side") or "").upper(),
+                        "qty": float(r.get("execQty") or 0),
+                        "entry": float(r.get("execPrice") or 0),
+                        "exit": float(r.get("execPrice") or 0),
+                        "pnl": round(epnl, 4),
+                        "fee": round(efee, 4),
+                        "net_pnl": round(epnl - efee, 4),
+                        "type": str(r.get("execType") or "FILL").upper(),
+                        "status": "PROFIT BOOKED" if epnl > 0 else ("LOSS BOOKED" if epnl < 0 else "EXECUTED"),
+                    })
+            nxt = str(r_obj.get("nextPageCursor") or "").strip()
+            if not nxt or nxt == cursor:
+                break
+            cursor = nxt
+        _exec_chunk_end = _exec_chunk_start - 1
+
+    # 2B. Live transaction-log fee fallback (7-day chunks) ONLY if execution/list returned 0 fees (100% real exchange fees, no estimates)
+    if total_live_hft_fees <= 0.0 and trades:
+        _tx_end = e_ms
+        _seen_tx = set()
+        for _ in range(12):
+            if _tx_end <= s_ms:
+                break
+            _tx_start = max(s_ms, _tx_end - _seven_days_ms + 1000)
+            _tx_cur = ""
+            for _ in range(5):
+                p = f"/v5/account/transaction-log?accountType=UNIFIED&category=linear&limit=50&startTime={_tx_start}&endTime={_tx_end}"
+                if _tx_cur:
+                    p += f"&cursor={urllib.parse.quote(_tx_cur)}"
+                code, res = _cs_dma_get(p)
+                if code != 200 or not isinstance(res, dict) or res.get("retCode") != 0:
+                    break
+                r_obj = res.get("result") or {}
+                rows_tx = r_obj.get("list") or []
+                if not rows_tx:
+                    break
+                for r in rows_tx:
+                    txid = str(r.get("id") or f"{r.get('transactionTime')}-{r.get('symbol')}-{r.get('fee')}")
+                    if txid in _seen_tx:
+                        continue
+                    _seen_tx.add(txid)
+                    fe = abs(float(r.get("fee") or 0))
+                    if fe > 0:
+                        sym = str(r.get("symbol") or "").upper()
+                        total_live_hft_fees += fe
+                        fee_by_sym_window[sym] = fee_by_sym_window.get(sym, 0.0) + fe
+                nxt = str(r_obj.get("nextPageCursor") or "").strip()
+                if not nxt or nxt == _tx_cur:
+                    break
+                _tx_cur = nxt
+            _tx_end = _tx_start - 1
 
     if not trades and exec_trades:
         trades = exec_trades
     elif trades:
-        # Attach approximate fee per closed trade symbol
         sym_counts = {}
         for t in trades:
             sym_counts[t["symbol"]] = sym_counts.get(t["symbol"], 0) + 1
@@ -5143,7 +5195,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
     losses = sum(1 for t in trades if float(t.get("net_pnl", 0)) < 0)
     decided = wins + losses
     tot_net = round(sum(float(t.get("net_pnl", 0)) for t in trades), 2)
-    tot_fees = round(sum(float(t.get("fee", 0)) for t in trades), 2)
+    tot_fees = round(total_live_hft_fees if total_live_hft_fees > 0 else sum(float(t.get("fee", 0)) for t in trades), 2)
 
     _cfg_mode_now = str(get_user_defaults().get("cloudTf") or "BEST_POS_AUTO").strip().upper()
     if _cfg_mode_now == "TOP2_AUTO":
