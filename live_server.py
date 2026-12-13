@@ -850,7 +850,7 @@ def execute_broker_order(payload):
             maker_px = 0.0
             if is_maker_post:
                 ref_px = cs_lp_now if cs_lp_now > 0 else price
-                _early_pb = bool((get_user_defaults().get("filters") or {}).get("earlyEntryGuard", True))
+                _early_pb = bool((get_user_defaults().get("filters") or {}).get("earlyEntryGuard", False))
                 if side == "BUY":
                     base_bid = cs_bid1_now if cs_bid1_now > 0 else (ref_px * 0.9999)
                     maker_px = min(base_bid, ref_px * 0.9990) if _early_pb else base_bid
@@ -1475,7 +1475,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/sw.js":
             sw = (
-                b"const CACHE='dtp-v87';\n"
+                b"const CACHE='dtp-v88';\n"
                 b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
                 b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
                 b"self.addEventListener('fetch',e=>{\n"
@@ -2523,14 +2523,14 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v87"
+DESK_CONFIG_VERSION = "v88"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": True, "earlyEntryGuard": True,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": True, "earlyEntryGuard": False,
     },
     "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 1.8, "slSwing": 6, "slAtrMult": 0.7,
@@ -4270,7 +4270,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         ("instRsiMacd", "MACD", p10_macd),
     ]
     # v82 Early-Entry Guard (No Late Entries: blocks price stretched >1.35 ATR from EMA20 or exhaustion bars >2.2 ATR)
-    if bool(fl.get("earlyEntryGuard", True)) and atr14 > 0:
+    if bool(fl.get("earlyEntryGuard", False)) and atr14 > 0:
         ema_dist_atr = abs(c_now - e20) / max(1e-10, atr14)
         bar_atr_ratio = bar_rng / max(1e-10, atr14)
         p_early = (ema_dist_atr <= 1.35) and (bar_atr_ratio <= 2.20)
@@ -5033,7 +5033,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
             cursor = nxt
         chunk_end = chunk_start - 1
 
-    # 2. v87 LIVE HFT FEES: Chunk /v5/execution/list in 7-day windows (CoinSwitch/Bybit DMA rejects >7d spans!)
+    # 2. v88 LIVE HFT FEES: Chunk /v5/execution/list in 7-day windows (CoinSwitch/Bybit DMA rejects >7d spans!)
     fee_by_sym_window = {}
     seen_exec_ids = set()
     total_live_hft_fees = 0.0

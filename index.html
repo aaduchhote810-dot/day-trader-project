@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v87)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v88)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -470,7 +470,7 @@
           <span class="font-semibold text-[#B91C1C]">Anti-Chase (≤10%) + Wick ≤35%</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#818CF8] cursor-pointer" title="Early-Entry Pullback Guard: Blocks late entries >1.35 ATR from EMA20, skips exhaustion bars >2.2 ATR, and places Maker Limit 0.10% into pullback">
-          <input type="checkbox" data-flt="earlyEntryGuard" checked class="accent-[#4338CA] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="earlyEntryGuard" class="accent-[#4338CA] w-3.5 h-3.5" />
           <span class="font-semibold text-[#3730A3]">Early Entry (No Late Chase)</span>
         </label>
       </div>
@@ -1907,7 +1907,7 @@
       prefMinRvol: 1.6,
       prefMinSlPct: 0.75,
       prefMinAdx: 22,
-      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true, earlyEntryGuard: true, preSweepBE: false, dailyBreaker: false },
+      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true, earlyEntryGuard: false, preSweepBE: false, dailyBreaker: false },
       dailyNetR: 0,
       dailyConsecLoss: 0,
       istDayKey: '',
@@ -6185,14 +6185,14 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v87';
+    const DT_CONFIG_VERSION = 'v88';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
         orb: true, obv: true, rvol: true, supertrend: true,
         adx: true, squeeze: false, minSl: true, minRR: true,
         istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
-        gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true, earlyEntryGuard: true,
+        gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true, earlyEntryGuard: false,
       },
       tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.6, minSlPct: 0.75, minAdx: 22,
       minGrade: 'A+', maxSlPct: 1.8, slSwing: 6, slAtrMult: 0.7,
@@ -7914,7 +7914,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v87)', 'High-Accuracy 1.0/2.2/3.5R + Deep News/Macro Guard Active', 'v87 Early-Entry Sniper FINAL Auto-Applied (Zero-Lag · No Late Chase ≤1.35 ATR + 0.10% Pullback + Anti-Chase ≤10% + Wick ≤35% + $20M Vol · 24/7): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
+    addNotification('SIGNAL', 'DESK READY (v88)', 'High-Accuracy 1.0/2.2/3.5R + Deep News/Macro Guard Active', 'v88 Early-Entry Sniper FINAL Auto-Applied (Zero-Lag · No Late Chase ≤1.35 ATR + 0.10% Pullback + Anti-Chase ≤10% + Wick ≤35% + $20M Vol · 24/7): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
     loadStock('BTCUSDT');
     startOrStopLivePolling();
     fetchLiveCryptoMarket(true);
