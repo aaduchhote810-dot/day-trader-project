@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v83)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v84)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1898,7 +1898,7 @@
       prefMinRvol: 1.5,
       prefMinSlPct: 0.45,
       prefMinAdx: 20,
-      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: true, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: true, instVwap: true, instRsiMacd: true, preSweepBE: false, dailyBreaker: false },
+      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: true, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, preSweepBE: false, dailyBreaker: false },
       dailyNetR: 0,
       dailyConsecLoss: 0,
       istDayKey: '',
@@ -6154,7 +6154,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v83';
+    const DT_CONFIG_VERSION = 'v84';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
@@ -7883,7 +7883,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v83)', 'High-Accuracy 1.0/2.2/3.5R + Deep News/Macro Guard Active', 'v83 Early-Entry Sniper Auto-Applied (No Late Entries · EMA20/50 + Early RSI/MACD + ≤1.35 ATR Pullback + $20M Vol · 24/7 Uncapped): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
+    addNotification('SIGNAL', 'DESK READY (v84)', 'High-Accuracy 1.0/2.2/3.5R + Deep News/Macro Guard Active', 'v84 Early-Entry Sniper FINAL Auto-Applied (Zero-Lag · No Late Chase ≤1.35 ATR + 0.10% Pullback + Anti-Chase ≤10% + Wick ≤35% + $20M Vol · 24/7): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
     loadStock('BTCUSDT');
     startOrStopLivePolling();
     fetchLiveCryptoMarket(true);
