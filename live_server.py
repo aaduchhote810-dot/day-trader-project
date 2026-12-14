@@ -4429,7 +4429,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v120"
+DESK_CONFIG_VERSION = "v121"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -5494,15 +5494,14 @@ _GLOBAL_VOL_BIAS_CACHE = {"ts": 0.0, "payload": None}
 
 
 def get_global_all_exchange_volume_bias(force=False):
-    """v120 READ-ONLY: Live All-Exchange Buying/Selling Pressure & Volume Speedometer
-    (Binance Futures + Bybit Linear + OKX Perps + CoinSwitch PRO + Live 15m/1h Taker Order-Flow).
+    """v121 READ-ONLY: Live Parallel Multi-Exchange Volume & Merged Overall Bias Speedometer
+    (Binance + Bybit + OKX + Bitget + Gate.io + CoinSwitch PRO).
+    Each exchange is returned separately AND merged together for the big overall bias meter.
     Strictly informational — ZERO impact on any trade execution or signal filter.
     """
     now = time.time()
     if not force and _GLOBAL_VOL_BIAS_CACHE["payload"] and (now - _GLOBAL_VOL_BIAS_CACHE["ts"]) < 14.0:
         return _GLOBAL_VOL_BIAS_CACHE["payload"]
-
-    exchanges = []
 
     def _agg_exchange(name, rows_list):
         tot_v = 0.0
@@ -5511,12 +5510,11 @@ def get_global_all_exchange_volume_bias(force=False):
         pairs = 0
         for item in rows_list:
             qv, chg = item[0], item[1]
-            rng_pos = item[2] if len(item) > 2 else None  # 0..1 intraday range position (last-low)/(high-low)
+            rng_pos = item[2] if len(item) > 2 else None
             if qv <= 0:
                 continue
             pairs += 1
             tot_v += qv
-            # Blend 24h % momentum + live intraday range pressure so needle swings dynamically with real flow
             w_chg = max(-1.0, min(1.0, chg / 3.0))
             if rng_pos is not None:
                 w_rng = max(-1.0, min(1.0, (rng_pos - 0.5) * 2.0))
@@ -5542,99 +5540,162 @@ def get_global_all_exchange_volume_bias(force=False):
             "bias": "STRONG BUY" if bp >= 60 else ("BUY" if bp >= 52.5 else ("STRONG SELL" if bp <= 40 else ("SELL" if bp <= 47.5 else "NEUTRAL"))),
         }
 
-    # 1. Binance Futures 24h tickers
-    try:
-        raw = http_get_json("https://fapi.binance.com/fapi/v1/ticker/24hr", timeout=5)
-        if isinstance(raw, list):
-            pts = []
-            for r in raw:
-                sym = str(r.get("symbol") or "")
-                if not sym.endswith("USDT"):
-                    continue
-                qv = float(r.get("quoteVolume") or 0)
-                chg = float(r.get("priceChangePercent") or 0)
-                lp = float(r.get("lastPrice") or 0)
-                hp = float(r.get("highPrice") or 0)
-                lowp = float(r.get("lowPrice") or 0)
-                rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
-                if qv > 0:
-                    pts.append((qv, chg, rng_pos))
-            ex = _agg_exchange("Binance Futures", pts)
-            if ex:
-                exchanges.append(ex)
-    except Exception:
-        pass
+    def _fetch_binance():
+        try:
+            c, raw = _http_json("https://fapi.binance.com/fapi/v1/ticker/24hr", method="GET", timeout=5)
+            lbl = "Binance Futures"
+            if c != 200 or not isinstance(raw, list) or not raw:
+                c, raw = _http_json("https://api.binance.com/api/v3/ticker/24hr", method="GET", timeout=5)
+                lbl = "Binance Spot"
+            if c == 200 and isinstance(raw, list):
+                pts = []
+                for r in raw:
+                    sym = str(r.get("symbol") or "")
+                    if not sym.endswith("USDT"):
+                        continue
+                    qv = float(r.get("quoteVolume") or 0)
+                    chg = float(r.get("priceChangePercent") or 0)
+                    lp = float(r.get("lastPrice") or 0)
+                    hp = float(r.get("highPrice") or 0)
+                    lowp = float(r.get("lowPrice") or 0)
+                    rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
+                    if qv > 0:
+                        pts.append((qv, chg, rng_pos))
+                return _agg_exchange(lbl, pts)
+        except Exception:
+            pass
+        return None
 
-    # 2. Bybit Linear Futures 24h tickers
-    try:
-        raw = http_get_json("https://api.bybit.com/v5/market/tickers?category=linear", timeout=5)
-        lst = ((raw or {}).get("result") or {}).get("list") if isinstance(raw, dict) else None
-        if isinstance(lst, list):
-            pts = []
-            for r in lst:
-                sym = str(r.get("symbol") or "")
-                if not sym.endswith("USDT"):
-                    continue
-                qv = float(r.get("turnover24h") or 0)
-                chg = float(r.get("price24hPcnt") or 0) * 100.0
-                lp = float(r.get("lastPrice") or 0)
-                hp = float(r.get("highPrice24h") or 0)
-                lowp = float(r.get("lowPrice24h") or 0)
-                rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
-                if qv > 0:
-                    pts.append((qv, chg, rng_pos))
-            ex = _agg_exchange("Bybit Futures", pts)
-            if ex:
-                exchanges.append(ex)
-    except Exception:
-        pass
+    def _fetch_bybit():
+        try:
+            c, raw = _http_json("https://api.bybit.com/v5/market/tickers?category=linear", method="GET", timeout=5)
+            lst = ((raw or {}).get("result") or {}).get("list") if (c == 200 and isinstance(raw, dict)) else None
+            if isinstance(lst, list):
+                pts = []
+                for r in lst:
+                    sym = str(r.get("symbol") or "")
+                    if not sym.endswith("USDT"):
+                        continue
+                    qv = float(r.get("turnover24h") or 0)
+                    chg = float(r.get("price24hPcnt") or 0) * 100.0
+                    lp = float(r.get("lastPrice") or 0)
+                    hp = float(r.get("highPrice24h") or 0)
+                    lowp = float(r.get("lowPrice24h") or 0)
+                    rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
+                    if qv > 0:
+                        pts.append((qv, chg, rng_pos))
+                return _agg_exchange("Bybit Perps", pts)
+        except Exception:
+            pass
+        return None
 
-    # 3. OKX USDT Perpetual Swaps
-    try:
-        raw = http_get_json("https://www.okx.com/api/v5/market/tickers?instType=SWAP", timeout=5)
-        lst = (raw or {}).get("data") if isinstance(raw, dict) else None
-        if isinstance(lst, list):
-            pts = []
-            for r in lst:
-                inst = str(r.get("instId") or "")
-                if "-USDT-SWAP" not in inst:
-                    continue
-                last_p = float(r.get("last") or 0)
-                open_p = float(r.get("open24h") or 0)
-                hp = float(r.get("high24h") or 0)
-                lowp = float(r.get("low24h") or 0)
-                v_ccy = float(r.get("volCcy24h") or 0)
-                qv = v_ccy * last_p if (v_ccy > 0 and last_p > 0) else 0.0
-                chg = ((last_p - open_p) / open_p * 100.0) if (open_p > 0 and last_p > 0) else 0.0
-                rng_pos = ((last_p - lowp) / (hp - lowp)) if (hp > lowp > 0 and last_p > 0) else None
-                if qv > 0:
-                    pts.append((qv, chg, rng_pos))
-            ex = _agg_exchange("OKX Perps", pts)
-            if ex:
-                exchanges.append(ex)
-    except Exception:
-        pass
+    def _fetch_okx():
+        try:
+            c, raw = _http_json("https://www.okx.com/api/v5/market/tickers?instType=SWAP", method="GET", timeout=5)
+            lst = (raw or {}).get("data") if (c == 200 and isinstance(raw, dict)) else None
+            if isinstance(lst, list):
+                pts = []
+                for r in lst:
+                    inst = str(r.get("instId") or "")
+                    if "-USDT-SWAP" not in inst:
+                        continue
+                    last_p = float(r.get("last") or 0)
+                    open_p = float(r.get("open24h") or 0)
+                    hp = float(r.get("high24h") or 0)
+                    lowp = float(r.get("low24h") or 0)
+                    v_ccy = float(r.get("volCcy24h") or 0)
+                    qv = v_ccy * last_p if (v_ccy > 0 and last_p > 0) else 0.0
+                    chg = ((last_p - open_p) / open_p * 100.0) if (open_p > 0 and last_p > 0) else 0.0
+                    rng_pos = ((last_p - lowp) / (hp - lowp)) if (hp > lowp > 0 and last_p > 0) else None
+                    if qv > 0:
+                        pts.append((qv, chg, rng_pos))
+                return _agg_exchange("OKX Perps", pts)
+        except Exception:
+            pass
+        return None
 
-    # 4. CoinSwitch PRO Live Universe (reads exact priceChangePercent + intraday range pressure!)
-    try:
-        uni = get_all_coinswitch_multi_exchange_universe()
-        items = (uni or {}).get("items") or []
-        if items:
-            pts = []
-            for it in items:
-                qv = float(it.get("quoteVolume") or it.get("volUsd") or 0)
-                chg = float(it.get("priceChangePercent") or it.get("changePct") or it.get("change") or 0)
-                lp = float(it.get("lastPrice") or it.get("price") or 0)
-                hp = float(it.get("highPrice") or 0)
-                lowp = float(it.get("lowPrice") or 0)
-                rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
-                if qv > 0:
-                    pts.append((qv, chg, rng_pos))
-            ex = _agg_exchange("CoinSwitch PRO", pts)
-            if ex:
-                exchanges.append(ex)
-    except Exception:
-        pass
+    def _fetch_bitget():
+        try:
+            c, raw = _http_json("https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES", method="GET", timeout=5)
+            lst = (raw or {}).get("data") if (c == 200 and isinstance(raw, dict)) else None
+            if isinstance(lst, list):
+                pts = []
+                for r in lst:
+                    sym = str(r.get("symbol") or "")
+                    if not sym.endswith("USDT"):
+                        continue
+                    qv = float(r.get("usdtVolume") or r.get("quoteVolume") or 0)
+                    chg = float(r.get("change24h") or 0) * 100.0
+                    lp = float(r.get("lastPr") or 0)
+                    hp = float(r.get("high24h") or 0)
+                    lowp = float(r.get("low24h") or 0)
+                    rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
+                    if qv > 0:
+                        pts.append((qv, chg, rng_pos))
+                return _agg_exchange("Bitget Futures", pts)
+        except Exception:
+            pass
+        return None
+
+    def _fetch_gate():
+        try:
+            c, raw = _http_json("https://api.gateio.ws/api/v4/futures/usdt/tickers", method="GET", timeout=5)
+            if c == 200 and isinstance(raw, list):
+                pts = []
+                for r in raw:
+                    sym = str(r.get("contract") or "")
+                    if not sym.endswith("_USDT"):
+                        continue
+                    qv = float(r.get("volume_24h_settle") or r.get("volume_24h_quote") or 0)
+                    chg = float(r.get("change_percentage") or 0)
+                    lp = float(r.get("last") or 0)
+                    hp = float(r.get("high_24h") or 0)
+                    lowp = float(r.get("low_24h") or 0)
+                    rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
+                    if qv > 0:
+                        pts.append((qv, chg, rng_pos))
+                return _agg_exchange("Gate.io Perps", pts)
+        except Exception:
+            pass
+        return None
+
+    def _fetch_coinswitch():
+        try:
+            uni = get_all_coinswitch_multi_exchange_universe()
+            items = (uni or {}).get("items") or []
+            if items:
+                pts = []
+                for it in items:
+                    qv = float(it.get("quoteVolume") or it.get("volUsd") or 0)
+                    chg = float(it.get("priceChangePercent") or it.get("changePct") or it.get("change") or 0)
+                    lp = float(it.get("lastPrice") or it.get("price") or 0)
+                    hp = float(it.get("highPrice") or 0)
+                    lowp = float(it.get("lowPrice") or 0)
+                    rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
+                    if qv > 0:
+                        pts.append((qv, chg, rng_pos))
+                return _agg_exchange("CoinSwitch PRO", pts)
+        except Exception:
+            pass
+        return None
+
+    exchanges = []
+    with ThreadPoolExecutor(max_workers=6) as ex_pool:
+        futs = [
+            ex_pool.submit(_fetch_binance),
+            ex_pool.submit(_fetch_bybit),
+            ex_pool.submit(_fetch_okx),
+            ex_pool.submit(_fetch_bitget),
+            ex_pool.submit(_fetch_gate),
+            ex_pool.submit(_fetch_coinswitch),
+        ]
+        for fut in futs:
+            try:
+                res = fut.result(timeout=7)
+                if res:
+                    exchanges.append(res)
+            except Exception:
+                pass
 
     tot_all = sum(e["total_usd"] for e in exchanges)
     buy_all = sum(e["buy_usd"] for e in exchanges)
@@ -5642,7 +5703,7 @@ def get_global_all_exchange_volume_bias(force=False):
     net_all = buy_all - sell_all
     buy_pct_24h = round((buy_all / tot_all) * 100.0, 1) if tot_all > 0 else 50.0
 
-    # 4B. Live Short-Term Buying vs Selling Pressure (15m recent taker/candle volume across BTC/ETH/SOL)
+    # Live Short-Term Buying vs Selling Pressure (15m recent taker/candle volume across BTC/ETH/SOL)
     live_buy_15m = 50.0
     try:
         tot_15_qv = 0.0
@@ -5663,7 +5724,6 @@ def get_global_all_exchange_volume_bias(force=False):
                     if _tb > 0:
                         buy_15_qv += min(_qv, _tb)
                     else:
-                        # Candle close pressure fallback when taker quote vol is unavailable
                         _rng = max(1e-9, _h - _l)
                         _clv = max(0.0, min(1.0, (_c - _l) / _rng))
                         buy_15_qv += _qv * _clv
@@ -5672,15 +5732,14 @@ def get_global_all_exchange_volume_bias(force=False):
     except Exception:
         pass
 
-    # Blend 65% All-Exchange 24h Volume Flow + 35% Live 15m Buying/Selling Pressure
-    buy_pct = round(0.65 * buy_pct_24h + 0.35 * live_buy_15m, 1)
+    # Merge 70% All-Exchange Merged 24h Volume Flow + 30% Live 15m Order-Flow Pressure
+    buy_pct = round(0.70 * buy_pct_24h + 0.30 * live_buy_15m, 1)
     sell_pct = round(100.0 - buy_pct, 1)
     if tot_all > 0:
         buy_all = round(tot_all * (buy_pct / 100.0), 2)
         sell_all = round(tot_all - buy_all, 2)
         net_all = round(buy_all - sell_all, 2)
 
-    # Dynamic Fear-&-Greed speedometer swing: maps 35%..65% -> 0..100 cleanly
     score = int(round(max(0.0, min(100.0, 50.0 + (buy_pct - 50.0) * 3.2))))
     if score >= 75:
         verdict = "STRONG BUY"
@@ -5693,14 +5752,14 @@ def get_global_all_exchange_volume_bias(force=False):
     else:
         verdict = "NEUTRAL"
 
-    # 5. Fixed MON -> SUN 7-Day Live Volume Strip (Binance Futures -> Bybit -> Binance Spot fallback)
+    # Fixed MON -> SUN 7-Day Live Volume Strip (Binance Futures -> Bybit -> Binance Spot fallback)
     _WEEK_LABELS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
     _now_ist = datetime.now(IST_TZ)
-    _today_wd = _now_ist.weekday()  # 0=MON .. 6=SUN
+    _today_wd = _now_ist.weekday()
     _wd_map = {}
     try:
         _majors = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT"]
-        _by_day_raw = {}  # iso_date -> [tot_qv, buy_qv, sell_qv, wd_idx, label_dt]
+        _by_day_raw = {}
         for _msym in _majors:
             try:
                 _kl, _ksrc = _fetch_multi_exchange_klines(_msym, interval="1d", limit=7)

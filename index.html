@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v120)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v121)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1504,7 +1504,7 @@
               <span class="text-xs font-mono-num font-bold uppercase tracking-wider text-[#10D98D]">Today's Global All-Exchange Volume Bias Meter</span>
               <span class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E293B] text-[#94A3B8] border border-white/10">READ-ONLY · NO TRADE IMPACT</span>
             </div>
-            <p class="text-[11px] text-[#94A3B8] mt-0.5">Live 24h Buy vs Sell Volume Flow across Binance Futures · Bybit · OKX · CoinSwitch PRO</p>
+            <p class="text-[11px] text-[#94A3B8] mt-0.5">Merged Overall Bias across Binance · Bybit · OKX · Bitget · Gate.io · CoinSwitch PRO (each exchange shown separately below)</p>
           </div>
           <div class="flex items-center gap-2">
             <span id="gvbUpdatedIst" class="text-[10px] font-mono-num text-[#94A3B8]">Syncing live…</span>
@@ -1573,7 +1573,7 @@
             </div>
 
             <!-- Per-Exchange Live Breakdown -->
-            <div id="gvbExchangeGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-num">
+            <div id="gvbExchangeGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] font-mono-num">
               <div class="rounded-lg bg-white/5 border border-white/10 p-2 text-[#94A3B8]">Loading live exchanges…</div>
             </div>
           </div>
@@ -7543,7 +7543,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v120';
+    const DT_CONFIG_VERSION = 'v121';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -9442,7 +9442,8 @@
         const vEl = document.getElementById('gvbVerdictBadge');
         if (vEl) {
           const vd = String(d.verdict || 'NEUTRAL');
-          vEl.textContent = vd;
+          const exCnt = Number(d.exchange_count || (Array.isArray(d.exchanges) ? d.exchanges.length : 1));
+          vEl.textContent = `${vd} (${exCnt} EXCH MERGED)`;
           let cls = 'bg-[#FACC15]/20 text-[#FDE047] border-[#FACC15]/40';
           if (vd === 'STRONG BUY') cls = 'bg-[#10D98D]/20 text-[#10D98D] border-[#10D98D]/50';
           else if (vd === 'BUY') cls = 'bg-[#4ADE80]/20 text-[#4ADE80] border-[#4ADE80]/40';
@@ -9475,16 +9476,28 @@
         const gridEl = document.getElementById('gvbExchangeGrid');
         if (gridEl && Array.isArray(d.exchanges) && d.exchanges.length) {
           gridEl.innerHTML = d.exchanges.map(ex => {
-            const isB = Number(ex.buy_pct || 50) >= 52;
-            const isS = Number(ex.buy_pct || 50) <= 48;
+            const bpEx = Number(ex.buy_pct || 50);
+            const spEx = Number(ex.sell_pct || (100 - bpEx));
+            const isB = bpEx >= 52.5;
+            const isS = bpEx <= 47.5;
             const bClr = isB ? 'text-[#4ADE80]' : (isS ? 'text-[#F87171]' : 'text-[#FDE047]');
-            return `<div class="rounded-lg bg-white/5 border border-white/10 p-2 space-y-0.5">
+            const borderClr = isB ? 'border-[#166534]/70' : (isS ? 'border-[#991B1B]/70' : 'border-white/15');
+            return `<div class="rounded-lg bg-white/5 border ${borderClr} p-2.5 space-y-1">
               <div class="flex items-center justify-between gap-1">
-                <span class="font-bold text-white truncate">${ex.name}</span>
-                <span class="text-[9px] font-bold ${bClr}">${ex.bias}</span>
+                <span class="font-bold text-[11px] text-white">${ex.name}</span>
+                <span class="text-[9px] font-bold whitespace-nowrap ${bClr}">${ex.bias}</span>
               </div>
-              <div class="text-xs font-bold text-[#E2E8F0]">${_fmtVolUsd(ex.total_usd)}</div>
-              <div class="text-[9px] text-[#94A3B8]">B ${Number(ex.buy_pct).toFixed(1)}% · S ${Number(ex.sell_pct).toFixed(1)}%</div>
+              <div class="flex items-baseline justify-between gap-1">
+                <span class="text-xs font-extrabold text-[#F8FAFC]">${_fmtVolUsd(ex.total_usd)}</span>
+                <span class="text-[9px] text-[#94A3B8]">${ex.pairs || 0} pairs</span>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-[#7F1D1D] overflow-hidden">
+                <div class="h-full bg-[#10D98D]" style="width:${Math.max(5, Math.min(95, bpEx)).toFixed(0)}%"></div>
+              </div>
+              <div class="flex items-center justify-between text-[9px] text-[#CBD5E1]">
+                <span class="text-[#4ADE80]">B ${bpEx.toFixed(1)}%</span>
+                <span class="text-[#F87171]">S ${spEx.toFixed(1)}%</span>
+              </div>
             </div>`;
           }).join('');
         }
