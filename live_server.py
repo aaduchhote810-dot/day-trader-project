@@ -3832,7 +3832,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v103"
+DESK_CONFIG_VERSION = "v104"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -3844,7 +3844,7 @@ DEFAULT_USER_SETTINGS = {
     "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 1.8, "slSwing": 6, "slAtrMult": 0.7,
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
-    "trailMode": "TP2_TO_TP1", "cloudTf": "TOP3_AUTO", "pnlStartDate": "2026-11-05",
+    "trailMode": "TP2_TO_TP1", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "entryOrderType": "MAKER_POST_ONLY"},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
@@ -4028,7 +4028,9 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
 
 
 _ALL_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h", "4h", "1d"]
-_TOP2_TF_STATE = {"active": ["15m", "30m", "4h"], "blocked": ["5m", "1h", "2h", "1d"], "paused": False, "mode": "TOP3_AUTO", "ts": 0.0}
+_HTF_SIGNAL_ONLY_TFS = ["4h", "1d"]
+_INTRADAY_EXEC_TFS = ["15m", "30m", "1h", "2h"]
+_TOP2_TF_STATE = {"active": ["15m", "2h"], "blocked": ["5m", "30m", "1h", "4h", "1d"], "signal_only": ["4h", "1d"], "paused": False, "mode": "TOP3_AUTO", "ts": 0.0}
 
 
 _INTRADAY_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h"]
@@ -4057,10 +4059,10 @@ def _compute_best_positive_tf(tf_stats):
 
 
 def _compute_top2_from_tf_stats(tf_stats):
-    """Picks up to Top-2 net-positive highest-accuracy timeframes; blocks negative timeframes."""
+    """v104 INTRADAY ONLY: Picks up to Top-2 net-positive intraday timeframes (15m/30m/1h/2h). 4h & 1d are HTF Signal-Only."""
     pos_tfs = [
         b for b in (tf_stats or [])
-        if b.get("tf") in _ALL_TFS_ORDER and float(b.get("net_pnl", 0.0)) > 0.0
+        if b.get("tf") in _INTRADAY_EXEC_TFS and float(b.get("net_pnl", 0.0)) > 0.0
     ]
     pos_tfs.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0)), int(x.get("trades", 0))), reverse=True)
     active = [b["tf"] for b in pos_tfs[:2]]
@@ -4069,19 +4071,18 @@ def _compute_top2_from_tf_stats(tf_stats):
 
 
 def _compute_top3_from_tf_stats(tf_stats):
-    """v100 STRICT >=80% CASCADE (Top-3 -> Top-2 -> Best-1):
-    Selects up to Top-3 non-5m timeframes with live win_rate >= 80.0% AND net_pnl > 0.
-    - If >=3 TFs are >=80% & profitable -> trades Top-3.
-    - If only 2 TFs are >=80% & profitable -> auto-shifts to Top-2.
-    - If only 1 TF is >=80% & profitable -> auto-shifts to Best-1.
-    - If 0 TFs are >=80% & profitable -> checks if any single non-5m TF is >=80%, else auto-pauses safely."""
-    non_5m = [t for t in _ALL_TFS_ORDER if t != "5m"]
+    """v104 INTRADAY STRICT >=80% CASCADE (Top-3 -> Top-2 -> Best-1):
+    Executes ONLY on intraday timeframes (15m, 30m, 1h, 2h) with live win_rate >= 80.0% AND net_pnl > 0.
+    - 4h and 1d are STRICTLY HTF SIGNAL-ONLY (trend alignment filter, NEVER traded directly).
+    - 5m is excluded to prevent micro-chop fee bleed.
+    - Auto-cascades Top-3 -> Top-2 -> Best-1 within [15m, 30m, 1h, 2h]."""
+    exec_pool = list(_INTRADAY_EXEC_TFS)
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []))
     if not has_any:
-        return ["15m", "30m", "1d"], ["5m", "1h", "2h", "4h"]
+        return ["15m", "30m", "2h"], ["5m", "1h", "4h", "1d"]
     elite_tfs = [
         b for b in (tf_stats or [])
-        if b.get("tf") in non_5m
+        if b.get("tf") in exec_pool
         and float(b.get("win_rate", 0.0)) >= 80.0
         and float(b.get("net_pnl", 0.0)) > 0.0
         and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
@@ -4090,10 +4091,10 @@ def _compute_top3_from_tf_stats(tf_stats):
     if elite_tfs:
         active = [b["tf"] for b in elite_tfs[:3]]
     else:
-        # Fallback: any single non-5m TF with >=80% win rate even if flat
+        # Fallback: any single intraday TF (15m/30m/1h/2h) with >=80% win rate even if flat
         hi_acc = [
             b for b in (tf_stats or [])
-            if b.get("tf") in non_5m and float(b.get("win_rate", 0.0)) >= 80.0 and int(b.get("wins", 0)) >= 1
+            if b.get("tf") in exec_pool and float(b.get("win_rate", 0.0)) >= 80.0 and int(b.get("wins", 0)) >= 1
         ]
         hi_acc.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0))), reverse=True)
         active = [hi_acc[0]["tf"]] if hi_acc else []
@@ -5311,16 +5312,63 @@ _HTF_4H_CACHE = {}
 
 
 _HTF_LADDER = {
-    "5m": ("1h", "4h"),
-    "15m": ("1h", "4h"),
-    "30m": ("2h", "4h"),
+    "5m": ("4h", "1d"),
+    "15m": ("4h", "1d"),
+    "30m": ("4h", "1d"),
     "1h": ("4h", "1d"),
     "2h": ("4h", "1d"),
 }
 
 
+def _fetch_yahoo_htf_klines(sym, htf_iv="1d"):
+    """Fetches 1d or synthetic 4h (from 60m) OHLCV rows from Yahoo Finance for NSE/US HTF alignment."""
+    try:
+        import urllib.request
+        y_iv = "1d" if htf_iv == "1d" else "60m"
+        y_rng = "6mo" if htf_iv == "1d" else "60d"
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(str(sym))}?interval={y_iv}&range={y_rng}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=4.5) as resp:
+            jd = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        res = ((jd.get("chart") or {}).get("result") or [None])[0]
+        if not res:
+            return []
+        ts = res.get("timestamp") or []
+        q = ((res.get("indicators") or {}).get("quote") or [{}])[0]
+        opens = q.get("open") or []
+        highs = q.get("high") or []
+        lows = q.get("low") or []
+        closes = q.get("close") or []
+        vols = q.get("volume") or []
+        raw = []
+        for i in range(min(len(ts), len(closes))):
+            if opens[i] is None or highs[i] is None or lows[i] is None or closes[i] is None:
+                continue
+            raw.append([int(ts[i]) * 1000, float(opens[i]), float(highs[i]), float(lows[i]), float(closes[i]), float(vols[i] or 0.0)])
+        if htf_iv == "1d":
+            return raw[-55:]
+        # Resample 60m -> 4h chunks (4 bars per bucket)
+        out = []
+        for i in range(0, len(raw), 4):
+            chunk = raw[i:i + 4]
+            if not chunk:
+                continue
+            out.append([
+                chunk[0][0],
+                chunk[0][1],
+                max(c[2] for c in chunk),
+                min(c[3] for c in chunk),
+                chunk[-1][4],
+                sum(c[5] for c in chunk),
+            ])
+        return out[-55:]
+    except Exception:
+        return []
+
+
 def _eval_single_htf_system(sym, htf_iv):
-    """v67 Full HTF System Check (Supertrend + OBV Trend + EMA20 Structure), cached 4 min."""
+    """v104 Multi-Market HTF Signal System (4h & 1d: Supertrend + OBV Trend + EMA20 Structure), cached 4 min.
+    Supports Crypto (Multi-Exchange), NSE (.NS / ^NSEI), and US Stocks via Yahoo Finance."""
     key = f"{str(sym).upper()}:{htf_iv}"
     now = time.time()
     ent = _HTF_4H_CACHE.get(key)
@@ -5328,8 +5376,13 @@ def _eval_single_htf_system(sym, htf_iv):
         return ent["bias"]
     bias = "NEUTRAL"
     try:
-        rows, _ = _fetch_multi_exchange_klines(sym, interval=htf_iv, limit=55)
-        if isinstance(rows, list) and len(rows) >= 35:
+        s_up = str(sym).upper()
+        is_crypto = s_up.endswith("USDT") or s_up.endswith("USDC") or s_up.endswith("BUSD")
+        if is_crypto:
+            rows, _ = _fetch_multi_exchange_klines(sym, interval=htf_iv, limit=55)
+        else:
+            rows = _fetch_yahoo_htf_klines(sym, htf_iv=htf_iv)
+        if isinstance(rows, list) and len(rows) >= 25:
             hi = [float(r[2]) for r in rows]
             lo = [float(r[3]) for r in rows]
             cl = [float(r[4]) for r in rows]
@@ -5376,18 +5429,18 @@ def _eval_single_htf_system(sym, htf_iv):
 
 
 def _get_htf_4h_trend_bias(sym, entry_iv="15m"):
-    """v67 Multi-Timeframe System Alignment: checks paired higher timeframes (e.g. 5m/15m -> 1h+4h, 30m -> 2h+4h, 1h/2h -> 4h+1d)."""
-    htf1, htf2 = _HTF_LADDER.get(entry_iv, ("4h", "1d"))
-    b1 = _eval_single_htf_system(sym, htf1)
-    b2 = _eval_single_htf_system(sym, htf2)
-    if b1 == "BEAR" or b2 == "BEAR":
-        if b1 != "BULL" and b2 != "BULL":
-            return f"STRONG_BEAR ({htf1}/{htf2})"
-    if b1 == "BULL" or b2 == "BULL":
-        if b1 != "BEAR" and b2 != "BEAR":
-            return f"STRONG_BULL ({htf1}/{htf2})"
-    return "NEUTRAL"
-
+    """v104 STRICT 4h + 1d Dual-HTF Signal Alignment:
+    4h and 1d are used strictly as higher-timeframe alignment signals for intraday entries (15m/30m/1h/2h).
+    - BOTH 4h & 1d BULL -> ALIGNED_BULL (4h+1d) -> Intraday LONG allowed
+    - BOTH 4h & 1d BEAR -> ALIGNED_BEAR (4h+1d) -> Intraday SHORT allowed
+    - Mixed / Neutral   -> UNALIGNED (4h/1d)    -> Intraday trade skipped"""
+    b4h = _eval_single_htf_system(sym, "4h")
+    b1d = _eval_single_htf_system(sym, "1d")
+    if b4h == "BULL" and b1d == "BULL":
+        return "ALIGNED_BULL (4h+1d)"
+    if b4h == "BEAR" and b1d == "BEAR":
+        return "ALIGNED_BEAR (4h+1d)"
+    return f"UNALIGNED (4h:{b4h}, 1d:{b1d})"
 
 
 # ==============================================================================
@@ -5818,13 +5871,15 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
             return None, 0, [f"BTC Regime Guard: BTC dumping {btc_chg:+.2f}% (blocked alt LONG)"]
         if str(side).upper() == "SELL" and btc_chg >= 0.80:
             return None, 0, [f"BTC Regime Guard: BTC pumping {btc_chg:+.2f}% (blocked alt SHORT)"]
-    # v66 4h Higher-Timeframe (HTF) Macro Trend Alignment (cached 5m per coin) — never fight a strong 4h trend!
+    # v104 INTRADAY EXECUTION ONLY: 4h & 1d are STRICTLY Signal-Only HTF Alignment Filters (never traded directly)
+    if interval in ("4h", "1d"):
+        return None, 0, [f"HTF Signal-Only Mode: {interval} is used only for trend alignment, never traded directly"]
     if interval in ("5m", "15m", "30m", "1h", "2h"):
         htf_bias = _get_htf_4h_trend_bias(sym, entry_iv=interval)
-        if str(side).upper() == "BUY" and htf_bias.startswith("STRONG_BEAR"):
-            return None, 0, [f"HTF System Guard: {htf_bias} Supertrend+OBV bearish (blocked counter-trend LONG)"]
-        if str(side).upper() == "SELL" and htf_bias.startswith("STRONG_BULL"):
-            return None, 0, [f"HTF System Guard: {htf_bias} Supertrend+OBV bullish (blocked counter-trend SHORT)"]
+        if str(side).upper() == "BUY" and not htf_bias.startswith("ALIGNED_BULL"):
+            return None, 0, [f"HTF 4h+1d Alignment Guard: {htf_bias} (LONG requires BOTH 4h & 1d BULLISH)"]
+        if str(side).upper() == "SELL" and not htf_bias.startswith("ALIGNED_BEAR"):
+            return None, 0, [f"HTF 4h+1d Alignment Guard: {htf_bias} (SHORT requires BOTH 4h & 1d BEARISH)"]
     rows, flow_source = _fetch_multi_exchange_klines(sym, interval=interval, limit=60)
     if not isinstance(rows, list) or len(rows) < 35:
         return None, 0, [f"No {interval} multi-exchange klines available"]
@@ -6955,6 +7010,8 @@ def get_coinswitch_recent_trades(days=0, force=False):
         "best_tf": best_tf_obj,
         "active_tfs": _eff_act,
         "blocked_tfs": _eff_blk,
+        "signal_only_tfs": list(_HTF_SIGNAL_ONLY_TFS),
+        "htf_align_rule": "4h+1d STRICT",
         "tf_mode": _eff_mode,
         "auto_paused": len(_eff_act) == 0,
         "ok": True,

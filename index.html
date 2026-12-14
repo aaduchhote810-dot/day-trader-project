@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v103)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v104)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -372,7 +372,7 @@
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
           <span class="text-[#78716C]">Cloud TF:</span>
           <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#C84B28] focus:outline-none">
-            <option value="TOP3_AUTO" selected>AUTO Top-3 ≥80% → Top-2 → Best-1 (No 5m Noise)</option>
+            <option value="TOP3_AUTO" selected>INTRADAY Top-3 ≥80% (15m/30m/1h/2h) · 4h+1d Signal Only</option>
             <option value="BEST_POS_AUTO">AUTO #1 Best Intraday Accuracy TF Only</option>
             <option value="TOP2_AUTO">AUTO Top-2 +Profit TFs</option>
             <option value="30M_2H">30m &amp; 2h Only (Locked)</option>
@@ -5059,10 +5059,10 @@
         } else if (Array.isArray(activeTfs) && activeTfs.length) {
           const _tfCnt = activeTfs.length;
           const _modeLbl = _tfCnt >= 3 ? 'Top-3 (≥80%)' : (_tfCnt === 2 ? 'Top-2 (≥80%)' : 'Best-1 (≥80%)');
-          autoOpt.textContent = `TF: AUTO ${_modeLbl} → ${activeTfs.join(' + ')}`;
+          autoOpt.textContent = `TF: INTRADAY ${_modeLbl} → ${activeTfs.join(' + ')} (4h+1d Signal)`;
           const _topPill = document.getElementById('topActiveTfsPill');
           if (_topPill) {
-            _topPill.textContent = `★ LIVE ${_modeLbl.toUpperCase()}: ${activeTfs.join(' · ')}`;
+            _topPill.textContent = `★ INTRADAY ${_modeLbl.toUpperCase()}: ${activeTfs.join(' · ')} | 🧭 4h+1d ALIGN`;
             _topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]';
           }
         } else {
@@ -5077,7 +5077,7 @@
       if (cloudSel === 'ALL') return ['5m', '15m', '30m', '1h', '2h', '4h', '1d'];
       if (['5M', '15M', '30M', '1H', '2H'].includes(cloudSel)) return [cloudSel.toLowerCase()];
       if (state.autoPausedNoPosTf) return [];
-      const srvAct = Array.isArray(state.activeTop2Tfs) && state.activeTop2Tfs.length ? state.activeTop2Tfs : ['15m', '30m', '4h'];
+      const srvAct = Array.isArray(state.activeTop2Tfs) && state.activeTop2Tfs.length ? state.activeTop2Tfs.filter(t => t !== '4h' && t !== '1d') : ['15m', '2h'];
       return srvAct;
     }
 
@@ -6503,37 +6503,45 @@
       const activeTfs = Array.isArray(d.active_tfs) ? d.active_tfs : getActiveTop2Timeframes();
       state.activeTop2Tfs = activeTfs;
       if (typeof syncTopBarTimeframeLabel === 'function') syncTopBarTimeframeLabel(activeTfs, isAutoPaused);
-      const blockedTfs = ['5m', '15m', '30m', '1h', '2h', '4h', '1d'].filter(t => !activeTfs.includes(t));
+      const signalOnlyTfs = Array.isArray(d.signal_only_tfs) && d.signal_only_tfs.length ? d.signal_only_tfs : ['4h', '1d'];
+      const blockedTfs = ['5m', '15m', '30m', '1h', '2h'].filter(t => !activeTfs.includes(t));
       if (bestBanner) {
         if (isAutoPaused) {
-          bestBanner.textContent = '⛔ AUTO-PAUSED: No timeframe ≥ 50% accuracy (Waiting for winning TF)';
+          bestBanner.textContent = '⛔ AUTO-PAUSED: No intraday TF ≥ 80% accuracy | 🧭 4h+1d Signal Only';
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] border border-[#FCA5A5]';
         } else {
           const _bLbl = activeTfs.length >= 3 ? 'TOP-3 (≥80%)' : (activeTfs.length === 2 ? 'TOP-2 (≥80%)' : 'BEST-1 (≥80%)');
-            bestBanner.textContent = `★ TRADING ${_bLbl}: ${activeTfs.join(' + ')}  |  ⛔ BLOCKED: ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
+          bestBanner.textContent = `★ INTRADAY ${_bLbl}: ${activeTfs.join(' + ')}  |  🧭 SIGNAL ONLY: ${signalOnlyTfs.join(', ')}  |  ⛔ BLOCKED: ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
         }
       }
       if (tfStrip && tfStats.length) {
         tfStrip.innerHTML = tfStats.map(b => {
-          const isActive = activeTfs.includes(b.tf);
+          const isSignalOnly = signalOnlyTfs.includes(b.tf);
+          const isActive = !isSignalOnly && activeTfs.includes(b.tf);
           const isBest = bestTf && bestTf.tf === b.tf && (b.wins + b.losses) > 0;
           const hasTrades = (b.trades || 0) > 0;
           const wr = Number(b.win_rate || 0);
           const pnl = Number(b.net_pnl || 0);
           const wrCls = !hasTrades ? 'text-[#78716C]' : (wr >= 55 ? 'text-[#15803D]' : (wr >= 45 ? 'text-[#B45309]' : 'text-[#DC2626]'));
           const pnlCls = pnl >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]';
+          const cardCls = isActive
+            ? 'border-[#15803D] bg-[#ECFDF5] ring-1 ring-[#15803D]/30'
+            : (isSignalOnly ? 'border-[#6366F1] bg-[#EEF2FF]/80 ring-1 ring-[#6366F1]/20' : 'border-[#FECACA] bg-[#FEF2F2]/60 opacity-80');
+          const badgeHtml = isActive
+            ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#15803D] text-white">✓ TRADING</span>'
+            : (isSignalOnly
+              ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#4F46E5] text-white">🧭 SIGNAL ONLY</span>'
+              : '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626]">⛔ BLOCKED</span>');
           return `
-            <div class="rounded-lg px-2.5 py-2 border ${isActive ? 'border-[#15803D] bg-[#ECFDF5] ring-1 ring-[#15803D]/30' : 'border-[#FECACA] bg-[#FEF2F2]/60 opacity-80'}">
+            <div class="rounded-lg px-2.5 py-2 border ${cardCls}">
               <div class="flex items-center justify-between gap-1">
                 <span class="font-bold text-xs text-[#1C1917]">${b.tf}${isBest ? ' ★' : ''}</span>
-                ${isActive
-                  ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#15803D] text-white">✓ TRADING</span>'
-                  : '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626]">⛔ BLOCKED</span>'}
+                ${badgeHtml}
               </div>
               <div class="text-base font-bold ${wrCls} mt-0.5">${hasTrades ? `${wr.toFixed(1)}%` : '—%'}</div>
               <div class="text-[10px] text-[#57534E]">${b.wins}W / ${b.losses}L · ${b.trades} tr</div>
-              <div class="text-[10px] font-bold ${pnlCls}">${hasTrades ? fmtS(pnl) : '$0.00'}</div>
+              <div class="text-[10px] font-bold ${isSignalOnly ? 'text-[#4338CA]' : pnlCls}">${isSignalOnly ? 'HTF Align Filter' : (hasTrades ? fmtS(pnl) : '$0.00')}</div>
             </div>
           `;
         }).join('');
@@ -6765,7 +6773,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v103';
+    const DT_CONFIG_VERSION = 'v104';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
@@ -8510,7 +8518,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v103)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
+    addNotification('SIGNAL', 'DESK READY (v104 · Intraday + 4h/1d Align)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
     // v93 READ-ONLY Live All-Exchange Overall Volume Bias Speedometer (Zero Trade Impact)
     function _fmtVolUsd(v) {
       const n = Number(v || 0);
