@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v113)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v114)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -2005,40 +2005,7 @@
 
   <!-- RIGHT SIDEBAR: Recent Signals (Crypto / NSE / US) + Open Positions + TP/SL Notifications -->
   <aside class="xl:col-span-4 space-y-4 xl:sticky xl:top-28">
-    <!-- 1. Recent Qualified Signals (Separate tabs: Crypto, NSE India, US Stocks) -->
-    <section class="card p-4 space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <h3 class="text-sm font-semibold">Recent Market Signals</h3>
-          <p class="text-[11px] text-[#635B85]">Latest setups across Crypto, NSE &amp; US</p>
-        </div>
-        <span id="recentSigCount" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F3EEFF] text-[#1E1B4B]">0</span>
-      </div>
-      <div class="grid grid-cols-4 gap-1 rounded-lg bg-[#F3EEFF] p-1 text-[11px] font-medium">
-        <button data-sig-mkt="CRYPTO" type="button" class="sig-mkt-tab py-1 rounded-md bg-[#1E1B4B] text-white">Crypto</button>
-        <button data-sig-mkt="OPTIONS" type="button" class="sig-mkt-tab py-1 rounded-md text-[#635B85] hover:text-[#1E1B4B]">Options</button>
-        <button data-sig-mkt="NSE" type="button" class="sig-mkt-tab py-1 rounded-md text-[#635B85] hover:text-[#1E1B4B]">NSE India</button>
-        <button data-sig-mkt="US" type="button" class="sig-mkt-tab py-1 rounded-md text-[#635B85] hover:text-[#1E1B4B]">US Stocks</button>
-      </div>
-      <div id="recentSignalsList" class="space-y-2 max-h-60 overflow-y-auto pr-0.5"></div>
-    </section>
-
-    <!-- v111 Recently Executed Section (Strictly Isolated per Market: CRYPTO / NSE / US / OPTIONS) -->
-    <section class="card p-4 space-y-2.5 border border-[#C4B5FD]">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <div class="flex items-center gap-1.5">
-            <h3 class="text-sm font-semibold text-[#1E1B4B]">⚡ Recently Executed</h3>
-            <span id="recentExecScopeBadge" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-[#EDE9FE] text-[#5B21B6]">CRYPTO</span>
-          </div>
-          <p class="text-[11px] text-[#635B85]">Latest filled entries for active market only</p>
-        </div>
-        <span id="recentExecCount" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD4FA]">0 Recent</span>
-      </div>
-      <div id="recentlyExecutedSidebar" class="space-y-1.5 max-h-52 overflow-y-auto pr-0.5"></div>
-    </section>
-
-    <!-- 2. Open Positions List -->
+    <!-- 1. Open Positions List (Top of Sidebar — Strictly Isolated per Market) -->
     <section class="card p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div>
@@ -2051,6 +2018,21 @@
         <span id="openPosCount" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]">0 Open</span>
       </div>
       <div id="openPositionsSidebar" class="space-y-2 max-h-60 overflow-y-auto pr-0.5"></div>
+    </section>
+
+    <!-- 2. Recently Executed Section (Below Open Positions — Strictly Isolated per Market) -->
+    <section class="card p-4 space-y-2.5 border border-[#C4B5FD]">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h3 class="text-sm font-semibold text-[#1E1B4B]">⚡ Recently Executed</h3>
+            <span id="recentExecScopeBadge" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-[#EDE9FE] text-[#5B21B6]">CRYPTO</span>
+          </div>
+          <p class="text-[11px] text-[#635B85]">Latest filled entries for active market only</p>
+        </div>
+        <span id="recentExecCount" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD4FA]">0 Recent</span>
+      </div>
+      <div id="recentlyExecutedSidebar" class="space-y-1.5 max-h-52 overflow-y-auto pr-0.5"></div>
     </section>
 
     <!-- 3. Dedicated TP1 / TP2 / TP3 / SL Notification Center -->
@@ -2639,9 +2621,9 @@
       const mkt = state.sidebarSigMarket;
       const items = state.recentSignals[mkt] || [];
       const total = (state.recentSignals.CRYPTO || []).length + (state.recentSignals.NSE || []).length + (state.recentSignals.US || []).length + (state.recentSignals.OPTIONS || []).length;
-      document.getElementById('recentSigCount').textContent = `${total} Active`;
+      const _rsCnt = document.getElementById('recentSigCount'); if (_rsCnt) _rsCnt.textContent = `${total} Active`;
       if (typeof renderLiveTradesPopup === 'function') renderLiveTradesPopup();
-      const box = document.getElementById('recentSignalsList');
+      const box = document.getElementById('recentSignalsList'); if (!box) return;
       if (!items.length) {
         box.innerHTML = `<div class="text-[11px] text-[#635B85] text-center py-4 bg-[#FAF8FF] rounded-lg">${!isMarketOpenNow(mkt) ? getMarketSessionInfo(mkt).label + " — scanning & trades paused until open." : "No qualified " + mkt + " signals right now."}</div>`;
         return;
@@ -7301,7 +7283,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v113';
+    const DT_CONFIG_VERSION = 'v114';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
