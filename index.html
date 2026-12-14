@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v127)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v129)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -543,7 +543,7 @@
           <span class="font-semibold text-[#047857]">Deep News &amp; Macro Guard</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#F87171] cursor-pointer" title="Anti-Chase (skip >10% 24h stretched coins) + Rejection-Wick Filter (reject >35% opposite wick)">
-          <input type="checkbox" data-flt="antiChaseWick" class="accent-[#DC2626] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="antiChaseWick" checked class="accent-[#DC2626] w-3.5 h-3.5" />
           <span class="font-semibold text-[#B91C1C]">Anti-Chase (≤10%) + Wick ≤35%</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#818CF8] cursor-pointer" title="Early-Entry Pullback Guard: Blocks late entries >1.35 ATR from EMA20, skips exhaustion bars >2.2 ATR, and places Maker Limit 0.10% into pullback">
@@ -2262,7 +2262,7 @@
       prefMinRvol: 1.35,
       prefMinSlPct: 0.75,
       prefMinAdx: 19,
-      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: false, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
+      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
       dailyNetR: 0,
       dailyConsecLoss: 0,
       istDayKey: '',
@@ -7569,7 +7569,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v127';
+    const DT_CONFIG_VERSION = 'v129';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
