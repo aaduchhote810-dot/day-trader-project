@@ -1322,6 +1322,8 @@ def get_coinswitch_wallet():
                     pos_im = float(p.get("positionIM", 0) or 0)
                     if pos_im <= 0 and pos_val > 0 and lev_num > 0:
                         pos_im = pos_val / lev_num
+                    _tr_w = (CLOUD_AUTOPILOT.get("tracked_positions") or {}).get(sym_p) or {}
+                    _cr_w, _up_w, _ist_w = _resolve_live_pos_timestamps(sym_p, p, _tr_w)
                     hft_positions.append({
                         "symbol": sym_p,
                         "side": side_p,
@@ -1335,6 +1337,11 @@ def get_coinswitch_wallet():
                         "stopLoss": float(p.get("stopLoss", 0) or 0),
                         "liqPrice": float(p.get("liqPrice", 0) or 0),
                         "positionValue": round(pos_val, 2),
+                        "created_ms": _cr_w,
+                        "updated_ms": _up_w,
+                        "opened_at_ist": _ist_w,
+                        "entry_time_ist": _ist_w,
+                        "time_ist": _ist_w,
                     })
             cursor = str(res_p.get("nextPageCursor") or "").strip()
             if not cursor:
@@ -2889,7 +2896,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/brokers/coinswitch/daily-pnl":
             qs = urllib.parse.parse_qs(parsed.query)
-            start_dt = (qs.get("start") or ["2026-11-05"])[0]
+            start_dt = (qs.get("start") or ["2026-12-10"])[0]
             force_flag = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
             st, payload = get_coinswitch_daily_pnl(start_date=start_dt, force=force_flag)
             self._send_json(payload, status=st)
@@ -3630,7 +3637,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             except Exception:
                 self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
                 return
-            st, res = import_coinswitch_hft_csv(payload.get("csv_text", ""), start_date=payload.get("start_date", "2026-11-05"))
+            st, res = import_coinswitch_hft_csv(payload.get("csv_text", ""), start_date=payload.get("start_date", "2026-12-10"))
             self._send_json(res, status=st)
             return
         if parsed.path == "/api/webhook/tv":
@@ -3678,7 +3685,86 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
 # === v43 LIVE HFT DAILY OVERALL P&L ENGINE (11 NOV 2026 -> TODAY + 1s LIVE UNREALIZED TICK) ===
 IST_TZ = timezone(timedelta(hours=5, minutes=30))
 _CS_LIVE_TICK_CACHE = {"ts": 0.0, "payload": None}
-_CS_DAILY_PNL_CACHE = {"ts": 0.0, "start": "2026-11-05", "by_date": {}, "source": "none", "rows_count": 0}
+_CS_OPEN_FILL_TS_CACHE = {"ts": 0.0, "by_sym": {}}  # sym -> exact opening fill epoch ms from /v5/execution/list
+
+
+def _refresh_open_fill_timestamps(open_syms):
+    """Lightweight 45s-cached lookup of exact CoinSwitch PRO entry fill timestamps for currently open positions."""
+    now = time.time()
+    if not open_syms:
+        return
+    # Refresh if cache > 45s old OR any open symbol is missing from cache
+    missing = [s for s in open_syms if s not in _CS_OPEN_FILL_TS_CACHE["by_sym"]]
+    if (not missing) and (now - _CS_OPEN_FILL_TS_CACHE["ts"]) < 45.0:
+        return
+    if (now - _CS_OPEN_FILL_TS_CACHE["ts"]) < 8.0:
+        return
+    _CS_OPEN_FILL_TS_CACHE["ts"] = now
+    try:
+        c_ex, r_ex = _cs_dma_get("/v5/execution/list?category=linear&limit=100")
+        if c_ex == 200 and isinstance(r_ex, dict) and r_ex.get("retCode") == 0:
+            rows = (r_ex.get("result") or {}).get("list") or []
+            # rows are newest-first; for each open symbol, find the most recent opening fill (closedSize == 0)
+            found = {}
+            for r in rows:
+                sym_r = str(r.get("symbol") or "").upper()
+                if sym_r not in open_syms:
+                    continue
+                if str(r.get("execType") or "Trade").lower() not in ("trade", ""):
+                    continue
+                try:
+                    c_sz = float(r.get("closedSize") or 0)
+                except Exception:
+                    c_sz = 0.0
+                ex_ms = int(float(r.get("execTime") or r.get("createdTime") or 0))
+                if ex_ms <= 0:
+                    continue
+                # Prefer non-closing (entry) fills; keep earliest contiguous fill in current open batch or latest entry fill
+                if c_sz == 0.0:
+                    if sym_r not in found:
+                        found[sym_r] = ex_ms
+                elif sym_r not in found:
+                    # fallback only if no pure entry fill seen yet
+                    pass
+            for s, ms_val in found.items():
+                _CS_OPEN_FILL_TS_CACHE["by_sym"][s] = ms_val
+    except Exception:
+        pass
+
+
+def _resolve_live_pos_timestamps(sym, p, tr_info=None):
+    """Returns (created_ms, updated_ms, opened_at_ist) for a live CoinSwitch PRO position — never blank."""
+    tr_info = tr_info or {}
+    now_ms = int(time.time() * 1000)
+    raw_cr = int(float(p.get("createdTime") or 0))
+    raw_up = int(float(p.get("updatedTime") or 0))
+    fill_ms = int(_CS_OPEN_FILL_TS_CACHE["by_sym"].get(sym) or 0)
+    tr_ms = int(float(tr_info.get("entry_fill_ms") or 0))
+    if tr_ms <= 0 and float(tr_info.get("opened_ts") or 0) > 0:
+        tr_ms = int(float(tr_info.get("opened_ts")) * 1000)
+
+    # Priority: 1) Exact exchange opening fill time, 2) Autopilot tracked opened_ts, 3) Exchange createdTime (if recent < 60d), 4) updatedTime
+    sixty_days_ms = 60 * 86400 * 1000
+    if fill_ms > 0:
+        open_ms = fill_ms
+    elif tr_ms > 0:
+        open_ms = tr_ms
+    elif raw_cr > 0 and (now_ms - raw_cr) <= sixty_days_ms:
+        open_ms = raw_cr
+    elif raw_up > 0:
+        open_ms = raw_up
+    elif raw_cr > 0:
+        open_ms = raw_cr
+    else:
+        open_ms = now_ms
+
+    if tr_info and fill_ms > 0:
+        tr_info["entry_fill_ms"] = fill_ms
+
+    opened_ist = datetime.fromtimestamp(open_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p")
+    upd_ms = raw_up if raw_up > 0 else open_ms
+    return open_ms, upd_ms, opened_ist
+_CS_DAILY_PNL_CACHE = {"ts": 0.0, "start": "2026-12-10", "by_date": {}, "source": "none", "rows_count": 0}
 _CS_CSV_IMPORTED_BY_DATE = {}  # date_str -> {"booked": float, "fees": float, "funding": float, "net": float, "trades": int}
 
 
@@ -3735,6 +3821,9 @@ def get_coinswitch_live_pnl_tick():
             break
         res_obj = r_pos.get("result") or {}
         plist = res_obj.get("list") or []
+        _open_syms_page = {str(x.get("symbol") or "").upper() for x in plist if float(x.get("size") or 0) > 0}
+        if _open_syms_page:
+            _refresh_open_fill_timestamps(_open_syms_page)
         for p in plist:
             sz = float(p.get("size") or 0)
             if sz <= 0:
@@ -3753,6 +3842,7 @@ def get_coinswitch_live_pnl_tick():
                 pos_im = (sz * entry_px) / lev_val
             upl = float(p.get("unrealisedPnl") or 0)
             tr_info = (CLOUD_AUTOPILOT.get("tracked_positions") or {}).get(sym) or {}
+            cr_ms, up_ms, opened_ist = _resolve_live_pos_timestamps(sym, p, tr_info)
             positions.append({
                 "symbol": sym,
                 "side": side,
@@ -3773,6 +3863,11 @@ def get_coinswitch_live_pnl_tick():
                 "tp2_hit": bool(tr_info.get("tp2_hit")),
                 "tp3_hit": bool(tr_info.get("tp3_hit")),
                 "tf": tr_info.get("tf") or _resolve_trade_tf(sym, entry_px, mark_px),
+                "created_ms": cr_ms,
+                "updated_ms": up_ms,
+                "opened_at_ist": opened_ist,
+                "entry_time_ist": opened_ist,
+                "time_ist": opened_ist,
             })
         next_c = str(res_obj.get("nextPageCursor") or "").strip()
         if not next_c or next_c == cursor:
@@ -3824,7 +3919,7 @@ def _parse_any_date_to_ist_ymd(raw_dt):
     return None
 
 
-def import_coinswitch_hft_csv(csv_text, start_date="2026-11-05"):
+def import_coinswitch_hft_csv(csv_text, start_date="2026-12-10"):
     """Parses a downloaded CoinSwitch PRO HFT CSV (realized PnL, fees, funding) and merges into daily ledger."""
     global _CS_CSV_IMPORTED_BY_DATE
     if not csv_text or not str(csv_text).strip():
@@ -3890,12 +3985,12 @@ def import_coinswitch_hft_csv(csv_text, start_date="2026-11-05"):
     return st, data
 
 
-def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
+def _fetch_coinswitch_hft_history_by_date(start_date="2026-12-10"):
     """Walks 7-day windows from start_date (IST) to now across CoinSwitch HFT transaction-log, closed-pnl, and execution/list."""
     try:
         start_dt = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=IST_TZ)
     except Exception:
-        start_dt = datetime(2026, 11, 5, tzinfo=IST_TZ)
+        start_dt = datetime(2026, 12, 10, tzinfo=IST_TZ)
     now_dt = datetime.now(IST_TZ)
     if start_dt > now_dt:
         start_dt = now_dt - timedelta(days=30)
@@ -4315,7 +4410,7 @@ def get_4way_pool_sync_status(force=False):
     }
 
 
-def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
+def get_coinswitch_daily_pnl(start_date="2026-12-10", force=False):
     """Returns full daily Overall P&L series from start_date (11 Nov 2026) through today (IST) + live unrealized P&L."""
     now = time.time()
     if (
@@ -4361,7 +4456,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
     try:
         cur_dt = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=IST_TZ)
     except Exception:
-        cur_dt = datetime(2026, 11, 5, tzinfo=IST_TZ)
+        cur_dt = datetime(2026, 12, 10, tzinfo=IST_TZ)
     today_dt = datetime.now(IST_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
     today_ymd = today_dt.strftime("%Y-%m-%d")
 
@@ -4429,7 +4524,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v122"
+DESK_CONFIG_VERSION = "v123"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -4446,7 +4541,7 @@ DEFAULT_USER_SETTINGS = {
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 40,
-    "trailMode": "MODE3_ST_RUNNER", "cloudTf": "TOP2_AUTO", "htfAlign4h1d": False, "pnlStartDate": "2026-11-05",
+    "trailMode": "MODE3_ST_RUNNER", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "pnlStartDate": "2026-12-10",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
         "marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
@@ -4638,7 +4733,7 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
 _ALL_TFS_ORDER = ["1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d"]
 _HTF_SIGNAL_ONLY_TFS = []
 _INTRADAY_EXEC_TFS = list(_ALL_TFS_ORDER)
-_TOP2_TF_STATE = {"active": ["15m", "2h"], "blocked": [t for t in _ALL_TFS_ORDER if t not in ("15m", "2h")], "signal_only": [], "paused": False, "mode": "TOP2_AUTO", "ts": 0.0}
+_TOP2_TF_STATE = {"active": ["15m", "30m", "2h"], "blocked": [t for t in _ALL_TFS_ORDER if t not in ("15m", "30m", "2h")], "signal_only": [], "paused": False, "mode": "TOP3_AUTO", "ts": 0.0}
 
 
 _INTRADAY_TFS_ORDER = list(_ALL_TFS_ORDER)
@@ -4709,27 +4804,40 @@ def _compute_top2_from_tf_stats(tf_stats):
 
 
 def _compute_top3_from_tf_stats(tf_stats):
-    """v104 INTRADAY STRICT >=80% CASCADE (Top-3 -> Top-2 -> Best-1):
-    Executes ONLY on intraday timeframes (15m, 30m, 1h, 2h) with live win_rate >= 80.0% AND net_pnl > 0.
-    - 4h and 1d are STRICTLY HTF SIGNAL-ONLY (trend alignment filter, NEVER traded directly).
-    - 5m is excluded to prevent micro-chop fee bleed.
-    - Auto-cascades Top-3 -> Top-2 -> Best-1 within [15m, 30m, 1h, 2h]."""
-    exec_pool = list(_INTRADAY_EXEC_TFS)
+    """v123 ALL-11-TF STRICT >=80% CASCADE (Top-3 -> Top-2 -> Best-1):
+    Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d — including 4h & 1d).
+    - Picks Top-3 timeframes with win_rate >= 80.0% AND net_pnl > 0 (with Min-3 closed trades anti-fluke rule).
+    - Automatically shifts to Top-2 if only 2 TFs qualify >=80%, or Best-1 if only 1 TF qualifies >=80%.
+    - Auto-pauses if zero TFs meet >=80% once closed trades exist."""
+    exec_pool = list(_ALL_TFS_ORDER)
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []))
     if not has_any:
-        return ["15m", "30m", "2h"], ["5m", "1h", "4h", "1d"]
+        active = ["15m", "30m", "2h"]
+        return active, [tf for tf in _ALL_TFS_ORDER if tf not in active]
+    # Anti-Fluke Gate: Require >= 3 closed trades to qualify (prevents 1-trade 1m/3m lucky streaks)
     elite_tfs = [
         b for b in (tf_stats or [])
         if b.get("tf") in exec_pool
         and float(b.get("win_rate", 0.0)) >= 80.0
         and float(b.get("net_pnl", 0.0)) > 0.0
-        and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
+        and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 3
     ]
+    if not elite_tfs:
+        has_any_3 = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 3 for b in (tf_stats or []) if b.get("tf") in exec_pool)
+        if not has_any_3:
+            elite_tfs = [
+                b for b in (tf_stats or [])
+                if b.get("tf") in exec_pool
+                and float(b.get("win_rate", 0.0)) >= 80.0
+                and float(b.get("net_pnl", 0.0)) > 0.0
+                and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
+            ]
     elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0)), int(x.get("trades", 0))), reverse=True)
     if elite_tfs:
+        # Auto-cascade: Top-3 if >=3 qualify, Top-2 if 2 qualify, Best-1 if 1 qualifies
         active = [b["tf"] for b in elite_tfs[:3]]
     else:
-        # Fallback: any single intraday TF (15m/30m/1h/2h) with >=80% win rate even if flat
+        # Fallback: single Best-1 TF with >=80% win rate even if flat
         hi_acc = [
             b for b in (tf_stats or [])
             if b.get("tf") in exec_pool and float(b.get("win_rate", 0.0)) >= 80.0 and int(b.get("wins", 0)) >= 1
@@ -4748,7 +4856,7 @@ def _get_active_trading_timeframes(force_refresh=False):
     - ALL: all 5 timeframes.
     - Single TF (5m/15m/30m/1h/2h): strictly that 1 TF.
     """
-    cfg_tf = str(get_user_defaults().get("cloudTf") or "TOP2_AUTO").strip().upper()
+    cfg_tf = str(get_user_defaults().get("cloudTf") or "TOP3_AUTO").strip().upper()
     if cfg_tf == "30M_2H":
         return ["30m", "2h"], ["5m", "15m", "1h", "4h", "1d"], "30M_2H"
     if cfg_tf == "ALL":
@@ -7878,11 +7986,11 @@ def get_coinswitch_recent_trades(days=0, force=False):
     if days and days > 0:
         start_dt = now_dt - timedelta(days=days)
     else:
-        start_str = str(get_user_defaults().get("pnlStartDate") or "2026-11-05").strip()
+        start_str = str(get_user_defaults().get("pnlStartDate") or "2026-12-10").strip()
         try:
             start_dt = datetime.strptime(start_str, "%Y-%m-%d").replace(tzinfo=IST_TZ)
         except Exception:
-            start_dt = datetime(2026, 11, 5, tzinfo=IST_TZ)
+            start_dt = datetime(2026, 12, 10, tzinfo=IST_TZ)
         if start_dt > now_dt:
             start_dt = now_dt - timedelta(days=7)
 
@@ -8177,7 +8285,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
             "losses": int(_dv.get("losses", 0)),
         })
 
-    _cfg_mode_now = str(get_user_defaults().get("cloudTf") or "TOP2_AUTO").strip().upper()
+    _cfg_mode_now = str(get_user_defaults().get("cloudTf") or "TOP3_AUTO").strip().upper()
     if _cfg_mode_now == "TOP3_AUTO":
         _act_tfs, _blk_tfs = _compute_top3_from_tf_stats(tf_stats)
         _is_paused = len(_act_tfs) == 0 and any(int(b.get("trades", 0)) > 0 for b in tf_stats)

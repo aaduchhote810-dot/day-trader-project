@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v122)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v123)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -166,7 +166,7 @@
 
         <!-- Screening Timeframe Switcher (AUTO Best 5m/15m, no 1h) -->
         <select id="timeframeSelect" aria-label="Screening Timeframe" class="text-xs font-mono-num font-semibold bg-white border border-[#DDD4FA] rounded-lg px-2.5 py-1.5 text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#6D28D9]/30">
-          <option value="AUTO" selected>TF: TOP-2 ALL-TF ≥80% → Syncing...</option>
+          <option value="AUTO" selected>TF: TOP-3 → 2 → 1 ALL-TF ≥80% → Syncing...</option>
           <option value="1m">TF: 1m</option>
           <option value="3m">TF: 3m</option>
           <option value="5m">TF: 5m</option>
@@ -183,7 +183,7 @@
         <!-- All Coins Live Trade Popup Button -->
         <button id="btnOpenLiveTradesPopup" type="button" class="text-xs font-mono-num font-bold px-2.5 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white flex items-center gap-1.5 shadow-sm">
           <span class="inline-block w-2 h-2 rounded-full bg-[#86EFAC] animate-ping"></span>
-          <span>Live Trades (TOP-2 1m–1d)</span>
+          <span>Live Trades (TOP-3 1m–1d)</span>
           <span id="livePopupCount" class="px-1.5 py-0.5 rounded bg-white/20 text-[10px]">0</span>
         </button>
 
@@ -332,7 +332,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 class="text-xs font-bold uppercase tracking-wide text-[#6D28D9]">Custom Risk:Reward &amp; Institutional A+ Selection Filters (Check / Uncheck)</h3>
-          <p class="text-[11px] text-[#635B85]">Applies to ALL 11 Timeframes 1m / 3m / 5m / 15m / 30m / 1h / 1.5h / 2h / 3h / 4h / 1d (TOP-2 ≥80%) — Toggle any MTF v12.7 or Institutional A+ indicator (EMA, VWAP, RSI, MACD) live</p>
+          <p class="text-[11px] text-[#635B85]">Applies to ALL 11 Timeframes 1m / 3m / 5m / 15m / 30m / 1h / 1.5h / 2h / 3h / 4h / 1d (TOP-3 → 2 → 1 ≥80%) — Toggle any MTF v12.7 or Institutional A+ indicator (EMA, VWAP, RSI, MACD) live</p>
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
@@ -435,8 +435,8 @@
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">Cloud TF:</span>
           <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#6D28D9] focus:outline-none">
-            <option value="TOP2_AUTO" selected>TOP-2 ALL-TF ≥80% (1m–1d incl. 4h &amp; 1d)</option>
-            <option value="TOP3_AUTO">TOP-3 ALL-TF ≥80% (1m–1d)</option>
+            <option value="TOP3_AUTO" selected>TOP-3 → 2 → 1 ALL-TF ≥80% (1m–1d incl. 4h &amp; 1d)</option>
+            <option value="TOP2_AUTO">TOP-2 ALL-TF ≥80% (1m–1d incl. 4h &amp; 1d)</option>
             <option value="BEST_POS_AUTO">AUTO #1 Best Accuracy TF Only</option>
             <option value="30M_2H">30m &amp; 2h Only (Locked)</option>
             <option value="ALL">ALL 11 TFs (1m–1d)</option>
@@ -455,7 +455,7 @@
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">P&amp;L From:</span>
-          <input id="prefPnlStartDate" type="date" value="2026-11-05" class="font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
+          <input id="prefPnlStartDate" type="date" value="2026-12-10" class="font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
         </label>
       </div>
 
@@ -2428,9 +2428,22 @@
       // 1. Live HFT Open Positions (CRYPTO ONLY)
       if (sc === 'CRYPTO' && Array.isArray(state.hftPositions)) {
         state.hftPositions.filter(p => Number(p.size || 0) > 0).forEach((p, idx) => {
-          const crMs = Number(p.created_ms || p.createdTime || 0);
-          const takenTxt = p.time_ist || p.opened_at_ist || (crMs > 0 ? new Date(crMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Active Now');
-          const heldTxt = crMs > 0 ? fmtDur((Date.now() - crMs) / 1000) : 'Live';
+          const crMs = Number(p.created_ms || p.createdTime || p.updated_ms || p.updatedTime || 0);
+          const fmtIstTs = (ms) => {
+            try {
+              const d = new Date(ms);
+              const parts = new Intl.DateTimeFormat('en-IN', {
+                timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short',
+                hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+              }).formatToParts(d);
+              const g = (t) => (parts.find(x => x.type === t) || {}).value || '';
+              return `${g('day')} ${g('month')} ${g('hour')}:${g('minute')}:${g('second')} ${g('dayPeriod').toUpperCase()}`;
+            } catch (_) {
+              return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            }
+          };
+          const takenTxt = p.opened_at_ist || p.entry_time_ist || p.time_ist || (crMs > 0 ? fmtIstTs(crMs) : fmtIstTs(Date.now()));
+          const heldTxt = crMs > 0 ? fmtDur(Math.max(0, (Date.now() - crMs) / 1000)) : 'Live';
           pushRow({
             symbol: String(p.symbol || '').toUpperCase(),
             side: String(p.side || 'BUY').toUpperCase(),
@@ -2445,7 +2458,7 @@
             entry_time_ist: takenTxt,
             time_ist: takenTxt,
             duration_label: heldTxt,
-            timing_summary: `Taken: ${takenTxt} · Active ${heldTxt}`,
+            timing_summary: `Taken: ${takenTxt} · Open ${heldTxt}`,
             ts: Number(p.updated_ms || p.created_ms || (Date.now() - idx * 1000)),
             market: 'CRYPTO',
           });
@@ -5731,19 +5744,19 @@
             _topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]';
           }
         } else {
-          autoOpt.textContent = 'TF: TOP-2 ALL-TF ≥80%';
+          autoOpt.textContent = 'TF: TOP-3 → 2 → 1 ALL-TF ≥80%';
         }
       }
     }
 
     function getActiveTop2Timeframes() {
-      const cloudSel = String((document.getElementById('prefCloudTf') || {}).value || state.prefCloudTf || 'TOP2_AUTO').toUpperCase();
+      const cloudSel = String((document.getElementById('prefCloudTf') || {}).value || state.prefCloudTf || 'TOP3_AUTO').toUpperCase();
       if (cloudSel === '30M_2H') return ['30m', '2h'];
       if (cloudSel === 'ALL') return [...ALL_11_TFS];
       const lowerSel = cloudSel.toLowerCase();
       if (ALL_11_TFS.includes(lowerSel)) return [lowerSel];
       if (state.autoPausedNoPosTf) return [];
-      const srvAct = Array.isArray(state.activeTop2Tfs) && state.activeTop2Tfs.length ? state.activeTop2Tfs : ['15m', '2h'];
+      const srvAct = Array.isArray(state.activeTop2Tfs) && state.activeTop2Tfs.length ? state.activeTop2Tfs : ['15m', '30m', '2h'];
       return srvAct;
     }
 
@@ -6334,7 +6347,7 @@
     }
 
     // === v43 DAILY OVERALL P&L ($) GRAPH (11 NOV 2026 -> TODAY, LIVE 1s UPDATES + COINSWITCH HFT API & CSV) ===
-    let DAILY_PNL_START_DATE = '2026-11-05';
+    let DAILY_PNL_START_DATE = '2026-12-10';
     state.dailyPnlMode = 'combo'; // 'combo' | 'bars' | 'curve'
     state.dailyPnlData = null;
     state.dailyPnlHoverIdx = -1;
@@ -7543,7 +7556,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v122';
+    const DT_CONFIG_VERSION = 'v123';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -7566,7 +7579,7 @@
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
         stPeriod: 10, stMult: 2.9, tp1QtyPct: 30, tp2QtyPct: 40,
-        trailMode: 'MODE3_ST_RUNNER', cloudTf: 'TOP2_AUTO', pnlStartDate: '2026-11-05',
+        trailMode: 'MODE3_ST_RUNNER', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-12-10',
         budget: m === 'NSE'
           ? { capital: 500000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
           : (m === 'US' ? { capital: 25000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
@@ -7672,7 +7685,7 @@
         tp2QtyPct: numVal('prefTp2QtyPct', 40),
         trailMode: (document.getElementById('prefTrailMode') || {}).value || 'MODE3_ST_RUNNER',
         cloudTf: (document.getElementById('prefCloudTf') || {}).value || 'TOP3_AUTO',
-        pnlStartDate: (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-05',
+        pnlStartDate: (document.getElementById('prefPnlStartDate') || {}).value || '2026-12-10',
         budget: {
           capital: numVal('cfgCapital', 30),
           riskPct: numVal('cfgRiskPct', 10),
@@ -8031,7 +8044,7 @@
           // Auto-re-sync saved CoinSwitch HFT CSV with Render so CSV + Live HFT Balance stay 100% merged from 05 Nov 2026
           const savedCsv = localStorage.getItem('dt_v43_hft_csv');
           if (savedCsv && savedCsv.trim().length > 20) {
-            const stDt = (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-05';
+            const stDt = (document.getElementById('prefPnlStartDate') || {}).value || '2026-12-10';
             await fetch('/api/brokers/coinswitch/import-csv', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
