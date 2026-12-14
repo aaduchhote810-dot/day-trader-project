@@ -1565,7 +1565,43 @@ _AUTH_STATE = {
     "otp_challenges": {},    # challenge_id -> {otp_hash, dev_id, ip, ua_lbl, rec_ok, exp, attempts, last_sent_ts}
     "webauthn_creds": {},    # cred_id_b64url -> {id, dev_id, label, created_at_ist}
     "webauthn_challenges": {},  # challenge_b64url -> {type, dev_id, exp}
+    "users": {},             # normalized_contact -> {name, contact, pw_hash, dev_id, approved, created_at_ist}
+    "password_override_hash": "",  # salted sha256 if owner reset password via OTP
+    "reset_challenges": {},  # challenge_id -> {otp_hash, exp, attempts, last_sent_ts}
 }
+
+def _auth_hash_pw(pw):
+    salt = _auth_secrets.token_hex(12)
+    h = hashlib.sha256(f"{salt}:{pw}".encode("utf-8")).hexdigest()
+    return f"{salt}${h}"
+
+def _auth_check_pw_hash(pw, stored):
+    if not stored or "$" not in stored:
+        return False
+    salt, h = stored.split("$", 1)
+    calc = hashlib.sha256(f"{salt}:{pw}".encode("utf-8")).hexdigest()
+    return hmac.compare_digest(calc, h)
+
+def _auth_verify_credentials(supplied_key, contact=""):
+    """Returns (ok, role, err_msg). Checks owner password (or OTP-reset override) AND owner-approved registered users."""
+    c_norm = str(contact or "").strip().lower()
+    with _AUTH_LOCK:
+        ov = _AUTH_STATE.get("password_override_hash") or ""
+        usr = _AUTH_STATE["users"].get(c_norm) if c_norm else None
+    if ov:
+        if _auth_check_pw_hash(supplied_key, ov):
+            return True, "owner", ""
+    else:
+        if hmac.compare_digest(supplied_key, _auth_access_key()):
+            return True, "owner", ""
+    if usr:
+        if not _auth_check_pw_hash(supplied_key, usr.get("pw_hash", "")):
+            return False, "", "Incorrect password for this account."
+        if not usr.get("approved"):
+            return False, "", "Account is pending Owner Approval. Ask the owner to approve your request in Security."
+        return True, "approved", ""
+    return False, "", "Incorrect password or unapproved account."
+
 
 def _b64url_encode(b):
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
@@ -1595,13 +1631,17 @@ def _auth_email_cfg():
 
 def _auth_sms_cfg():
     phone = os.environ.get("OTP_PHONE_TO", "").strip()
+    wa_phone = os.environ.get("WHATSAPP_PHONE", "").strip().lstrip("+")
+    cmb_key = os.environ.get("CALLMEBOT_API_KEY", "").strip()
     f2s = os.environ.get("FAST2SMS_API_KEY", "").strip()
     tw_sid = os.environ.get("TWILIO_ACCOUNT_SID", "").strip()
     tw_tok = os.environ.get("TWILIO_AUTH_TOKEN", "").strip()
     tw_from = os.environ.get("TWILIO_FROM", "").strip()
     wh_url = os.environ.get("OTP_WEBHOOK_URL", "").strip()
     provider = ""
-    if phone and f2s:
+    if wa_phone and cmb_key:
+        provider = "callmebot_whatsapp"
+    elif phone and f2s:
         provider = "fast2sms"
     elif phone and tw_sid and tw_tok and tw_from:
         provider = "twilio"
@@ -1610,7 +1650,9 @@ def _auth_sms_cfg():
     return {
         "enabled": bool(provider),
         "provider": provider,
-        "phone": phone,
+        "phone": wa_phone or phone,
+        "wa_phone": wa_phone,
+        "cmb_key": cmb_key,
         "f2s_key": f2s,
         "tw_sid": tw_sid,
         "tw_tok": tw_tok,
@@ -1669,6 +1711,18 @@ def _send_otp_sms(otp_code, ip, ua_lbl):
     if not cfg["enabled"]:
         return False, "SMS not configured"
     try:
+        if cfg["provider"] == "callmebot_whatsapp":
+            wa_msg = f"Adarsh Vibranium Desk 2FA OTP: {otp_code} (Valid 5 mins · {ua_lbl}). Do NOT share."
+            qs = urllib.parse.urlencode({
+                "phone": cfg["wa_phone"],
+                "text": wa_msg,
+                "apikey": cfg["cmb_key"],
+            })
+            wa_url = f"https://api.callmebot.com/whatsapp.php?{qs}"
+            req = urllib.request.Request(wa_url, method="GET", headers={"User-Agent": "VibraniumDesk/116"})
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                code = resp.getcode()
+                return (200 <= code < 300), f"WhatsApp ({_mask_phone(cfg['wa_phone'])})"
         if cfg["provider"] == "fast2sms":
             # Fast2SMS India 10-digit number
             digits = "".join(ch for ch in cfg["phone"] if ch.isdigit())
@@ -1866,64 +1920,99 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
       padding: 20px;
     }}
     .card {{
-      width: 100%; max-width: 420px; background: #181512; border: 1px solid #292524;
-      border-radius: 18px; padding: 28px; box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+      width: 100%; max-width: 440px; background: #141024; border: 1px solid #3B2F63;
+      border-radius: 18px; padding: 26px; box-shadow: 0 24px 60px rgba(15,10,40,0.75);
     }}
     .badge {{
       display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700;
-      letter-spacing: 0.06em; text-transform: uppercase; color: #FCA5A5; background: rgba(220,38,38,0.15);
-      border: 1px solid rgba(220,38,38,0.35); padding: 4px 10px; border-radius: 999px; margin-bottom: 14px;
+      letter-spacing: 0.06em; text-transform: uppercase; color: #DDD6FE; background: rgba(109,40,217,0.22);
+      border: 1px solid rgba(139,92,246,0.45); padding: 4px 10px; border-radius: 999px; margin-bottom: 12px;
     }}
-    h1 {{ font-size: 22px; font-weight: 700; margin-bottom: 6px; color: #FAFAF9; }}
-    p {{ font-size: 13px; color: #A8A29E; line-height: 1.5; margin-bottom: 18px; }}
-    label {{ display: block; font-size: 11px; font-weight: 600; color: #D6D3D1; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.05em; }}
+    h1 {{ font-size: 21px; font-weight: 700; margin-bottom: 6px; color: #FAF8FF; }}
+    p {{ font-size: 13px; color: #A79EC7; line-height: 1.5; margin-bottom: 14px; }}
+    .tabs {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 16px; background: #0C0918; padding: 4px; border-radius: 10px; border: 1px solid #2E2450; }}
+    .tab-btn {{ padding: 8px 6px; font-size: 12px; font-weight: 700; border-radius: 7px; background: transparent; color: #A79EC7; border: none; cursor: pointer; }}
+    .tab-btn.active {{ background: linear-gradient(135deg, #6D28D9, #5B21B6); color: #FFF; }}
+    label {{ display: block; font-size: 11px; font-weight: 600; color: #DDD6FE; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.05em; }}
     input {{
-      width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #44403C;
-      background: #0C0A09; color: #FAFAF9; font-size: 14px; outline: none; margin-bottom: 12px;
+      width: 100%; padding: 11px 13px; border-radius: 10px; border: 1px solid #3B2F63;
+      background: #0C0918; color: #FAF8FF; font-size: 14px; outline: none; margin-bottom: 11px;
     }}
-    input:focus {{ border-color: #6D28D9; box-shadow: 0 0 0 3px rgba(109,40,217,0.25); }}
+    input:focus {{ border-color: #8B5CF6; box-shadow: 0 0 0 3px rgba(139,92,246,0.25); }}
     button {{
-      width: 100%; padding: 12px; border-radius: 10px; border: none; cursor: pointer;
-      font-size: 14px; font-weight: 700; transition: all 0.15s ease;
+      width: 100%; padding: 11px; border-radius: 10px; border: none; cursor: pointer;
+      font-size: 13px; font-weight: 700; transition: all 0.15s ease;
     }}
-    .btn-primary {{ background: linear-gradient(135deg, #6D28D9, #5B21B6); color: #FFF; }}
-    .btn-primary:hover {{ background: #A93D1E; }}
-    .btn-secondary {{ background: #292524; color: #E7E5E4; margin-top: 8px; border: 1px solid #44403C; }}
-    .btn-secondary:hover {{ background: #37322E; }}
+    .btn-primary {{ background: linear-gradient(135deg, #7C3AED, #5B21B6); color: #FFF; }}
+    .btn-primary:hover {{ background: linear-gradient(135deg, #6D28D9, #4C1D95); }}
+    .btn-secondary {{ background: #211A3A; color: #E9E5F8; margin-top: 8px; border: 1px solid #3B2F63; }}
+    .btn-secondary:hover {{ background: #2D244D; }}
     .msg {{ margin-top: 12px; font-size: 12px; padding: 10px 12px; border-radius: 10px; display: none; }}
-    .msg.err {{ display: block; background: rgba(220,38,38,0.15); border: 1px solid rgba(220,38,38,0.4); color: #FCA5A5; }}
-    .msg.ok {{ display: block; background: rgba(21,128,61,0.18); border: 1px solid rgba(34,197,94,0.4); color: #86EFAC; }}
-    .msg.wait {{ display: block; background: rgba(217,119,6,0.16); border: 1px solid rgba(245,158,11,0.4); color: #FDE68A; }}
+    .msg.err {{ display: block; background: rgba(220,38,38,0.16); border: 1px solid rgba(220,38,38,0.45); color: #FCA5A5; }}
+    .msg.ok {{ display: block; background: rgba(21,128,61,0.20); border: 1px solid rgba(34,197,94,0.45); color: #86EFAC; }}
+    .msg.wait {{ display: block; background: rgba(217,119,6,0.16); border: 1px solid rgba(245,158,11,0.45); color: #FDE68A; }}
     .code-box {{
-      margin: 14px 0; padding: 14px; border-radius: 12px; background: #0C0A09; border: 1px dashed #F59E0B;
+      margin: 14px 0; padding: 14px; border-radius: 12px; background: #0C0918; border: 1px dashed #F59E0B;
       text-align: center; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }}
     .code-val {{ font-size: 24px; font-weight: 800; letter-spacing: 0.14em; color: #FBBF24; margin-top: 4px; }}
-    .foot {{ margin-top: 18px; font-size: 11px; color: #78716C; text-align: center; }}
+    .foot {{ margin-top: 16px; font-size: 11px; color: #8A81A8; text-align: center; }}
     .hidden {{ display: none; }}
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="badge">🔒 Private Trading Desk · Locked</div>
+    <div class="badge">🛡️ Adarsh Vibranium Desk · Private Access</div>
     <h1>Owner Permission Required</h1>
-    <p>This Adarsh Vibranium Desk is protected at the server level. Nobody can view positions, charts, or execute trades without owner authorization.</p>
+    <p>Protected at the server level. Sign in with WhatsApp 2FA OTP — unauthorized users &amp; devices are blocked without owner approval.</p>
+
+    <div id="authTabs" class="tabs {('hidden' if esc_code else '')}">
+      <button id="tabSignIn" class="tab-btn active" type="button">Sign In</button>
+      <button id="tabRegister" class="tab-btn" type="button">Register</button>
+      <button id="tabForgot" class="tab-btn" type="button">Forgot Password</button>
+    </div>
 
     <div id="loginBox" class="{('hidden' if esc_code else '')}">
-      <label for="accessKey">Step 1 · Owner Password (DESK_ACCESS_KEY)</label>
+      <label for="loginContact">Email / Mobile (Optional for Owner)</label>
+      <input id="loginContact" type="text" autocomplete="username" placeholder="Leave blank for Owner, or enter registered email/phone" />
+      <label for="accessKey">Password</label>
       <input id="accessKey" type="password" autocomplete="current-password" placeholder="Enter your secret password" />
       <div id="recoveryWrap" class="hidden">
         <label for="recoveryPin">Owner Recovery PIN (Optional)</label>
         <input id="recoveryPin" type="password" placeholder="Enter DESK_RECOVERY_PIN to override device lock" />
       </div>
-      <button id="btnUnlock" class="btn-primary" type="button">Sign In &amp; Send 2FA OTP</button>
-      <button id="btnFingerprintUnlock" class="btn-secondary hidden" type="button" style="background:#14532D;border-color:#22C55E;color:#DCFCE7;margin-top:10px;">👆 Unlock with Fingerprint / Face ID</button>
-      <button id="btnToggleRec" class="btn-secondary" type="button" style="font-size:12px;padding:8px;">Owner Lost Cookie? Use Recovery PIN</button>
+      <button id="btnUnlock" class="btn-primary" type="button">Sign In &amp; Send WhatsApp / Email OTP</button>
+      <button id="btnFingerprintUnlock" class="btn-secondary hidden" type="button" style="background:#14532D;border-color:#22C55E;color:#DCFCE7;margin-top:8px;">👆 Unlock with Fingerprint / Face ID</button>
+      <button id="btnToggleRec" class="btn-secondary" type="button" style="font-size:12px;padding:8px;">Owner Recovery PIN Override</button>
+    </div>
+
+    <div id="registerBox" class="hidden">
+      <label for="regName">Full Name</label>
+      <input id="regName" type="text" placeholder="Enter your full name" />
+      <label for="regContact">Email or Mobile Number</label>
+      <input id="regContact" type="text" placeholder="e.g. name@gmail.com or 9876543210" />
+      <label for="regPassword">Create Password (min 6 chars)</label>
+      <input id="regPassword" type="password" autocomplete="new-password" placeholder="Create a strong password" />
+      <button id="btnRegister" class="btn-primary" type="button">Request Access (Needs Owner Approval)</button>
+    </div>
+
+    <div id="forgotBox" class="hidden">
+      <div id="forgotStep1">
+        <p style="font-size:12px;margin-bottom:10px;">A 6-digit Reset OTP will be sent to the owner's registered WhatsApp &amp; Email.</p>
+        <button id="btnSendResetOtp" class="btn-primary" type="button">Send Reset OTP to WhatsApp / Email</button>
+      </div>
+      <div id="forgotStep2" class="hidden" style="margin-top:10px;">
+        <label for="resetOtpInp">6-Digit Reset OTP</label>
+        <input id="resetOtpInp" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit Reset OTP" style="letter-spacing:0.2em;text-align:center;font-weight:700;" />
+        <label for="resetNewPw">New Password (min 6 chars)</label>
+        <input id="resetNewPw" type="password" autocomplete="new-password" placeholder="Enter new password" />
+        <button id="btnConfirmReset" class="btn-primary" type="button">Verify OTP &amp; Update Password</button>
+      </div>
     </div>
 
     <div id="otpBox" class="hidden">
       <label for="otpInput">Step 2 · Enter 6-Digit 2FA OTP</label>
-      <div id="otpSentInfo" style="font-size:12px;color:#86EFAC;margin-bottom:10px;">OTP sent to your registered email &amp; phone.</div>
+      <div id="otpSentInfo" style="font-size:12px;color:#86EFAC;margin-bottom:10px;">OTP sent to your registered WhatsApp / Email.</div>
       <input id="otpInput" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Enter 6-digit OTP" style="letter-spacing:0.25em;text-align:center;font-size:20px;font-weight:700;" />
       <button id="btnVerifyOtp" class="btn-primary" type="button">Verify OTP &amp; Open Desk</button>
       <button id="btnResendOtp" class="btn-secondary" type="button" style="font-size:12px;padding:8px;">↻ Resend OTP</button>
@@ -1931,11 +2020,11 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
 
     <div id="pendingBox" class="{('' if esc_code else 'hidden')}">
       <div class="code-box">
-        <div style="font-size:11px;color:#A8A29E;">PENDING OWNER APPROVAL CODE</div>
+        <div style="font-size:11px;color:#A79EC7;">PENDING OWNER APPROVAL CODE</div>
         <div id="reqCodeDisplay" class="code-val">{esc_code or '------'}</div>
-        <div id="reqDeviceDisplay" style="font-size:11px;color:#78716C;margin-top:4px;">{esc_lbl or 'New Device'}</div>
+        <div id="reqDeviceDisplay" style="font-size:11px;color:#8A81A8;margin-top:4px;">{esc_lbl or 'New Device'}</div>
       </div>
-      <p style="margin-bottom:8px;text-align:center;">Ask the owner to click <b>Approve</b> in their active Adarsh Vibranium Desk under <b>🛡️ Security</b>. This page will unlock automatically once approved.</p>
+      <p style="margin-bottom:8px;text-align:center;">Ask the owner to click <b>Approve</b> in their active Adarsh Vibranium Desk under <b>🛡️ Security</b>. This page unlocks automatically once approved.</p>
     </div>
 
     <div id="statusMsg" class="msg {('err' if device_denied else ('wait' if esc_code else ''))}">{('Access denied by owner.' if device_denied else ('Waiting for owner approval...' if esc_code else ''))}</div>
@@ -1943,9 +2032,13 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
   </div>
   <script>
     const keyInp = document.getElementById('accessKey');
+    const loginContactInp = document.getElementById('loginContact');
     const recInp = document.getElementById('recoveryPin');
     const msgEl = document.getElementById('statusMsg');
+    const authTabs = document.getElementById('authTabs');
     const loginBox = document.getElementById('loginBox');
+    const registerBox = document.getElementById('registerBox');
+    const forgotBox = document.getElementById('forgotBox');
     const otpBox = document.getElementById('otpBox');
     const otpInp = document.getElementById('otpInput');
     const otpSentInfo = document.getElementById('otpSentInfo');
@@ -1953,12 +2046,28 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
     const reqCodeEl = document.getElementById('reqCodeDisplay');
     const reqDevEl = document.getElementById('reqDeviceDisplay');
     let currentChallengeId = '';
+    let resetChallengeId = '';
     let pollTimer = null;
 
     function showMsg(txt, cls) {{
       msgEl.textContent = txt;
       msgEl.className = 'msg ' + cls;
     }}
+
+    function switchTab(which) {{
+      loginBox.classList.toggle('hidden', which !== 'signin');
+      registerBox.classList.toggle('hidden', which !== 'register');
+      forgotBox.classList.toggle('hidden', which !== 'forgot');
+      otpBox.classList.add('hidden');
+      document.getElementById('tabSignIn').classList.toggle('active', which === 'signin');
+      document.getElementById('tabRegister').classList.toggle('active', which === 'register');
+      document.getElementById('tabForgot').classList.toggle('active', which === 'forgot');
+      msgEl.className = 'msg';
+    }}
+    document.getElementById('tabSignIn').addEventListener('click', () => switchTab('signin'));
+    document.getElementById('tabRegister').addEventListener('click', () => switchTab('register'));
+    document.getElementById('tabForgot').addEventListener('click', () => switchTab('forgot'));
+
     document.getElementById('btnToggleRec').addEventListener('click', () => {{
       document.getElementById('recoveryWrap').classList.toggle('hidden');
     }});
@@ -1975,7 +2084,8 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
         if (d && d.denied) {{
           clearInterval(pollTimer);
           pendingBox.classList.add('hidden');
-          loginBox.classList.remove('hidden');
+          authTabs.classList.remove('hidden');
+          switchTab('signin');
           showMsg('Access request was denied by the owner.', 'err');
         }}
       }} catch (_) {{}}
@@ -1983,22 +2093,24 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
 
     async function doLogin() {{
       const key = (keyInp.value || '').trim();
+      const contact = (loginContactInp.value || '').trim();
       const recovery_pin = (recInp.value || '').trim();
-      if (!key) {{ showMsg('Please enter your Owner Access Key.', 'err'); return; }}
+      if (!key) {{ showMsg('Please enter your password.', 'err'); return; }}
       showMsg('Verifying with server...', 'wait');
       try {{
         const resp = await fetch('/api/auth/login', {{
           method: 'POST',
           headers: {{ 'Content-Type': 'application/json' }},
-          body: JSON.stringify({{ key, recovery_pin }})
+          body: JSON.stringify({{ key, contact, recovery_pin }})
         }});
         const data = await resp.json();
         if (resp.ok && data.ok && data.otp_required) {{
           currentChallengeId = data.challenge_id || '';
           loginBox.classList.add('hidden');
+          authTabs.classList.add('hidden');
           otpBox.classList.remove('hidden');
-          otpSentInfo.textContent = 'OTP sent to: ' + (data.sent_to || 'your email & phone') + ' (valid 5 mins)';
-          showMsg('Password verified! Enter the 6-digit OTP sent to your email / contact number.', 'ok');
+          otpSentInfo.textContent = 'OTP sent to: ' + (data.sent_to || 'your WhatsApp / Email') + ' (valid 5 mins)';
+          showMsg('Password verified! Enter the 6-digit OTP sent to your WhatsApp / Email.', 'ok');
           setTimeout(() => otpInp.focus(), 100);
           return;
         }}
@@ -2009,11 +2121,12 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
         }}
         if (data && data.pending) {{
           loginBox.classList.add('hidden');
+          authTabs.classList.add('hidden');
           otpBox.classList.add('hidden');
           pendingBox.classList.remove('hidden');
           reqCodeEl.textContent = data.code || 'PENDING';
           reqDevEl.textContent = data.device_label || 'New Device';
-          showMsg('New device detected! Waiting for owner to click Approve in their active desk...', 'wait');
+          showMsg('New device detected! Waiting for owner to click Approve in Security...', 'wait');
           if (!pollTimer) pollTimer = setInterval(pollApproval, 3000);
           return;
         }}
@@ -2023,10 +2136,79 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
       }}
     }}
 
+    document.getElementById('btnRegister').addEventListener('click', async () => {{
+      const name = (document.getElementById('regName').value || '').trim();
+      const contact = (document.getElementById('regContact').value || '').trim();
+      const password = (document.getElementById('regPassword').value || '').trim();
+      if (!name || !contact || password.length < 6) {{
+        showMsg('Enter Name, Email/Mobile, and Password (min 6 chars).', 'err');
+        return;
+      }}
+      showMsg('Submitting registration for owner approval...', 'wait');
+      try {{
+        const r = await fetch('/api/auth/register', {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({{ name, contact, password }})
+        }});
+        const d = await r.json();
+        if (r.ok && d.ok && d.pending) {{
+          registerBox.classList.add('hidden');
+          authTabs.classList.add('hidden');
+          pendingBox.classList.remove('hidden');
+          reqCodeEl.textContent = d.code || 'REG-WAIT';
+          reqDevEl.textContent = d.device_label || name;
+          showMsg('Registration sent! Waiting for owner approval in Security panel...', 'wait');
+          if (!pollTimer) pollTimer = setInterval(pollApproval, 3000);
+        }} else {{
+          showMsg((d && d.error) || 'Registration failed.', 'err');
+        }}
+      }} catch (_) {{ showMsg('Network error.', 'err'); }}
+    }});
+
+    document.getElementById('btnSendResetOtp').addEventListener('click', async () => {{
+      showMsg('Sending 6-digit Reset OTP to WhatsApp / Email...', 'wait');
+      try {{
+        const r = await fetch('/api/auth/forgot-password', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: '{{}}' }});
+        const d = await r.json();
+        if (r.ok && d.ok) {{
+          resetChallengeId = d.challenge_id || '';
+          document.getElementById('forgotStep2').classList.remove('hidden');
+          showMsg('Reset OTP sent to: ' + (d.sent_to || 'WhatsApp / Email') + ' (valid 5 mins).', 'ok');
+        }} else {{
+          showMsg((d && d.error) || 'Could not send Reset OTP.', 'err');
+        }}
+      }} catch (_) {{ showMsg('Network error.', 'err'); }}
+    }});
+
+    document.getElementById('btnConfirmReset').addEventListener('click', async () => {{
+      const otp = (document.getElementById('resetOtpInp').value || '').trim();
+      const new_password = (document.getElementById('resetNewPw').value || '').trim();
+      if (!otp || new_password.length < 6) {{
+        showMsg('Enter the 6-digit OTP and a new password (min 6 chars).', 'err');
+        return;
+      }}
+      showMsg('Updating password...', 'wait');
+      try {{
+        const r = await fetch('/api/auth/reset-password', {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({{ challenge_id: resetChallengeId, otp, new_password }})
+        }});
+        const d = await r.json();
+        if (r.ok && d.ok) {{
+          switchTab('signin');
+          showMsg('Password updated! Sign in with your new password.', 'ok');
+        }} else {{
+          showMsg((d && d.error) || 'Password reset failed.', 'err');
+        }}
+      }} catch (_) {{ showMsg('Network error.', 'err'); }}
+    }});
+
     async function doVerifyOtp() {{
       const otp = (otpInp.value || '').trim();
-      if (otp.length !== 6) {{ showMsg('Please enter the 6-digit OTP.', 'err'); return; }}
-      showMsg('Verifying 2FA OTP...', 'wait');
+      if (otp.length !== 6) {{ showMsg('Enter the 6-digit OTP.', 'err'); return; }}
+      showMsg('Verifying OTP...', 'wait');
       try {{
         const resp = await fetch('/api/auth/verify-otp', {{
           method: 'POST',
@@ -2035,7 +2217,7 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
         }});
         const data = await resp.json();
         if (resp.ok && data.ok && data.authenticated) {{
-          showMsg('2FA Verified! Opening your private desk...', 'ok');
+          showMsg('2FA Verified! Opening desk...', 'ok');
           setTimeout(() => window.location.reload(), 300);
           return;
         }}
@@ -2044,38 +2226,19 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
           pendingBox.classList.remove('hidden');
           reqCodeEl.textContent = data.code || 'PENDING';
           reqDevEl.textContent = data.device_label || 'New Device';
-          showMsg('OTP verified! Waiting for owner to click Approve in their active desk...', 'wait');
+          showMsg('OTP verified! Waiting for owner approval in Security panel...', 'wait');
           if (!pollTimer) pollTimer = setInterval(pollApproval, 3000);
           return;
         }}
-        showMsg((data && data.error) || 'Invalid or expired OTP.', 'err');
+        showMsg((data && data.error) || 'Invalid OTP.', 'err');
       }} catch (e) {{
         showMsg('Network error verifying OTP.', 'err');
       }}
     }}
 
-    async function doResendOtp() {{
-      if (!currentChallengeId) return;
-      showMsg('Resending 6-digit OTP...', 'wait');
-      try {{
-        const resp = await fetch('/api/auth/resend-otp', {{
-          method: 'POST',
-          headers: {{ 'Content-Type': 'application/json' }},
-          body: JSON.stringify({{ challenge_id: currentChallengeId }})
-        }});
-        const data = await resp.json();
-        if (resp.ok && data.ok) {{
-          showMsg('New OTP sent to: ' + (data.sent_to || 'email & phone'), 'ok');
-        }} else {{
-          showMsg((data && data.error) || 'Could not resend OTP.', 'err');
-        }}
-      }} catch (e) {{
-        showMsg('Network error resending OTP.', 'err');
-      }}
-    }}
-
     document.getElementById('btnUnlock').addEventListener('click', doLogin);
     keyInp.addEventListener('keydown', (e) => {{ if (e.key === 'Enter') doLogin(); }});
+    otpInp.addEventListener('keydown', (e) => {{ if (e.key === 'Enter') doVerifyOtp(); }});
     document.getElementById('btnVerifyOtp').addEventListener('click', doVerifyOtp);
     otpInp.addEventListener('keydown', (e) => {{ if (e.key === 'Enter') doVerifyOtp(); }});
     document.getElementById('btnResendOtp').addEventListener('click', doResendOtp);
@@ -2679,7 +2842,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             sym = qs.get("symbol", ["RELIANCE.NS"])[0]
             interval = qs.get("interval", ["15m"])[0]
-            if interval not in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
+            if interval not in ("1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d"):
                 interval = "15m"
             try:
                 lim = max(10, min(200, int(qs.get("limit", ["60"])[0])))
@@ -2762,11 +2925,13 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             if not _auth_is_enabled():
                 self._send_json({"ok": True, "authenticated": True, "enabled": False})
                 return
-            supplied_key = str(payload.get("key") or "").strip()
+            supplied_key = str(payload.get("key") or payload.get("password") or "").strip()
+            contact = str(payload.get("contact") or payload.get("email") or "").strip()
             recovery_pin = str(payload.get("recovery_pin") or "").strip()
-            if not hmac.compare_digest(supplied_key, _auth_access_key()):
+            cred_ok, _cred_role, cred_err = _auth_verify_credentials(supplied_key, contact=contact)
+            if not cred_ok:
                 _auth_record_failure(ip)
-                self._send_json({"ok": False, "error": "Incorrect Owner Access Key."}, status=403)
+                self._send_json({"ok": False, "error": cred_err or "Incorrect Owner Access Key."}, status=403)
                 return
 
             cookies = _auth_parse_cookies(self)
@@ -3027,6 +3192,137 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
 
         # v95 Authenticated Security Management Endpoints
+        # v117 Register (Strictly Owner-Gated: creates PENDING request + alerts owner on WhatsApp/Email)
+        if parsed.path == "/api/auth/register":
+            ip = _auth_client_ip(self)
+            if _auth_rate_limited(ip):
+                self._send_json({"ok": False, "error": "Too many attempts. Try again in 15 minutes."}, status=429)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                return
+            name = str(payload.get("name") or "").strip()[:60]
+            contact = str(payload.get("contact") or payload.get("email") or "").strip()[:80]
+            pw = str(payload.get("password") or "").strip()
+            if not name or not contact or len(pw) < 6:
+                self._send_json({"ok": False, "error": "Enter your Name, Email/Mobile, and a Password (min 6 chars)."}, status=400)
+                return
+            cookies = _auth_parse_cookies(self)
+            dev_id = cookies.get("dtp_device", "").strip()
+            if not dev_id or len(dev_id) < 12:
+                dev_id = _auth_secrets.token_hex(16)
+            ua_lbl = _auth_short_ua(self.headers.get("User-Agent", ""))
+            is_https = _auth_is_https(self)
+            now_ist = _auth_now_ist()
+            req_code = "REG-" + _auth_secrets.token_hex(3).upper()
+            c_norm = contact.lower()
+            with _AUTH_LOCK:
+                _AUTH_STATE["users"][c_norm] = {
+                    "name": name,
+                    "contact": contact,
+                    "pw_hash": _auth_hash_pw(pw),
+                    "dev_id": dev_id,
+                    "approved": False,
+                    "created_at_ist": now_ist,
+                }
+                _AUTH_STATE["pending_requests"][dev_id] = {
+                    "id": dev_id,
+                    "code": req_code,
+                    "label": f"{name} ({contact}) · {ua_lbl}",
+                    "ip": ip,
+                    "key_verified": False,
+                    "requested_at_ist": now_ist,
+                    "ts": time.time(),
+                }
+            try:
+                if _auth_2fa_enabled():
+                    _dispatch_2fa_otp(f"ACCESS-REQ {req_code} ({name})", ip, f"{contact} · {ua_lbl}")
+            except Exception:
+                pass
+            self._send_json(
+                {"ok": True, "pending": True, "code": req_code, "device_label": f"{name} ({contact})"},
+                extra_cookies=[_auth_cookie_header("dtp_device", dev_id, max_age=86400 * 180, is_https=is_https)]
+            )
+            return
+
+        # v117 Forgot Password (sends 6-digit Reset OTP to Owner's WhatsApp / Gmail)
+        if parsed.path == "/api/auth/forgot-password":
+            ip = _auth_client_ip(self)
+            if _auth_rate_limited(ip):
+                self._send_json({"ok": False, "error": "Too many attempts. Locked for 15 minutes."}, status=429)
+                return
+            ua_lbl = _auth_short_ua(self.headers.get("User-Agent", ""))
+            if not _auth_2fa_enabled():
+                self._send_json({"ok": False, "error": "WhatsApp/Email OTP is not configured in Render yet. Use your Recovery PIN or update DESK_ACCESS_KEY in Render."}, status=400)
+                return
+            otp_code = f"{_auth_secrets.randbelow(900000) + 100000}"
+            ch_id = _auth_secrets.token_hex(16)
+            sent_ch, errs = _dispatch_2fa_otp(otp_code, ip, f"PASSWORD RESET · {ua_lbl}")
+            if not sent_ch:
+                self._send_json({"ok": False, "error": "Could not send Reset OTP (" + "; ".join(errs) + ")."}, status=500)
+                return
+            with _AUTH_LOCK:
+                _AUTH_STATE["reset_challenges"][ch_id] = {
+                    "otp_hash": _hash_otp(ch_id, otp_code),
+                    "exp": time.time() + 300,
+                    "attempts": 0,
+                    "last_sent_ts": time.time(),
+                }
+            self._send_json({"ok": True, "challenge_id": ch_id, "sent_to": " & ".join(sent_ch)})
+            return
+
+        # v117 Reset Password (verifies 6-digit OTP or Recovery PIN -> updates owner password & logs out all devices)
+        if parsed.path == "/api/auth/reset-password":
+            ip = _auth_client_ip(self)
+            if _auth_rate_limited(ip):
+                self._send_json({"ok": False, "error": "Too many attempts. Locked for 15 minutes."}, status=429)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                return
+            ch_id = str(payload.get("challenge_id") or "").strip()
+            otp_in = str(payload.get("otp") or "").strip()
+            rec_pin = str(payload.get("recovery_pin") or "").strip()
+            new_pw = str(payload.get("new_password") or "").strip()
+            if len(new_pw) < 6:
+                self._send_json({"ok": False, "error": "New password must be at least 6 characters."}, status=400)
+                return
+            verified = False
+            if rec_pin and _auth_recovery_pin() and hmac.compare_digest(rec_pin, _auth_recovery_pin()):
+                verified = True
+            elif ch_id and otp_in:
+                with _AUTH_LOCK:
+                    ch = _AUTH_STATE["reset_challenges"].get(ch_id)
+                    if not ch or time.time() > ch["exp"]:
+                        _AUTH_STATE["reset_challenges"].pop(ch_id, None)
+                        self._send_json({"ok": False, "error": "Reset OTP expired. Request a new one."}, status=400)
+                        return
+                    ch["attempts"] += 1
+                    if ch["attempts"] > 5:
+                        _AUTH_STATE["reset_challenges"].pop(ch_id, None)
+                        self._send_json({"ok": False, "error": "Too many wrong OTP tries. Request a new OTP."}, status=429)
+                        return
+                    if hmac.compare_digest(_hash_otp(ch_id, otp_in), ch["otp_hash"]):
+                        _AUTH_STATE["reset_challenges"].pop(ch_id, None)
+                        verified = True
+            if not verified:
+                _auth_record_failure(ip)
+                self._send_json({"ok": False, "error": "Invalid OTP or Recovery PIN."}, status=403)
+                return
+            with _AUTH_LOCK:
+                _AUTH_STATE["password_override_hash"] = _auth_hash_pw(new_pw)
+                _AUTH_STATE["epoch"] += 1
+            self._send_json({"ok": True, "message": "Password updated! Please sign in with your new password."})
+            return
+
         if parsed.path == "/api/auth/logout":
             is_https = _auth_is_https(self)
             self._send_json(
@@ -3109,6 +3405,9 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 if parsed.path == "/api/auth/approve":
                     tid = str(payload.get("device_id") or "").strip()
                     req = _AUTH_STATE["pending_requests"].pop(tid, None)
+                    for _u in _AUTH_STATE["users"].values():
+                        if _u.get("dev_id") == tid:
+                            _u["approved"] = True
                     if req:
                         _AUTH_STATE["trusted_devices"][tid] = {
                             "id": tid,
@@ -3970,7 +4269,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v115"
+DESK_CONFIG_VERSION = "v117"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -3987,7 +4286,7 @@ DEFAULT_USER_SETTINGS = {
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 40,
-    "trailMode": "MODE3_ST_RUNNER", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "pnlStartDate": "2026-11-05",
+    "trailMode": "MODE3_ST_RUNNER", "cloudTf": "TOP2_AUTO", "htfAlign4h1d": False, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
         "marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
@@ -4103,7 +4402,7 @@ except Exception:
 def _record_trade_tf(sym, tf, side=""):
     s = str(sym or "").upper().replace("/", "").strip()
     t = str(tf or "").strip()
-    if not s or t not in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
+    if not s or t not in ("1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d"):
         return
     hist = _TRADE_TF_MAP.get(s)
     if not isinstance(hist, list):
@@ -4121,7 +4420,7 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
     """Returns exact recorded timeframe (5m/15m/30m/1h/2h) for a trade, or infers cleanly from hold duration / move %."""
     s = str(sym or "").upper().replace("/", "").strip()
     tr = (CLOUD_AUTOPILOT.get("tracked_positions") or {}).get(s) or {}
-    if tr.get("tf") in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
+    if tr.get("tf") in ("1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d"):
         return tr["tf"]
     hist = _TRADE_TF_MAP.get(s)
     if isinstance(hist, list) and hist:
@@ -4173,16 +4472,16 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
             return "4h"
         return "1d"
     cfg_tf = str(get_user_defaults().get("cloudTf") or "15m").strip()
-    return cfg_tf if cfg_tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d") else "15m"
+    return cfg_tf if cfg_tf in ("1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d") else "15m"
 
 
-_ALL_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h", "4h", "1d"]
-_HTF_SIGNAL_ONLY_TFS = ["4h", "1d"]
-_INTRADAY_EXEC_TFS = ["15m", "30m", "1h", "2h"]
-_TOP2_TF_STATE = {"active": ["15m", "2h"], "blocked": ["5m", "30m", "1h", "4h", "1d"], "signal_only": ["4h", "1d"], "paused": False, "mode": "TOP3_AUTO", "ts": 0.0}
+_ALL_TFS_ORDER = ["1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d"]
+_HTF_SIGNAL_ONLY_TFS = []
+_INTRADAY_EXEC_TFS = list(_ALL_TFS_ORDER)
+_TOP2_TF_STATE = {"active": ["15m", "2h"], "blocked": [t for t in _ALL_TFS_ORDER if t not in ("15m", "2h")], "signal_only": [], "paused": False, "mode": "TOP2_AUTO", "ts": 0.0}
 
 
-_INTRADAY_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h"]
+_INTRADAY_TFS_ORDER = list(_ALL_TFS_ORDER)
 
 
 def _compute_best_positive_tf(tf_stats):
@@ -4208,13 +4507,43 @@ def _compute_best_positive_tf(tf_stats):
 
 
 def _compute_top2_from_tf_stats(tf_stats):
-    """v104 INTRADAY ONLY: Picks up to Top-2 net-positive intraday timeframes (15m/30m/1h/2h). 4h & 1d are HTF Signal-Only."""
-    pos_tfs = [
+    """v116 ALL-11-TF STRICT TOP-2 (>=80% ACCURACY):
+    Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d — including 4h & 1d).
+    Executes ONLY on the Top-2 highest-accuracy timeframes with win_rate >= 80.0% AND net_pnl > 0.
+    Cascades Top-2 -> Best-1 (>=80%), or auto-pauses if no timeframe meets >=80% once closed trades exist."""
+    exec_pool = list(_ALL_TFS_ORDER)
+    has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []))
+    if not has_any:
+        active = ["15m", "2h"]
+        return active, [tf for tf in _ALL_TFS_ORDER if tf not in active]
+    # v117 Anti-Fluke Gate: Require >= 3 closed trades to qualify for Top-2 (prevents 1-trade 1m/3m lucky streaks)
+    elite_tfs = [
         b for b in (tf_stats or [])
-        if b.get("tf") in _INTRADAY_EXEC_TFS and float(b.get("net_pnl", 0.0)) > 0.0
+        if b.get("tf") in exec_pool
+        and float(b.get("win_rate", 0.0)) >= 80.0
+        and float(b.get("net_pnl", 0.0)) > 0.0
+        and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 3
     ]
-    pos_tfs.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0)), int(x.get("trades", 0))), reverse=True)
-    active = [b["tf"] for b in pos_tfs[:2]]
+    if not elite_tfs:
+        has_any_3 = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 3 for b in (tf_stats or []) if b.get("tf") in exec_pool)
+        if not has_any_3:
+            elite_tfs = [
+                b for b in (tf_stats or [])
+                if b.get("tf") in exec_pool
+                and float(b.get("win_rate", 0.0)) >= 80.0
+                and float(b.get("net_pnl", 0.0)) > 0.0
+                and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
+            ]
+    elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0)), int(x.get("trades", 0))), reverse=True)
+    if elite_tfs:
+        active = [b["tf"] for b in elite_tfs[:2]]
+    else:
+        hi_acc = [
+            b for b in (tf_stats or [])
+            if b.get("tf") in exec_pool and float(b.get("win_rate", 0.0)) >= 80.0 and int(b.get("wins", 0)) >= 1
+        ]
+        hi_acc.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0))), reverse=True)
+        active = [hi_acc[0]["tf"]] if hi_acc else []
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
 
@@ -4259,7 +4588,7 @@ def _get_active_trading_timeframes(force_refresh=False):
     - ALL: all 5 timeframes.
     - Single TF (5m/15m/30m/1h/2h): strictly that 1 TF.
     """
-    cfg_tf = str(get_user_defaults().get("cloudTf") or "TOP3_AUTO").strip().upper()
+    cfg_tf = str(get_user_defaults().get("cloudTf") or "TOP2_AUTO").strip().upper()
     if cfg_tf == "30M_2H":
         return ["30m", "2h"], ["5m", "15m", "1h", "4h", "1d"], "30M_2H"
     if cfg_tf == "ALL":
@@ -4551,16 +4880,48 @@ def _ap_get_coinswitch_listed_symbols():
     return _CS_UNIVERSE_CACHE["symbols"]
 
 
+def _resample_binance_klines(rows, factor):
+    """Aggregates real exchange OHLCV bars by an exact integer factor (e.g., 3x 30m -> 1.5h, 3x 1h -> 3h)."""
+    if not rows or factor <= 1:
+        return rows
+    out = []
+    # Align to the most recent bar so the latest candle is always fresh
+    rem = len(rows) % factor
+    trimmed = rows[rem:] if rem else rows
+    for i in range(0, len(trimmed), factor):
+        grp = trimmed[i:i + factor]
+        if len(grp) < factor:
+            continue
+        o_px = float(grp[0][1])
+        h_px = max(float(r[2]) for r in grp)
+        l_px = min(float(r[3]) for r in grp)
+        c_px = float(grp[-1][4])
+        vol = sum(float(r[5]) for r in grp)
+        qvol = sum(float(r[7]) for r in grp if len(r) > 7)
+        tbuy = sum(float(r[9]) for r in grp if len(r) > 9)
+        tqbuy = sum(float(r[10]) for r in grp if len(r) > 10)
+        out.append([
+            int(grp[0][0]), str(o_px), str(h_px), str(l_px), str(c_px), str(vol),
+            int(grp[-1][6]) if len(grp[-1]) > 6 else int(grp[-1][0]),
+            str(qvol), sum(int(r[8]) for r in grp if len(r) > 8),
+            str(tbuy), str(tqbuy), "0"
+        ])
+    return out
+
+
 def _fetch_multi_exchange_klines(sym, interval="15m", limit=60):
-    """Fetches high-volume institutional order-flow klines for any CoinSwitch PRO coin by cascading:
-    1. Binance USDT-M Futures (deepest global volume + exact r[9] Taker Buy Volume for real Order-Flow Delta)
-    2. Bybit Linear Perpetuals (covers virtually 100% of CoinSwitch PRO altcoin futures)
-    3. Binance Spot (high-liquidity fallback + exact r[9] Taker Buy Volume)
-    4. CoinSwitch PRO DMA HFT Klines (signed native fallback)
-    Returns (binance_style_rows, flow_source_label).
+    """Fetches high-volume institutional order-flow klines for any CoinSwitch PRO coin across all 11 TFs
+    (1m, 3m, 5m, 15m, 30m, 1h, 1.5h [3x30m], 2h, 3h [3x1h], 4h, 1d) by cascading:
+    1. Binance USDT-M Futures -> 2. Bybit Linear Perpetuals -> 3. Binance Spot -> 4. CoinSwitch PRO DMA.
     """
+    if interval == "1.5h":
+        base_rows, src = _fetch_multi_exchange_klines(sym, interval="30m", limit=min(500, int(limit) * 3))
+        return _resample_binance_klines(base_rows, 3), f"{src} (1.5h)"
+    if interval == "3h":
+        base_rows, src = _fetch_multi_exchange_klines(sym, interval="1h", limit=min(500, int(limit) * 3))
+        return _resample_binance_klines(base_rows, 3), f"{src} (3h)"
     clean_sym = str(sym or "").upper().replace(".P", "").replace("/", "").strip()
-    bybit_iv_map = {"5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120", "4h": "240", "1d": "D"}
+    bybit_iv_map = {"1m": "1", "3m": "3", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120", "4h": "240", "1d": "D"}
     bybit_iv = bybit_iv_map.get(interval, "15")
 
     # 1. Binance USDT-M Futures (best global futures volume + real taker buy volume at index 9)
@@ -7407,7 +7768,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
 
     trades.sort(key=lambda x: x.get("ts_ms", 0), reverse=True)
     # Ensure every trade has a timeframe tag and compute per-timeframe Win % & Net P&L
-    tf_buckets = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "net_pnl": 0.0} for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d")}
+    tf_buckets = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "net_pnl": 0.0} for tf in ("1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d")}
     for t in trades:
         tf_val = t.get("tf") or _resolve_trade_tf(t.get("symbol"), float(t.get("entry") or 0), float(t.get("exit") or 0), 0, int(t.get("ts_ms") or 0))
         if tf_val not in tf_buckets:
@@ -7422,7 +7783,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
         elif npnl < 0:
             b["losses"] += 1
     tf_stats = []
-    for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
+    for tf in ("1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d"):
         b = tf_buckets[tf]
         dec_tf = b["wins"] + b["losses"]
         b["win_rate"] = round((b["wins"] / dec_tf) * 100.0, 1) if dec_tf > 0 else 0.0
@@ -7487,7 +7848,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
             "losses": int(_dv.get("losses", 0)),
         })
 
-    _cfg_mode_now = str(get_user_defaults().get("cloudTf") or "TOP3_AUTO").strip().upper()
+    _cfg_mode_now = str(get_user_defaults().get("cloudTf") or "TOP2_AUTO").strip().upper()
     if _cfg_mode_now == "TOP3_AUTO":
         _act_tfs, _blk_tfs = _compute_top3_from_tf_stats(tf_stats)
         _is_paused = len(_act_tfs) == 0 and any(int(b.get("trades", 0)) > 0 for b in tf_stats)
