@@ -4525,7 +4525,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v124"
+DESK_CONFIG_VERSION = "v126"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -7482,7 +7482,7 @@ def _cs_set_trading_stop(symbol, new_sl, side="BUY", clear_tp=False, trigger_by=
         body_obj = {
             "category": "linear",
             "symbol": str(symbol).upper(),
-            "stopLoss": _cs_fmt_sl_price(new_sl),
+            "stopLoss": _cs_fmt_sl_price(new_sl, symbol=symbol),
             "slTriggerBy": trigger_by,
             "positionIdx": pos_idx,
         }
@@ -7535,14 +7535,44 @@ def _cs_fetch_last_closed_pnl(symbol):
     return None
 
 
-def _ap_calc_supertrend(symbol, interval="15m", period=10, mult=3.0):
-    """Computes live recursive Supertrend (ATR 10, Multiplier 3.0) from Binance 15m klines for post-TP3 runner trailing SL."""
-    url = f"https://api.binance.com/api/v3/klines?symbol={urllib.parse.quote(symbol)}&interval={interval}&limit=60"
-    code, rows = _http_json(url, method="GET", timeout=8)
-    if code != 200 or not isinstance(rows, list) or len(rows) < period + 5:
-        url_f = f"https://fapi.binance.com/fapi/v1/klines?symbol={urllib.parse.quote(symbol)}&interval={interval}&limit=60"
-        code, rows = _http_json(url_f, method="GET", timeout=8)
-    if code != 200 or not isinstance(rows, list) or len(rows) < period + 5:
+def _ap_calc_supertrend(symbol, interval="15m", period=10, mult=2.9):
+    """v125 Geo-Block-Proof Live Recursive Supertrend (ATR 10, Mult 2.9) for CoinSwitch PRO trailing SL.
+    Tries: 1) Multi-exchange klines (CoinSwitch DMA / Binance Vision / OKX / Bitget / Bybit / Gate),
+           2) Direct CoinSwitch DMA /v5/market/kline (covers CoinSwitch-only tokens & stock-perps),
+           3) Direct zero-geo-block data-api.binance.vision/api/v3/klines.
+    """
+    sym_u = str(symbol or "").upper().strip()
+    rows = None
+    try:
+        r_mx, _ = _fetch_multi_exchange_klines(sym_u, interval=interval, limit=60)
+        if isinstance(r_mx, list) and len(r_mx) >= period + 5:
+            rows = r_mx
+    except Exception:
+        rows = None
+    if not rows:
+        try:
+            _cs_iv_map = {"1m": "1", "3m": "3", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120", "4h": "240", "1d": "D"}
+            _cs_iv = _cs_iv_map.get(str(interval).lower(), "15")
+            c_cs, r_cs = _http_json(
+                f"https://dma.coinswitch.co/v5/market/kline?category=linear&symbol={urllib.parse.quote(sym_u)}&interval={_cs_iv}&limit=60",
+                method="GET",
+                timeout=4.5,
+            )
+            lst_cs = ((r_cs or {}).get("result") or {}).get("list") if (c_cs == 200 and isinstance(r_cs, dict)) else None
+            if isinstance(lst_cs, list) and len(lst_cs) >= period + 5:
+                # CoinSwitch/Bybit klines are newest-first -> reverse to oldest-first [ts, o, h, l, c, v]
+                rows = list(reversed(lst_cs))
+        except Exception:
+            rows = None
+    if not rows:
+        try:
+            url_v = f"https://data-api.binance.vision/api/v3/klines?symbol={urllib.parse.quote(sym_u)}&interval={interval}&limit=60"
+            code, r_v = _http_json(url_v, method="GET", timeout=4.5)
+            if code == 200 and isinstance(r_v, list) and len(r_v) >= period + 5:
+                rows = r_v
+        except Exception:
+            rows = None
+    if not isinstance(rows, list) or len(rows) < period + 5:
         return None, None
     highs = [float(r[2]) for r in rows]
     lows = [float(r[3]) for r in rows]
@@ -7571,7 +7601,7 @@ def _ap_calc_supertrend(symbol, interval="15m", period=10, mult=3.0):
     return direction, st_line
 
 
-def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct=30.0, tp2_pct=40.0):
+def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct=30.0, tp2_pct=40.0, tp1_hit=False):
     """v71: Auto-attaches missing TP1/TP2 reduceOnly Limit orders on CoinSwitch PRO once a Post-Only Maker Limit entry fills.
     Checks active open orders first so it NEVER creates duplicate TP orders.
     """
@@ -7633,11 +7663,18 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
         f2 = max(0.05, min(0.80, float(tp2_pct or 35.0) / 100.0))
         if f1 + f2 > 0.95:
             f2 = max(0.05, 0.95 - f1)
-        q1_s = _fmt_q(sz_f * f1)
-        q2_s = _fmt_q(sz_f * f2)
+        # v125 Staged 1-Order-Per-Position TP Limit Sync (cuts CoinSwitch open limit orders in HALF so exchange limit cap never fills!)
+        # Before TP1: place ONLY TP1 (30%). After TP1: place ONLY TP2 (40% of orig = ~57% of remaining). After TP2: 0 limit orders (pure Supertrend SL runner).
+        if tp1_hit:
+            rem_f2 = min(0.85, f2 / max(0.20, 1.0 - f1))
+            q2_s = _fmt_q(sz_f * rem_f2)
+            _stage_orders = [("TP2", float(tp2 or 0), q2_s)]
+        else:
+            q1_s = _fmt_q(sz_f * f1)
+            _stage_orders = [("TP1", float(tp1 or 0), q1_s)]
         placed = []
         ts_base = int(time.time() * 1000)
-        for idx_tp, (lbl, tp_px, q_s) in enumerate([("TP1", float(tp1 or 0), q1_s), ("TP2", float(tp2 or 0), q2_s)]):
+        for idx_tp, (lbl, tp_px, q_s) in enumerate(_stage_orders):
             if tp_px <= 0 or not q_s:
                 continue
             valid_dir = (is_buy and tp_px > entry) or ((not is_buy) and tp_px < entry)
@@ -7801,20 +7838,21 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
             tr["current_sl"] = ex_sl
         tp1, tp2, tp3 = float(tr["tp1"]), float(tr["tp2"]), float(tr["tp3"])
 
-        # v71 Post-Only Fill TP Auto-Sync: Ensure TP1 (40%) & TP2 (35%) reduceOnly Limit orders exist on CoinSwitch PRO!
-        if (not tr.get("tp_orders_synced")) and (not tr.get("tp2_hit")) and int(tr.get("tp_sync_attempts") or 0) < 3:
+        # v125 Staged 1-Order TP Limit Sync: Places ONLY TP1 before TP1 hits, then ONLY TP2 after TP1 hits (50% fewer CoinSwitch limit orders!)
+        _tp_stage_key = "tp2_order_synced" if tr.get("tp1_hit") else "tp1_order_synced"
+        if (not tr.get(_tp_stage_key)) and (not tr.get("tp2_hit")) and int(tr.get("tp_sync_attempts") or 0) < 6:
             tr["tp_sync_attempts"] = int(tr.get("tp_sync_attempts") or 0) + 1
             ok_sync_tp, tp_sync_msg = _cs_ensure_tp_orders_for_position(
-                sym, side, entry, sz, tp1, tp2, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct
+                sym, side, entry, sz, tp1, tp2, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp1_hit=bool(tr.get("tp1_hit"))
             )
             if ok_sync_tp:
-                tr["tp_orders_synced"] = True
+                tr[_tp_stage_key] = True
                 if str(tp_sync_msg).startswith("placed:"):
-                    updates_made.append({"symbol": sym, "action": f"Post-Only TP Sync ({tp_sync_msg})", "ok": True})
+                    updates_made.append({"symbol": sym, "action": f"Staged TP Sync ({tp_sync_msg})", "ok": True})
                     _ap_record_event(
                         "TP", sym, side,
-                        f"POST-ONLY TP SYNCED · {sym} ({tp_sync_msg.replace('placed:', '')})",
-                        f"Auto-attached Desk TP1 ({_tp1_pct:.0f}%) & TP2 ({_tp2_pct:.0f}%) reduceOnly Limit orders on CoinSwitch PRO after Maker fill",
+                        f"STAGED TP SYNCED · {sym} ({tp_sync_msg.replace('placed:', '')})",
+                        f"Auto-attached 1-stage reduceOnly Limit order on CoinSwitch PRO (50% fewer open limit slots)",
                     )
 
         # Helper: check whether live CoinSwitch SL is already at or strictly better than target_sl
@@ -8007,27 +8045,48 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
             else:
                 tr["sl_shifted_tp2"] = True
 
-        # Stage 4: Live Supertrend Trailing SL directly on CoinSwitch PRO (Post-TP3, or immediately when Desk Trail SL = ST_IMMEDIATE)
-        if tr["tp3_hit"] or _trail_mode == "ST_IMMEDIATE":
-            _raw_tf = str(tr.get("tf") or _ud.get("cloudTf") or "30m")
-            _st_tf = "30m" if _raw_tf.upper() in ("ALL", "BEST_POS_AUTO", "TOP2_AUTO", "TOP3_AUTO") else _raw_tf
+        # Stage 4 (v126): Continuous Live Supertrend(10, 2.9) Trailing SL directly on CoinSwitch PRO!
+        # Strictly applies Supertrend on the EXACT timeframe that particular trade was opened on (all 11 TFs: 1m..1d).
+        if tr["tp2_hit"] or tr["tp3_hit"] or _trail_mode == "ST_IMMEDIATE":
+            _raw_tf = str(tr.get("tf") or p.get("tf") or _resolve_trade_tf(sym, entry, mark) or "15m").strip().lower()
+            _st_tf = _raw_tf if _raw_tf in _ALL_TFS_ORDER else "15m"
             st_dir, st_px = _ap_calc_supertrend(sym, interval=_st_tf, period=_st_p, mult=_st_m)
+            cur_sl = float(ex_sl or tr.get("current_sl") or 0)
+            target_st_sl = 0.0
+            st_reason = f"Supertrend({_st_p},{_st_m} · {_st_tf})"
             if st_px and st_px > 0:
-                cur_sl = float(tr["current_sl"] or ex_sl or 0)
-                should_ratchet = (
-                    (is_buy and st_dir == 1 and st_px > cur_sl * 1.001 and st_px < mark * 0.997)
-                    or ((not is_buy) and st_dir == -1 and (cur_sl <= 0 or st_px < cur_sl * 0.999) and st_px > mark * 1.003)
-                )
-                if should_ratchet:
-                    ok_st, _ = _cs_set_trading_stop(sym, st_px, side=side, clear_tp=bool(tr["tp3_hit"]), trigger_by="LastPrice")
-                    if ok_st:
-                        tr["current_sl"] = st_px
-                        updates_made.append({"symbol": sym, "action": f"Supertrend({_st_p},{_st_m}) SL", "new_sl": round(st_px, 6), "ok": True})
-                        _ap_record_event(
-                            "TP", sym, side,
-                            f"SUPERTREND SL UPDATED · {sym} → ${_cs_fmt_sl_price(st_px)}",
-                            f"Live CoinSwitch PRO SL trailed by Supertrend({_st_p},{_st_m}) · UPL {'+' if upl >= 0 else '-'}${abs(upl):.2f}",
-                        )
+                if is_buy:
+                    if st_dir == 1:
+                        # Clamp safely below live mark (0.25% buffer) and strictly above current SL
+                        cand_sl = min(float(st_px), mark * 0.9975)
+                        if cand_sl > cur_sl * 1.0005:
+                            target_st_sl = cand_sl
+                    elif tr["tp3_hit"] and mark > cur_sl * 1.006:
+                        # Supertrend flipped bearish while deep in TP3 runner profit -> lock profit tightly under live mark!
+                        target_st_sl = mark * 0.996
+                        st_reason = f"Supertrend({_st_p},{_st_m}) Flip Profit Lock"
+                else:
+                    if st_dir == -1:
+                        cand_sl = max(float(st_px), mark * 1.0025)
+                        if cur_sl <= 0 or cand_sl < cur_sl * 0.9995:
+                            target_st_sl = cand_sl
+                    elif tr["tp3_hit"] and (cur_sl <= 0 or mark < cur_sl * 0.994):
+                        target_st_sl = mark * 1.004
+                        st_reason = f"Supertrend({_st_p},{_st_m}) Flip Profit Lock"
+            if target_st_sl > 0:
+                ok_st, err_st = _cs_set_trading_stop(sym, target_st_sl, side=side, clear_tp=bool(tr["tp3_hit"]), trigger_by="LastPrice")
+                if ok_st:
+                    tr["current_sl"] = target_st_sl
+                    ex_sl = target_st_sl
+                    _CS_LIVE_TICK_CACHE["ts"] = 0.0
+                    updates_made.append({"symbol": sym, "action": f"{st_reason} SL", "new_sl": round(target_st_sl, 6), "ok": True})
+                    _ap_record_event(
+                        "TP", sym, side,
+                        f"SUPERTREND SL UPDATED · {sym} → ${_cs_fmt_sl_price(target_st_sl, symbol=sym)}",
+                        f"Live CoinSwitch PRO SL trailed by {st_reason} · Mark ${_cs_fmt_sl_price(mark, symbol=sym)} · UPL {'+' if upl >= 0 else '-'}${abs(upl):.2f}",
+                    )
+                else:
+                    updates_made.append({"symbol": sym, "action": "Supertrend SL RETRY", "error": err_st, "ok": False})
     # v79 Fast Orphan Margin Sweeper (runs every 15s on live 5s tick to release frozen margin immediately)
     try:
         _now_sw = time.time()
