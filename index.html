@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v98)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v100)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -84,6 +84,7 @@
             <h1 class="font-serif-display text-lg sm:text-xl font-semibold leading-tight tracking-tight">Day Trader Skill</h1>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
+            <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
           </div>
           <p id="liveSubline" class="text-xs text-[#78716C]">11-Skill Live Market &amp; 24/7 Crypto Desk</p>
         </div>
@@ -124,7 +125,7 @@
 
         <!-- Screening Timeframe Switcher (AUTO Best 5m/15m, no 1h) -->
         <select id="timeframeSelect" aria-label="Screening Timeframe" class="text-xs font-mono-num font-semibold bg-white border border-[#E5DAC8] rounded-lg px-2.5 py-1.5 text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#C84B28]/30">
-          <option value="AUTO" selected>TF: AUTO (5m/15m/30m/1h/2h)</option>
+          <option value="AUTO" selected>TF: AUTO ≥80% → Syncing...</option>
           <option value="5m">TF: 5m</option>
           <option value="15m">TF: 15m</option>
           <option value="30m">TF: 30m</option>
@@ -370,7 +371,7 @@
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
           <span class="text-[#78716C]">Cloud TF:</span>
           <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#C84B28] focus:outline-none">
-            <option value="TOP3_AUTO" selected>AUTO Top-3 +Profit TFs (No 5m Noise · Sweet Spot)</option>
+            <option value="TOP3_AUTO" selected>AUTO Top-3 ≥80% → Top-2 → Best-1 (No 5m Noise)</option>
             <option value="BEST_POS_AUTO">AUTO #1 Best Intraday Accuracy TF Only</option>
             <option value="TOP2_AUTO">AUTO Top-2 +Profit TFs</option>
             <option value="30M_2H">30m &amp; 2h Only (Locked)</option>
@@ -5039,7 +5040,14 @@
         if (autoPaused || (Array.isArray(activeTfs) && activeTfs.length === 0)) {
           autoOpt.textContent = 'TF: AUTO · ⛔ PAUSED (<50% Acc)';
         } else if (Array.isArray(activeTfs) && activeTfs.length) {
-          autoOpt.textContent = `TF: AUTO → ${activeTfs.join(' + ')} (Best Acc%)`;
+          const _tfCnt = activeTfs.length;
+          const _modeLbl = _tfCnt >= 3 ? 'Top-3 (≥80%)' : (_tfCnt === 2 ? 'Top-2 (≥80%)' : 'Best-1 (≥80%)');
+          autoOpt.textContent = `TF: AUTO ${_modeLbl} → ${activeTfs.join(' + ')}`;
+          const _topPill = document.getElementById('topActiveTfsPill');
+          if (_topPill) {
+            _topPill.textContent = `★ LIVE ${_modeLbl.toUpperCase()}: ${activeTfs.join(' · ')}`;
+            _topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]';
+          }
         } else {
           autoOpt.textContent = 'TF: AUTO (Best +Profit TF)';
         }
@@ -5052,7 +5060,7 @@
       if (cloudSel === 'ALL') return ['5m', '15m', '30m', '1h', '2h', '4h', '1d'];
       if (['5M', '15M', '30M', '1H', '2H'].includes(cloudSel)) return [cloudSel.toLowerCase()];
       if (state.autoPausedNoPosTf) return [];
-      const srvAct = Array.isArray(state.activeTop2Tfs) && state.activeTop2Tfs.length ? state.activeTop2Tfs : ['5m'];
+      const srvAct = Array.isArray(state.activeTop2Tfs) && state.activeTop2Tfs.length ? state.activeTop2Tfs : ['15m', '30m', '4h'];
       return srvAct;
     }
 
@@ -6484,7 +6492,8 @@
           bestBanner.textContent = '⛔ AUTO-PAUSED: No timeframe ≥ 50% accuracy (Waiting for winning TF)';
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] border border-[#FCA5A5]';
         } else {
-          bestBanner.textContent = `★ TRADING #1 BEST INTRADAY TF: ${activeTfs.join(' + ')}  |  ⛔ BLOCKED: ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
+          const _bLbl = activeTfs.length >= 3 ? 'TOP-3 (≥80%)' : (activeTfs.length === 2 ? 'TOP-2 (≥80%)' : 'BEST-1 (≥80%)');
+            bestBanner.textContent = `★ TRADING ${_bLbl}: ${activeTfs.join(' + ')}  |  ⛔ BLOCKED: ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
         }
       }
@@ -6739,7 +6748,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v98';
+    const DT_CONFIG_VERSION = 'v100';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
@@ -7094,7 +7103,7 @@
             });
           }
           if (typeof syncTopBarTimeframeLabel === 'function') {
-            syncTopBarTimeframeLabel(state.activeTop2Tfs || ['5m'], Boolean(state.autoPausedNoPosTf));
+            syncTopBarTimeframeLabel(state.activeTop2Tfs || ['15m', '30m', '4h'], Boolean(state.autoPausedNoPosTf));
           }
           // Auto-re-sync saved CoinSwitch HFT CSV with Render so CSV + Live HFT Balance stay 100% merged from 05 Nov 2026
           const savedCsv = localStorage.getItem('dt_v43_hft_csv');
@@ -8484,7 +8493,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v98)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
+    addNotification('SIGNAL', 'DESK READY (v100)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
     // v93 READ-ONLY Live All-Exchange Overall Volume Bias Speedometer (Zero Trade Impact)
     function _fmtVolUsd(v) {
       const n = Number(v || 0);

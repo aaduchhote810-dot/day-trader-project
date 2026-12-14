@@ -2160,7 +2160,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/sw.js":
             sw = (
-                b"const CACHE='dtp-v98';\n"
+                b"const CACHE='dtp-v100';\n"
                 b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
                 b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
                 b"self.addEventListener('fetch',e=>{\n"
@@ -3621,7 +3621,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v98"
+DESK_CONFIG_VERSION = "v100"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -3651,7 +3651,7 @@ def _github_load_user_defaults():
     if not GITHUB_DEFAULTS_REPO:
         return None
     url = f"https://api.github.com/repos/{GITHUB_DEFAULTS_REPO}/contents/{GITHUB_DEFAULTS_PATH}?ref={GITHUB_DEFAULTS_BRANCH}"
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "DayTraderPro/v98"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "DayTraderPro/v100"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     try:
@@ -3678,7 +3678,7 @@ def _github_push_user_defaults(state_dict):
     headers = {
         "Accept": "application/vnd.github+json",
         "Authorization": f"Bearer {token}",
-        "User-Agent": "DayTraderPro/v98",
+        "User-Agent": "DayTraderPro/v100",
         "Content-Type": "application/json",
     }
     try:
@@ -3858,18 +3858,34 @@ def _compute_top2_from_tf_stats(tf_stats):
 
 
 def _compute_top3_from_tf_stats(tf_stats):
-    """v98 SWEET SPOT: Picks up to Top-3 net-positive highest-accuracy timeframes (excludes 5m noise).
-    Defaults to ['15m', '30m', '4h'] if no history yet so trade count stays high without 5m whipsaws."""
+    """v100 STRICT >=80% CASCADE (Top-3 -> Top-2 -> Best-1):
+    Selects up to Top-3 non-5m timeframes with live win_rate >= 80.0% AND net_pnl > 0.
+    - If >=3 TFs are >=80% & profitable -> trades Top-3.
+    - If only 2 TFs are >=80% & profitable -> auto-shifts to Top-2.
+    - If only 1 TF is >=80% & profitable -> auto-shifts to Best-1.
+    - If 0 TFs are >=80% & profitable -> checks if any single non-5m TF is >=80%, else auto-pauses safely."""
     non_5m = [t for t in _ALL_TFS_ORDER if t != "5m"]
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []))
     if not has_any:
-        return ["15m", "30m", "4h"], ["5m", "1h", "2h", "1d"]
-    pos_tfs = [
+        return ["15m", "30m", "1d"], ["5m", "1h", "2h", "4h"]
+    elite_tfs = [
         b for b in (tf_stats or [])
-        if b.get("tf") in non_5m and float(b.get("net_pnl", 0.0)) > 0.0 and float(b.get("win_rate", 0.0)) >= 55.0
+        if b.get("tf") in non_5m
+        and float(b.get("win_rate", 0.0)) >= 80.0
+        and float(b.get("net_pnl", 0.0)) > 0.0
+        and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
     ]
-    pos_tfs.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0)), int(x.get("trades", 0))), reverse=True)
-    active = [b["tf"] for b in pos_tfs[:3]]
+    elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0)), int(x.get("trades", 0))), reverse=True)
+    if elite_tfs:
+        active = [b["tf"] for b in elite_tfs[:3]]
+    else:
+        # Fallback: any single non-5m TF with >=80% win rate even if flat
+        hi_acc = [
+            b for b in (tf_stats or [])
+            if b.get("tf") in non_5m and float(b.get("win_rate", 0.0)) >= 80.0 and int(b.get("wins", 0)) >= 1
+        ]
+        hi_acc.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0))), reverse=True)
+        active = [hi_acc[0]["tf"]] if hi_acc else []
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
 
