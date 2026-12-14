@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v110)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v112)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1382,9 +1382,11 @@
           </div>
         </div>
 
-        <!-- Filter Pills -->
+        <!-- Filter Pills (Strictly Isolated by Active Market: CRYPTO / NSE / US / OPTIONS) -->
         <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num">
+          <span id="intelMarketScopeBadge" class="px-2 py-1 rounded-lg bg-[#6D28D9] text-white font-bold tracking-wide">CRYPTO ONLY</span>
           <button type="button" data-intel-filter="ALL" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#1E1B4B] text-white font-bold">All (Full History + Live)</button>
+          <button type="button" data-intel-filter="RECENT_EXEC" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#EDE9FE] text-[#5B21B6] font-bold border border-[#C4B5FD]">⚡ Recently Executed</button>
           <button type="button" data-intel-filter="TRADES" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#F3EEFF] text-[#4C4570] font-semibold">All Trades (Since Start)</button>
           <button type="button" data-intel-filter="SLTP" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#DCFCE7] text-[#15803D] font-semibold">SL / TP Updates</button>
           <button type="button" data-intel-filter="SKIP" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#FEE2E2] text-[#DC2626] font-semibold">Not Executed Reasons</button>
@@ -2019,11 +2021,29 @@
       <div id="recentSignalsList" class="space-y-2 max-h-60 overflow-y-auto pr-0.5"></div>
     </section>
 
+    <!-- v111 Recently Executed Section (Strictly Isolated per Market: CRYPTO / NSE / US / OPTIONS) -->
+    <section class="card p-4 space-y-2.5 border border-[#C4B5FD]">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h3 class="text-sm font-semibold text-[#1E1B4B]">⚡ Recently Executed</h3>
+            <span id="recentExecScopeBadge" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-[#EDE9FE] text-[#5B21B6]">CRYPTO</span>
+          </div>
+          <p class="text-[11px] text-[#635B85]">Latest filled entries for active market only</p>
+        </div>
+        <span id="recentExecCount" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD4FA]">0 Recent</span>
+      </div>
+      <div id="recentlyExecutedSidebar" class="space-y-1.5 max-h-52 overflow-y-auto pr-0.5"></div>
+    </section>
+
     <!-- 2. Open Positions List -->
     <section class="card p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <h3 class="text-sm font-semibold">Open Positions</h3>
+          <div class="flex items-center gap-1.5">
+            <h3 class="text-sm font-semibold">Open Positions</h3>
+            <span id="openPosScopeBadge" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-[#EDE9FE] text-[#5B21B6]">CRYPTO</span>
+          </div>
           <p class="text-[11px] text-[#635B85]">Live TP1 / TP2 / TP3 &amp; SL tracking</p>
         </div>
         <span id="openPosCount" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]">0 Open</span>
@@ -2320,11 +2340,181 @@
       } catch (_) {}
     }
 
+    function getActiveMarketScope() {
+      const optSec = document.getElementById('view-options');
+      if (state.activeView === 'options' || (optSec && !optSec.classList.contains('hidden'))) {
+        return 'OPTIONS';
+      }
+      const m = String(state.market || 'CRYPTO').toUpperCase();
+      return (m === 'NSE' || m === 'US') ? m : 'CRYPTO';
+    }
+    window.getActiveMarketScope = getActiveMarketScope;
+
+    function classifyItemMarket(sym, explicitMarket, hintText) {
+      const em = String(explicitMarket || '').toUpperCase().trim();
+      if (em === 'CRYPTO' || em === 'NSE' || em === 'US' || em === 'OPTIONS') return em;
+      const s = String(sym || '').toUpperCase().trim();
+      const h = String(hintText || '').toUpperCase();
+      if (/\d+(CE|PE)|(CE|PE)$/.test(s) || /OPTION|CE\/PE/.test(h)) return 'OPTIONS';
+      if (s.endsWith('.NS') || s.endsWith('.BO') || s.startsWith('^NSE') || /NIFTY|BANKNIFTY|SENSEX/.test(s) || h.includes('NSE') || h.includes('₹')) return 'NSE';
+      if (s.endsWith('USDT') || s.endsWith('USDC') || s.endsWith('.P') || h.includes('COINSWITCH') || h.includes('HFT') || h.includes('BINANCE')) return 'CRYPTO';
+      if (s && /^[A-Z]{1,6}$/.test(s)) return 'US';
+      return getActiveMarketScope();
+    }
+    window.classifyItemMarket = classifyItemMarket;
+
+    function getRecentlyExecutedForScope(scope) {
+      const sc = String(scope || getActiveMarketScope()).toUpperCase();
+      const rows = [];
+      const seen = new Set();
+      const pushRow = (r) => {
+        const key = `${r.symbol}|${r.side}|${r.status}|${r.time_ist || ''}|${Number(r.entry || 0).toFixed(4)}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        rows.push(r);
+      };
+      const fmtDur = (sec) => {
+        const s = Math.max(0, Math.floor(Number(sec || 0)));
+        if (!s) return '<1m';
+        if (s >= 86400) return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
+        if (s >= 3600) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+        if (s >= 60) return `${Math.floor(s / 60)}m ${s % 60}s`;
+        return `${s}s`;
+      };
+      // 1. Live HFT Open Positions (CRYPTO ONLY)
+      if (sc === 'CRYPTO' && Array.isArray(state.hftPositions)) {
+        state.hftPositions.filter(p => Number(p.size || 0) > 0).forEach((p, idx) => {
+          const crMs = Number(p.created_ms || p.createdTime || 0);
+          const takenTxt = p.time_ist || p.opened_at_ist || (crMs > 0 ? new Date(crMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Active Now');
+          const heldTxt = crMs > 0 ? fmtDur((Date.now() - crMs) / 1000) : 'Live';
+          pushRow({
+            symbol: String(p.symbol || '').toUpperCase(),
+            side: String(p.side || 'BUY').toUpperCase(),
+            entry: Number(p.entry || p.entryPrice || p.avgPrice || 0),
+            live: Number(p.mark || p.markPrice || p.livePrice || p.entry || 0),
+            sl: Number(p.stopLoss || p.sl || 0),
+            qty: Number(p.size || 0),
+            pnl: Number(p.pnl || p.upnl || 0),
+            tf: p.tf || '15m',
+            status: 'LIVE OPEN',
+            source: 'CoinSwitch HFT',
+            entry_time_ist: takenTxt,
+            time_ist: takenTxt,
+            duration_label: heldTxt,
+            timing_summary: `Taken: ${takenTxt} · Active ${heldTxt}`,
+            ts: Number(p.updated_ms || p.created_ms || (Date.now() - idx * 1000)),
+            market: 'CRYPTO',
+          });
+        });
+      }
+      // 2. Local Executed Orders (Paper / NSE / US / Options / Crypto) filtered strictly to active scope
+      (Array.isArray(state.orders) ? state.orders : []).forEach((o, idx) => {
+        const om = classifyItemMarket(o.symbol, o.market, o.broker || o.route || '');
+        if (om !== sc) return;
+        const isOpen = o.status === 'OPEN';
+        const takenTxt = o.openedAt || o.time_ist || 'Just now';
+        const durTxt = o.duration_label || (o.closedAtMs && o.ts ? fmtDur((o.closedAtMs - o.ts) / 1000) : (isOpen && o.ts ? fmtDur((Date.now() - o.ts) / 1000) : '<1m'));
+        const bookWord = Number(o.pnl || 0) >= 0 ? 'Profit Booked' : 'Loss Booked';
+        pushRow({
+          symbol: String(o.symbol || '').toUpperCase(),
+          side: String(o.side || 'BUY').toUpperCase(),
+          entry: Number(o.entry || 0),
+          live: Number(o.exit || o.live || o.entry || 0),
+          sl: Number(o.stop || o.sl || 0),
+          qty: Number(o.qty || 0),
+          pnl: Number(o.pnl || 0),
+          tf: o.tf || '15m',
+          status: isOpen ? 'LIVE OPEN' : String(o.status || 'EXECUTED'),
+          source: o.broker || (sc === 'NSE' ? 'NSE Desk' : (sc === 'US' ? 'US Desk' : (sc === 'OPTIONS' ? 'Options Desk' : 'Desk Order'))),
+          entry_time_ist: takenTxt,
+          time_ist: o.closedAt || takenTxt,
+          duration_label: durTxt,
+          timing_summary: isOpen ? `Taken: ${takenTxt} · Active ${durTxt}` : `Taken: ${takenTxt} → ${bookWord} after ${durTxt}`,
+          ts: Number(o.ts || (Date.now() - (idx + 5) * 1000)),
+          market: om,
+        });
+      });
+      // 3. Recent CoinSwitch Closed/Filled Trades (CRYPTO ONLY)
+      if (sc === 'CRYPTO' && state.recentTrades2d && Array.isArray(state.recentTrades2d.trades_2d)) {
+        state.recentTrades2d.trades_2d.slice(0, 25).forEach(t => {
+          const takenTxt = t.entry_time_ist || t.time_ist || '';
+          const exitTxt = t.time_ist || '';
+          const durTxt = t.duration_label || (t.duration_sec ? fmtDur(t.duration_sec) : '<1m');
+          const bookWord = Number(t.net_pnl || 0) >= 0 ? 'Profit Booked' : 'Loss Booked';
+          pushRow({
+            symbol: String(t.symbol || '').toUpperCase(),
+            side: String(t.side || 'BUY').toUpperCase(),
+            entry: Number(t.entry || 0),
+            live: Number(t.exit || t.entry || 0),
+            sl: 0,
+            qty: Number(t.qty || 0),
+            pnl: Number(t.net_pnl || 0),
+            tf: t.tf || '15m',
+            status: String(t.status || t.type || 'EXECUTED'),
+            source: 'CoinSwitch HFT',
+            entry_time_ist: takenTxt,
+            time_ist: exitTxt,
+            duration_label: durTxt,
+            timing_summary: `Taken: ${takenTxt} → ${bookWord} after ${durTxt} (${exitTxt})`,
+            ts: Number(t.ts_ms || 0),
+            market: 'CRYPTO',
+          });
+        });
+      }
+      rows.sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
+      return rows;
+    }
+
+    function renderRecentlyExecutedSidebar() {
+      const scope = getActiveMarketScope();
+      const curSym = (scope === 'NSE' || scope === 'OPTIONS') ? '₹' : '$';
+      const scBadge = document.getElementById('recentExecScopeBadge');
+      if (scBadge) scBadge.textContent = scope;
+      const list = getRecentlyExecutedForScope(scope).slice(0, 15);
+      const cntEl = document.getElementById('recentExecCount');
+      if (cntEl) cntEl.textContent = `${list.length} Recent`;
+      const box = document.getElementById('recentlyExecutedSidebar');
+      if (!box) return;
+      if (!list.length) {
+        box.innerHTML = `<div class="text-[11px] text-[#635B85] text-center py-3 bg-[#FAF8FF] rounded-lg">No recently executed <b>${scope}</b> trades yet. Other markets are isolated and hidden here.</div>`;
+        return;
+      }
+      box.innerHTML = list.map(r => {
+        const isBuy = r.side === 'BUY' || r.side === 'LONG';
+        const isOpen = r.status === 'LIVE OPEN';
+        const pos = Number(r.pnl || 0) >= 0;
+        const pxFmt = (v) => Number(v || 0) < 1 && Number(v || 0) > 0 ? Number(v).toFixed(5) : Number(v || 0).toFixed(2);
+        return `
+          <div onclick="if(typeof focusOpenPositionOnDesk==='function') focusOpenPositionOnDesk('${r.symbol}', {side:'${r.side}', entry:${Number(r.entry||0)}, live:${Number(r.live||r.entry||0)}, sl:${Number(r.sl||0)}, pnl:${Number(r.pnl||0)}, tf:'${r.tf||'15m'}', takenAt:'${String(r.time_ist||'').replace(/'/g,'')}', market:'${r.market}'})" class="p-2 rounded-lg border border-[#DDD4FA] bg-[#FCFBFD] hover:border-[#6D28D9] hover:bg-[#F5F3FF]/60 cursor-pointer transition-all">
+            <div class="flex items-center justify-between gap-1 text-[11px] font-mono-num">
+              <div class="flex items-center gap-1 flex-wrap">
+                <span class="text-[9px] font-bold px-1.5 py-0.5 rounded ${isBuy ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${r.side}</span>
+                <span class="font-bold text-[#1E1B4B]">${r.symbol}</span>
+                <span class="text-[9px] font-bold px-1 py-0.5 rounded bg-[#EDE9FE] text-[#6D28D9]">${r.tf}</span>
+                <span class="text-[9px] font-bold px-1 py-0.5 rounded ${isOpen ? 'bg-[#DBEAFE] text-[#1D4ED8]' : (pos ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]')}">${r.status}</span>
+              </div>
+              <span class="font-bold ${pos ? 'text-[#15803D]' : 'text-[#DC2626]'}">${pos ? '+' : '-'}${curSym}${Math.abs(Number(r.pnl || 0)).toFixed(2)}</span>
+            </div>
+            <div class="flex items-center justify-between text-[10px] font-mono-num text-[#635B85] mt-0.5">
+              <span>Entry ${curSym}${pxFmt(r.entry)} · Qty ${r.qty}</span>
+              <span class="font-semibold text-[#5B21B6]">⏱ ${r.duration_label || '<1m'}</span>
+            </div>
+            <div class="text-[10px] font-mono-num text-[#4C4570] mt-0.5 truncate" title="${r.timing_summary || ''}">
+              ${r.timing_summary || r.time_ist || r.source}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+    window.renderRecentlyExecutedSidebar = renderRecentlyExecutedSidebar;
+
     function addNotification(kind, badge, title, detail, pushNative = true) {
       const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       const sym = extractNotifSymbol(title) || extractNotifSymbol(detail);
-      state.notifications.unshift({ id: `n-${Date.now()}-${Math.random()}`, kind, badge, title, detail, ts, sym });
-      if (state.notifications.length > 40) state.notifications.pop();
+      const isGlobalSys = /DESK READY|OWNER|AUTH|DEFAULT/i.test(String(badge || '') + ' ' + String(title || ''));
+      const mkt = isGlobalSys ? 'ALL' : classifyItemMarket(sym, null, `${badge} ${title} ${detail}`);
+      state.notifications.unshift({ id: `n-${Date.now()}-${Math.random()}`, kind, badge, title, detail, ts, sym, market: mkt });
+      if (state.notifications.length > 60) state.notifications.pop();
       renderNotifications();
       if (pushNative) sendNativeNotification(kind, `[${badge}] ${title}`, detail, sym);
     }
@@ -2636,15 +2826,19 @@
     }
 
     function renderOpenPositionsSidebar() {
-      const openList = state.orders.filter(o => o.status === 'OPEN');
-      const liveHft = Array.isArray(state.hftPositions) ? state.hftPositions.filter(p => Number(p.size || 0) > 0) : [];
+      const scope = getActiveMarketScope();
+      const scEl = document.getElementById('openPosScopeBadge');
+      if (scEl) scEl.textContent = scope;
+      const openList = state.orders.filter(o => o.status === 'OPEN' && classifyItemMarket(o.symbol, o.market, o.broker || '') === scope);
+      const liveHft = (scope === 'CRYPTO' && Array.isArray(state.hftPositions)) ? state.hftPositions.filter(p => Number(p.size || 0) > 0) : [];
       const totalOpen = liveHft.length + openList.length;
       const cntEl = document.getElementById('openPosCount');
       if (cntEl) cntEl.textContent = `${totalOpen} Open`;
+      if (typeof renderRecentlyExecutedSidebar === 'function') renderRecentlyExecutedSidebar();
       const box = document.getElementById('openPositionsSidebar');
       if (!box) return;
       if (!totalOpen) {
-        box.innerHTML = `<div class="text-[11px] text-[#635B85] text-center py-4 bg-[#FAF8FF] rounded-lg">No open positions yet. Confirm a trade in <b>07 Broker</b> or wait for the 24/7 Cloud Bot to execute.</div>`;
+        box.innerHTML = `<div class="text-[11px] text-[#635B85] text-center py-4 bg-[#FAF8FF] rounded-lg">No open <b>${scope}</b> positions yet. Other markets are isolated and not mixed here.</div>`;
         return;
       }
       const hftHtml = liveHft.map(p => {
@@ -2723,8 +2917,10 @@
     }
 
     function renderNotifications() {
-      const filtered = state.notifications.filter(n => state.notifFilter === 'ALL' || n.kind === state.notifFilter);
-      document.getElementById('notifBadge').textContent = state.notifications.length;
+      const scope = getActiveMarketScope();
+      const marketScoped = state.notifications.filter(n => !n.market || n.market === 'ALL' || n.market === scope);
+      const filtered = marketScoped.filter(n => state.notifFilter === 'ALL' || n.kind === state.notifFilter);
+      document.getElementById('notifBadge').textContent = marketScoped.length;
       const box = document.getElementById('notificationsFeed');
       if (!filtered.length) {
         box.innerHTML = `<div class="text-[11px] text-[#635B85] text-center py-4 bg-[#FAF8FF] rounded-lg">No notifications in this category yet.</div>`;
@@ -4726,11 +4922,20 @@
       });
     }
 
+    function refreshMarketIsolatedViews() {
+      if (typeof renderOpenPositionsSidebar === 'function') renderOpenPositionsSidebar();
+      if (typeof renderRecentlyExecutedSidebar === 'function') renderRecentlyExecutedSidebar();
+      if (typeof renderNotifications === 'function') renderNotifications();
+      if (typeof renderIntelTradeNotifications === 'function') renderIntelTradeNotifications();
+    }
+    window.refreshMarketIsolatedViews = refreshMarketIsolatedViews;
+
     document.getElementById('btnMarketCRYPTO').addEventListener('click', () => {
       state.market = 'CRYPTO';
       setMarketButtons('CRYPTO');
       if (typeof loadMarketProfileDefaults === 'function') loadMarketProfileDefaults('CRYPTO');
       loadStock(STOCK_DATA.CRYPTO[0].symbol);
+      refreshMarketIsolatedViews();
       fetchLiveCryptoMarket(false);
     });
 
@@ -4739,6 +4944,7 @@
       setMarketButtons('NSE');
       if (typeof loadMarketProfileDefaults === 'function') loadMarketProfileDefaults('NSE');
       loadStock(STOCK_DATA.NSE[0].symbol);
+      refreshMarketIsolatedViews();
       fetchLiveStockMarket('NSE', false);
     });
 
@@ -4747,7 +4953,15 @@
       setMarketButtons('US');
       if (typeof loadMarketProfileDefaults === 'function') loadMarketProfileDefaults('US');
       loadStock(STOCK_DATA.US[0].symbol);
+      refreshMarketIsolatedViews();
       fetchLiveStockMarket('US', false);
+    });
+
+    // Re-filter isolated feeds whenever switching to/from 10 Options (CE/PE) tab
+    document.querySelectorAll('.step-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setTimeout(() => { if (typeof refreshMarketIsolatedViews === 'function') refreshMarketIsolatedViews(); }, 30);
+      });
     });
 
     document.getElementById('btnLivePoll').addEventListener('click', () => {
@@ -6654,9 +6868,66 @@
     function renderIntelTradeNotifications() {
       const feed = document.getElementById('intelTradeNotifFeed');
       if (!feed) return;
+      const scope = getActiveMarketScope();
+      const scBadge = document.getElementById('intelMarketScopeBadge');
+      if (scBadge) scBadge.textContent = `${scope} ONLY`;
+      const curSym = (scope === 'NSE' || scope === 'OPTIONS') ? '₹' : '$';
+      const fmtS = (v) => `${Number(v || 0) >= 0 ? '+' : '-'}${curSym}${Math.abs(Number(v || 0)).toFixed(2)}`;
+      if (typeof renderRecentlyExecutedSidebar === 'function') renderRecentlyExecutedSidebar();
+
+      // Strict per-market isolation: Non-Crypto markets NEVER show CoinSwitch HFT crypto data!
+      if (scope !== 'CRYPTO') {
+        const flt = state.intelNotifFilter || 'ALL';
+        const scopedExec = getRecentlyExecutedForScope(scope);
+        const closedScoped = scopedExec.filter(r => r.status !== 'LIVE OPEN');
+        const wins = closedScoped.filter(r => Number(r.pnl || 0) >= 0).length;
+        const losses = closedScoped.filter(r => Number(r.pnl || 0) < 0).length;
+        const netPnl = closedScoped.reduce((acc, r) => acc + Number(r.pnl || 0), 0);
+        const wr = (wins + losses) > 0 ? (wins / (wins + losses)) * 100 : 0;
+        const elTot = document.getElementById('intel2dTotal');
+        if (elTot) elTot.textContent = String(scopedExec.length);
+        const elWr = document.getElementById('intel2dWinRate');
+        if (elWr) elWr.textContent = (wins + losses) ? `${wr.toFixed(1)}% (${wins}W/${losses}L)` : '—%';
+        const elNet = document.getElementById('intel2dNetPnl');
+        if (elNet) {
+          elNet.textContent = fmtS(netPnl);
+          elNet.className = `text-base font-bold ${netPnl >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+        }
+        const elFee = document.getElementById('intel2dFees');
+        if (elFee) elFee.textContent = `-${curSym}0.00`;
+        const elRng = document.getElementById('intel2dRangeBadge');
+        if (elRng) elRng.textContent = `${scope} Market Isolated Ledger (Zero Crypto Sync)`;
+        if (!scopedExec.length) {
+          feed.innerHTML = `<div class="px-4 py-8 text-center text-xs text-[#635B85] font-mono-num">No <b>${scope}</b> trades executed yet. Crypto (CoinSwitch HFT) data is strictly isolated and hidden while viewing <b>${scope}</b>.</div>`;
+          return;
+        }
+        const pxFmt = (v) => Number(v || 0) < 1 && Number(v || 0) > 0 ? Number(v).toFixed(5) : Number(v || 0).toFixed(2);
+        feed.innerHTML = scopedExec.map(r => {
+          const pos = Number(r.pnl || 0) >= 0;
+          return `
+            <div class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 hover:bg-[#FAF8FF]">
+              <div class="space-y-0.5">
+                <div class="flex items-center gap-1.5 text-xs font-mono-num">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${r.status === 'LIVE OPEN' ? 'bg-[#DBEAFE] text-[#1D4ED8]' : (pos ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]')}">${r.status}</span>
+                  <span class="font-bold text-[#1E1B4B]">${r.symbol}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${r.side === 'BUY' ? 'bg-[#DBEAFE] text-[#1D4ED8]' : 'bg-[#F5F3FF] text-[#6D28D9]'}">${r.side}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#EDE9FE] text-[#6D28D9]">TF: ${r.tf}</span>
+                  <span class="text-[10px] text-[#635B85]">${r.time_ist || ''}</span>
+                </div>
+                <div class="text-[11px] font-mono-num text-[#4C4570]">Qty ${r.qty} · Entry ${curSym}${pxFmt(r.entry)} · Current/Exit ${curSym}${pxFmt(r.live)}</div>
+              </div>
+              <div class="text-right font-mono-num">
+                <div class="text-sm font-bold ${pos ? 'text-[#15803D]' : 'text-[#DC2626]'}">${fmtS(r.pnl)}</div>
+                <div class="text-[10px] text-[#635B85]">${r.source}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+        return;
+      }
+
       const d = state.recentTrades2d || { summary_2d: {}, trades_2d: [], autopilot_events: [] };
       const s = d.summary_2d || {};
-      const fmtS = (v) => `${Number(v || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(v || 0)).toFixed(2)}`;
 
       const elTot = document.getElementById('intel2dTotal');
       if (elTot) elTot.textContent = String(s.total_trades || 0);
@@ -6764,6 +7035,38 @@
       const flt = state.intelNotifFilter || 'ALL';
       const items = [];
 
+      if (flt === 'RECENT_EXEC') {
+        const rec = getRecentlyExecutedForScope('CRYPTO');
+        if (!rec.length) {
+          feed.innerHTML = '<div class="px-4 py-6 text-center text-xs text-[#635B85] font-mono-num">No recently executed Crypto trades found yet.</div>';
+          return;
+        }
+        const pxFmt = (v) => Number(v || 0) < 1 && Number(v || 0) > 0 ? Number(v).toFixed(5) : Number(v || 0).toFixed(2);
+        feed.innerHTML = rec.map(r => {
+          const isOpen = r.status === 'LIVE OPEN';
+          const pos = Number(r.pnl || 0) >= 0;
+          return `
+            <div onclick="if(typeof focusOpenPositionOnDesk==='function') focusOpenPositionOnDesk('${r.symbol}', {side:'${r.side}', entry:${Number(r.entry||0)}, live:${Number(r.live||r.entry||0)}, sl:${Number(r.sl||0)}, pnl:${Number(r.pnl||0)}, tf:'${r.tf||'15m'}', takenAt:'${String(r.time_ist||'').replace(/'/g,'')}', market:'CRYPTO'})" class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 hover:bg-[#F5F3FF]/60 cursor-pointer">
+              <div class="space-y-0.5">
+                <div class="flex items-center gap-1.5 text-xs font-mono-num">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isOpen ? 'bg-[#DBEAFE] text-[#1D4ED8]' : (pos ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]')}">${isOpen ? '⚡ LIVE EXECUTED' : r.status}</span>
+                  <span class="font-bold text-[#1E1B4B]">${r.symbol}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${r.side === 'BUY' ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${r.side}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#EDE9FE] text-[#6D28D9]">TF: ${r.tf}</span>
+                  <span class="text-[10px] text-[#635B85]">${r.time_ist || ''}</span>
+                </div>
+                <div class="text-[11px] font-mono-num text-[#4C4570]">Qty ${r.qty} · Entry $${pxFmt(r.entry)} → ${isOpen ? 'Live' : 'Exit'} $${pxFmt(r.live)} · <span class="font-semibold text-[#5B21B6]">${r.timing_summary || ''}</span></div>
+              </div>
+              <div class="text-right font-mono-num">
+                <div class="text-sm font-bold ${pos ? 'text-[#15803D]' : 'text-[#DC2626]'}">${fmtS(r.pnl)}</div>
+                <div class="text-[10px] text-[#635B85]">${r.source}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+        return;
+      }
+
       if (flt === 'ALL' || flt === 'TRADES') {
         (d.trades_2d || []).forEach(t => {
           const pnl = Number(t.net_pnl || 0);
@@ -6781,7 +7084,7 @@
                     <span class="text-[10px] text-[#635B85]">${t.time_ist || ''}</span>
                   </div>
                   <div class="text-[11px] font-mono-num text-[#4C4570]">
-                    Qty ${t.qty} · Entry $${Number(t.entry || 0).toFixed(Number(t.entry || 0) < 1 ? 5 : 2)} → Exit $${Number(t.exit || 0).toFixed(Number(t.exit || 0) < 1 ? 5 : 2)}${Number(t.fee || 0) > 0 ? ` · Fee -$${Number(t.fee).toFixed(3)}` : ''}
+                    Qty ${t.qty} · Entry $${Number(t.entry || 0).toFixed(Number(t.entry || 0) < 1 ? 5 : 2)} → Exit $${Number(t.exit || 0).toFixed(Number(t.exit || 0) < 1 ? 5 : 2)}${Number(t.fee || 0) > 0 ? ` · Fee -$${Number(t.fee).toFixed(3)}` : ''}${t.duration_label ? ` · <span class="font-semibold text-[#5B21B6]">Taken ${t.entry_time_ist || ''} → ${pos ? 'Profit' : 'Loss'} after ${t.duration_label}</span>` : ''}
                   </div>
                 </div>
                 <div class="text-right font-mono-num">
@@ -6996,7 +7299,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v110';
+    const DT_CONFIG_VERSION = 'v112';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8869,7 +9172,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'ADARSH VIBRANIUM DESK READY (v110 · Per-Market Profiles + Broker Step Compounding)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
+    addNotification('SIGNAL', 'ADARSH VIBRANIUM DESK READY (v112 · Entry/Exit Timestamps & Hold Duration)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
     // v93 READ-ONLY Live All-Exchange Overall Volume Bias Speedometer (Zero Trade Impact)
     function _fmtVolUsd(v) {
       const n = Number(v || 0);

@@ -3969,7 +3969,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v110"
+DESK_CONFIG_VERSION = "v112"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -7224,13 +7224,28 @@ def get_coinswitch_recent_trades(days=0, force=False):
                     continue
                 seen_ids.add(tid)
                 t_ist = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else ""
+                e_ms_val = cr_ms if cr_ms > 0 else ts_ms
+                e_ist = datetime.fromtimestamp(e_ms_val / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if e_ms_val > 0 else t_ist
+                dur_sec = max(0, int((ts_ms - e_ms_val) / 1000)) if (ts_ms > 0 and e_ms_val > 0 and ts_ms >= e_ms_val) else 0
+                if dur_sec >= 86400:
+                    dur_lbl = f"{dur_sec // 86400}d {(dur_sec % 86400) // 3600}h"
+                elif dur_sec >= 3600:
+                    dur_lbl = f"{dur_sec // 3600}h {(dur_sec % 3600) // 60}m"
+                elif dur_sec >= 60:
+                    dur_lbl = f"{dur_sec // 60}m {dur_sec % 60}s"
+                else:
+                    dur_lbl = f"{dur_sec}s" if dur_sec > 0 else "<1m"
                 cpnl = float(r.get("closedPnl") or 0)
                 _ent_p = float(r.get("avgEntryPrice") or 0)
                 _ext_p = float(r.get("avgExitPrice") or 0)
                 trades.append({
                     "id": tid,
                     "ts_ms": ts_ms,
+                    "entry_ts_ms": e_ms_val,
                     "time_ist": t_ist,
+                    "entry_time_ist": e_ist,
+                    "duration_sec": dur_sec,
+                    "duration_label": dur_lbl,
                     "symbol": _sym_u,
                     "side": str(r.get("side") or "").upper(),
                     "tf": _resolve_trade_tf(_sym_u, _ent_p, _ext_p, cr_ms, ts_ms),
