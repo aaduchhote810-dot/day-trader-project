@@ -2490,7 +2490,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self.wfile.write(png_bytes)
             return
         if parsed.path == "/icon.svg":
-            svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#6D28D9"/><text x="64" y="80" font-family="Arial,sans-serif" font-size="54" font-weight="bold" fill="#FFFFFF" text-anchor="middle">AV</text></svg>'
+            svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="vg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#7C3AED"/><stop offset="55%" stop-color="#5B21B6"/><stop offset="100%" stop-color="#2E1065"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#vg)"/><polygon points="64,16 106,38 106,86 64,112 22,86 22,38" fill="none" stroke="#DDD6FE" stroke-opacity="0.35" stroke-width="3"/><path d="M38 42 L64 92 L90 42 L77 42 L64 69 L51 42 Z" fill="#FFFFFF"/><path d="M55 34 L64 24 L73 34 L64 42 Z" fill="#C4B5FD"/></svg>'
             self.send_response(200)
             self.send_header("Content-Type", "image/svg+xml")
             self.send_header("Content-Length", str(len(svg)))
@@ -3969,14 +3969,18 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v109"
+DESK_CONFIG_VERSION = "v110"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
+    "market": "CRYPTO",
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": False, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
+        "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True,
+        "antiChaseWick": False, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
+        "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True,
     },
     "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
@@ -3991,6 +3995,7 @@ DEFAULT_USER_SETTINGS = {
         "compoundStepUsd": 10.0, "compoundPct": 10.0, "compoundMaxUsd": 250.0,
     },
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
+    "marketProfiles": {},
     "updated_at_ist": "",
 }
 
@@ -4289,26 +4294,86 @@ def _get_active_trading_timeframes(force_refresh=False):
     return list(_TOP2_TF_STATE["active"]), list(_TOP2_TF_STATE["blocked"]), cfg_tf
 
 
-def get_user_defaults():
+def _market_key_from_hint(market=None, symbol=None):
+    m = str(market or "").upper().strip()
+    if m in ("CRYPTO", "NSE", "US"):
+        return m
+    s = str(symbol or "").upper().strip()
+    if s.endswith(".NS") or s.endswith(".BO") or s.startswith("^NSE"):
+        return "NSE"
+    if s and (not s.endswith("USDT")) and (not s.endswith("USD")) and (not s.endswith(".P")):
+        return "US"
+    return "CRYPTO"
+
+
+def get_user_defaults(market=None):
     _AUDIT_2D_CACHE['ts'] = 0.0
+    if market:
+        mk = _market_key_from_hint(market=market)
+        profs = _USER_DEFAULTS_STATE.get("marketProfiles") or {}
+        if isinstance(profs.get(mk), dict) and profs[mk]:
+            merged = json.loads(json.dumps(_USER_DEFAULTS_STATE))
+            mp = profs[mk]
+            for dk in ("filters", "budget", "autoExec", "topBar"):
+                if isinstance(mp.get(dk), dict):
+                    merged.setdefault(dk, {}).update(mp[dk])
+            for sk, sv in mp.items():
+                if sk not in ("filters", "budget", "autoExec", "topBar", "marketProfiles"):
+                    merged[sk] = sv
+            merged["market"] = mk
+            return merged
     return _USER_DEFAULTS_STATE
 
 
 def save_user_defaults(payload):
     if not isinstance(payload, dict):
         return _USER_DEFAULTS_STATE
+    target_mkt = _market_key_from_hint(market=payload.get("market"))
+    _NUMERIC_KEYS = (
+        "tp1R", "tp2R", "tp3R", "minRR", "minRvol", "minSlPct", "minAdx", "maxSlPct",
+        "slSwing", "slAtrMult", "slFallbackAtrMult", "slBufferPct",
+        "minTp1MovePct", "minBlendedRR", "obScanBars", "liqSweepValidBars",
+        "stPeriod", "stMult", "tp1QtyPct", "tp2QtyPct",
+    )
+    _STR_KEYS = ("configVersion", "minGrade", "trailMode", "cloudTf", "pnlStartDate")
+    # Save into that market's isolated profile (CRYPTO, NSE, or US)
+    profs = _USER_DEFAULTS_STATE.setdefault("marketProfiles", {})
+    if isinstance(payload.get("marketProfiles"), dict):
+        for pm_k, pm_v in payload["marketProfiles"].items():
+            pm_u = str(pm_k or "").upper().strip()
+            if pm_u in ("CRYPTO", "NSE", "US") and isinstance(pm_v, dict):
+                profs[pm_u] = pm_v
+    prof = profs.setdefault(target_mkt, {})
     for k in ("filters", "budget", "autoExec", "topBar"):
         if isinstance(payload.get(k), dict):
-            _USER_DEFAULTS_STATE.setdefault(k, {}).update(payload[k])
-    for k in ("configVersion", "minGrade", "trailMode", "cloudTf", "pnlStartDate"):
+            prof.setdefault(k, {}).update(payload[k])
+    for k in _STR_KEYS:
         if k in payload and payload[k] is not None and str(payload[k]).strip():
-            _USER_DEFAULTS_STATE[k] = str(payload[k]).strip()
-    for k in ("tp1R", "tp2R", "tp3R", "minRR", "minRvol", "minSlPct", "minAdx", "maxSlPct", "slSwing", "slAtrMult", "stPeriod", "stMult", "tp1QtyPct", "tp2QtyPct"):
+            prof[k] = str(payload[k]).strip()
+    for k in _NUMERIC_KEYS:
         if k in payload and payload[k] is not None:
             try:
-                _USER_DEFAULTS_STATE[k] = float(payload[k])
+                prof[k] = float(payload[k])
             except Exception:
                 pass
+    prof["market"] = target_mkt
+    prof["updated_at_ist"] = datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST")
+    prof["updated_at_ts"] = int(time.time() * 1000)
+
+    # Only update top-level 24/7 Crypto Autopilot root settings when saving CRYPTO (so NSE/US never overwrite Crypto!)
+    if target_mkt == "CRYPTO":
+        for k in ("filters", "budget", "autoExec", "topBar"):
+            if isinstance(payload.get(k), dict):
+                _USER_DEFAULTS_STATE.setdefault(k, {}).update(payload[k])
+        for k in _STR_KEYS:
+            if k in payload and payload[k] is not None and str(payload[k]).strip():
+                _USER_DEFAULTS_STATE[k] = str(payload[k]).strip()
+        for k in _NUMERIC_KEYS:
+            if k in payload and payload[k] is not None:
+                try:
+                    _USER_DEFAULTS_STATE[k] = float(payload[k])
+                except Exception:
+                    pass
     _USER_DEFAULTS_STATE["updated_at_ist"] = datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST")
     _USER_DEFAULTS_STATE["updated_at_ts"] = int(time.time() * 1000)
     # Sync directly into live 24/7 Cloud Autopilot settings
@@ -6185,8 +6250,9 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     p5_adx = adx14 >= 22.0
 
     ob_confirmed = False
-    # v109 Supply/Demand Order-Block origin scans the last 20 candles
-    for j in range(i_last - 1, max(1, i_last - 21), -1):
+    _ob_bars = max(5, min(50, int(float(get_user_defaults(_market_key_from_hint(symbol=sym)).get("obScanBars") or 20))))
+    # v110 Supply/Demand Order-Block origin scans configurable last N candles (default 20)
+    for j in range(i_last - 1, max(1, i_last - _ob_bars - 1), -1):
         if is_buy and closes[j] < opens[j]:
             if c_now > highs[j] and lows[i_last] >= lows[j]:
                 ob_confirmed = True
@@ -6222,7 +6288,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     hist_prev = macd_line[i_last - 1] - sig_line[i_last - 1]
     p10_macd = (hist_now > 0 and hist_now >= hist_prev) if is_buy else (hist_now < 0 and hist_now <= hist_prev)
 
-    ud = get_user_defaults()
+    ud = get_user_defaults(_market_key_from_hint(symbol=sym))
     fl = ud.get("filters") or {}
     min_rvol_cfg = max(0.5, float(ud.get("minRvol") or 1.6))
     min_adx_cfg = max(5.0, float(ud.get("minAdx") or 20.0))
@@ -6302,9 +6368,10 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     # v109 11-Candle Confirmed Swing High/Low (pivotlow(low, 5, 5) / pivothigh(high, 5, 5)) + 0.25 * ATR(14)
     # Fallback (if no valid confirmed swing on the protective side of entry): 2.0*ATR14 + 0.25*ATR14 = 2.25*ATR14
     confirmed_swing = None
+    _use_confirmed_swing = bool(fl.get("confirmedSwingSl", True))
     _piv_end = i_last - sl_swing
     _piv_start = max(sl_swing, i_last - 40)
-    for _p in range(_piv_end, _piv_start - 1, -1):
+    for _p in (range(_piv_end, _piv_start - 1, -1) if _use_confirmed_swing else []):
         if _p - sl_swing < 0 or _p + sl_swing > i_last:
             continue
         if is_buy:
@@ -6342,12 +6409,13 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     rr2_act = abs(tp2_px - c_now) / actual_sl_dist
     rr3_act = abs(tp3_px - c_now) / actual_sl_dist
     blended_rr = (0.30 * rr1_act) + (0.40 * rr2_act) + (0.30 * rr3_act)
-    if min_tp1_move_pct > 0 and tp1_move_pct < min_tp1_move_pct:
-        failed.append(f"Fee-Killer: TP1 {tp1_move_pct:.2f}%<{min_tp1_move_pct:.2f}%")
-        return None, passed_cnt, failed
-    if min_blended_rr > 0 and blended_rr < min_blended_rr:
-        failed.append(f"Fee-Killer: Blended R:R {blended_rr:.2f}<{min_blended_rr:.2f}")
-        return None, passed_cnt, failed
+    if bool(fl.get("feeKillerGate", True)):
+        if min_tp1_move_pct > 0 and tp1_move_pct < min_tp1_move_pct:
+            failed.append(f"Fee-Killer: TP1 {tp1_move_pct:.2f}%<{min_tp1_move_pct:.2f}%")
+            return None, passed_cnt, failed
+        if min_blended_rr > 0 and blended_rr < min_blended_rr:
+            failed.append(f"Fee-Killer: Blended R:R {blended_rr:.2f}<{min_blended_rr:.2f}")
+            return None, passed_cnt, failed
 
     return {
         "symbol": sym,
@@ -6947,7 +7015,7 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
         if tp1_reached:
             first_tp1 = not tr["tp1_hit"]
             tr["tp1_hit"] = True
-            if first_tp1:
+            if first_tp1 and bool((_ud.get("filters") or {}).get("runnerProtectLock", True)):
                 try:
                     execute_or_confirm_tp_fill(sym, side, "TP1", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct)
                 except Exception:
@@ -6989,7 +7057,7 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
             first_tp2 = not tr["tp2_hit"]
             tr["tp1_hit"] = True
             tr["tp2_hit"] = True
-            if first_tp2:
+            if first_tp2 and bool((_ud.get("filters") or {}).get("runnerProtectLock", True)):
                 try:
                     execute_or_confirm_tp_fill(sym, side, "TP2", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct)
                 except Exception:

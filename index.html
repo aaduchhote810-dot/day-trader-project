@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v109)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v110)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -95,8 +95,24 @@
     <div class="vibranium-ribbon w-full"></div>
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl vibranium-badge text-white flex items-center justify-center font-bold text-sm tracking-wider">
-          AV
+        <div class="w-11 h-11 rounded-xl vibranium-badge flex items-center justify-center shrink-0 relative overflow-hidden" title="Adarsh Vibranium Desk — Sovereign Quant Terminal">
+          <svg viewBox="0 0 64 64" class="w-8 h-8" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Adarsh Vibranium Desk Logo">
+            <defs>
+              <linearGradient id="vibCrestGrad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#F5F3FF"/>
+                <stop offset="55%" stop-color="#DDD6FE"/>
+                <stop offset="100%" stop-color="#A78BFA"/>
+              </linearGradient>
+              <linearGradient id="vibPulseGrad" x1="16" y1="48" x2="50" y2="14" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#34D399"/>
+                <stop offset="100%" stop-color="#A7F3D0"/>
+              </linearGradient>
+            </defs>
+            <polygon points="32,4 56,17 56,45 32,60 8,45 8,17" stroke="url(#vibCrestGrad)" stroke-opacity="0.55" stroke-width="2.2" fill="rgba(255,255,255,0.06)"/>
+            <path d="M18 20 L32 48 L46 20 L39.2 20 L32 35.5 L24.8 20 Z" fill="url(#vibCrestGrad)"/>
+            <polygon points="32,10 37.5,16 32,22 26.5,16" fill="#FFFFFF"/>
+            <path d="M17 44 L24 38 L29 41 L37 31 L47 26" stroke="url(#vibPulseGrad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.9"/>
+          </svg>
         </div>
         <div>
           <div class="flex items-center flex-wrap gap-2">
@@ -338,7 +354,7 @@
             <span class="text-[#635B85]">ADX≥</span>
             <input id="prefMinAdx" type="number" step="1" min="5" max="60" value="22" class="w-11 font-mono-num font-bold bg-transparent text-[#1D4ED8] focus:outline-none" />
           </label>
-          <button id="btnSaveFilterDefault" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white" title="Lock current checkboxes &amp; R:R as your permanent default (syncs to 24/7 Cloud Bot)">Set as Default</button>
+          <button id="btnSaveFilterDefault" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white" title="Lock current checkboxes &amp; R:R as your permanent default for the ACTIVE market only">Set as Default (CRYPTO)</button>
           <button id="btnResetPrefs" type="button" class="text-[11px] font-medium px-2.5 py-1 rounded-lg border border-[#DDD4FA] bg-white hover:bg-[#F3EEFF]" title="Restore your saved default">Reset Default</button>
           <button id="btnFactoryResetPrefs" type="button" class="text-[10px] font-medium px-2 py-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626]" title="Restore original factory defaults">Factory</button>
         </div>
@@ -357,15 +373,31 @@
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">MaxSL%:</span>
-          <input id="prefMaxSlPct" type="number" step="0.1" min="0.6" max="10" value="1.8" class="w-11 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
+          <input id="prefMaxSlPct" type="number" step="0.1" min="0.6" max="10" value="2.5" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
         </label>
-        <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1" title="Swing Low/High lookback candles for initial SL">
+        <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1" title="Confirmed pivotlow/pivothigh(N,N) swing bars (5 = 11-candle swing)">
           <span class="text-[#635B85]">SL Swing:</span>
-          <input id="prefSlSwing" type="number" step="1" min="2" max="20" value="6" class="w-9 font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
+          <input id="prefSlSwing" type="number" step="1" min="2" max="15" value="5" class="w-9 font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
         </label>
-        <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1" title="ATR(14) buffer multiplier added beyond Swing Low/High">
+        <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1" title="ATR(14) buffer multiplier added beyond Confirmed Swing Low/High (fallback 2.25×ATR)">
           <span class="text-[#635B85]">SL ATR×:</span>
-          <input id="prefSlAtrMult" type="number" step="0.1" min="0" max="3" value="0.7" class="w-10 font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
+          <input id="prefSlAtrMult" type="number" step="0.05" min="0" max="3" value="0.25" class="w-12 font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
+        </label>
+        <label class="flex items-center gap-1 bg-[#F5F3FF] border border-[#C4B5FD] rounded-lg px-2 py-1" title="Fee-Killer Gate: Minimum TP1 % move from entry">
+          <span class="text-[#5B21B6]">MinTP1%:</span>
+          <input id="prefMinTp1MovePct" type="number" step="0.05" min="0" max="3" value="0.25" class="w-12 font-mono-num font-bold bg-transparent text-[#6D28D9] focus:outline-none" />
+        </label>
+        <label class="flex items-center gap-1 bg-[#F5F3FF] border border-[#C4B5FD] rounded-lg px-2 py-1" title="Fee-Killer Gate: Minimum Blended 30/40/30 R:R">
+          <span class="text-[#5B21B6]">BlendRR:</span>
+          <input id="prefMinBlendedRR" type="number" step="0.05" min="0.2" max="3" value="0.65" class="w-12 font-mono-num font-bold bg-transparent text-[#6D28D9] focus:outline-none" />
+        </label>
+        <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1" title="Supply/Demand Order-Block origin scan window (candles)">
+          <span class="text-[#635B85]">OB Bars:</span>
+          <input id="prefObScanBars" type="number" step="1" min="5" max="50" value="20" class="w-10 font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
+        </label>
+        <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1" title="Liquidity Sweep validity window (candles)">
+          <span class="text-[#635B85]">Sweep:</span>
+          <input id="prefLiqSweepValidBars" type="number" step="1" min="2" max="20" value="5" class="w-9 font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
         </label>
         <label class="flex items-center gap-1 bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg px-2 py-1" title="Post-TP3 Supertrend ATR period">
           <span class="text-[#1E40AF]">ST ATR:</span>
@@ -508,6 +540,22 @@
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer" title="Automatically turns Early Entry ON when BTC/ETH 30m ADX/CHOP/Wicks detect a Choppy market, and OFF when Trending">
           <input type="checkbox" data-flt="autoRegimeEarlyCatch" checked class="accent-[#1D4ED8] w-3.5 h-3.5" />
           <span class="font-semibold text-[#1D4ED8]">Auto Regime (Vol + Early ON/OFF)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F3FF] border border-[#A78BFA] cursor-pointer" title="Fee-Killer Gate: Blocks tiny-move setups where TP1 < 0.25% or Blended 30/40/30 R:R < 0.65:1">
+          <input type="checkbox" data-flt="feeKillerGate" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#5B21B6]">Fee-Killer Gate (TP1 ≥0.25% · RR ≥0.65)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F3FF] border border-[#A78BFA] cursor-pointer" title="11-Candle Confirmed Swing pivot(5,5) + 0.25×ATR(14) SL (Fallback 2.25×ATR)">
+          <input type="checkbox" data-flt="confirmedSwingSl" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#5B21B6]">11-Bar Swing (5,5) + 0.25×ATR SL</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#6EE7B7] cursor-pointer" title="Confirms resting TP orders are terminal before Market fallback & enforces hard 30% runner floor so TP1/TP2 never double-close the runner">
+          <input type="checkbox" data-flt="runnerProtectLock" checked class="accent-[#059669] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#047857]">Double-Close &amp; 30% Runner Lock</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF5FF] border border-[#C084FC] cursor-pointer" title="Pooled HTTP TCP Reuse + Per-Symbol Thread Lock + Pre-Warmed Decimal Tick/Qty Rounding">
+          <input type="checkbox" data-flt="hftFastExec" checked class="accent-[#7C3AED] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#6D28D9]">Decimal Tick + Pooled HFT Lock</span>
         </label>
       </div>
     </section>
@@ -1119,8 +1167,40 @@
           </div>
           <button id="btnToggleCloudBot" type="button" class="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold">Pause Cloud Bot</button>
         </div>
-        <div id="autoMarginTierInfo" class="text-[11px] font-mono-num px-3 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534]">
-          Auto-Compounding Margin: $30 (&lt;$1,000) · $35 ($1k–$1.5k) · $40 ($1.5k–$2k) · $45 ($2k–$2.5k) · +$5/+$500 · Leverage auto-calculated for STRICT 10% Max Loss in every tier (capped at CoinSwitch max)
+        <!-- v110 Interactive Step-Compounding Controls in Broker Section -->
+        <div class="rounded-xl border border-[#C4B5FD] bg-[#F5F3FF]/80 p-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="inline-flex items-center gap-2 text-xs font-bold text-[#4C1D95] cursor-pointer">
+              <input id="autoCompoundEnabled" type="checkbox" checked class="accent-[#6D28D9] w-4 h-4" />
+              <span>⚡ Step-Compounding Auto-Scaling (All Markets)</span>
+            </label>
+            <select id="autoCompoundMode" class="text-[11px] font-mono-num font-bold bg-white border border-[#C4B5FD] rounded-lg px-2 py-1 text-[#5B21B6] focus:outline-none">
+              <option value="STEP_LADDER" selected>Step Ladder (+$10 per +$500 above $1,000)</option>
+              <option value="WALLET_PCT">10% Wallet Equity (Capped)</option>
+              <option value="FIXED">Fixed Base Margin Only</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono-num">
+            <label class="space-y-0.5">
+              <span class="text-[10px] text-[#635B85]">Base Balance ($)</span>
+              <input id="autoCompoundBaseBal" type="number" min="100" step="100" value="1000" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#1E1B4B]" />
+            </label>
+            <label class="space-y-0.5">
+              <span class="text-[10px] text-[#635B85]">Step Every (+$)</span>
+              <input id="autoCompoundStepBal" type="number" min="100" step="100" value="500" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#1E1B4B]" />
+            </label>
+            <label class="space-y-0.5">
+              <span class="text-[10px] text-[#635B85]">Add Margin (+$/tr)</span>
+              <input id="autoCompoundStepUsd" type="number" min="5" step="5" value="10" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#6D28D9]" />
+            </label>
+            <label class="space-y-0.5">
+              <span class="text-[10px] text-[#635B85]">Max Margin Cap ($)</span>
+              <input id="autoCompoundMaxUsd" type="number" min="30" step="10" value="250" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#059669]" />
+            </label>
+          </div>
+          <div id="autoMarginTierInfo" class="text-[11px] font-mono-num px-3 py-1.5 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] font-medium">
+            Step Ladder Active: $30/tr (≤$1,000) · $40/tr ($1,500) · $50/tr ($2,000) · +$10/+$500 (Cap $250) · Strict 10% Max Loss per trade
+          </div>
         </div>
       </div>
 
@@ -4649,8 +4729,7 @@
     document.getElementById('btnMarketCRYPTO').addEventListener('click', () => {
       state.market = 'CRYPTO';
       setMarketButtons('CRYPTO');
-      document.getElementById('cfgCapital').value = 20;
-      document.getElementById('cfgRiskPct').value = 15;
+      if (typeof loadMarketProfileDefaults === 'function') loadMarketProfileDefaults('CRYPTO');
       loadStock(STOCK_DATA.CRYPTO[0].symbol);
       fetchLiveCryptoMarket(false);
     });
@@ -4658,7 +4737,7 @@
     document.getElementById('btnMarketNSE').addEventListener('click', () => {
       state.market = 'NSE';
       setMarketButtons('NSE');
-      document.getElementById('cfgCapital').value = 500000;
+      if (typeof loadMarketProfileDefaults === 'function') loadMarketProfileDefaults('NSE');
       loadStock(STOCK_DATA.NSE[0].symbol);
       fetchLiveStockMarket('NSE', false);
     });
@@ -4666,7 +4745,7 @@
     document.getElementById('btnMarketUS').addEventListener('click', () => {
       state.market = 'US';
       setMarketButtons('US');
-      document.getElementById('cfgCapital').value = 25000;
+      if (typeof loadMarketProfileDefaults === 'function') loadMarketProfileDefaults('US');
       loadStock(STOCK_DATA.US[0].symbol);
       fetchLiveStockMarket('US', false);
     });
@@ -6917,23 +6996,94 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v109';
-    const DT_V45_FACTORY_DEFAULTS = {
-      configVersion: DT_CONFIG_VERSION,
-      filters: {
-        orb: true, obv: true, rvol: true, supertrend: true,
-        adx: true, squeeze: false, minSl: true, minRR: true,
-        istGuard: true, obZone: true, preSweepBE: false, dailyBreaker: false,
-        gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: false, earlyEntryGuard: false,
-      },
-      tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.6, minSlPct: 0.75, minAdx: 22,
-      minGrade: 'A+', maxSlPct: 2.5, slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25, slBufferPct: 0.18,
-      minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
-      stPeriod: 10, stMult: 2.9, tp1QtyPct: 30, tp2QtyPct: 40,
-      trailMode: 'MODE3_ST_RUNNER', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
-      budget: { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 },
-      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50, minVolUsd: 20000000, entryOrderType: 'MAKER_POST_ONLY', autoCompound: true, compoundMode: 'STEP_LADDER', compoundBaseBal: 1000, compoundStepBal: 500, compoundStepUsd: 10, compoundPct: 10, compoundMaxUsd: 250 },
-      topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
+    const DT_CONFIG_VERSION = 'v110';
+    function buildMarketFactoryDefaults(mkt) {
+      const m = String(mkt || 'CRYPTO').toUpperCase();
+      const base = {
+        configVersion: DT_CONFIG_VERSION,
+        market: m,
+        filters: {
+          orb: true, obv: true, rvol: true, supertrend: true,
+          adx: true, squeeze: false, minSl: true, minRR: true,
+          istGuard: m === 'CRYPTO', obZone: true, preSweepBE: false, dailyBreaker: false,
+          gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
+          instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true,
+          antiChaseWick: false, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, hftFastExec: true,
+        },
+        tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.6,
+        minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
+        minAdx: 22, minGrade: 'A+',
+        maxSlPct: m === 'CRYPTO' ? 2.5 : (m === 'NSE' ? 1.8 : 1.6),
+        slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
+        slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
+        minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
+        stPeriod: 10, stMult: 2.9, tp1QtyPct: 30, tp2QtyPct: 40,
+        trailMode: 'MODE3_ST_RUNNER', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
+        budget: m === 'NSE'
+          ? { capital: 500000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
+          : (m === 'US' ? { capital: 25000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
+                        : { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 }),
+        autoExec: {
+          marginUsd: m === 'NSE' ? 5000 : (m === 'US' ? 100 : 30),
+          maxLossPct: 10, maxOpen: 50,
+          minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 20000000),
+          entryOrderType: 'MAKER_POST_ONLY', autoCompound: true,
+          compoundMode: 'STEP_LADDER',
+          compoundBaseBal: m === 'NSE' ? 100000 : 1000,
+          compoundStepBal: m === 'NSE' ? 50000 : 500,
+          compoundStepUsd: m === 'NSE' ? 1000 : 10,
+          compoundPct: 10,
+          compoundMaxUsd: m === 'NSE' ? 25000 : 250,
+        },
+        topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
+      };
+      return base;
+    }
+    const DT_V45_FACTORY_DEFAULTS = buildMarketFactoryDefaults('CRYPTO');
+    function getMarketStorageKey(mkt) {
+      const m = String(mkt || state.market || 'CRYPTO').toUpperCase();
+      return `${DT_V45_DEFAULTS_KEY}_${m}`;
+    }
+    function updateMarketDefaultLabels(mkt) {
+      const m = String(mkt || state.market || 'CRYPTO').toUpperCase();
+      const b1 = document.getElementById('btnSaveFilterDefault');
+      if (b1) b1.textContent = `Set as Default (${m})`;
+      const b2 = document.getElementById('btnSaveAutoExecDefault');
+      if (b2) b2.textContent = `Set as Default (${m})`;
+      const b3 = document.getElementById('btnMasterSaveDefaults');
+      if (b3) {
+        const sp = b3.querySelector('span');
+        if (sp) sp.textContent = `Save ${m} Default`;
+      }
+    }
+    function refreshBrokerCompoundingPreview() {
+      const el = document.getElementById('autoMarginTierInfo');
+      if (!el) return;
+      const curSym = state.market === 'NSE' ? '₹' : '$';
+      const on = Boolean((document.getElementById('autoCompoundEnabled') || {}).checked);
+      const mode = String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER');
+      const baseM = Math.max(5, parseFloat((document.getElementById('autoTradeUsd') || {}).value) || 30);
+      const baseB = Math.max(100, parseFloat((document.getElementById('autoCompoundBaseBal') || {}).value) || 1000);
+      const stepB = Math.max(100, parseFloat((document.getElementById('autoCompoundStepBal') || {}).value) || 500);
+      const stepU = Math.max(5, parseFloat((document.getElementById('autoCompoundStepUsd') || {}).value) || 10);
+      const capM = Math.max(baseM, parseFloat((document.getElementById('autoCompoundMaxUsd') || {}).value) || 250);
+      if (!on || mode === 'FIXED') {
+        el.textContent = `Fixed Margin Mode (${state.market}): ${curSym}${baseM}/trade (Auto-Compounding OFF) · Strict 10% Max Loss per trade`;
+      } else if (mode === 'WALLET_PCT') {
+        el.textContent = `10% Equity Compounding (${state.market}): Floor ${curSym}${baseM}/tr → Cap ${curSym}${capM}/tr · Strict 10% Max Loss per trade`;
+      } else {
+        el.textContent = `Step Ladder (${state.market}): ${curSym}${baseM}/tr (≤${curSym}${baseB.toLocaleString()}) · ${curSym}${Math.min(capM, baseM + stepU)}/tr (${curSym}${(baseB + stepB).toLocaleString()}) · ${curSym}${Math.min(capM, baseM + stepU * 2)}/tr (${curSym}${(baseB + stepB * 2).toLocaleString()}) · +${curSym}${stepU}/+${curSym}${stepB} (Cap ${curSym}${capM})`;
+      }
+    }
+    window.loadMarketProfileDefaults = function(mkt) {
+      const m = String(mkt || state.market || 'CRYPTO').toUpperCase();
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(getMarketStorageKey(m)) || 'null'); } catch (_) {}
+      const cfg = (saved && saved.configVersion === DT_CONFIG_VERSION) ? saved : buildMarketFactoryDefaults(m);
+      applyDeskDefaultsObject(cfg);
+      updateMarketDefaultLabels(m);
+      refreshBrokerCompoundingPreview();
     };
 
     function collectCurrentDeskSettings() {
@@ -6961,18 +7111,24 @@
         minAdx: numVal('prefMinAdx', 20),
         minGrade: (document.getElementById('prefMinGrade') || {}).value || 'A+',
         maxSlPct: numVal('prefMaxSlPct', 2.5),
+        market: String(state.market || 'CRYPTO').toUpperCase(),
         slSwing: numVal('prefSlSwing', 5),
         slAtrMult: numVal('prefSlAtrMult', 0.25),
+        slFallbackAtrMult: 2.25,
+        minTp1MovePct: numVal('prefMinTp1MovePct', 0.25),
+        minBlendedRR: numVal('prefMinBlendedRR', 0.65),
+        obScanBars: numVal('prefObScanBars', 20),
+        liqSweepValidBars: numVal('prefLiqSweepValidBars', 5),
         stPeriod: numVal('prefStPeriod', 10),
         stMult: numVal('prefStMult', 2.9),
         tp1QtyPct: numVal('prefTp1QtyPct', 30),
         tp2QtyPct: numVal('prefTp2QtyPct', 40),
         trailMode: (document.getElementById('prefTrailMode') || {}).value || 'MODE3_ST_RUNNER',
-        cloudTf: (document.getElementById('prefCloudTf') || {}).value || 'ALL',
+        cloudTf: (document.getElementById('prefCloudTf') || {}).value || 'TOP3_AUTO',
         pnlStartDate: (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-05',
         budget: {
-          capital: numVal('cfgCapital', 35),
-          riskPct: numVal('cfgRiskPct', 15),
+          capital: numVal('cfgCapital', 30),
+          riskPct: numVal('cfgRiskPct', 10),
           maxPosPct: numVal('cfgMaxPosPct', 100),
           bufferPct: numVal('cfgBufferPct', 15),
         },
@@ -6981,6 +7137,12 @@
           maxLossPct: numVal('autoMaxLossPct', 10),
           maxOpen: numVal('autoMaxOpen', 50),
           minVolUsd: Math.max(0, numVal('autoMinVolM', 20)) * 1000000,
+          autoCompound: Boolean((document.getElementById('autoCompoundEnabled') || { checked: true }).checked),
+          compoundMode: String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER'),
+          compoundBaseBal: numVal('autoCompoundBaseBal', 1000),
+          compoundStepBal: numVal('autoCompoundStepBal', 500),
+          compoundStepUsd: numVal('autoCompoundStepUsd', 10),
+          compoundMaxUsd: numVal('autoCompoundMaxUsd', 250),
         },
         topBar: {
           timeframe: tfEl ? tfEl.value : 'AUTO',
@@ -7015,6 +7177,10 @@
       setV('prefMaxSlPct', cfg.maxSlPct);
       setV('prefSlSwing', cfg.slSwing);
       setV('prefSlAtrMult', cfg.slAtrMult);
+      setV('prefMinTp1MovePct', cfg.minTp1MovePct !== undefined ? cfg.minTp1MovePct : 0.25);
+      setV('prefMinBlendedRR', cfg.minBlendedRR !== undefined ? cfg.minBlendedRR : 0.65);
+      setV('prefObScanBars', cfg.obScanBars !== undefined ? cfg.obScanBars : 20);
+      setV('prefLiqSweepValidBars', cfg.liqSweepValidBars !== undefined ? cfg.liqSweepValidBars : 5);
       setV('prefStPeriod', cfg.stPeriod);
       setV('prefStMult', cfg.stMult);
       setV('prefTp1QtyPct', cfg.tp1QtyPct);
@@ -7058,6 +7224,14 @@
         if (cfg.autoExec.minVolUsd !== undefined) {
           setV('autoMinVolM', Math.round((Number(cfg.autoExec.minVolUsd) / 1000000) * 10) / 10);
         }
+        const _cbComp = document.getElementById('autoCompoundEnabled');
+        if (_cbComp && cfg.autoExec.autoCompound !== undefined) _cbComp.checked = Boolean(cfg.autoExec.autoCompound);
+        setV('autoCompoundMode', cfg.autoExec.compoundMode || 'STEP_LADDER');
+        setV('autoCompoundBaseBal', cfg.autoExec.compoundBaseBal !== undefined ? cfg.autoExec.compoundBaseBal : 1000);
+        setV('autoCompoundStepBal', cfg.autoExec.compoundStepBal !== undefined ? cfg.autoExec.compoundStepBal : 500);
+        setV('autoCompoundStepUsd', cfg.autoExec.compoundStepUsd !== undefined ? cfg.autoExec.compoundStepUsd : 10);
+        setV('autoCompoundMaxUsd', cfg.autoExec.compoundMaxUsd !== undefined ? cfg.autoExec.compoundMaxUsd : 250);
+        refreshBrokerCompoundingPreview();
       }
       if (cfg.topBar) {
         setV('timeframeSelect', cfg.topBar.timeframe);
@@ -7070,8 +7244,13 @@
     }
 
     async function saveDeskDefaultsToLocalAndCloud(label = 'All Desk Settings') {
+      const mkt = String(state.market || 'CRYPTO').toUpperCase();
       const cfg = collectCurrentDeskSettings();
-      try { localStorage.setItem(DT_V45_DEFAULTS_KEY, JSON.stringify(cfg)); } catch (_) {}
+      cfg.market = mkt;
+      try {
+        localStorage.setItem(getMarketStorageKey(mkt), JSON.stringify(cfg));
+        if (mkt === 'CRYPTO') localStorage.setItem(DT_V45_DEFAULTS_KEY, JSON.stringify(cfg));
+      } catch (_) {}
       try { if (typeof savePrefs === 'function') savePrefs(); } catch (_) {}
       let cloudMsg = '';
       try {
@@ -7082,10 +7261,11 @@
         });
         const data = await resp.json();
         if (resp.ok && data.ok) {
-          cloudMsg = ' + Synced to 24/7 Cloud Bot ✓';
+          cloudMsg = mkt === 'CRYPTO' ? ' + Synced to 24/7 Cloud Bot ✓' : ` + Saved ${mkt} Profile ✓`;
         }
       } catch (_) {}
-      showToast(`✓ ${label} saved as Default${cloudMsg}`, 'success');
+      refreshBrokerCompoundingPreview();
+      showToast(`✓ [${mkt}] ${label} saved as Default${cloudMsg}`, 'success');
       if (typeof fetchDailyPnlHistory === 'function') setTimeout(() => fetchDailyPnlHistory(true), 250);
       if (typeof fetchRecentTrades2Days === 'function') setTimeout(() => fetchRecentTrades2Days(true), 350);
       if (typeof refreshCloudAutopilotStatus === 'function') setTimeout(() => refreshCloudAutopilotStatus(), 450);
@@ -7093,23 +7273,31 @@
     }
 
     function restoreSavedDeskDefaults(sectionName = 'Desk') {
+      const mkt = String(state.market || 'CRYPTO').toUpperCase();
       let saved = null;
-      try { saved = JSON.parse(localStorage.getItem(DT_V45_DEFAULTS_KEY) || 'null'); } catch (_) {}
-      applyDeskDefaultsObject(saved || DT_V45_FACTORY_DEFAULTS);
-      showToast(`${sectionName} restored to your saved Default.`, 'info');
+      try { saved = JSON.parse(localStorage.getItem(getMarketStorageKey(mkt)) || 'null'); } catch (_) {}
+      applyDeskDefaultsObject(saved || buildMarketFactoryDefaults(mkt));
+      refreshBrokerCompoundingPreview();
+      showToast(`[${mkt}] ${sectionName} restored to your saved Default.`, 'info');
     }
 
     async function factoryResetDeskDefaults() {
-      try { localStorage.removeItem(DT_V45_DEFAULTS_KEY); } catch (_) {}
-      applyDeskDefaultsObject(DT_V45_FACTORY_DEFAULTS);
+      const mkt = String(state.market || 'CRYPTO').toUpperCase();
+      const fac = buildMarketFactoryDefaults(mkt);
+      try {
+        localStorage.removeItem(getMarketStorageKey(mkt));
+        if (mkt === 'CRYPTO') localStorage.removeItem(DT_V45_DEFAULTS_KEY);
+      } catch (_) {}
+      applyDeskDefaultsObject(fac);
+      refreshBrokerCompoundingPreview();
       try {
         await fetch('/api/settings/defaults', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(DT_V45_FACTORY_DEFAULTS),
+          body: JSON.stringify(fac),
         });
       } catch (_) {}
-      showToast('Factory defaults restored across Desk & 24/7 Cloud Bot.', 'info');
+      showToast(`[${mkt}] Factory defaults restored.`, 'info');
     }
 
     (function initV45DefaultsController() {
@@ -7261,10 +7449,28 @@
           try { localParsed = localRaw ? JSON.parse(localRaw) : null; } catch (_) {}
           const localTs = Number((localParsed && localParsed.updated_at_ts) || 0);
           const serverTs = Number((data && data.defaults && data.defaults.updated_at_ts) || 0);
+          if (data && data.ok && data.defaults && data.defaults.marketProfiles && typeof data.defaults.marketProfiles === 'object') {
+            ['CRYPTO', 'NSE', 'US'].forEach(pm => {
+              const pObj = data.defaults.marketProfiles[pm];
+              if (pObj && pObj.configVersion === DT_CONFIG_VERSION) {
+                try { localStorage.setItem(getMarketStorageKey(pm), JSON.stringify(pObj)); } catch (_) {}
+              }
+            });
+          }
+          ['autoCompoundEnabled', 'autoCompoundMode', 'autoTradeUsd', 'autoCompoundBaseBal', 'autoCompoundStepBal', 'autoCompoundStepUsd', 'autoCompoundMaxUsd'].forEach(cid => {
+            const cel = document.getElementById(cid);
+            if (cel) {
+              cel.addEventListener('change', refreshBrokerCompoundingPreview);
+              cel.addEventListener('input', refreshBrokerCompoundingPreview);
+            }
+          });
+          updateMarketDefaultLabels(state.market || 'CRYPTO');
+          refreshBrokerCompoundingPreview();
           if (serverHasSaved && (serverTs >= localTs || !localRaw)) {
             // Pull latest saved Set-as-Default from Render/GitHub so reopening app on ANY device shows user's saved defaults!
             localStorage.setItem(DT_V45_DEFAULTS_KEY, JSON.stringify(data.defaults));
-            applyDeskDefaultsObject(data.defaults);
+            localStorage.setItem(getMarketStorageKey('CRYPTO'), JSON.stringify(data.defaults));
+            loadMarketProfileDefaults(state.market || 'CRYPTO');
           } else if (_upgradedOnDeploy || (localRaw && !serverHasSaved) || (localTs > serverTs)) {
             await fetch('/api/settings/defaults', {
               method: 'POST',
@@ -8663,7 +8869,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'ADARSH VIBRANIUM DESK READY (v109 · Mode 3 ST Runner + Step Compounding)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
+    addNotification('SIGNAL', 'ADARSH VIBRANIUM DESK READY (v110 · Per-Market Profiles + Broker Step Compounding)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
     // v93 READ-ONLY Live All-Exchange Overall Volume Bias Speedometer (Zero Trade Impact)
     function _fmtVolUsd(v) {
       const n = Number(v || 0);
