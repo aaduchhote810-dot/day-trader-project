@@ -3832,7 +3832,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v105"
+DESK_CONFIG_VERSION = "v106"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -5863,6 +5863,23 @@ def _ap_check_deep_news_macro_guard(sym, side):
 
 
 _SYMBOL_SL_COOLDOWN = {}  # {SYMBOL: unlock_ts} — v105 2-hour same-symbol SL cooldown
+_SYMBOL_ACC_STATS = {}    # {SYMBOL: {wins, losses, trades, win_rate, booked_profit, booked_sl, net_pnl, last_time_ist, blocked_under_80}}
+
+
+def _check_symbol_accuracy_gate(sym):
+    """v106 Per-Symbol >=80% Accuracy Gate (All Markets):
+    If a particular coin/stock/option has closed history with win_rate < 80.0%, strictly IGNORE it until accuracy regains >=80%."""
+    s = str(sym or "").upper().strip()
+    st = _SYMBOL_ACC_STATS.get(s)
+    if not st:
+        return True, None
+    tr = int(st.get("trades") or 0)
+    wr = float(st.get("win_rate") or 100.0)
+    w = int(st.get("wins") or 0)
+    l = int(st.get("losses") or 0)
+    if tr >= 1 and wr < 80.0:
+        return False, f"Coin Accuracy {wr:.1f}% < 80% ({w}W/{l}L) — strictly ignored until >=80%"
+    return True, None
 _INDEX_15M_CACHE = {}    # {INDEX_SYM: {"ts": ..., "chg": ...}}
 
 
@@ -5919,6 +5936,10 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     """Evaluates ALL 10/10 conditions using high-volume multi-exchange order-flow klines
     (Binance Futures -> Bybit Perps -> Binance Spot -> CoinSwitch HFT) + real Taker Buy/Sell Delta + BTC Regime Guard."""
     s_up = str(sym).upper()
+    # v106 Per-Symbol >=80% Accuracy Gate (strictly ignore any coin/stock/option below 80% accuracy until it regains >=80%)
+    _sym_acc_ok, _sym_acc_reason = _check_symbol_accuracy_gate(s_up)
+    if not _sym_acc_ok:
+        return None, 0, [f"Symbol Accuracy Guard: {_sym_acc_reason}"]
     # v105 Same-Symbol 2-Hour SL Cooldown (never get chopped twice by the same ticker)
     _in_cd, _cd_mins = _is_symbol_in_sl_cooldown(s_up)
     if _in_cd:
@@ -7090,8 +7111,40 @@ def get_coinswitch_recent_trades(days=0, force=False):
     _TOP2_TF_STATE["ts"] = time.time()
     _eff_act, _eff_blk, _eff_mode = _get_active_trading_timeframes(force_refresh=False)
 
+    # v106 Per-Symbol Accuracy, Booked Profit & SL Booked Stats (used for <80% coin ignore + Open Position click detail)
+    _sym_map = {}
+    for _tr in (trades or []):
+        _sk = str(_tr.get("symbol") or "").upper().strip()
+        if not _sk:
+            continue
+        _sm = _sym_map.setdefault(_sk, {
+            "symbol": _sk, "wins": 0, "losses": 0, "trades": 0,
+            "booked_profit": 0.0, "booked_sl": 0.0, "net_pnl": 0.0,
+            "last_time_ist": "", "last_ts": 0,
+        })
+        _np = float(_tr.get("net_pnl") or 0.0)
+        _sm["trades"] += 1
+        _sm["net_pnl"] = round(_sm["net_pnl"] + _np, 2)
+        if _np > 0:
+            _sm["wins"] += 1
+            _sm["booked_profit"] = round(_sm["booked_profit"] + _np, 2)
+        elif _np < 0:
+            _sm["losses"] += 1
+            _sm["booked_sl"] = round(_sm["booked_sl"] + _np, 2)
+        _tms = int(_tr.get("ts_ms") or 0)
+        if _tms >= _sm["last_ts"]:
+            _sm["last_ts"] = _tms
+            _sm["last_time_ist"] = str(_tr.get("time_ist") or "")
+    for _sk, _sm in _sym_map.items():
+        _dec = _sm["wins"] + _sm["losses"]
+        _sm["win_rate"] = round((_sm["wins"] / _dec) * 100.0, 1) if _dec > 0 else 100.0
+        _sm["blocked_under_80"] = bool(_dec >= 1 and _sm["win_rate"] < 80.0)
+    _SYMBOL_ACC_STATS.clear()
+    _SYMBOL_ACC_STATS.update(_sym_map)
+
     payload = {
         "tf_stats": tf_stats,
+        "symbol_stats": _sym_map,
         "best_tf": best_tf_obj,
         "active_tfs": _eff_act,
         "blocked_tfs": _eff_blk,
@@ -7314,11 +7367,59 @@ def run_2day_setup_audit():
                 break
             elif pts > best_near_pts:
                 best_near_pts = pts
+                _dt_bar = datetime.fromtimestamp(times[idx] / 1000.0, tz=IST_TZ)
+                _tf_reasons = []
+                _sym_reasons = []
+                _sess_reasons = []
+                _tech_reasons = list(failed)
+                # 1. Timeframe & 4h+1d HTF Alignment reasons
+                _act_tfs_now = list(_TOP2_TF_STATE.get("active") or ["15m", "2h"])
+                if "15m" not in _act_tfs_now:
+                    _tf_reasons.append(f"TF 15m paused (Active: {', '.join(_act_tfs_now) or 'None'})")
+                try:
+                    _htf_st = _get_htf_4h_trend_bias(sym, entry_iv="15m")
+                    if side == "BUY" and not _htf_st.startswith("ALIGNED_BULL"):
+                        _tf_reasons.append(f"HTF 4h+1d: {_htf_st} (need BULL+BULL)")
+                    elif side == "SELL" and not _htf_st.startswith("ALIGNED_BEAR"):
+                        _tf_reasons.append(f"HTF 4h+1d: {_htf_st} (need BEAR+BEAR)")
+                except Exception:
+                    pass
+                # 2. Per-Symbol Accuracy (<80%) & SL Cooldown reasons
+                _s_ok, _s_why = _check_symbol_accuracy_gate(sym)
+                if not _s_ok and _s_why:
+                    _sym_reasons.append(_s_why)
+                _cd_on, _cd_m = _is_symbol_in_sl_cooldown(sym)
+                if _cd_on:
+                    _sym_reasons.append(f"2h SL Cooldown ({_cd_m}m left)")
+                # 3. Session / IST Dead-Hour reasons
+                if _dt_bar.hour in (3, 4, 5, 8):
+                    _sess_reasons.append(f"IST Dead Hour ({_dt_bar.strftime('%I:%M %p')} IST blocked)")
+                # 4. Rejection-Wick technical reason check
+                _bar_r_aud = max(1e-10, highs[idx] - lows[idx])
+                _opp_w_aud = (highs[idx] - max(opens[idx], c_bar)) if side == "BUY" else (min(opens[idx], c_bar) - lows[idx])
+                if (_opp_w_aud / _bar_r_aud) > 0.30 and not any("Wick" in x for x in _tech_reasons):
+                    _tech_reasons.append(f"Rejection Wick {(_opp_w_aud / _bar_r_aud) * 100:.0f}%>30%")
+                _all_parts = []
+                if _tf_reasons:
+                    _all_parts.append("TF/HTF: " + "; ".join(_tf_reasons))
+                if _sym_reasons:
+                    _all_parts.append("Coin Acc: " + "; ".join(_sym_reasons))
+                if _sess_reasons:
+                    _all_parts.append("Session: " + "; ".join(_sess_reasons))
+                if _tech_reasons:
+                    _all_parts.append("Tech/OB: " + ", ".join(_tech_reasons))
                 best_near = {
                     "symbol": sym, "side": side, "tf": "15m",
-                    "time_ist": datetime.fromtimestamp(times[idx] / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M %p"),
+                    "time_ist": _dt_bar.strftime("%d %b %I:%M %p"),
                     "price": round(c_bar, 6), "chg_24h": round(chg, 2),
-                    "reason": f"Passed {pts}/{len(active_c)} rules — Failed: {', '.join(failed[:4])}",
+                    "passed_rules": f"{pts}/{len(active_c)}",
+                    "reason": f"Passed {pts}/{len(active_c)} — " + (" | ".join(_all_parts) if _all_parts else f"Failed: {', '.join(failed[:5])}"),
+                    "reason_breakdown": {
+                        "timeframe": _tf_reasons,
+                        "symbol": _sym_reasons,
+                        "session": _sess_reasons,
+                        "technical": _tech_reasons,
+                    },
                 }
 
         if best_match:

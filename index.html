@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v105 Sniper)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v106 Final)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -232,11 +232,11 @@
       <div id="readyTradeChips" class="flex flex-wrap gap-2"></div>
     </section>
 
-    <!-- Active Trade Summary Strip -->
-    <section class="card px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-[#FFFDF9]">
+    <!-- Active Trade Summary Strip (v106 Direct Click Target from Open Positions — All Markets) -->
+    <section id="activeTradeSummaryStrip" class="card px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-[#FFFDF9] transition-all">
       <div class="flex flex-wrap items-center gap-4 text-xs">
         <div>
-          <span class="text-[#78716C] block">Active Symbol</span>
+          <span class="text-[#78716C] block">Active Symbol <span id="stripTakenTime" class="text-[10px] font-mono-num text-[#4F46E5] font-semibold"></span></span>
           <span id="stripSymbol" class="font-mono-num font-bold text-sm">RELIANCE.NS</span>
         </div>
         <div class="h-6 w-px bg-[#E5DAC8]"></div>
@@ -258,26 +258,28 @@
         </div>
         <div class="h-6 w-px bg-[#E5DAC8]"></div>
         <div>
-          <span class="text-[#78716C] block">Today Net Profit (after 0.16% fee)</span>
+          <span id="stripBookedLbl" class="text-[#78716C] block">Coin Booked Profit / SL</span>
           <span id="stripRealizedPnl" class="font-mono-num font-bold text-sm text-[#15803D]">+$0.00</span>
         </div>
         <div>
-          <span class="text-[#78716C] block">Live Open P&amp;L (HFT Sync)</span>
+          <span id="stripOpenLbl" class="text-[#78716C] block">Coin Live P&amp;L</span>
           <span id="stripOpenPnl" class="font-mono-num font-semibold text-sm text-[#57534E]">$0.00</span>
         </div>
         <div>
-          <span class="text-[#78716C] block">W / L</span>
+          <span class="text-[#78716C] block">Coin W / L</span>
           <span id="stripWinLoss" class="font-mono-num font-semibold text-xs text-[#1C1917]">0W · 0L</span>
         </div>
         <div class="ml-auto pl-3 border-l border-[#E5DAC8] text-right">
-          <span class="text-[#78716C] block text-[10px] uppercase tracking-wide">Overall Accuracy</span>
+          <span id="stripAccLbl" class="text-[#78716C] block text-[10px] uppercase tracking-wide">Coin Overall Accuracy</span>
           <span id="cornerOverallAccuracy" class="font-mono-num font-bold text-sm text-[#15803D]">— (0W/0L)</span>
         </div>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 flex-wrap">
         <button id="btnQuickPipeline" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-[#C84B28] text-white hover:bg-[#A93D1E] transition-colors flex items-center gap-1.5">
           <i data-lucide="play" class="w-3.5 h-3.5"></i> Run Full 11-Skill Check
         </button>
+        <button type="button" onclick="if(typeof activateTab==='function') activateTab('entry');" class="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-[#F4EDE2] text-[#1C1917] border border-[#E5DAC8] hover:bg-[#E7DCC9]">03 Entry →</button>
+        <button type="button" onclick="if(typeof activateTab==='function') activateTab('exit');" class="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC] hover:bg-[#DCFCE7]">04 Exit Plan →</button>
       </div>
     </section>
 
@@ -2355,7 +2357,7 @@
       box.innerHTML = items.map(s => {
         const isBullBadge = s.side === 'BUY' || s.side === 'BUY CE' || s.side === 'BUY CALL';
         return `
-          <div class="p-2.5 rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] space-y-1.5">
+          <div onclick="if(typeof focusOpenPositionOnDesk==='function') focusOpenPositionOnDesk('${p.symbol}', {side:'${side}', entry:${Number(p.entry||0)}, live:${Number(p.mark||p.live||0)}, sl:${Number(p.sl||0)}, pnl:${Number(p.upnl||p.pnl||0)}, tf:'${p.tf||'15m'}', takenAt:'${String(p.time_ist||p.opened_at_ist||p.created_at||'').replace(/'/g,'')}', market:'CRYPTO'})" class="cursor-pointer hover:ring-2 hover:ring-[#C84B28]/50 transition-all p-2.5 rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-1.5">
                 <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${isBullBadge ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${s.side}</span>
@@ -2582,7 +2584,7 @@
                 ${pill('TP3', tpSt.tp3Hit)}
                 ${tpSt.slHit ? `<span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white font-bold text-[9px]">SL ✓</span>` : ''}
               </div>
-              <button type="button" onclick="(function(){ state.exitManualOverrideSym=null; if(typeof selectSymbol==='function'){selectSymbol('${p.symbol}');} else { state.symbol='${p.symbol}'; const sel=document.getElementById('symbolSelect'); if(sel){sel.value='${p.symbol}';} if(typeof renderAll==='function') renderAll(); } })()" class="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-white border border-[#E5DAC8] text-[#57534E] hover:bg-[#F4EDE2]">Sync Exit</button>
+              <button type="button" onclick="event.stopPropagation(); if(typeof focusOpenPositionOnDesk==='function') focusOpenPositionOnDesk('${p.symbol}', {side:'${side}', entry:${Number(p.entry||0)}, live:${Number(p.mark||p.live||0)}, sl:${Number(p.sl||0)}, pnl:${Number(p.upnl||p.pnl||0)}, tf:'${p.tf||'15m'}', takenAt:'${String(p.time_ist||p.opened_at_ist||p.created_at||'').replace(/'/g,'')}', market:'CRYPTO', openExit:true});" class="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-white border border-[#E5DAC8] text-[#57534E] hover:bg-[#F4EDE2]">Sync Exit</button>
             </div>
           </div>
         `;
@@ -2590,7 +2592,7 @@
       const localHtml = openList.map(o => {
         const c = o.market === 'NSE' ? '₹' : '$';
         return `
-          <div class="p-2.5 rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] space-y-2">
+          <div onclick="if(typeof focusOpenPositionOnDesk==='function') focusOpenPositionOnDesk('${o.symbol}', {side:'${o.side}', entry:${Number(o.entry||0)}, live:${Number(o.live||o.entry||0)}, sl:${Number(o.sl||0)}, pnl:${Number(o.pnl||0)}, tf:'${o.tf||'15m'}', takenAt:'${String(o.openedAt||o.time_ist||'').replace(/'/g,'')}', market:'${o.market||'CRYPTO'}'})" class="p-2.5 rounded-xl border border-[#E5DAC8] bg-[#FFFDF9] space-y-2 cursor-pointer hover:ring-2 hover:ring-[#C84B28]/50 transition-all" title="Click to inspect live P&L, Accuracy & Entry/Exit for ${o.symbol}">
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-1.5">
                 <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${o.side === 'BUY' ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${o.side}</span>
@@ -5047,6 +5049,118 @@
       return 100 - (100 / (1 + rs));
     }
 
+    
+    // === v106 CLICK OPEN POSITION -> REDIRECT TO ACTIVE SYMBOL CARD + ENTRY/EXIT + PER-COIN STATS & <80% GUARD ===
+    function updateActiveSymbolCoinStatsStrip(sym, posMeta) {
+      const s = String(sym || state.symbol || '').toUpperCase().trim();
+      if (!s) return;
+      const isInr = s.endsWith('.NS') || s.startsWith('^NSE') || (posMeta && posMeta.market === 'NSE');
+      const cur = isInr ? '₹' : '$';
+      const fmtC = (v) => `${v >= 0 ? '+' : '-'}${cur}${Math.abs(Number(v || 0)).toFixed(2)}`;
+
+      // Gather per-coin closed history (CoinSwitch HFT server stats + local closed trades for NSE/US/Options)
+      const srvStat = (state.symbolStatsMap && state.symbolStatsMap[s]) || null;
+      const localClosed = (Array.isArray(state.closedTrades) ? state.closedTrades : []).filter(t => String(t.symbol || '').toUpperCase() === s);
+      let wins = srvStat ? Number(srvStat.wins || 0) : 0;
+      let losses = srvStat ? Number(srvStat.losses || 0) : 0;
+      let bookedProfit = srvStat ? Number(srvStat.booked_profit || 0) : 0;
+      let bookedSl = srvStat ? Number(srvStat.booked_sl || 0) : 0;
+      let lastTaken = (posMeta && posMeta.takenAt) || (srvStat && srvStat.last_time_ist) || '';
+      if (!srvStat && localClosed.length) {
+        localClosed.forEach(t => {
+          const p = Number(t.pnl || t.net_pnl || 0);
+          if (p > 0) { wins++; bookedProfit += p; }
+          else if (p < 0) { losses++; bookedSl += p; }
+          if (!lastTaken && (t.openedAt || t.time_ist)) lastTaken = t.openedAt || t.time_ist;
+        });
+      }
+      // Also check live HFT open position for live P&L & entry time
+      const liveHft = (Array.isArray(state.csOpenPositions) ? state.csOpenPositions : []).find(p => String(p.symbol || '').toUpperCase() === s);
+      const liveLocal = (Array.isArray(state.openPositions) ? state.openPositions : []).find(o => String(o.symbol || '').toUpperCase() === s);
+      const livePnl = posMeta && Number.isFinite(Number(posMeta.pnl))
+        ? Number(posMeta.pnl)
+        : (liveHft ? Number(liveHft.upnl || liveHft.pnl || 0) : (liveLocal ? Number(liveLocal.pnl || 0) : 0));
+      const tfTag = (posMeta && posMeta.tf) || (liveHft && liveHft.tf) || (liveLocal && liveLocal.tf) || '';
+      if (!lastTaken && liveHft) lastTaken = liveHft.time_ist || liveHft.opened_at_ist || liveHft.created_at || '';
+      if (!lastTaken && liveLocal) lastTaken = liveLocal.openedAt || liveLocal.time_ist || '';
+
+      const decided = wins + losses;
+      const wr = decided > 0 ? (wins / decided) * 100 : null;
+      const isBlockedUnder80 = decided >= 1 && wr < 80.0;
+
+      const takenEl = document.getElementById('stripTakenTime');
+      if (takenEl) {
+        const parts = [];
+        if (tfTag) parts.push(`TF: ${tfTag}`);
+        if (lastTaken) parts.push(`Taken: ${lastTaken}`);
+        takenEl.textContent = parts.length ? `· ${parts.join(' · ')}` : '';
+      }
+      const bookedLbl = document.getElementById('stripBookedLbl');
+      if (bookedLbl) bookedLbl.textContent = `${s} Booked Profit / SL`;
+      const bookedEl = document.getElementById('stripRealizedPnl');
+      if (bookedEl) {
+        bookedEl.innerHTML = `<span class="text-[#15803D]">${fmtC(bookedProfit)}</span> <span class="text-[#78716C] font-normal">/</span> <span class="text-[#DC2626]">${fmtC(bookedSl)}</span>`;
+      }
+      const openLbl = document.getElementById('stripOpenLbl');
+      if (openLbl) openLbl.textContent = `${s} Live Open P&L`;
+      const openEl = document.getElementById('stripOpenPnl');
+      if (openEl) {
+        openEl.textContent = fmtC(livePnl);
+        openEl.className = `font-mono-num font-bold text-sm ${livePnl >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+      }
+      const wlEl = document.getElementById('stripWinLoss');
+      if (wlEl) wlEl.textContent = `${wins}W · ${losses}L`;
+
+      const accLbl = document.getElementById('stripAccLbl');
+      if (accLbl) accLbl.textContent = `${s} Overall Accuracy`;
+      const accEl = document.getElementById('cornerOverallAccuracy');
+      if (accEl) {
+        if (decided > 0) {
+          accEl.innerHTML = `${wr.toFixed(1)}% (${wins}W/${losses}L)` + (isBlockedUnder80 ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626] text-[10px]">⛔ &lt;80% IGNORED</span>' : ' <span class="ml-1 px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#15803D] text-[10px]">✓ ELIGIBLE</span>');
+          accEl.className = `font-mono-num font-bold text-sm ${isBlockedUnder80 ? 'text-[#DC2626]' : 'text-[#15803D]'}`;
+        } else {
+          accEl.textContent = 'New (0W/0L · Eligible)';
+          accEl.className = 'font-mono-num font-bold text-sm text-[#1D4ED8]';
+        }
+      }
+      const riskEl = document.getElementById('stripRisk');
+      if (riskEl && isBlockedUnder80) {
+        riskEl.textContent = `IGNORED (<80% · ${wr.toFixed(0)}%)`;
+        riskEl.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FEE2E2] text-[#DC2626]';
+      }
+    }
+
+    function focusOpenPositionOnDesk(sym, posMeta) {
+      const s = String(sym || '').toUpperCase().trim();
+      if (!s) return;
+      state.exitManualOverrideSym = null;
+      // Auto-switch market if clicking NSE / US / Crypto position
+      const targetMkt = (posMeta && posMeta.market) || (s.endsWith('.NS') ? 'NSE' : (s.endsWith('USDT') ? 'CRYPTO' : 'US'));
+      if (typeof switchMarket === 'function' && state.market && state.market !== targetMkt) {
+        try { switchMarket(targetMkt); } catch (_) {}
+      }
+      // Select symbol -> updates 03 Entry & 04 Exit Plan automatically
+      if (typeof selectSymbol === 'function') {
+        selectSymbol(s);
+      } else {
+        state.symbol = s;
+        const sel = document.getElementById('symbolSelect');
+        if (sel) sel.value = s;
+        if (typeof renderAll === 'function') renderAll();
+      }
+      updateActiveSymbolCoinStatsStrip(s, posMeta || {});
+      // Redirect & highlight Active Symbol Summary Strip (or Exit Plan if Sync Exit clicked)
+      const strip = document.getElementById('activeTradeSummaryStrip');
+      if (strip) {
+        strip.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        strip.classList.add('ring-2', 'ring-[#C84B28]');
+        setTimeout(() => strip.classList.remove('ring-2', 'ring-[#C84B28]'), 1800);
+      }
+      if (posMeta && posMeta.openExit && typeof activateTab === 'function') {
+        activateTab('exit');
+      }
+    }
+
     function syncTopBarTimeframeLabel(activeTfs, autoPaused) {
       const sel = document.getElementById('timeframeSelect');
       if (!sel) return;
@@ -6472,6 +6586,12 @@
       const bestBanner = document.getElementById('intelBestTfBanner');
       const tfStats = Array.isArray(d.tf_stats) ? d.tf_stats : [];
       state.recentTfStats = tfStats;
+      if (d.symbol_stats && typeof d.symbol_stats === 'object') {
+        state.symbolStatsMap = d.symbol_stats;
+        if (typeof updateActiveSymbolCoinStatsStrip === 'function' && state.symbol) {
+          updateActiveSymbolCoinStatsStrip(state.symbol);
+        }
+      }
       const _bigAccEl = document.getElementById('wsBigAccuracy');
       if (_bigAccEl && s && Number(s.total_trades || 0) > 0) {
         _bigAccEl.textContent = `${Number(s.win_rate || 0).toFixed(1)}%`;
@@ -6627,6 +6747,15 @@
                     <span class="text-[11px] font-bold ${Number(sk.chg_24h || 0) >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}">${Number(sk.chg_24h || 0) >= 0 ? '+' : ''}${Number(sk.chg_24h || 0).toFixed(1)}% 24h</span>
                   </div>
                   <div class="text-[11px] font-mono-num text-[#57534E] mt-0.5">${sk.reason || ''}</div>
+                  ${(() => {
+                    const rb = sk.reason_breakdown || {};
+                    const pills = [];
+                    if (Array.isArray(rb.timeframe) && rb.timeframe.length) pills.push(`<span class="inline-block px-1.5 py-0.5 rounded bg-[#EEF2FF] text-[#4338CA] border border-[#C7D2FE]">⏱ TF/HTF: ${rb.timeframe.join(' · ')}</span>`);
+                    if (Array.isArray(rb.symbol) && rb.symbol.length) pills.push(`<span class="inline-block px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#B91C1C] border border-[#FCA5A5]">🎯 Coin Acc: ${rb.symbol.join(' · ')}</span>`);
+                    if (Array.isArray(rb.session) && rb.session.length) pills.push(`<span class="inline-block px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]">🕒 Session: ${rb.session.join(' · ')}</span>`);
+                    if (Array.isArray(rb.technical) && rb.technical.length) pills.push(`<span class="inline-block px-1.5 py-0.5 rounded bg-[#F5F5F4] text-[#44403C] border border-[#D6D3D1]">📊 Tech/OB: ${rb.technical.join(' · ')}</span>`);
+                    return pills.length ? `<div class="flex flex-wrap gap-1 mt-1 text-[10px] font-mono-num">${pills.join('')}</div>` : '';
+                  })()}
                 </div>
               `,
             });
@@ -6773,7 +6902,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v105';
+    const DT_CONFIG_VERSION = 'v106';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
@@ -8518,7 +8647,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v105 Sniper · Anti-Sweep SL + 4h/1d Align)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
+    addNotification('SIGNAL', 'DESK READY (v106 Final · Coin <80% Guard + Click-to-Inspect)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
     // v93 READ-ONLY Live All-Exchange Overall Volume Bias Speedometer (Zero Trade Impact)
     function _fmtVolUsd(v) {
       const n = Number(v || 0);
