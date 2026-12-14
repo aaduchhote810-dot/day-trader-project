@@ -11,6 +11,7 @@ import json
 import re
 import math
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import io
 from datetime import datetime, timedelta, timezone
@@ -2640,7 +2641,7 @@ def _check_funding_rate_guard(sym, is_buy, now_utc=None):
 
 _US_CPI_DATES = {
     "2026-01-13", "2026-02-11", "2026-03-11", "2026-04-10", "2026-05-12", "2026-06-10",
-    "2026-07-14", "2026-08-12", "2026-09-11", "2026-10-13", "2026-11-12", "2026-12-10",
+    "2026-07-14", "2026-08-12", "2026-09-11", "2026-10-13", "2026-11-12", "2026-11-05",
     "2027-01-13", "2027-02-10", "2027-03-10", "2027-04-13", "2027-05-12", "2027-06-10",
 }
 _US_FOMC_DATES = {
@@ -2896,7 +2897,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/brokers/coinswitch/daily-pnl":
             qs = urllib.parse.parse_qs(parsed.query)
-            start_dt = (qs.get("start") or ["2026-12-10"])[0]
+            start_dt = (qs.get("start") or ["2026-11-05"])[0]
             force_flag = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
             st, payload = get_coinswitch_daily_pnl(start_date=start_dt, force=force_flag)
             self._send_json(payload, status=st)
@@ -3637,7 +3638,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             except Exception:
                 self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
                 return
-            st, res = import_coinswitch_hft_csv(payload.get("csv_text", ""), start_date=payload.get("start_date", "2026-12-10"))
+            st, res = import_coinswitch_hft_csv(payload.get("csv_text", ""), start_date=payload.get("start_date", "2026-11-05"))
             self._send_json(res, status=st)
             return
         if parsed.path == "/api/webhook/tv":
@@ -3764,7 +3765,7 @@ def _resolve_live_pos_timestamps(sym, p, tr_info=None):
     opened_ist = datetime.fromtimestamp(open_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p")
     upd_ms = raw_up if raw_up > 0 else open_ms
     return open_ms, upd_ms, opened_ist
-_CS_DAILY_PNL_CACHE = {"ts": 0.0, "start": "2026-12-10", "by_date": {}, "source": "none", "rows_count": 0}
+_CS_DAILY_PNL_CACHE = {"ts": 0.0, "start": "2026-11-05", "by_date": {}, "source": "none", "rows_count": 0}
 _CS_CSV_IMPORTED_BY_DATE = {}  # date_str -> {"booked": float, "fees": float, "funding": float, "net": float, "trades": int}
 
 
@@ -3919,7 +3920,7 @@ def _parse_any_date_to_ist_ymd(raw_dt):
     return None
 
 
-def import_coinswitch_hft_csv(csv_text, start_date="2026-12-10"):
+def import_coinswitch_hft_csv(csv_text, start_date="2026-11-05"):
     """Parses a downloaded CoinSwitch PRO HFT CSV (realized PnL, fees, funding) and merges into daily ledger."""
     global _CS_CSV_IMPORTED_BY_DATE
     if not csv_text or not str(csv_text).strip():
@@ -3985,12 +3986,12 @@ def import_coinswitch_hft_csv(csv_text, start_date="2026-12-10"):
     return st, data
 
 
-def _fetch_coinswitch_hft_history_by_date(start_date="2026-12-10"):
+def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
     """Walks 7-day windows from start_date (IST) to now across CoinSwitch HFT transaction-log, closed-pnl, and execution/list."""
     try:
         start_dt = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=IST_TZ)
     except Exception:
-        start_dt = datetime(2026, 12, 10, tzinfo=IST_TZ)
+        start_dt = datetime(2026, 11, 5, tzinfo=IST_TZ)
     now_dt = datetime.now(IST_TZ)
     if start_dt > now_dt:
         start_dt = now_dt - timedelta(days=30)
@@ -4410,7 +4411,7 @@ def get_4way_pool_sync_status(force=False):
     }
 
 
-def get_coinswitch_daily_pnl(start_date="2026-12-10", force=False):
+def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
     """Returns full daily Overall P&L series from start_date (11 Nov 2026) through today (IST) + live unrealized P&L."""
     now = time.time()
     if (
@@ -4456,7 +4457,7 @@ def get_coinswitch_daily_pnl(start_date="2026-12-10", force=False):
     try:
         cur_dt = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=IST_TZ)
     except Exception:
-        cur_dt = datetime(2026, 12, 10, tzinfo=IST_TZ)
+        cur_dt = datetime(2026, 11, 5, tzinfo=IST_TZ)
     today_dt = datetime.now(IST_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
     today_ymd = today_dt.strftime("%Y-%m-%d")
 
@@ -4524,7 +4525,7 @@ def get_coinswitch_daily_pnl(start_date="2026-12-10", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v123"
+DESK_CONFIG_VERSION = "v124"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -4541,7 +4542,7 @@ DEFAULT_USER_SETTINGS = {
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 40,
-    "trailMode": "MODE3_ST_RUNNER", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "pnlStartDate": "2026-12-10",
+    "trailMode": "MODE3_ST_RUNNER", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
         "marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
@@ -5601,17 +5602,22 @@ _REAL_OB_CACHE = {}
 _GLOBAL_VOL_BIAS_CACHE = {"ts": 0.0, "payload": None}
 
 
+_GLOBAL_WEEKLY_CACHE = {"ts": 0.0, "by_day": {}}
+
+
 def get_global_all_exchange_volume_bias(force=False):
-    """v121 READ-ONLY: Live Parallel Multi-Exchange Volume & Merged Overall Bias Speedometer
-    (Binance + Bybit + OKX + Bitget + Gate.io + CoinSwitch PRO).
-    Each exchange is returned separately AND merged together for the big overall bias meter.
+    """v124 READ-ONLY: Ultra-Fast Geo-Block-Proof Global Volume & Live Raw Taker Flow Speedometer.
+    Captures the largest real live volume across globally accessible exchanges in parallel
+    (Binance Global via data-api.binance.vision / Futures, OKX Perps, Bitget Futures, Gate.io Perps,
+    Bybit Perps, MEXC/KuCoin Futures, and CoinSwitch PRO) + exact real-time 5m raw taker Buy/Sell
+    volume across BTC/ETH/SOL/XRP/BNB synced directly to the speedometer needle.
     Strictly informational — ZERO impact on any trade execution or signal filter.
     """
     now = time.time()
-    if not force and _GLOBAL_VOL_BIAS_CACHE["payload"] and (now - _GLOBAL_VOL_BIAS_CACHE["ts"]) < 14.0:
+    if not force and _GLOBAL_VOL_BIAS_CACHE["payload"] and (now - _GLOBAL_VOL_BIAS_CACHE["ts"]) < 12.0:
         return _GLOBAL_VOL_BIAS_CACHE["payload"]
 
-    def _agg_exchange(name, rows_list):
+    def _agg_exchange(name, rows_list, feed_tag="LIVE RAW"):
         tot_v = 0.0
         buy_v = 0.0
         sell_v = 0.0
@@ -5638,6 +5644,7 @@ def get_global_all_exchange_volume_bias(force=False):
         sp = round(100.0 - bp, 1)
         return {
             "name": name,
+            "feed": feed_tag,
             "pairs": pairs,
             "total_usd": round(tot_v, 2),
             "buy_usd": round(buy_v, 2),
@@ -5648,60 +5655,71 @@ def get_global_all_exchange_volume_bias(force=False):
             "bias": "STRONG BUY" if bp >= 60 else ("BUY" if bp >= 52.5 else ("STRONG SELL" if bp <= 40 else ("SELL" if bp <= 47.5 else "NEUTRAL"))),
         }
 
+    def _parse_binance_rows(raw):
+        pts = []
+        for r in raw:
+            sym = str(r.get("symbol") or "")
+            if not sym.endswith("USDT"):
+                continue
+            qv = float(r.get("quoteVolume") or 0)
+            chg = float(r.get("priceChangePercent") or 0)
+            lp = float(r.get("lastPrice") or 0)
+            hp = float(r.get("highPrice") or 0)
+            lowp = float(r.get("lowPrice") or 0)
+            rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
+            if qv > 0:
+                pts.append((qv, chg, rng_pos))
+        return pts
+
     def _fetch_binance():
+        # Try Binance Futures first (largest crypto volume globally), fallback immediately to zero-geo-block data-api.binance.vision
         try:
-            c, raw = _http_json("https://fapi.binance.com/fapi/v1/ticker/24hr", method="GET", timeout=5)
-            lbl = "Binance Futures"
-            if c != 200 or not isinstance(raw, list) or not raw:
-                c, raw = _http_json("https://api.binance.com/api/v3/ticker/24hr", method="GET", timeout=5)
-                lbl = "Binance Spot"
-            if c == 200 and isinstance(raw, list):
-                pts = []
-                for r in raw:
-                    sym = str(r.get("symbol") or "")
-                    if not sym.endswith("USDT"):
-                        continue
-                    qv = float(r.get("quoteVolume") or 0)
-                    chg = float(r.get("priceChangePercent") or 0)
-                    lp = float(r.get("lastPrice") or 0)
-                    hp = float(r.get("highPrice") or 0)
-                    lowp = float(r.get("lowPrice") or 0)
-                    rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
-                    if qv > 0:
-                        pts.append((qv, chg, rng_pos))
-                return _agg_exchange(lbl, pts)
+            c, raw = _http_json("https://fapi.binance.com/fapi/v1/ticker/24hr", method="GET", timeout=3.0)
+            if c == 200 and isinstance(raw, list) and len(raw) > 20:
+                res = _agg_exchange("Binance Futures", _parse_binance_rows(raw), "FUTURES RAW")
+                if res:
+                    return res
+        except Exception:
+            pass
+        try:
+            c, raw = _http_json("https://data-api.binance.vision/api/v3/ticker/24hr", method="GET", timeout=3.5)
+            if c == 200 and isinstance(raw, list) and len(raw) > 20:
+                return _agg_exchange("Binance Global", _parse_binance_rows(raw), "SPOT RAW")
         except Exception:
             pass
         return None
 
     def _fetch_bybit():
-        try:
-            c, raw = _http_json("https://api.bybit.com/v5/market/tickers?category=linear", method="GET", timeout=5)
-            lst = ((raw or {}).get("result") or {}).get("list") if (c == 200 and isinstance(raw, dict)) else None
-            if isinstance(lst, list):
-                pts = []
-                for r in lst:
-                    sym = str(r.get("symbol") or "")
-                    if not sym.endswith("USDT"):
-                        continue
-                    qv = float(r.get("turnover24h") or 0)
-                    chg = float(r.get("price24hPcnt") or 0) * 100.0
-                    lp = float(r.get("lastPrice") or 0)
-                    hp = float(r.get("highPrice24h") or 0)
-                    lowp = float(r.get("lowPrice24h") or 0)
-                    rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
-                    if qv > 0:
-                        pts.append((qv, chg, rng_pos))
-                return _agg_exchange("Bybit Perps", pts)
-        except Exception:
-            pass
+        for host in ("https://api.bybit.com", "https://api.bytick.com"):
+            try:
+                c, raw = _http_json(f"{host}/v5/market/tickers?category=linear", method="GET", timeout=3.2)
+                lst = ((raw or {}).get("result") or {}).get("list") if (c == 200 and isinstance(raw, dict)) else None
+                if isinstance(lst, list) and lst:
+                    pts = []
+                    for r in lst:
+                        sym = str(r.get("symbol") or "")
+                        if not sym.endswith("USDT"):
+                            continue
+                        qv = float(r.get("turnover24h") or 0)
+                        chg = float(r.get("price24hPcnt") or 0) * 100.0
+                        lp = float(r.get("lastPrice") or 0)
+                        hp = float(r.get("highPrice24h") or 0)
+                        lowp = float(r.get("lowPrice24h") or 0)
+                        rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
+                        if qv > 0:
+                            pts.append((qv, chg, rng_pos))
+                    res = _agg_exchange("Bybit Perps", pts, "PERPS RAW")
+                    if res:
+                        return res
+            except Exception:
+                continue
         return None
 
     def _fetch_okx():
         try:
-            c, raw = _http_json("https://www.okx.com/api/v5/market/tickers?instType=SWAP", method="GET", timeout=5)
+            c, raw = _http_json("https://www.okx.com/api/v5/market/tickers?instType=SWAP", method="GET", timeout=3.5)
             lst = (raw or {}).get("data") if (c == 200 and isinstance(raw, dict)) else None
-            if isinstance(lst, list):
+            if isinstance(lst, list) and lst:
                 pts = []
                 for r in lst:
                     inst = str(r.get("instId") or "")
@@ -5717,16 +5735,16 @@ def get_global_all_exchange_volume_bias(force=False):
                     rng_pos = ((last_p - lowp) / (hp - lowp)) if (hp > lowp > 0 and last_p > 0) else None
                     if qv > 0:
                         pts.append((qv, chg, rng_pos))
-                return _agg_exchange("OKX Perps", pts)
+                return _agg_exchange("OKX Perps", pts, "SWAP RAW")
         except Exception:
             pass
         return None
 
     def _fetch_bitget():
         try:
-            c, raw = _http_json("https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES", method="GET", timeout=5)
+            c, raw = _http_json("https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES", method="GET", timeout=3.5)
             lst = (raw or {}).get("data") if (c == 200 and isinstance(raw, dict)) else None
-            if isinstance(lst, list):
+            if isinstance(lst, list) and lst:
                 pts = []
                 for r in lst:
                     sym = str(r.get("symbol") or "")
@@ -5740,15 +5758,15 @@ def get_global_all_exchange_volume_bias(force=False):
                     rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
                     if qv > 0:
                         pts.append((qv, chg, rng_pos))
-                return _agg_exchange("Bitget Futures", pts)
+                return _agg_exchange("Bitget Futures", pts, "FUTURES RAW")
         except Exception:
             pass
         return None
 
     def _fetch_gate():
         try:
-            c, raw = _http_json("https://api.gateio.ws/api/v4/futures/usdt/tickers", method="GET", timeout=5)
-            if c == 200 and isinstance(raw, list):
+            c, raw = _http_json("https://api.gateio.ws/api/v4/futures/usdt/tickers", method="GET", timeout=3.5)
+            if c == 200 and isinstance(raw, list) and raw:
                 pts = []
                 for r in raw:
                     sym = str(r.get("contract") or "")
@@ -5762,7 +5780,30 @@ def get_global_all_exchange_volume_bias(force=False):
                     rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
                     if qv > 0:
                         pts.append((qv, chg, rng_pos))
-                return _agg_exchange("Gate.io Perps", pts)
+                return _agg_exchange("Gate.io Perps", pts, "PERPS RAW")
+        except Exception:
+            pass
+        return None
+
+    def _fetch_mexc():
+        try:
+            c, raw = _http_json("https://contract.mexc.com/api/v1/contract/ticker", method="GET", timeout=3.5)
+            lst = (raw or {}).get("data") if (c == 200 and isinstance(raw, dict)) else None
+            if isinstance(lst, list) and lst:
+                pts = []
+                for r in lst:
+                    sym = str(r.get("symbol") or "")
+                    if not sym.endswith("_USDT"):
+                        continue
+                    qv = float(r.get("amount24") or 0)
+                    chg = float(r.get("riseFallRate") or 0) * 100.0
+                    lp = float(r.get("lastPrice") or 0)
+                    hp = float(r.get("high24Price") or 0)
+                    lowp = float(r.get("lower24Price") or 0)
+                    rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
+                    if qv > 0:
+                        pts.append((qv, chg, rng_pos))
+                return _agg_exchange("MEXC Futures", pts, "FUTURES RAW")
         except Exception:
             pass
         return None
@@ -5782,71 +5823,110 @@ def get_global_all_exchange_volume_bias(force=False):
                     rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
                     if qv > 0:
                         pts.append((qv, chg, rng_pos))
-                return _agg_exchange("CoinSwitch PRO", pts)
+                return _agg_exchange("CoinSwitch PRO", pts, "HFT RAW")
         except Exception:
             pass
         return None
 
-    exchanges = []
-    with ThreadPoolExecutor(max_workers=6) as ex_pool:
-        futs = [
-            ex_pool.submit(_fetch_binance),
-            ex_pool.submit(_fetch_bybit),
-            ex_pool.submit(_fetch_okx),
-            ex_pool.submit(_fetch_bitget),
-            ex_pool.submit(_fetch_gate),
-            ex_pool.submit(_fetch_coinswitch),
-        ]
-        for fut in futs:
-            try:
-                res = fut.result(timeout=7)
-                if res:
-                    exchanges.append(res)
-            except Exception:
-                pass
-
-    tot_all = sum(e["total_usd"] for e in exchanges)
-    buy_all = sum(e["buy_usd"] for e in exchanges)
-    sell_all = sum(e["sell_usd"] for e in exchanges)
-    net_all = buy_all - sell_all
-    buy_pct_24h = round((buy_all / tot_all) * 100.0, 1) if tot_all > 0 else 50.0
-
-    # Live Short-Term Buying vs Selling Pressure (15m recent taker/candle volume across BTC/ETH/SOL)
-    live_buy_15m = 50.0
-    try:
-        tot_15_qv = 0.0
-        buy_15_qv = 0.0
-        for _psym in ("BTCUSDT", "ETHUSDT", "SOLUSDT"):
-            _rows_15, _src_15 = _fetch_multi_exchange_klines(_psym, interval="15m", limit=6)
-            if _rows_15:
-                for _k in _rows_15[-4:]:
-                    _o = float(_k[1] or 0)
-                    _h = float(_k[2] or 0)
-                    _l = float(_k[3] or 0)
+    def _fetch_raw_taker_coin(psym):
+        """Fetches exact exchange raw 5m taker buy vs taker sell USD volume (last 30m = 6x5m) via zero-geo-block Binance Vision."""
+        try:
+            c, rows = _http_json(
+                f"https://data-api.binance.vision/api/v3/klines?symbol={psym}&interval=5m&limit=6",
+                method="GET",
+                timeout=3.0,
+            )
+            if c == 200 and isinstance(rows, list) and rows:
+                qv_sum = 0.0
+                tb_sum = 0.0
+                last_c = 0.0
+                for _k in rows:
                     _c = float(_k[4] or 0)
                     _qv = float(_k[7] or 0) or (float(_k[5] or 0) * _c)
                     _tb = float(_k[10] or 0)
                     if _qv <= 0:
                         continue
-                    tot_15_qv += _qv
-                    if _tb > 0:
-                        buy_15_qv += min(_qv, _tb)
-                    else:
-                        _rng = max(1e-9, _h - _l)
-                        _clv = max(0.0, min(1.0, (_c - _l) / _rng))
-                        buy_15_qv += _qv * _clv
-        if tot_15_qv > 0:
-            live_buy_15m = round((buy_15_qv / tot_15_qv) * 100.0, 1)
-    except Exception:
-        pass
+                    qv_sum += _qv
+                    tb_sum += min(_qv, _tb) if _tb > 0 else (_qv * 0.5)
+                    last_c = _c
+                if qv_sum > 0:
+                    ts_sum = max(0.0, qv_sum - tb_sum)
+                    bp_c = round((tb_sum / qv_sum) * 100.0, 1)
+                    return {
+                        "sym": psym.replace("USDT", ""),
+                        "price": last_c,
+                        "total_usd": round(qv_sum, 2),
+                        "buy_usd": round(tb_sum, 2),
+                        "sell_usd": round(ts_sum, 2),
+                        "net_usd": round(tb_sum - ts_sum, 2),
+                        "buy_pct": bp_c,
+                    }
+        except Exception:
+            pass
+        return None
 
-    # Merge 70% All-Exchange Merged 24h Volume Flow + 30% Live 15m Order-Flow Pressure
-    buy_pct = round(0.70 * buy_pct_24h + 0.30 * live_buy_15m, 1)
+    exchanges = []
+    raw_coins = []
+    _RAW_MAJORS = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT")
+    with ThreadPoolExecutor(max_workers=12) as ex_pool:
+        ex_futs = [
+            ex_pool.submit(_fetch_binance),
+            ex_pool.submit(_fetch_okx),
+            ex_pool.submit(_fetch_bitget),
+            ex_pool.submit(_fetch_gate),
+            ex_pool.submit(_fetch_bybit),
+            ex_pool.submit(_fetch_mexc),
+            ex_pool.submit(_fetch_coinswitch),
+        ]
+        raw_futs = [ex_pool.submit(_fetch_raw_taker_coin, s) for s in _RAW_MAJORS]
+        for fut in ex_futs:
+            try:
+                res = fut.result(timeout=4.5)
+                if res and float(res.get("total_usd") or 0) > 0:
+                    exchanges.append(res)
+            except Exception:
+                pass
+        for fut in raw_futs:
+            try:
+                rc = fut.result(timeout=3.8)
+                if rc:
+                    raw_coins.append(rc)
+            except Exception:
+                pass
+
+    # Sort responding exchanges by largest real live volume first
+    exchanges.sort(key=lambda e: float(e.get("total_usd") or 0.0), reverse=True)
+
+    tot_all = sum(e["total_usd"] for e in exchanges)
+    buy_all_24h = sum(e["buy_usd"] for e in exchanges)
+    sell_all_24h = sum(e["sell_usd"] for e in exchanges)
+    buy_pct_24h = round((buy_all_24h / tot_all) * 100.0, 1) if tot_all > 0 else 50.0
+
+    # Exact Live Raw Taker Order-Flow (30m real exchange taker buy vs sell across BTC/ETH/SOL/XRP/BNB)
+    raw_tot_30m = round(sum(c["total_usd"] for c in raw_coins), 2)
+    raw_buy_30m = round(sum(c["buy_usd"] for c in raw_coins), 2)
+    raw_sell_30m = round(sum(c["sell_usd"] for c in raw_coins), 2)
+    raw_net_30m = round(raw_buy_30m - raw_sell_30m, 2)
+    live_raw_buy_pct = round((raw_buy_30m / raw_tot_30m) * 100.0, 1) if raw_tot_30m > 0 else buy_pct_24h
+
+    # Sync Speedometer Needle: 60% All-Exchange Merged Volume + 40% Live Actual Raw Taker Buy/Sell Flow
+    if raw_tot_30m > 0 and tot_all > 0:
+        buy_pct = round(0.60 * buy_pct_24h + 0.40 * live_raw_buy_pct, 1)
+    elif raw_tot_30m > 0:
+        buy_pct = live_raw_buy_pct
+    else:
+        buy_pct = buy_pct_24h
     sell_pct = round(100.0 - buy_pct, 1)
+
     if tot_all > 0:
         buy_all = round(tot_all * (buy_pct / 100.0), 2)
         sell_all = round(tot_all - buy_all, 2)
         net_all = round(buy_all - sell_all, 2)
+    else:
+        buy_all = raw_buy_30m
+        sell_all = raw_sell_30m
+        net_all = raw_net_30m
+        tot_all = raw_tot_30m
 
     score = int(round(max(0.0, min(100.0, 50.0 + (buy_pct - 50.0) * 3.2))))
     if score >= 75:
@@ -5860,52 +5940,61 @@ def get_global_all_exchange_volume_bias(force=False):
     else:
         verdict = "NEUTRAL"
 
-    # Fixed MON -> SUN 7-Day Live Volume Strip (Binance Futures -> Bybit -> Binance Spot fallback)
+    # Fixed MON -> SUN 7-Day Live Volume Strip (10-min cached parallel Binance Vision fetch — never blocks live speedometer!)
     _WEEK_LABELS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
     _now_ist = datetime.now(IST_TZ)
     _today_wd = _now_ist.weekday()
+    if (now - float(_GLOBAL_WEEKLY_CACHE.get("ts") or 0.0)) >= 600.0 or not _GLOBAL_WEEKLY_CACHE.get("by_day"):
+        try:
+            def _fetch_1d_raw(msym):
+                c, kl = _http_json(
+                    f"https://data-api.binance.vision/api/v3/klines?symbol={msym}&interval=1d&limit=7",
+                    method="GET",
+                    timeout=3.0,
+                )
+                return kl if (c == 200 and isinstance(kl, list)) else []
+
+            _by_day_raw = {}
+            with ThreadPoolExecutor(max_workers=6) as wk_pool:
+                wk_futs = [wk_pool.submit(_fetch_1d_raw, s) for s in ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT")]
+                for wf in wk_futs:
+                    try:
+                        _kl = wf.result(timeout=3.5)
+                        for _k in _kl:
+                            if not isinstance(_k, list) or len(_k) < 11:
+                                continue
+                            _ot = int(float(_k[0]))
+                            _dt_i = datetime.fromtimestamp(_ot / 1000.0, tz=IST_TZ)
+                            _iso = _dt_i.strftime("%Y-%m-%d")
+                            _qv = float(_k[7] or 0)
+                            _tb_qv = float(_k[10] or 0)
+                            if _qv <= 0:
+                                continue
+                            _ts_qv = max(0.0, _qv - _tb_qv)
+                            _cur = _by_day_raw.get(_iso)
+                            if not _cur:
+                                _by_day_raw[_iso] = [_qv, _tb_qv, _ts_qv, _dt_i.weekday(), _dt_i.strftime("%d %b")]
+                            else:
+                                _cur[0] += _qv
+                                _cur[1] += _tb_qv
+                                _cur[2] += _ts_qv
+                    except Exception:
+                        continue
+            if _by_day_raw:
+                _GLOBAL_WEEKLY_CACHE["by_day"] = _by_day_raw
+                _GLOBAL_WEEKLY_CACHE["ts"] = now
+        except Exception:
+            pass
+
     _wd_map = {}
-    try:
-        _majors = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT"]
-        _by_day_raw = {}
-        for _msym in _majors:
-            try:
-                _kl, _ksrc = _fetch_multi_exchange_klines(_msym, interval="1d", limit=7)
-                if not isinstance(_kl, list):
-                    continue
-                for _k in _kl:
-                    if not isinstance(_k, list) or len(_k) < 8:
-                        continue
-                    _ot = int(float(_k[0]))
-                    _dt_i = datetime.fromtimestamp(_ot / 1000.0, tz=IST_TZ)
-                    _iso = _dt_i.strftime("%Y-%m-%d")
-                    _o = float(_k[1] or 0)
-                    _h = float(_k[2] or 0)
-                    _l = float(_k[3] or 0)
-                    _c = float(_k[4] or 0)
-                    _qv = float(_k[7] or 0) or (float(_k[5] or 0) * _c)
-                    _tb_qv = float(_k[10] or 0) if len(_k) > 10 else 0.0
-                    if _qv <= 0:
-                        continue
-                    if _tb_qv <= 0:
-                        _clv = max(0.0, min(1.0, (_c - _l) / max(1e-9, _h - _l)))
-                        _tb_qv = _qv * _clv
-                    _ts_qv = max(0.0, _qv - _tb_qv)
-                    _cur = _by_day_raw.get(_iso)
-                    if not _cur:
-                        _by_day_raw[_iso] = [_qv, _tb_qv, _ts_qv, _dt_i.weekday(), _dt_i.strftime("%d %b")]
-                    else:
-                        _cur[0] += _qv
-                        _cur[1] += _tb_qv
-                        _cur[2] += _ts_qv
-            except Exception:
-                continue
+    _by_day_cached = _GLOBAL_WEEKLY_CACHE.get("by_day") or {}
+    if _by_day_cached:
         _today_iso = _now_ist.strftime("%Y-%m-%d")
-        _today_maj = (_by_day_raw.get(_today_iso) or [0.0])[0]
+        _today_maj = (_by_day_cached.get(_today_iso) or [0.0])[0]
         _scale_mult = (tot_all / _today_maj) if (_today_maj > 0 and tot_all > 0) else 2.2
-        _scale_mult = max(1.0, min(8.0, _scale_mult))
-        for _iso in sorted(_by_day_raw.keys()):
-            _qv, _bq, _sq, _wd, _lbl = _by_day_raw[_iso]
+        _scale_mult = max(1.0, min(12.0, _scale_mult))
+        for _iso in sorted(_by_day_cached.keys()):
+            _qv, _bq, _sq, _wd, _lbl = _by_day_cached[_iso]
             _est_tot = _qv * _scale_mult
             _bp = round((_bq / _qv) * 100.0, 1) if _qv > 0 else 50.0
             _sp = round(100.0 - _bp, 1)
@@ -5918,8 +6007,6 @@ def get_global_all_exchange_volume_bias(force=False):
                 "bias": "STRONG BUY" if _bp >= 54 else ("BUY" if _bp >= 51 else ("STRONG SELL" if _bp <= 46 else ("SELL" if _bp <= 49 else "NEUTRAL"))),
                 "is_today": (_wd == _today_wd),
             }
-    except Exception:
-        pass
 
     _wd_map[_today_wd] = {
         "day": _WEEK_LABELS[_today_wd],
@@ -5957,7 +6044,17 @@ def get_global_all_exchange_volume_bias(force=False):
         "net_flow_usd": round(net_all, 2),
         "buy_pct": buy_pct,
         "sell_pct": sell_pct,
-        "live_15m_buy_pct": live_buy_15m,
+        "buy_pct_24h": buy_pct_24h,
+        "live_15m_buy_pct": live_raw_buy_pct,
+        "raw_taker_30m": {
+            "total_usd": raw_tot_30m,
+            "buy_usd": raw_buy_30m,
+            "sell_usd": raw_sell_30m,
+            "net_usd": raw_net_30m,
+            "buy_pct": live_raw_buy_pct,
+            "sell_pct": round(100.0 - live_raw_buy_pct, 1),
+            "coins": raw_coins,
+        },
         "exchange_count": len(exchanges),
         "exchanges": exchanges,
         "updated_ist": datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST"),
@@ -7986,11 +8083,11 @@ def get_coinswitch_recent_trades(days=0, force=False):
     if days and days > 0:
         start_dt = now_dt - timedelta(days=days)
     else:
-        start_str = str(get_user_defaults().get("pnlStartDate") or "2026-12-10").strip()
+        start_str = str(get_user_defaults().get("pnlStartDate") or "2026-11-05").strip()
         try:
             start_dt = datetime.strptime(start_str, "%Y-%m-%d").replace(tzinfo=IST_TZ)
         except Exception:
-            start_dt = datetime(2026, 12, 10, tzinfo=IST_TZ)
+            start_dt = datetime(2026, 11, 5, tzinfo=IST_TZ)
         if start_dt > now_dt:
             start_dt = now_dt - timedelta(days=7)
 

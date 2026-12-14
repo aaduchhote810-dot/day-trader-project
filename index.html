@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v123)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v124)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -455,7 +455,7 @@
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">P&amp;L From:</span>
-          <input id="prefPnlStartDate" type="date" value="2026-12-10" class="font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
+          <input id="prefPnlStartDate" type="date" value="2026-11-05" class="font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
         </label>
       </div>
 
@@ -1572,7 +1572,16 @@
               </div>
             </div>
 
-            <!-- Per-Exchange Live Breakdown -->
+            <!-- Live Actual Raw Taker Order-Flow (30m Real Exchange Taker Buy vs Sell · Synced to Needle) -->
+            <div id="gvbRawTakerStrip" class="rounded-xl bg-[#0F172A]/90 border border-[#334155]/80 p-2.5 text-[10px] font-mono-num space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-bold text-[#38BDF8] uppercase tracking-wider">⚡ Live Raw Taker Flow (30m Synced)</span>
+                <span id="gvbRawTakerSummary" class="text-[#CBD5E1]">Syncing raw taker tape…</span>
+              </div>
+              <div id="gvbRawCoinsRow" class="flex flex-wrap items-center gap-1.5 text-[10px]"></div>
+            </div>
+
+            <!-- Per-Exchange Live Breakdown (Sorted Largest Volume First) -->
             <div id="gvbExchangeGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] font-mono-num">
               <div class="rounded-lg bg-white/5 border border-white/10 p-2 text-[#94A3B8]">Loading live exchanges…</div>
             </div>
@@ -6347,7 +6356,7 @@
     }
 
     // === v43 DAILY OVERALL P&L ($) GRAPH (11 NOV 2026 -> TODAY, LIVE 1s UPDATES + COINSWITCH HFT API & CSV) ===
-    let DAILY_PNL_START_DATE = '2026-12-10';
+    let DAILY_PNL_START_DATE = '2026-11-05';
     state.dailyPnlMode = 'combo'; // 'combo' | 'bars' | 'curve'
     state.dailyPnlData = null;
     state.dailyPnlHoverIdx = -1;
@@ -7556,7 +7565,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v123';
+    const DT_CONFIG_VERSION = 'v124';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -7579,7 +7588,7 @@
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
         stPeriod: 10, stMult: 2.9, tp1QtyPct: 30, tp2QtyPct: 40,
-        trailMode: 'MODE3_ST_RUNNER', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-12-10',
+        trailMode: 'MODE3_ST_RUNNER', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
         budget: m === 'NSE'
           ? { capital: 500000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
           : (m === 'US' ? { capital: 25000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
@@ -7685,7 +7694,7 @@
         tp2QtyPct: numVal('prefTp2QtyPct', 40),
         trailMode: (document.getElementById('prefTrailMode') || {}).value || 'MODE3_ST_RUNNER',
         cloudTf: (document.getElementById('prefCloudTf') || {}).value || 'TOP3_AUTO',
-        pnlStartDate: (document.getElementById('prefPnlStartDate') || {}).value || '2026-12-10',
+        pnlStartDate: (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-05',
         budget: {
           capital: numVal('cfgCapital', 30),
           riskPct: numVal('cfgRiskPct', 10),
@@ -8044,7 +8053,7 @@
           // Auto-re-sync saved CoinSwitch HFT CSV with Render so CSV + Live HFT Balance stay 100% merged from 05 Nov 2026
           const savedCsv = localStorage.getItem('dt_v43_hft_csv');
           if (savedCsv && savedCsv.trim().length > 20) {
-            const stDt = (document.getElementById('prefPnlStartDate') || {}).value || '2026-12-10';
+            const stDt = (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-05';
             await fetch('/api/brokers/coinswitch/import-csv', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -9441,8 +9450,11 @@
       return `${s}$${a.toFixed(0)}`;
     }
     async function fetchGlobalVolumeBias(force = false) {
+      const _ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const _tm = _ctrl ? setTimeout(() => _ctrl.abort(), 12000) : null;
       try {
-        const r = await fetch(`/api/orderblock/global-volume-bias${force ? '?force=1' : ''}`, { cache: 'no-store' });
+        const r = await fetch(`/api/orderblock/global-volume-bias${force ? '?force=1' : ''}`, { cache: 'no-store', signal: _ctrl ? _ctrl.signal : undefined });
+        if (_tm) clearTimeout(_tm);
         if (!r.ok) return;
         const d = await r.json();
         if (!d || !d.ok) return;
@@ -9508,11 +9520,27 @@
                 <div class="h-full bg-[#10D98D]" style="width:${Math.max(5, Math.min(95, bpEx)).toFixed(0)}%"></div>
               </div>
               <div class="flex items-center justify-between text-[9px] text-[#CBD5E1]">
-                <span class="text-[#4ADE80]">B ${bpEx.toFixed(1)}%</span>
-                <span class="text-[#F87171]">S ${spEx.toFixed(1)}%</span>
+                <span class="text-[#4ADE80]">B ${bpEx.toFixed(1)}% (${_fmtVolUsd(ex.buy_usd)})</span>
+                <span class="text-[#F87171]">S ${spEx.toFixed(1)}% (${_fmtVolUsd(ex.sell_usd)})</span>
               </div>
             </div>`;
           }).join('');
+        }
+        const rawSumEl = document.getElementById('gvbRawTakerSummary');
+        const rawRowEl = document.getElementById('gvbRawCoinsRow');
+        if (d.raw_taker_30m && Number(d.raw_taker_30m.total_usd || 0) > 0) {
+          const rt = d.raw_taker_30m;
+          const rNet = Number(rt.net_usd || 0);
+          if (rawSumEl) {
+            rawSumEl.innerHTML = `<span class="text-[#4ADE80] font-bold">Buy ${_fmtVolUsd(rt.buy_usd)} (${Number(rt.buy_pct || 50).toFixed(1)}%)</span> · <span class="text-[#F87171] font-bold">Sell ${_fmtVolUsd(rt.sell_usd)}</span> · <span class="${rNet >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'} font-bold">Net ${rNet >= 0 ? '+' : ''}${_fmtVolUsd(rNet)}</span>`;
+          }
+          if (rawRowEl && Array.isArray(rt.coins)) {
+            rawRowEl.innerHTML = rt.coins.map(c => {
+              const bpC = Number(c.buy_pct || 50);
+              const clr = bpC >= 52 ? 'border-[#166534] bg-[#052E16]/70 text-[#4ADE80]' : (bpC <= 48 ? 'border-[#991B1B] bg-[#450A0A]/70 text-[#F87171]' : 'border-white/15 bg-white/5 text-[#E2E8F0]');
+              return `<span class="px-2 py-0.5 rounded border ${clr}"><b>${c.sym}</b> ${_fmtVolUsd(c.total_usd)} · B ${bpC.toFixed(0)}%</span>`;
+            }).join('');
+          }
         }
         const wkEl = document.getElementById('gvbWeeklyGrid');
         if (wkEl && Array.isArray(d.weekly_days) && d.weekly_days.length) {
@@ -9537,7 +9565,7 @@
             </div>`;
           }).join('');
         }
-      } catch (_) {}
+      } catch (_) { if (_tm) clearTimeout(_tm); }
     }
     const _btnGvb = document.getElementById('btnRefreshGlobalVolBias');
     if (_btnGvb) _btnGvb.addEventListener('click', () => fetchGlobalVolumeBias(true));
