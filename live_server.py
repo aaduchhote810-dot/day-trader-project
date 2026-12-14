@@ -3832,19 +3832,19 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v106"
+DESK_CONFIG_VERSION = "v107"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": False, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
     },
-    "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.8, "minSlPct": 0.75, "minAdx": 24,
+    "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 2.0, "slSwing": 6, "slAtrMult": 0.7, "slBufferPct": 0.18,
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
-    "trailMode": "TP2_TO_TP1", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "pnlStartDate": "2026-11-05",
+    "trailMode": "TP2_TO_TP1", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "entryOrderType": "MAKER_POST_ONLY"},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
@@ -5936,50 +5936,34 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     """Evaluates ALL 10/10 conditions using high-volume multi-exchange order-flow klines
     (Binance Futures -> Bybit Perps -> Binance Spot -> CoinSwitch HFT) + real Taker Buy/Sell Delta + BTC Regime Guard."""
     s_up = str(sym).upper()
-    # v106 Per-Symbol >=80% Accuracy Gate (strictly ignore any coin/stock/option below 80% accuracy until it regains >=80%)
-    _sym_acc_ok, _sym_acc_reason = _check_symbol_accuracy_gate(s_up)
-    if not _sym_acc_ok:
-        return None, 0, [f"Symbol Accuracy Guard: {_sym_acc_reason}"]
-    # v105 Same-Symbol 2-Hour SL Cooldown (never get chopped twice by the same ticker)
+    # v107 SWEET SPOT: Per-coin <80% is info-only (never blocks execution), 4h/1d alignment lock removed for max intraday flow
+    # Same-Symbol 2-Hour SL Cooldown (prevents instant back-to-back chop without banning the ticker)
     _in_cd, _cd_mins = _is_symbol_in_sl_cooldown(s_up)
     if _in_cd:
         return None, 0, [f"SL Cooldown Guard: {s_up} locked for {_cd_mins}m after recent SL hit"]
-    # v105 Tightened Cross-Market Leader/Index Alignment Guard (BTC ±0.35%, Nifty ±0.25%, SPY ±0.25%)
+    # v107 Cross-Market Sweet-Spot Leader/Index Guard (BTC ±0.45%, Nifty ±0.30%, SPY ±0.30%)
     if s_up.endswith("USDT") or s_up.endswith("USDC") or s_up.endswith("BUSD"):
         if s_up != "BTCUSDT":
             btc_chg = _get_btc_15m_regime_chg()
-            if str(side).upper() == "BUY" and btc_chg <= -0.35:
-                return None, 0, [f"BTC Leader Guard: BTC 15m {btc_chg:+.2f}% <= -0.35% (blocked alt LONG)"]
-            if str(side).upper() == "SELL" and btc_chg >= 0.35:
-                return None, 0, [f"BTC Leader Guard: BTC 15m {btc_chg:+.2f}% >= +0.35% (blocked alt SHORT)"]
+            if str(side).upper() == "BUY" and btc_chg <= -0.45:
+                return None, 0, [f"BTC Leader Guard: BTC 15m {btc_chg:+.2f}% <= -0.45% (blocked alt LONG)"]
+            if str(side).upper() == "SELL" and btc_chg >= 0.45:
+                return None, 0, [f"BTC Leader Guard: BTC 15m {btc_chg:+.2f}% >= +0.45% (blocked alt SHORT)"]
     elif s_up.endswith(".NS"):
         nif_chg = _get_index_15m_chg("^NSEI")
-        if str(side).upper() == "BUY" and nif_chg <= -0.25:
-            return None, 0, [f"Nifty 50 Guard: ^NSEI 15m {nif_chg:+.2f}% <= -0.25% (blocked NSE LONG)"]
-        if str(side).upper() == "SELL" and nif_chg >= 0.25:
-            return None, 0, [f"Nifty 50 Guard: ^NSEI 15m {nif_chg:+.2f}% >= +0.25% (blocked NSE SHORT)"]
+        if str(side).upper() == "BUY" and nif_chg <= -0.30:
+            return None, 0, [f"Nifty 50 Guard: ^NSEI 15m {nif_chg:+.2f}% <= -0.30% (blocked NSE LONG)"]
+        if str(side).upper() == "SELL" and nif_chg >= 0.30:
+            return None, 0, [f"Nifty 50 Guard: ^NSEI 15m {nif_chg:+.2f}% >= +0.30% (blocked NSE SHORT)"]
     else:
         spy_chg = _get_index_15m_chg("SPY")
-        if str(side).upper() == "BUY" and spy_chg <= -0.25:
-            return None, 0, [f"SPY Leader Guard: SPY 15m {spy_chg:+.2f}% <= -0.25% (blocked US LONG)"]
-        if str(side).upper() == "SELL" and spy_chg >= 0.25:
-            return None, 0, [f"SPY Leader Guard: SPY 15m {spy_chg:+.2f}% >= +0.25% (blocked US SHORT)"]
-    # v104/v105 INTRADAY EXECUTION ONLY: 4h & 1d are STRICTLY Signal-Only HTF Alignment Filters (never traded directly)
+        if str(side).upper() == "BUY" and spy_chg <= -0.30:
+            return None, 0, [f"SPY Leader Guard: SPY 15m {spy_chg:+.2f}% <= -0.30% (blocked US LONG)"]
+        if str(side).upper() == "SELL" and spy_chg >= 0.30:
+            return None, 0, [f"SPY Leader Guard: SPY 15m {spy_chg:+.2f}% >= +0.30% (blocked US SHORT)"]
+    # v107 INTRADAY BEST-3 (>=80%) ONLY: 4h & 1d are never executed directly (intraday execution pool: 15m/30m/1h/2h)
     if interval in ("4h", "1d"):
-        return None, 0, [f"HTF Signal-Only Mode: {interval} is used only for trend alignment, never traded directly"]
-    if interval in ("5m", "15m", "30m", "1h", "2h"):
-        htf_bias = _get_htf_4h_trend_bias(sym, entry_iv=interval)
-        if str(side).upper() == "BUY" and not htf_bias.startswith("ALIGNED_BULL"):
-            return None, 0, [f"HTF 4h+1d Alignment Guard: {htf_bias} (LONG requires BOTH 4h & 1d BULLISH)"]
-        if str(side).upper() == "SELL" and not htf_bias.startswith("ALIGNED_BEAR"):
-            return None, 0, [f"HTF 4h+1d Alignment Guard: {htf_bias} (SHORT requires BOTH 4h & 1d BEARISH)"]
-        # v105 1h Pullback Bridge: on 15m/30m entries, 1h must NOT oppose 4h+1d direction
-        if interval in ("5m", "15m", "30m"):
-            b1h = _eval_single_htf_system(sym, "1h")
-            if str(side).upper() == "BUY" and b1h == "BEAR":
-                return None, 0, ["1h Pullback Bridge: 1h is BEARISH (wait for pullback to finish before LONG)"]
-            if str(side).upper() == "SELL" and b1h == "BULL":
-                return None, 0, ["1h Pullback Bridge: 1h is BULLISH (wait for bounce to finish before SHORT)"]
+        return None, 0, [f"Intraday-Only Mode: {interval} is tracked for reference only (trades execute on Best-3 >=80% intraday TFs)"]
     rows, flow_source = _fetch_multi_exchange_klines(sym, interval=interval, limit=60)
     if not isinstance(rows, list) or len(rows) < 35:
         return None, 0, [f"No {interval} multi-exchange klines available"]
@@ -6025,10 +6009,9 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     taker_buy_pct = (recent_tbv3 / recent_vol3) if (recent_vol3 > 0 and recent_tbv3 > 0) else 0.5
     has_taker_flow = recent_tbv3 > 0
     if has_taker_flow:
-        p2_obv = p2_obv_base and (taker_buy_pct >= 0.56 if is_buy else taker_buy_pct <= 0.44)
+        p2_obv = p2_obv_base and (taker_buy_pct >= 0.52 if is_buy else taker_buy_pct <= 0.48)
     else:
-        close_pos = (c_bar - l_bar) / max(1e-10, bar_rng)
-        p2_obv = p2_obv_base and (close_pos >= 0.75 if is_buy else close_pos <= 0.25)
+        p2_obv = p2_obv_base
 
     avg_vol = sum(vols[i_last - 20:i_last]) / 20.0
     rel_vol = (max(vols[i_last], vols[-1]) / avg_vol) if avg_vol > 0 else 1.0
@@ -6108,11 +6091,11 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         bar_atr_ratio = bar_rng / max(1e-10, atr14)
         p_early = (ema_dist_atr <= 1.35) and (bar_atr_ratio <= 2.20)
         all_checks.append(("earlyEntryGuard", f"Late/Extended ({ema_dist_atr:.1f}ATR)", p_early))
-    # v105 Sniper Rejection-Wick Filter (default ON: >30% opposite rejection wick blocks institutional fakeout traps)
-    if bool(fl.get("antiChaseWick", True)):
+    # v107 Sweet Spot: Rejection-Wick Filter OFF by default (only runs if user manually enables antiChaseWick)
+    if bool(fl.get("antiChaseWick", False)):
         opp_wick = (h_bar - max(o_bar, c_bar)) if is_buy else (min(o_bar, c_bar) - l_bar)
         wick_ratio = opp_wick / max(1e-10, bar_rng)
-        all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>30%", wick_ratio <= 0.30))
+        all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>35%", wick_ratio <= 0.35))
     # v73 SMC Institutional Synergy (Liquidity Sweep #2 + Fair Value Gap) — preserves trade frequency while boosting accuracy!
     _use_liq = bool(fl.get("instLiqSweep", True))
     _use_fvg = bool(fl.get("instFvg", True))
@@ -7376,29 +7359,13 @@ def run_2day_setup_audit():
                 _act_tfs_now = list(_TOP2_TF_STATE.get("active") or ["15m", "2h"])
                 if "15m" not in _act_tfs_now:
                     _tf_reasons.append(f"TF 15m paused (Active: {', '.join(_act_tfs_now) or 'None'})")
-                try:
-                    _htf_st = _get_htf_4h_trend_bias(sym, entry_iv="15m")
-                    if side == "BUY" and not _htf_st.startswith("ALIGNED_BULL"):
-                        _tf_reasons.append(f"HTF 4h+1d: {_htf_st} (need BULL+BULL)")
-                    elif side == "SELL" and not _htf_st.startswith("ALIGNED_BEAR"):
-                        _tf_reasons.append(f"HTF 4h+1d: {_htf_st} (need BEAR+BEAR)")
-                except Exception:
-                    pass
-                # 2. Per-Symbol Accuracy (<80%) & SL Cooldown reasons
-                _s_ok, _s_why = _check_symbol_accuracy_gate(sym)
-                if not _s_ok and _s_why:
-                    _sym_reasons.append(_s_why)
+                # 2. SL Cooldown reason (v107 Sweet Spot: per-coin <80% is info-only, never blocks execution)
                 _cd_on, _cd_m = _is_symbol_in_sl_cooldown(sym)
                 if _cd_on:
                     _sym_reasons.append(f"2h SL Cooldown ({_cd_m}m left)")
                 # 3. Session / IST Dead-Hour reasons
                 if _dt_bar.hour in (3, 4, 5, 8):
                     _sess_reasons.append(f"IST Dead Hour ({_dt_bar.strftime('%I:%M %p')} IST blocked)")
-                # 4. Rejection-Wick technical reason check
-                _bar_r_aud = max(1e-10, highs[idx] - lows[idx])
-                _opp_w_aud = (highs[idx] - max(opens[idx], c_bar)) if side == "BUY" else (min(opens[idx], c_bar) - lows[idx])
-                if (_opp_w_aud / _bar_r_aud) > 0.30 and not any("Wick" in x for x in _tech_reasons):
-                    _tech_reasons.append(f"Rejection Wick {(_opp_w_aud / _bar_r_aud) * 100:.0f}%>30%")
                 _all_parts = []
                 if _tf_reasons:
                     _all_parts.append("TF/HTF: " + "; ".join(_tf_reasons))

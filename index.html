@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v106 Final)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v107 Sweet Spot)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -374,7 +374,7 @@
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
           <span class="text-[#78716C]">Cloud TF:</span>
           <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#C84B28] focus:outline-none">
-            <option value="TOP3_AUTO" selected>INTRADAY Top-3 ≥80% (15m/30m/1h/2h) · 4h+1d Signal Only</option>
+            <option value="TOP3_AUTO" selected>BEST-3 INTRADAY ≥80% (15m/30m/1h/2h) · Sweet Spot</option>
             <option value="BEST_POS_AUTO">AUTO #1 Best Intraday Accuracy TF Only</option>
             <option value="TOP2_AUTO">AUTO Top-2 +Profit TFs</option>
             <option value="30M_2H">30m &amp; 2h Only (Locked)</option>
@@ -2089,7 +2089,7 @@
       prefMinRvol: 1.6,
       prefMinSlPct: 0.75,
       prefMinAdx: 22,
-      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
+      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: false, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
       dailyNetR: 0,
       dailyConsecLoss: 0,
       istDayKey: '',
@@ -5116,17 +5116,12 @@
       const accEl = document.getElementById('cornerOverallAccuracy');
       if (accEl) {
         if (decided > 0) {
-          accEl.innerHTML = `${wr.toFixed(1)}% (${wins}W/${losses}L)` + (isBlockedUnder80 ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626] text-[10px]">⛔ &lt;80% IGNORED</span>' : ' <span class="ml-1 px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#15803D] text-[10px]">✓ ELIGIBLE</span>');
-          accEl.className = `font-mono-num font-bold text-sm ${isBlockedUnder80 ? 'text-[#DC2626]' : 'text-[#15803D]'}`;
+          accEl.innerHTML = `${wr.toFixed(1)}% (${wins}W/${losses}L)`;
+          accEl.className = `font-mono-num font-bold text-sm ${wr >= 80 ? 'text-[#15803D]' : (wr >= 60 ? 'text-[#B45309]' : 'text-[#DC2626]')}`;
         } else {
-          accEl.textContent = 'New (0W/0L · Eligible)';
+          accEl.textContent = 'New (0W/0L)';
           accEl.className = 'font-mono-num font-bold text-sm text-[#1D4ED8]';
         }
-      }
-      const riskEl = document.getElementById('stripRisk');
-      if (riskEl && isBlockedUnder80) {
-        riskEl.textContent = `IGNORED (<80% · ${wr.toFixed(0)}%)`;
-        riskEl.className = 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FEE2E2] text-[#DC2626]';
       }
     }
 
@@ -5173,10 +5168,10 @@
         } else if (Array.isArray(activeTfs) && activeTfs.length) {
           const _tfCnt = activeTfs.length;
           const _modeLbl = _tfCnt >= 3 ? 'Top-3 (≥80%)' : (_tfCnt === 2 ? 'Top-2 (≥80%)' : 'Best-1 (≥80%)');
-          autoOpt.textContent = `TF: INTRADAY ${_modeLbl} → ${activeTfs.join(' + ')} (4h+1d Signal)`;
+          autoOpt.textContent = `TF: INTRADAY ${_modeLbl} → ${activeTfs.join(' + ')}`;
           const _topPill = document.getElementById('topActiveTfsPill');
           if (_topPill) {
-            _topPill.textContent = `★ INTRADAY ${_modeLbl.toUpperCase()}: ${activeTfs.join(' · ')} | 🧭 4h+1d ALIGN`;
+            _topPill.textContent = `★ INTRADAY ${_modeLbl.toUpperCase()}: ${activeTfs.join(' · ')} · SWEET SPOT`;
             _topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]';
           }
         } else {
@@ -6902,7 +6897,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v106';
+    const DT_CONFIG_VERSION = 'v107';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
@@ -6911,7 +6906,7 @@
         istGuard: true, obZone: true, preSweepBE: false, dailyBreaker: false,
         gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: false, earlyEntryGuard: false,
       },
-      tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.8, minSlPct: 0.75, minAdx: 24,
+      tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.6, minSlPct: 0.75, minAdx: 22,
       minGrade: 'A+', maxSlPct: 2.0, slSwing: 6, slAtrMult: 0.7, slBufferPct: 0.18,
       stPeriod: 10, stMult: 3.0, tp1QtyPct: 40, tp2QtyPct: 35,
       trailMode: 'TP2_TO_TP1', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
@@ -8647,7 +8642,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v106 Final · Coin <80% Guard + Click-to-Inspect)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
+    addNotification('SIGNAL', 'DESK READY (v107 Sweet Spot · Best-3 >=80% Intraday + Anti-Sweep SL)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
     // v93 READ-ONLY Live All-Exchange Overall Volume Bias Speedometer (Zero Trade Impact)
     function _fmtVolUsd(v) {
       const n = Number(v || 0);
