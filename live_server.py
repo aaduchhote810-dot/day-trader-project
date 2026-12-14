@@ -850,7 +850,7 @@ def execute_broker_order(payload):
             maker_px = 0.0
             if is_maker_post:
                 ref_px = cs_lp_now if cs_lp_now > 0 else price
-                _early_pb = bool((get_user_defaults().get("filters") or {}).get("earlyEntryGuard", False))
+                _early_pb = _is_early_entry_active()
                 if side == "BUY":
                     base_bid = cs_bid1_now if cs_bid1_now > 0 else (ref_px * 0.9999)
                     maker_px = min(base_bid, ref_px * 0.9990) if _early_pb else base_bid
@@ -2017,6 +2017,208 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
 </html>"""
     return html_str.encode("utf-8")
 
+
+# ==============================================================================
+# v102 LIVE MARKET REGIME DETECTOR (TRENDING vs CHOPPY -> AUTO-TOGGLE EARLY CATCH)
+# Uses live 30m BTCUSDT + ETHUSDT candles: ADX(14), Dreiss Choppiness Index(14), 6-Bar Wick Ratio
+# ==============================================================================
+_MARKET_REGIME_CACHE = {
+    "ts": 0.0,
+    "last_early": False,
+    "payload": {
+        "ok": True,
+        "regime": "TRENDING",
+        "early_catch_recommended": False,
+        "adx": 24.0,
+        "chop": 48.0,
+        "wick_ratio_pct": 42.0,
+        "reason": "Initializing live regime...",
+        "updated_ist": "",
+    },
+}
+
+def _calc_regime_metrics(klines):
+    """Compute ADX(14), Choppiness Index(14), and 6-bar avg wick ratio from OHLCV klines."""
+    if not klines or len(klines) < 20:
+        return None
+    opens = [float(k[1]) for k in klines]
+    highs = [float(k[2]) for k in klines]
+    lows  = [float(k[3]) for k in klines]
+    closes = [float(k[4]) for k in klines]
+    n = len(closes)
+    trs, plus_dm, minus_dm = [], [], []
+    for i in range(1, n):
+        tr = max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+        up = highs[i] - highs[i - 1]
+        dn = lows[i - 1] - lows[i]
+        trs.append(tr)
+        plus_dm.append(up if (up > dn and up > 0) else 0.0)
+        minus_dm.append(dn if (dn > up and dn > 0) else 0.0)
+    period = 14
+    if len(trs) < period + 2:
+        return None
+    # Choppiness Index (14)
+    tr_sum = sum(trs[-period:])
+    hh = max(highs[-period:])
+    ll = min(lows[-period:])
+    rng = max(1e-10, hh - ll)
+    chop = 100.0 * math.log10(max(1.0, tr_sum / rng)) / math.log10(period)
+    chop = max(0.0, min(100.0, chop))
+
+    # Wilder-style ADX(14)
+    atr_s = sum(trs[:period]) / period
+    pdm_s = sum(plus_dm[:period]) / period
+    mdm_s = sum(minus_dm[:period]) / period
+    dxs = []
+    for i in range(period, len(trs)):
+        atr_s = (atr_s * (period - 1) + trs[i]) / period
+        pdm_s = (pdm_s * (period - 1) + plus_dm[i]) / period
+        mdm_s = (mdm_s * (period - 1) + minus_dm[i]) / period
+        pdi = 100.0 * (pdm_s / max(1e-10, atr_s))
+        mdi = 100.0 * (mdm_s / max(1e-10, atr_s))
+        dx = 100.0 * abs(pdi - mdi) / max(1e-10, pdi + mdi)
+        dxs.append(dx)
+    adx = sum(dxs[-period:]) / max(1, len(dxs[-period:])) if dxs else 20.0
+
+    # 6-bar average wick ratio
+    wick_ratios = []
+    for i in range(max(0, n - 6), n):
+        bar_rng = highs[i] - lows[i]
+        if bar_rng > 0:
+            body = abs(closes[i] - opens[i])
+            wick_ratios.append(max(0.0, (bar_rng - body) / bar_rng))
+    wick_pct = (sum(wick_ratios) / max(1, len(wick_ratios))) * 100.0 if wick_ratios else 45.0
+    return {"adx": round(adx, 1), "chop": round(chop, 1), "wick_pct": round(wick_pct, 1)}
+
+_MARKET_REGIME_BY_MKT = {}
+
+_ADAPTIVE_VOL_RULES = {
+    "CRYPTO": {"trend_raw": 18_000_000, "trend_lbl": "$18M", "chop_raw": 25_000_000, "chop_lbl": "$25M", "bench": "BTC/ETH 30m"},
+    "NSE":    {"trend_raw": 450_000_000, "trend_lbl": "₹45 Cr", "chop_raw": 900_000_000, "chop_lbl": "₹90 Cr", "bench": "NIFTY 50 30m"},
+    "US":     {"trend_raw": 150_000_000, "trend_lbl": "$150M", "chop_raw": 300_000_000, "chop_lbl": "$300M", "bench": "SPY 30m"},
+}
+
+def _fetch_yahoo_30m_klines(yahoo_sym):
+    try:
+        u = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(yahoo_sym)}?interval=30m&range=5d"
+        d = http_get_json(u, timeout=6)
+        res = ((d or {}).get("chart") or {}).get("result") or []
+        if not res:
+            return None
+        q = (((res[0].get("indicators") or {}).get("quote") or [{}])[0]) or {}
+        opens, highs, lows, closes = q.get("open") or [], q.get("high") or [], q.get("low") or [], q.get("close") or []
+        out = []
+        for o, h, l, c in zip(opens, highs, lows, closes):
+            if o is not None and h is not None and l is not None and c is not None:
+                out.append([0, float(o), float(h), float(l), float(c)])
+        return out[-40:] if len(out) >= 20 else None
+    except Exception:
+        return None
+
+def get_live_market_regime(market="CRYPTO", force=False):
+    mkt = str(market or "CRYPTO").strip().upper()
+    if mkt not in _ADAPTIVE_VOL_RULES:
+        mkt = "CRYPTO"
+    rules = _ADAPTIVE_VOL_RULES[mkt]
+    now = time.time()
+    cached = _MARKET_REGIME_BY_MKT.get(mkt)
+    if (not force) and cached and (now - cached["ts"]) < 60.0 and cached["payload"].get("updated_ist"):
+        return dict(cached["payload"])
+
+    metrics_list = []
+    if mkt == "CRYPTO":
+        for sym in ("BTCUSDT", "ETHUSDT"):
+            kl = None
+            for u in (
+                f"https://fapi.binance.com/fapi/v1/klines?symbol={sym}&interval=30m&limit=40",
+                f"https://api.binance.com/api/v3/klines?symbol={sym}&interval=30m&limit=40",
+            ):
+                try:
+                    data = http_get_json(u, timeout=5)
+                    if isinstance(data, list) and len(data) >= 20:
+                        kl = data
+                        break
+                except Exception:
+                    pass
+            if kl:
+                m = _calc_regime_metrics(kl)
+                if m:
+                    metrics_list.append(m)
+    elif mkt == "NSE":
+        kl = _fetch_yahoo_30m_klines("^NSEI")
+        if kl:
+            m = _calc_regime_metrics(kl)
+            if m:
+                metrics_list.append(m)
+    elif mkt == "US":
+        kl = _fetch_yahoo_30m_klines("SPY")
+        if kl:
+            m = _calc_regime_metrics(kl)
+            if m:
+                metrics_list.append(m)
+
+    prev_early = bool((cached or {}).get("last_early", False))
+    if metrics_list:
+        adx = round(sum(m["adx"] for m in metrics_list) / len(metrics_list), 1)
+        chop = round(sum(m["chop"] for m in metrics_list) / len(metrics_list), 1)
+        wick_pct = round(sum(m["wick_pct"] for m in metrics_list) / len(metrics_list), 1)
+        chop_signals = (1 if adx < 20.0 else 0) + (1 if chop >= 58.0 else 0) + (1 if wick_pct >= 60.0 else 0)
+        if chop >= 61.8 or chop_signals >= 2:
+            regime = "CHOPPY"
+            early_rec = True
+        elif adx >= 22.0 and chop < 55.0 and wick_pct < 60.0:
+            regime = "TRENDING"
+            early_rec = False
+        else:
+            regime = "CHOPPY" if prev_early else "TRENDING"
+            early_rec = prev_early
+    else:
+        adx, chop, wick_pct = 23.0, 50.0, 45.0
+        regime, early_rec = ("CHOPPY" if prev_early else "TRENDING"), prev_early
+
+    vol_raw = rules["chop_raw"] if regime == "CHOPPY" else rules["trend_raw"]
+    vol_lbl = rules["chop_lbl"] if regime == "CHOPPY" else rules["trend_lbl"]
+    reason = f"{mkt} ({rules['bench']}) {regime} (ADX {adx}, CHOP {chop}, Wicks {wick_pct:.0f}%) → Adaptive Vol {vol_lbl} · Early Catch {'AUTO-ON' if early_rec else 'AUTO-OFF'}"
+    payload = {
+        "ok": True,
+        "market": mkt,
+        "benchmark": rules["bench"],
+        "regime": regime,
+        "early_catch_recommended": early_rec,
+        "adaptive_min_vol_raw": vol_raw,
+        "adaptive_min_vol_label": vol_lbl,
+        "adx": adx,
+        "chop": chop,
+        "wick_ratio_pct": wick_pct,
+        "reason": reason,
+        "updated_ist": datetime.now(IST_TZ).strftime("%I:%M:%S %p IST"),
+    }
+    _MARKET_REGIME_BY_MKT[mkt] = {"ts": now, "last_early": early_rec, "payload": payload}
+    if mkt == "CRYPTO":
+        _MARKET_REGIME_CACHE["payload"] = payload
+        _MARKET_REGIME_CACHE["ts"] = now
+        _MARKET_REGIME_CACHE["last_early"] = early_rec
+    return dict(payload)
+
+def _get_adaptive_crypto_min_vol(default_vol=20_000_000):
+    fl = (get_user_defaults().get("filters") or {})
+    if bool(fl.get("autoRegimeEarlyCatch", True)):
+        try:
+            reg = get_live_market_regime("CRYPTO")
+            return float(reg.get("adaptive_min_vol_raw") or default_vol)
+        except Exception:
+            pass
+    return float(default_vol)
+
+def _is_early_entry_active(fl=None):
+    fl_use = fl if isinstance(fl, dict) else (get_user_defaults().get("filters") or {})
+    if bool(fl_use.get("autoRegimeEarlyCatch", True)):
+        try:
+            return bool(get_live_market_regime().get("early_catch_recommended", False))
+        except Exception:
+            return bool(fl_use.get("earlyEntryGuard", False))
+    return bool(fl_use.get("earlyEntryGuard", False))
+
 class LiveDeskHandler(SimpleHTTPRequestHandler):
     def _send_json(self, payload, status=200, extra_cookies=None):
         body = json.dumps(payload).encode("utf-8")
@@ -2160,7 +2362,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/sw.js":
             sw = (
-                b"const CACHE='dtp-v100';\n"
+                b"const CACHE='dtp-v103';\n"
                 b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
                 b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
                 b"self.addEventListener('fetch',e=>{\n"
@@ -2184,6 +2386,15 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/webhook/recent":
             self._send_json({"ok": True, "items": TV_WEBHOOK_LOG[:20]})
+            return
+        if parsed.path == "/api/market/regime":
+            qs_r = urllib.parse.parse_qs(parsed.query)
+            mkt_r = (qs_r.get("market") or ["CRYPTO"])[0]
+            reg = get_live_market_regime(market=mkt_r)
+            fl_cur = (get_user_defaults().get("filters") or {})
+            reg["auto_enabled"] = bool(fl_cur.get("autoRegimeEarlyCatch", True))
+            reg["early_catch_effective"] = bool(reg.get("early_catch_recommended")) if reg["auto_enabled"] else bool(fl_cur.get("earlyEntryGuard", False))
+            self._send_json(reg)
             return
         if parsed.path == "/health":
             self._send_json({"ok": True, "status": "alive", "version": DESK_CONFIG_VERSION, "ts": int(time.time())})
@@ -3621,14 +3832,14 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v100"
+DESK_CONFIG_VERSION = "v103"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": False, "earlyEntryGuard": False,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": False, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
     },
     "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 1.8, "slSwing": 6, "slAtrMult": 0.7,
@@ -3651,7 +3862,7 @@ def _github_load_user_defaults():
     if not GITHUB_DEFAULTS_REPO:
         return None
     url = f"https://api.github.com/repos/{GITHUB_DEFAULTS_REPO}/contents/{GITHUB_DEFAULTS_PATH}?ref={GITHUB_DEFAULTS_BRANCH}"
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "DayTraderPro/v100"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "DayTraderPro/v103"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     try:
@@ -3678,7 +3889,7 @@ def _github_push_user_defaults(state_dict):
     headers = {
         "Accept": "application/vnd.github+json",
         "Authorization": f"Bearer {token}",
-        "User-Agent": "DayTraderPro/v100",
+        "User-Agent": "DayTraderPro/v103",
         "Content-Type": "application/json",
     }
     try:
@@ -5730,8 +5941,13 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         ("instRsiMacd", f"RSI {rsi:.0f}", p9_rsi),
         ("instRsiMacd", "MACD", p10_macd),
     ]
-    # v82 Early-Entry Guard (No Late Entries: blocks price stretched >1.35 ATR from EMA20 or exhaustion bars >2.2 ATR)
-    if bool(fl.get("earlyEntryGuard", False)) and atr14 > 0:
+    # v101 Exact 4-Hour IST Sweep Guard (blocks ONLY 03:00-05:59 & 08:00-08:59 IST when istGuard is ON)
+    if bool(fl.get("istGuard", True)):
+        _ist_hr_now = datetime.now(IST_TZ).hour
+        _ist_ok = _ist_hr_now not in (3, 4, 5, 8)
+        all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
+        # v82 Early-Entry Guard (No Late Entries: blocks price stretched >1.35 ATR from EMA20 or exhaustion bars >2.2 ATR)
+    if _is_early_entry_active(fl) and atr14 > 0:
         ema_dist_atr = abs(c_now - e20) / max(1e-10, atr14)
         bar_atr_ratio = bar_rng / max(1e-10, atr14)
         p_early = (ema_dist_atr <= 1.35) and (bar_atr_ratio <= 2.20)
@@ -6718,8 +6934,11 @@ def get_coinswitch_recent_trades(days=0, force=False):
             "losses": int(_dv.get("losses", 0)),
         })
 
-    _cfg_mode_now = str(get_user_defaults().get("cloudTf") or "BEST_POS_AUTO").strip().upper()
-    if _cfg_mode_now == "TOP2_AUTO":
+    _cfg_mode_now = str(get_user_defaults().get("cloudTf") or "TOP3_AUTO").strip().upper()
+    if _cfg_mode_now == "TOP3_AUTO":
+        _act_tfs, _blk_tfs = _compute_top3_from_tf_stats(tf_stats)
+        _is_paused = len(_act_tfs) == 0 and any(int(b.get("trades", 0)) > 0 for b in tf_stats)
+    elif _cfg_mode_now == "TOP2_AUTO":
         _act_tfs, _blk_tfs = _compute_top2_from_tf_stats(tf_stats)
         _is_paused = len(_act_tfs) == 0 and any(int(b.get("trades", 0)) > 0 for b in tf_stats)
     else:
@@ -7286,7 +7505,7 @@ def _run_cloud_autopilot_once():
             lo = float(t.get("lowPrice") or lp)
         except Exception:
             continue
-        min_vol_gate = max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 20_000_000))
+        min_vol_gate = _get_adaptive_crypto_min_vol(max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 20_000_000)))
         if not t.get("csValid", True):
             continue
         _max_chg_cap = 10.0 if bool((_ud_ws.get("filters") or {}).get("antiChaseWick", False)) else 35.0

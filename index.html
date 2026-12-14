@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v100)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v103)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -85,6 +85,7 @@
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
+            <span id="topMarketRegimePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]" title="Live BTC/ETH ADX(14) + Choppiness(14) + Wick Ratio auto-toggles Early Catch">🚀 REGIME: Syncing...</span>
           </div>
           <p id="liveSubline" class="text-xs text-[#78716C]">11-Skill Live Market &amp; 24/7 Crypto Desk</p>
         </div>
@@ -426,7 +427,7 @@
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#E5DAC8] bg-white cursor-pointer hover:bg-[#FBF7F0]">
           <input type="checkbox" data-flt="istGuard" class="accent-[#C84B28] w-3.5 h-3.5" />
-          <span>IST Loss-Hour Block</span>
+          <span>IST Sweep Block (03–05, 08 IST)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#86EFAC] cursor-pointer">
           <input type="checkbox" data-flt="obZone" checked class="accent-[#15803D] w-3.5 h-3.5" />
@@ -481,6 +482,10 @@
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#818CF8] cursor-pointer" title="Early-Entry Pullback Guard: Blocks late entries >1.35 ATR from EMA20, skips exhaustion bars >2.2 ATR, and places Maker Limit 0.10% into pullback">
           <input type="checkbox" data-flt="earlyEntryGuard" class="accent-[#4338CA] w-3.5 h-3.5" />
           <span class="font-semibold text-[#3730A3]">Early Entry (No Late Chase)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer" title="Automatically turns Early Entry ON when BTC/ETH 30m ADX/CHOP/Wicks detect a Choppy market, and OFF when Trending">
+          <input type="checkbox" data-flt="autoRegimeEarlyCatch" checked class="accent-[#1D4ED8] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#1D4ED8]">Auto Regime (Vol + Early ON/OFF)</span>
         </label>
       </div>
     </section>
@@ -2082,7 +2087,7 @@
       prefMinRvol: 1.6,
       prefMinSlPct: 0.75,
       prefMinAdx: 22,
-      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: false, earlyEntryGuard: false, preSweepBE: false, dailyBreaker: false },
+      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: false, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
       dailyNetR: 0,
       dailyConsecLoss: 0,
       istDayKey: '',
@@ -3925,9 +3930,21 @@
       }
       if (f.minSl) checks.push({ rule: `Min SL >= ${state.prefMinSlPct}% (Fee-Killer Guard)`, ok: slDistPct >= state.prefMinSlPct, detail: `${slDistPct.toFixed(2)}% SL dist` });
       if (f.istGuard) {
-        const istHr = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
-        const blockedHrs = new Set([23, 0, 1, 4, 6, 7, 8, 10, 11, 12, 19]);
-        checks.push({ rule: 'IST Loss-Hour Guard (MTF Preset D)', ok: !blockedHrs.has(istHr), detail: `IST ${istHr}:00` });
+        if (state.market === 'CRYPTO') {
+          const istHr = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
+          const blockedHrs = new Set([3, 4, 5, 8]);
+          checks.push({ rule: 'Crypto IST Sweep Guard (Blocks 03–05, 08 IST)', ok: !blockedHrs.has(istHr), detail: `IST ${istHr}:00` });
+        } else if (state.market === 'NSE') {
+          const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
+          const mins = Number(parts[0]) * 60 + Number(parts[1]);
+          const okNse = mins >= (9 * 60 + 25) && mins <= (15 * 60 + 15);
+          checks.push({ rule: 'NSE Prime Session Guard (09:25–15:15 IST)', ok: okNse, detail: `${parts[0]}:${parts[1]} IST` });
+        } else {
+          const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
+          const mins = Number(parts[0]) * 60 + Number(parts[1]);
+          const okUs = mins >= (9 * 60 + 40) && mins <= (15 * 60 + 45);
+          checks.push({ rule: 'US Prime Session Guard (09:40–15:45 ET)', ok: okUs, detail: `${parts[0]}:${parts[1]} ET` });
+        }
       }
       if (f.minRR) checks.push({ rule: `Reward:Risk >= ${state.prefMinRR.toFixed(2)}:1`, ok: rr >= state.prefMinRR - 0.01, detail: `${rr.toFixed(2)}:1` });
       checks.push({ rule: 'Risk per trade within limit', ok: lossPct <= maxRiskPct + 0.05, detail: `${lossPct.toFixed(2)}% vs max ${maxRiskPct}%` });
@@ -4560,8 +4577,8 @@
               <canvas id="obMini-${idx}" width="110" height="44" class="rounded"></canvas>
             </div>
             <div class="flex items-center justify-between text-[10px] font-mono-num text-[#9CA3AF] mt-1.5 pt-1.5 border-t border-white/10">
-              <span>RVOL ${s.rvol}x · Score ${s.score}</span>
-              <span class="${isBull ? 'text-[#86EFAC]' : 'text-[#FCA5A5]'}">Target: ${fmt(r1)} · Click OB →</span>
+              <span>RVOL ${s.rvol}x ${Number(s.rvol||0) >= Number(state.prefMinRvol||1.6) ? '✓' : '·'} · ${(state.marketRegime && state.marketRegime.adaptive_min_vol_label) || (state.market==='NSE'?'₹45 Cr':state.market==='US'?'$150M':'$18M')} Vol Gate</span>
+              <span class="${isBull ? 'text-[#86EFAC]' : 'text-[#FCA5A5]'}">TP1(${Number(state.prefTp1R||1.0).toFixed(1)}R): ${fmt(r1)} →</span>
             </div>
           </div>`;
       }).join('');
@@ -6748,7 +6765,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v100';
+    const DT_CONFIG_VERSION = 'v103';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
@@ -8493,7 +8510,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v100)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
+    addNotification('SIGNAL', 'DESK READY (v103)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
     // v93 READ-ONLY Live All-Exchange Overall Volume Bias Speedometer (Zero Trade Impact)
     function _fmtVolUsd(v) {
       const n = Number(v || 0);
@@ -8912,6 +8929,55 @@
       }
       pollSec();
       setInterval(pollSec, 10000);
+    })();
+  </script>
+
+  <script>
+    (function initLiveMarketRegimeV103() {
+      async function syncMarketRegime() {
+        try {
+          const mkt = (typeof state !== 'undefined' && state.market) ? state.market : 'CRYPTO';
+          const r = await fetch('/api/market/regime?market=' + encodeURIComponent(mkt), { cache: 'no-store' });
+          if (!r.ok) return;
+          const d = await r.json();
+          if (!d || !d.ok) return;
+          if (typeof state !== 'undefined') state.marketRegime = d;
+          const pill = document.getElementById('topMarketRegimePill');
+          const isChoppy = d.regime === 'CHOPPY';
+          const autoOn = Boolean(d.auto_enabled);
+          const effEarly = Boolean(d.early_catch_effective);
+          const volLbl = d.adaptive_min_vol_label || (mkt === 'NSE' ? '₹45 Cr' : (mkt === 'US' ? '$150M' : '$18M'));
+          if (pill) {
+            const icon = isChoppy ? '🌊' : '🚀';
+            const modeTag = autoOn ? (effEarly ? 'Early ON' : 'Early OFF') : (effEarly ? 'Manual ON' : 'Manual OFF');
+            pill.textContent = `${icon} ${mkt} ${d.regime} · Vol ${volLbl} · ${modeTag}`;
+            pill.className = isChoppy
+              ? 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#F59E0B]'
+              : 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]';
+            pill.title = d.reason || '';
+          }
+          const autoCb = document.querySelector('#filterCheckboxesGrid input[data-flt="autoRegimeEarlyCatch"]');
+          const earlyCb = document.querySelector('#filterCheckboxesGrid input[data-flt="earlyEntryGuard"]');
+          if (autoCb && autoCb.checked && earlyCb) {
+            earlyCb.checked = effEarly;
+            if (state && state.prefs && state.prefs.filters) state.prefs.filters.earlyEntryGuard = effEarly;
+          }
+          if (mkt === 'CRYPTO' && autoCb && autoCb.checked) {
+            const mv = document.getElementById('autoMinVolM');
+            if (mv && document.activeElement !== mv) mv.value = isChoppy ? '25' : '18';
+          }
+          if (typeof state !== 'undefined' && state.activeView === 'orderblock' && typeof renderOrderBlockMachine === 'function') {
+            renderOrderBlockMachine();
+          }
+        } catch (_) {}
+      }
+      window.syncMarketRegimeNow = syncMarketRegime;
+      ['btnMarketCRYPTO', 'btnMarketNSE', 'btnMarketUS'].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) b.addEventListener('click', () => setTimeout(syncMarketRegime, 120));
+      });
+      syncMarketRegime();
+      setInterval(syncMarketRegime, 30000);
     })();
   </script>
 </body>
