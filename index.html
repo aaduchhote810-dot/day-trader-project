@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v121)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v122)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -353,7 +353,7 @@
           </label>
           <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
             <span class="text-[#635B85]">RVOL≥</span>
-            <input id="prefMinRvol" type="number" step="0.1" min="1.0" max="5.0" value="1.6" class="w-11 font-mono-num font-bold bg-transparent text-[#6D28D9] focus:outline-none" />
+            <input id="prefMinRvol" type="number" step="0.05" min="1.0" max="5.0" value="1.35" class="w-11 font-mono-num font-bold bg-transparent text-[#6D28D9] focus:outline-none" />
           </label>
           <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
             <span class="text-[#635B85]">MinSL%:</span>
@@ -361,7 +361,7 @@
           </label>
           <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
             <span class="text-[#635B85]">ADX≥</span>
-            <input id="prefMinAdx" type="number" step="1" min="5" max="60" value="22" class="w-11 font-mono-num font-bold bg-transparent text-[#1D4ED8] focus:outline-none" />
+            <input id="prefMinAdx" type="number" step="1" min="5" max="60" value="19" class="w-11 font-mono-num font-bold bg-transparent text-[#1D4ED8] focus:outline-none" />
           </label>
           <button id="btnSaveFilterDefault" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white" title="Lock current checkboxes &amp; R:R as your permanent default for the ACTIVE market only">Set as Default (CRYPTO)</button>
           <button id="btnResetPrefs" type="button" class="text-[11px] font-medium px-2.5 py-1 rounded-lg border border-[#DDD4FA] bg-white hover:bg-[#F3EEFF]" title="Restore your saved default">Reset Default</button>
@@ -461,16 +461,16 @@
 
       <div id="filterCheckboxesGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
-          <input type="checkbox" data-flt="orb" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="orb" class="accent-[#6D28D9] w-3.5 h-3.5" />
           <span>5m / 15m ORB Breakout</span>
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
-          <input type="checkbox" data-flt="obv" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="obv" class="accent-[#6D28D9] w-3.5 h-3.5" />
           <span>OBV Trend / Break</span>
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
           <input type="checkbox" data-flt="rvol" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span>Volume Surge ≥<span id="lblMinRvolVal">1.6</span>x</span>
+          <span>Volume Surge ≥<span id="lblMinRvolVal">1.35</span>x</span>
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
           <input type="checkbox" data-flt="supertrend" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
@@ -478,7 +478,7 @@
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
           <input type="checkbox" data-flt="adx" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span>ADX Strong (≥<span id="lblMinAdxVal">22</span>)</span>
+          <span>ADX Strong (≥<span id="lblMinAdxVal">19</span>)</span>
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
           <input type="checkbox" data-flt="squeeze" class="accent-[#6D28D9] w-3.5 h-3.5" />
@@ -539,7 +539,7 @@
           <span class="font-semibold text-[#6D28D9]">Global Whale Vol + OI Select</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#10B981] cursor-pointer" title="Deep Pre-Trade Scan: Checks Live CPI/Fed/NFP Macro Calendar (±30m blackout) + Live Breaking News Sentiment before entering any trade">
-          <input type="checkbox" data-flt="newsMacroGuard" checked class="accent-[#047857] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="newsMacroGuard" class="accent-[#047857] w-3.5 h-3.5" />
           <span class="font-semibold text-[#047857]">Deep News &amp; Macro Guard</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#F87171] cursor-pointer" title="Anti-Chase (skip >10% 24h stretched coins) + Rejection-Wick Filter (reject >35% opposite wick)">
@@ -2250,9 +2250,9 @@
       prefTp2QtyPct: 35,
       exitManualOverrideSym: null,
       prefMinRR: 1.5,
-      prefMinRvol: 1.6,
+      prefMinRvol: 1.35,
       prefMinSlPct: 0.75,
-      prefMinAdx: 22,
+      prefMinAdx: 19,
       filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: false, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
       dailyNetR: 0,
       dailyConsecLoss: 0,
@@ -7543,24 +7543,24 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v121';
+    const DT_CONFIG_VERSION = 'v122';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
         configVersion: DT_CONFIG_VERSION,
         market: m,
         filters: {
-          orb: true, obv: true, rvol: true, supertrend: true,
+          orb: false, obv: false, rvol: true, supertrend: true,
           adx: true, squeeze: false, minSl: true, minRR: true,
-          istGuard: m === 'CRYPTO', obZone: true, preSweepBE: false, dailyBreaker: false,
+          istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
           gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
-          instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true,
+          instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
           antiChaseWick: false, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
           feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true,
         },
-        tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.6,
+        tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
-        minAdx: 22, minGrade: 'A+',
+        minAdx: 19, minGrade: 'A+',
         maxSlPct: m === 'CRYPTO' ? 2.5 : (m === 'NSE' ? 1.8 : 1.6),
         slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
