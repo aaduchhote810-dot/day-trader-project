@@ -3832,17 +3832,17 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v104"
+DESK_CONFIG_VERSION = "v105"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": False, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
     },
-    "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.75, "minAdx": 22,
-    "minGrade": "A+", "maxSlPct": 1.8, "slSwing": 6, "slAtrMult": 0.7,
+    "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.8, "minSlPct": 0.75, "minAdx": 24,
+    "minGrade": "A+", "maxSlPct": 2.0, "slSwing": 6, "slAtrMult": 0.7, "slBufferPct": 0.18,
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
     "trailMode": "TP2_TO_TP1", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
@@ -5862,16 +5862,88 @@ def _ap_check_deep_news_macro_guard(sym, side):
     return True, f"Macro {intel.get('overall_bias','NEUTRAL')} · Clear", intel
 
 
+_SYMBOL_SL_COOLDOWN = {}  # {SYMBOL: unlock_ts} — v105 2-hour same-symbol SL cooldown
+_INDEX_15M_CACHE = {}    # {INDEX_SYM: {"ts": ..., "chg": ...}}
+
+
+def _record_symbol_sl_cooldown(sym, hours=2.0):
+    """Locks a symbol for 2 hours after a Stop-Loss hit so the bot never gets chopped twice."""
+    s = str(sym or "").upper().strip()
+    if s:
+        _SYMBOL_SL_COOLDOWN[s] = time.time() + float(hours) * 3600.0
+
+
+def _is_symbol_in_sl_cooldown(sym):
+    s = str(sym or "").upper().strip()
+    until = float(_SYMBOL_SL_COOLDOWN.get(s) or 0.0)
+    return until > time.time(), max(0, int((until - time.time()) / 60.0))
+
+
+def _get_market_sl_buffer_frac(sym, ud=None):
+    """v105 Institutional Anti-Sweep SL Buffer (minimal wick cushion beyond swing/ATR stop):
+    - Crypto (USDT/USDC): 0.18% (or user slBufferPct)
+    - NSE India (.NS):    0.12%
+    - US Stocks:          0.10%"""
+    s = str(sym or "").upper()
+    if s.endswith("USDT") or s.endswith("USDC") or s.endswith("BUSD"):
+        cfg_pct = float((ud or {}).get("slBufferPct") or 0.18)
+        return max(0.0, min(0.005, cfg_pct / 100.0))
+    if s.endswith(".NS") or s.startswith("^NSE"):
+        return 0.0012
+    return 0.0010
+
+
+def _get_index_15m_chg(yahoo_sym):
+    """Fetches 15m % change for Nifty 50 (^NSEI) or S&P 500 (SPY), cached 90s."""
+    now = time.time()
+    ent = _INDEX_15M_CACHE.get(yahoo_sym)
+    if ent and (now - ent["ts"]) < 90.0:
+        return ent["chg"]
+    chg = 0.0
+    try:
+        import urllib.request
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(yahoo_sym)}?interval=15m&range=1d"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=3.5) as resp:
+            jd = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        closes = [c for c in (((((jd.get("chart") or {}).get("result") or [{}])[0].get("indicators") or {}).get("quote") or [{}])[0].get("close") or []) if c is not None]
+        if len(closes) >= 2 and closes[-2] > 0:
+            chg = ((closes[-1] - closes[-2]) / closes[-2]) * 100.0
+    except Exception:
+        pass
+    _INDEX_15M_CACHE[yahoo_sym] = {"ts": now, "chg": chg}
+    return chg
+
+
 def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     """Evaluates ALL 10/10 conditions using high-volume multi-exchange order-flow klines
     (Binance Futures -> Bybit Perps -> Binance Spot -> CoinSwitch HFT) + real Taker Buy/Sell Delta + BTC Regime Guard."""
-    if str(sym).upper() != "BTCUSDT":
-        btc_chg = _get_btc_15m_regime_chg()
-        if str(side).upper() == "BUY" and btc_chg <= -0.80:
-            return None, 0, [f"BTC Regime Guard: BTC dumping {btc_chg:+.2f}% (blocked alt LONG)"]
-        if str(side).upper() == "SELL" and btc_chg >= 0.80:
-            return None, 0, [f"BTC Regime Guard: BTC pumping {btc_chg:+.2f}% (blocked alt SHORT)"]
-    # v104 INTRADAY EXECUTION ONLY: 4h & 1d are STRICTLY Signal-Only HTF Alignment Filters (never traded directly)
+    s_up = str(sym).upper()
+    # v105 Same-Symbol 2-Hour SL Cooldown (never get chopped twice by the same ticker)
+    _in_cd, _cd_mins = _is_symbol_in_sl_cooldown(s_up)
+    if _in_cd:
+        return None, 0, [f"SL Cooldown Guard: {s_up} locked for {_cd_mins}m after recent SL hit"]
+    # v105 Tightened Cross-Market Leader/Index Alignment Guard (BTC ±0.35%, Nifty ±0.25%, SPY ±0.25%)
+    if s_up.endswith("USDT") or s_up.endswith("USDC") or s_up.endswith("BUSD"):
+        if s_up != "BTCUSDT":
+            btc_chg = _get_btc_15m_regime_chg()
+            if str(side).upper() == "BUY" and btc_chg <= -0.35:
+                return None, 0, [f"BTC Leader Guard: BTC 15m {btc_chg:+.2f}% <= -0.35% (blocked alt LONG)"]
+            if str(side).upper() == "SELL" and btc_chg >= 0.35:
+                return None, 0, [f"BTC Leader Guard: BTC 15m {btc_chg:+.2f}% >= +0.35% (blocked alt SHORT)"]
+    elif s_up.endswith(".NS"):
+        nif_chg = _get_index_15m_chg("^NSEI")
+        if str(side).upper() == "BUY" and nif_chg <= -0.25:
+            return None, 0, [f"Nifty 50 Guard: ^NSEI 15m {nif_chg:+.2f}% <= -0.25% (blocked NSE LONG)"]
+        if str(side).upper() == "SELL" and nif_chg >= 0.25:
+            return None, 0, [f"Nifty 50 Guard: ^NSEI 15m {nif_chg:+.2f}% >= +0.25% (blocked NSE SHORT)"]
+    else:
+        spy_chg = _get_index_15m_chg("SPY")
+        if str(side).upper() == "BUY" and spy_chg <= -0.25:
+            return None, 0, [f"SPY Leader Guard: SPY 15m {spy_chg:+.2f}% <= -0.25% (blocked US LONG)"]
+        if str(side).upper() == "SELL" and spy_chg >= 0.25:
+            return None, 0, [f"SPY Leader Guard: SPY 15m {spy_chg:+.2f}% >= +0.25% (blocked US SHORT)"]
+    # v104/v105 INTRADAY EXECUTION ONLY: 4h & 1d are STRICTLY Signal-Only HTF Alignment Filters (never traded directly)
     if interval in ("4h", "1d"):
         return None, 0, [f"HTF Signal-Only Mode: {interval} is used only for trend alignment, never traded directly"]
     if interval in ("5m", "15m", "30m", "1h", "2h"):
@@ -5880,6 +5952,13 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
             return None, 0, [f"HTF 4h+1d Alignment Guard: {htf_bias} (LONG requires BOTH 4h & 1d BULLISH)"]
         if str(side).upper() == "SELL" and not htf_bias.startswith("ALIGNED_BEAR"):
             return None, 0, [f"HTF 4h+1d Alignment Guard: {htf_bias} (SHORT requires BOTH 4h & 1d BEARISH)"]
+        # v105 1h Pullback Bridge: on 15m/30m entries, 1h must NOT oppose 4h+1d direction
+        if interval in ("5m", "15m", "30m"):
+            b1h = _eval_single_htf_system(sym, "1h")
+            if str(side).upper() == "BUY" and b1h == "BEAR":
+                return None, 0, ["1h Pullback Bridge: 1h is BEARISH (wait for pullback to finish before LONG)"]
+            if str(side).upper() == "SELL" and b1h == "BULL":
+                return None, 0, ["1h Pullback Bridge: 1h is BULLISH (wait for bounce to finish before SHORT)"]
     rows, flow_source = _fetch_multi_exchange_klines(sym, interval=interval, limit=60)
     if not isinstance(rows, list) or len(rows) < 35:
         return None, 0, [f"No {interval} multi-exchange klines available"]
@@ -5925,9 +6004,10 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     taker_buy_pct = (recent_tbv3 / recent_vol3) if (recent_vol3 > 0 and recent_tbv3 > 0) else 0.5
     has_taker_flow = recent_tbv3 > 0
     if has_taker_flow:
-        p2_obv = p2_obv_base and (taker_buy_pct >= 0.51 if is_buy else taker_buy_pct <= 0.49)
+        p2_obv = p2_obv_base and (taker_buy_pct >= 0.56 if is_buy else taker_buy_pct <= 0.44)
     else:
-        p2_obv = p2_obv_base
+        close_pos = (c_bar - l_bar) / max(1e-10, bar_rng)
+        p2_obv = p2_obv_base and (close_pos >= 0.75 if is_buy else close_pos <= 0.25)
 
     avg_vol = sum(vols[i_last - 20:i_last]) / 20.0
     rel_vol = (max(vols[i_last], vols[-1]) / avg_vol) if avg_vol > 0 else 1.0
@@ -6007,11 +6087,11 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         bar_atr_ratio = bar_rng / max(1e-10, atr14)
         p_early = (ema_dist_atr <= 1.35) and (bar_atr_ratio <= 2.20)
         all_checks.append(("earlyEntryGuard", f"Late/Extended ({ema_dist_atr:.1f}ATR)", p_early))
-    # v79 Rejection-Wick Filter (>35% opposite rejection wick on signal candle blocks fakeout spikes)
-    if bool(fl.get("antiChaseWick", False)):
+    # v105 Sniper Rejection-Wick Filter (default ON: >30% opposite rejection wick blocks institutional fakeout traps)
+    if bool(fl.get("antiChaseWick", True)):
         opp_wick = (h_bar - max(o_bar, c_bar)) if is_buy else (min(o_bar, c_bar) - l_bar)
         wick_ratio = opp_wick / max(1e-10, bar_rng)
-        all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>35%", wick_ratio <= 0.35))
+        all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>30%", wick_ratio <= 0.30))
     # v73 SMC Institutional Synergy (Liquidity Sweep #2 + Fair Value Gap) — preserves trade frequency while boosting accuracy!
     _use_liq = bool(fl.get("instLiqSweep", True))
     _use_fvg = bool(fl.get("instFvg", True))
@@ -6057,16 +6137,21 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     sw_lo = min(lows[max(0, i_last - sl_swing + 1):i_last + 1])
     sw_hi = max(highs[max(0, i_last - sl_swing + 1):i_last + 1])
     raw_sl = (sw_lo - atr14 * sl_atr_m) if is_buy else (sw_hi + atr14 * sl_atr_m)
-    fitted_dist = min(c_now * max_sl_frac, max(c_now * min_sl_frac, abs(c_now - raw_sl)))
+    base_dist = min(c_now * max_sl_frac, max(c_now * min_sl_frac, abs(c_now - raw_sl)))
+    # v105 Institutional Anti-Sweep SL Buffer (+0.18% Crypto / +0.12% NSE / +0.10% US)
+    # Cushion is added ONLY to SL (capped at max_sl_frac) so stop-hunt wicks miss SL while TP1/2/3 stay fast!
+    sl_buf_frac = _get_market_sl_buffer_frac(sym, ud)
+    buffered_sl_dist = min(c_now * max_sl_frac, base_dist + (c_now * sl_buf_frac))
     sign = 1.0 if is_buy else -1.0
     return {
         "symbol": sym,
         "side": side,
         "entry": c_now,
-        "sl": c_now - sign * fitted_dist,
-        "tp1": c_now + sign * fitted_dist * tp1_r,
-        "tp2": c_now + sign * fitted_dist * tp2_r,
-        "tp3": c_now + sign * fitted_dist * tp3_r,
+        "sl": c_now - sign * buffered_sl_dist,
+        "sl_buffer_pct": round(sl_buf_frac * 100.0, 2),
+        "tp1": c_now + sign * base_dist * tp1_r,
+        "tp2": c_now + sign * base_dist * tp2_r,
+        "tp3": c_now + sign * base_dist * tp3_r,
         "rvol": round(rel_vol, 2),
         "rsi": round(rsi, 1),
         "adx": round(adx14, 1),

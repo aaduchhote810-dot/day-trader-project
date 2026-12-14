@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v104)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v105 Sniper)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -2087,7 +2087,7 @@
       prefMinRvol: 1.6,
       prefMinSlPct: 0.75,
       prefMinAdx: 22,
-      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: false, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
+      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
       dailyNetR: 0,
       dailyConsecLoss: 0,
       istDayKey: '',
@@ -6773,7 +6773,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v104';
+    const DT_CONFIG_VERSION = 'v105';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
@@ -6782,8 +6782,8 @@
         istGuard: true, obZone: true, preSweepBE: false, dailyBreaker: false,
         gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: false, earlyEntryGuard: false,
       },
-      tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.6, minSlPct: 0.75, minAdx: 22,
-      minGrade: 'A+', maxSlPct: 1.8, slSwing: 6, slAtrMult: 0.7,
+      tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.8, minSlPct: 0.75, minAdx: 24,
+      minGrade: 'A+', maxSlPct: 2.0, slSwing: 6, slAtrMult: 0.7, slBufferPct: 0.18,
       stPeriod: 10, stMult: 3.0, tp1QtyPct: 40, tp2QtyPct: 35,
       trailMode: 'TP2_TO_TP1', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
       budget: { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 },
@@ -8518,7 +8518,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v104 · Intraday + 4h/1d Align)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
+    addNotification('SIGNAL', 'DESK READY (v105 Sniper · Anti-Sweep SL + 4h/1d Align)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
     // v93 READ-ONLY Live All-Exchange Overall Volume Bias Speedometer (Zero Trade Impact)
     function _fmtVolUsd(v) {
       const n = Number(v || 0);
