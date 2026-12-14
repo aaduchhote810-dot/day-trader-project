@@ -64,6 +64,132 @@ def _coinswitch_sign(method, path, epoch, api_secret, body_str=""):
     return priv.sign(msg).hex()
 
 
+from decimal import Decimal, ROUND_HALF_UP, ROUND_DOWN
+
+# === v109 POOLED HTTP SESSION + PER-SYMBOL THREAD LOCK + PRE-WARMED INSTRUMENT SPECS ===
+try:
+    import requests as _req_mod
+    from requests.adapters import HTTPAdapter as _HTTPAdapter
+    HFT_HTTP_SESSION = _req_mod.Session()
+    _hft_adapter = _HTTPAdapter(pool_connections=32, pool_maxsize=64, max_retries=1)
+    HFT_HTTP_SESSION.mount("https://", _hft_adapter)
+    HFT_HTTP_SESSION.mount("http://", _hft_adapter)
+except Exception:
+    HFT_HTTP_SESSION = None
+
+_SYMBOL_LOCKS_MASTER = threading.Lock()
+_SYMBOL_LOCKS = {}
+
+
+def get_symbol_lock(symbol):
+    """Per-symbol re-entrant thread lock preventing race conditions on TP/SL/order updates."""
+    sym_u = str(symbol or "GLOBAL").upper().strip()
+    with _SYMBOL_LOCKS_MASTER:
+        lk = _SYMBOL_LOCKS.get(sym_u)
+        if lk is None:
+            lk = threading.RLock()
+            _SYMBOL_LOCKS[sym_u] = lk
+        return lk
+
+
+_HFT_INSTRUMENT_CACHE = {"ts": 0.0, "specs": {}}
+_HFT_INSTRUMENT_LOCK = threading.Lock()
+
+
+def round_price_to_tick(price, tick_size=None):
+    """Exact Decimal tick-size rounding (eliminates CoinSwitch decimal-precision rejections)."""
+    try:
+        p = Decimal(str(price))
+        if p <= 0:
+            return "0"
+        if tick_size is not None and float(tick_size) > 0:
+            t = Decimal(str(tick_size))
+            rounded = (p / t).quantize(Decimal("1"), rounding=ROUND_HALF_UP) * t
+            s = format(rounded.normalize(), "f")
+            return s.rstrip("0").rstrip(".") if "." in s else s
+        v = float(p)
+        if v >= 1000:
+            q = Decimal("0.01")
+        elif v >= 10:
+            q = Decimal("0.001")
+        elif v >= 1:
+            q = Decimal("0.0001")
+        elif v >= 0.01:
+            q = Decimal("0.00001")
+        else:
+            q = Decimal("0.000001")
+        rounded = p.quantize(q, rounding=ROUND_HALF_UP)
+        s = format(rounded, "f")
+        return s.rstrip("0").rstrip(".") if "." in s else s
+    except Exception:
+        return f"{float(price or 0):.6f}".rstrip("0").rstrip(".") or "0"
+
+
+def round_qty_to_step(qty, qty_step=None):
+    """Exact Decimal step-size floor rounding so reduceOnly orders never exceed position qty."""
+    try:
+        q = Decimal(str(qty))
+        if q <= 0:
+            return "0"
+        if qty_step is not None and float(qty_step) > 0:
+            st = Decimal(str(qty_step))
+            snapped = (q / st).to_integral_value(rounding=ROUND_DOWN) * st
+            if snapped <= 0:
+                return "0"
+            s = format(snapped.normalize(), "f")
+            return s.rstrip("0").rstrip(".") if "." in s else s
+        v = float(q)
+        if abs(v - round(v)) < 1e-6:
+            return str(int(round(v)))
+        s = format(q.quantize(Decimal("0.000001"), rounding=ROUND_DOWN), "f")
+        return s.rstrip("0").rstrip(".") if "." in s else s
+    except Exception:
+        return "0"
+
+
+def _hft_prewarm_instrument_specs(force=False):
+    """Pre-warms CoinSwitch PRO linear instrument tickSize & qtyStep specs (cached 30m)."""
+    now = time.time()
+    with _HFT_INSTRUMENT_LOCK:
+        if (not force) and _HFT_INSTRUMENT_CACHE["specs"] and (now - _HFT_INSTRUMENT_CACHE["ts"]) < 1800.0:
+            return _HFT_INSTRUMENT_CACHE["specs"]
+    try:
+        code, res = _http_json("https://dma.coinswitch.co/v5/market/instruments-info?category=linear&limit=500", method="GET", timeout=6)
+        if code == 200 and isinstance(res, dict):
+            lst = (res.get("result") or {}).get("list") or []
+            specs = {}
+            for it in lst:
+                sym = str(it.get("symbol") or "").upper().strip()
+                if not sym:
+                    continue
+                pf = it.get("priceFilter") or {}
+                lf = it.get("lotSizeFilter") or {}
+                tick = pf.get("tickSize")
+                qstep = lf.get("qtyStep")
+                min_q = lf.get("minOrderQty")
+                specs[sym] = {
+                    "tickSize": str(tick) if tick else None,
+                    "qtyStep": str(qstep) if qstep else None,
+                    "minOrderQty": float(min_q) if min_q else 0.0,
+                }
+            if specs:
+                with _HFT_INSTRUMENT_LOCK:
+                    _HFT_INSTRUMENT_CACHE["specs"] = specs
+                    _HFT_INSTRUMENT_CACHE["ts"] = time.time()
+                return specs
+    except Exception:
+        pass
+    return _HFT_INSTRUMENT_CACHE["specs"]
+
+
+def _hft_get_symbol_spec(symbol):
+    sym_u = str(symbol or "").upper().strip()
+    specs = _HFT_INSTRUMENT_CACHE.get("specs") or {}
+    if not specs:
+        specs = _hft_prewarm_instrument_specs()
+    return specs.get(sym_u) or {}
+
+
 def _http_json(url, method="GET", headers=None, data=None, timeout=12):
     hdrs = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -71,6 +197,17 @@ def _http_json(url, method="GET", headers=None, data=None, timeout=12):
     }
     if headers:
         hdrs.update(headers)
+    if HFT_HTTP_SESSION is not None:
+        try:
+            resp = HFT_HTTP_SESSION.request(method=method, url=url, headers=hdrs, data=data, timeout=timeout)
+            raw = resp.text or ""
+            try:
+                parsed = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                parsed = {"raw": raw[:300]}
+            return resp.status_code, parsed
+        except Exception as e:
+            return 0, {"error": str(e)}
     req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -1502,11 +1639,11 @@ def _send_otp_email(otp_code, ip, ua_lbl):
         return False, "Email SMTP not configured"
     try:
         msg = _AuthEmailMessage()
-        msg["Subject"] = f"DayTrader Pro 2FA OTP: {otp_code}"
+        msg["Subject"] = f"Adarsh Vibranium Desk 2FA OTP: {otp_code}"
         msg["From"] = cfg["user"]
         msg["To"] = cfg["to"]
         msg.set_content(
-            f"Your DayTrader Pro sign-in OTP is: {otp_code}\n\n"
+            f"Your Adarsh Vibranium Desk sign-in OTP is: {otp_code}\n\n"
             f"Valid for 5 minutes.\n"
             f"Device: {ua_lbl}\n"
             f"IP Address: {ip}\n"
@@ -1538,7 +1675,7 @@ def _send_otp_sms(otp_code, ip, ua_lbl):
             num10 = digits[-10:] if len(digits) >= 10 else digits
             body = json.dumps({
                 "route": "q",
-                "message": f"DayTrader Pro 2FA OTP: {otp_code} (Valid 5 mins). Do not share.",
+                "message": f"Adarsh Vibranium Desk 2FA OTP: {otp_code} (Valid 5 mins). Do not share.",
                 "language": "english",
                 "flash": 0,
                 "numbers": num10,
@@ -1557,7 +1694,7 @@ def _send_otp_sms(otp_code, ip, ua_lbl):
             form = urllib.parse.urlencode({
                 "To": cfg["phone"],
                 "From": cfg["tw_from"],
-                "Body": f"DayTrader Pro 2FA OTP: {otp_code} (Valid 5 mins). Device: {ua_lbl}",
+                "Body": f"Adarsh Vibranium Desk 2FA OTP: {otp_code} (Valid 5 mins). Device: {ua_lbl}",
             }).encode("utf-8")
             b64 = base64.b64encode(f"{cfg['tw_sid']}:{cfg['tw_tok']}".encode("utf-8")).decode("ascii")
             req = urllib.request.Request(
@@ -1571,7 +1708,7 @@ def _send_otp_sms(otp_code, ip, ua_lbl):
             return True, _mask_phone(cfg["phone"])
         if cfg["provider"] == "webhook":
             body = json.dumps({
-                "text": f"DayTrader Pro 2FA OTP: {otp_code} (Valid 5 mins · {ua_lbl} · IP {ip})",
+                "text": f"Adarsh Vibranium Desk 2FA OTP: {otp_code} (Valid 5 mins · {ua_lbl} · IP {ip})",
                 "otp": otp_code,
                 "device": ua_lbl,
                 "ip": ip,
@@ -1719,7 +1856,7 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Day Trader Pro — Owner Permission Required</title>
+  <title>Adarsh Vibranium Desk — Owner Permission Required</title>
   <style>
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
     body {{
@@ -1744,12 +1881,12 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
       width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #44403C;
       background: #0C0A09; color: #FAFAF9; font-size: 14px; outline: none; margin-bottom: 12px;
     }}
-    input:focus {{ border-color: #C84B28; box-shadow: 0 0 0 3px rgba(200,75,40,0.25); }}
+    input:focus {{ border-color: #6D28D9; box-shadow: 0 0 0 3px rgba(109,40,217,0.25); }}
     button {{
       width: 100%; padding: 12px; border-radius: 10px; border: none; cursor: pointer;
       font-size: 14px; font-weight: 700; transition: all 0.15s ease;
     }}
-    .btn-primary {{ background: #C84B28; color: #FFF; }}
+    .btn-primary {{ background: linear-gradient(135deg, #6D28D9, #5B21B6); color: #FFF; }}
     .btn-primary:hover {{ background: #A93D1E; }}
     .btn-secondary {{ background: #292524; color: #E7E5E4; margin-top: 8px; border: 1px solid #44403C; }}
     .btn-secondary:hover {{ background: #37322E; }}
@@ -1770,7 +1907,7 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
   <div class="card">
     <div class="badge">🔒 Private Trading Desk · Locked</div>
     <h1>Owner Permission Required</h1>
-    <p>This DayTrader Pro desk is protected at the server level. Nobody can view positions, charts, or execute trades without owner authorization.</p>
+    <p>This Adarsh Vibranium Desk is protected at the server level. Nobody can view positions, charts, or execute trades without owner authorization.</p>
 
     <div id="loginBox" class="{('hidden' if esc_code else '')}">
       <label for="accessKey">Step 1 · Owner Password (DESK_ACCESS_KEY)</label>
@@ -1798,7 +1935,7 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
         <div id="reqCodeDisplay" class="code-val">{esc_code or '------'}</div>
         <div id="reqDeviceDisplay" style="font-size:11px;color:#78716C;margin-top:4px;">{esc_lbl or 'New Device'}</div>
       </div>
-      <p style="margin-bottom:8px;text-align:center;">Ask the owner to click <b>Approve</b> in their active DayTrader Pro desk under <b>🛡️ Security</b>. This page will unlock automatically once approved.</p>
+      <p style="margin-bottom:8px;text-align:center;">Ask the owner to click <b>Approve</b> in their active Adarsh Vibranium Desk under <b>🛡️ Security</b>. This page will unlock automatically once approved.</p>
     </div>
 
     <div id="statusMsg" class="msg {('err' if device_denied else ('wait' if esc_code else ''))}">{('Access denied by owner.' if device_denied else ('Waiting for owner approval...' if esc_code else ''))}</div>
@@ -2320,15 +2457,15 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/manifest.json":
             manifest = {
                 "id": "/",
-                "name": "Day Trader Pro — 11-Skill Live Trading App",
-                "short_name": "DayTrader Pro",
+                "name": "Adarsh Vibranium Desk — Vibranium Quant & HFT Terminal",
+                "short_name": "Vibranium Desk",
                 "description": "24/7 Institutional Crypto, Macro Calendar & Live CoinSwitch PRO Trading App",
                 "start_url": "/?source=pwa",
                 "scope": "/",
                 "display": "standalone",
                 "orientation": "any",
-                "background_color": "#FBF7F0",
-                "theme_color": "#C84B28",
+                "background_color": "#FAF8FF",
+                "theme_color": "#6D28D9",
                 "categories": ["finance", "business"],
                 "icons": [
                     {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
@@ -2353,7 +2490,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self.wfile.write(png_bytes)
             return
         if parsed.path == "/icon.svg":
-            svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#C84B28"/><text x="64" y="80" font-family="Arial,sans-serif" font-size="54" font-weight="bold" fill="#FFFFFF" text-anchor="middle">DT</text></svg>'
+            svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#6D28D9"/><text x="64" y="80" font-family="Arial,sans-serif" font-size="54" font-weight="bold" fill="#FFFFFF" text-anchor="middle">AV</text></svg>'
             self.send_response(200)
             self.send_header("Content-Type", "image/svg+xml")
             self.send_header("Content-Length", str(len(svg)))
@@ -2916,11 +3053,11 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json({
                 "ok": True,
                 "challenge": ch,
-                "rp": {"name": "Day Trader Pro", "id": _auth_rp_id(self)},
+                "rp": {"name": "Adarsh Vibranium Desk", "id": _auth_rp_id(self)},
                 "user": {
                     "id": _b64url_encode(cur_dev.encode("utf-8")),
                     "name": "owner@daytraderpro",
-                    "displayName": "DayTrader Pro Owner",
+                    "displayName": "Adarsh Vibranium Owner",
                 },
             })
             return
@@ -3832,7 +3969,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v107"
+DESK_CONFIG_VERSION = "v109"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
@@ -3842,11 +3979,17 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": False, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
     },
     "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.75, "minAdx": 22,
-    "minGrade": "A+", "maxSlPct": 2.0, "slSwing": 6, "slAtrMult": 0.7, "slBufferPct": 0.18,
-    "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
-    "trailMode": "TP2_TO_TP1", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "pnlStartDate": "2026-11-05",
+    "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
+    "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
+    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 40,
+    "trailMode": "MODE3_ST_RUNNER", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
-    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "entryOrderType": "MAKER_POST_ONLY"},
+    "autoExec": {
+        "marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
+        "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
+        "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 500.0,
+        "compoundStepUsd": 10.0, "compoundPct": 10.0, "compoundMaxUsd": 250.0,
+    },
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "updated_at_ist": "",
 }
@@ -4611,17 +4754,33 @@ def get_all_coinswitch_multi_exchange_universe():
 
 
 def _ap_wallet_margin_tier(wallet_usd):
-    """Auto-Compounding Wallet Tier Ladder (strict 10% Max Loss in EVERY tier):
-      Wallet < $1,000         -> $30 / trade (10% max loss = $3.00)
-      Wallet $1,000 - $1,499  -> $35 / trade (10% max loss = $3.50)
-      Wallet $1,500 - $1,999  -> $40 / trade (10% max loss = $4.00)
-      Wallet $2,000 - $2,499  -> $45 / trade ... (+$5 per +$500)
-    """
+    """v109 Step-Compounding Ladder (Adarsh Vibranium Desk):
+    - Balance <= $1,000 (up to $1,499.99) -> $30/trade (base marginUsd)
+    - Balance $1,500 -> $40/trade
+    - Balance $2,000 -> $50/trade (+$10/trade for every +$500 above $1,000, capped at compoundMaxUsd)
+    - When autoCompound is OFF: stays fixed at user's base marginUsd ($30)."""
+    ud = get_user_defaults()
+    ae = ud.get("autoExec") or {}
+    base_m = max(10.0, float(ae.get("marginUsd") or 30.0))
+    if not bool(ae.get("autoCompound", True)):
+        return round(base_m, 2)
+    cap_m = max(base_m, float(ae.get("compoundMaxUsd") or 250.0))
     w = float(wallet_usd or 0.0)
-    if w < 1000.0:
-        return 30.0
-    steps = int((w - 1000.0) // 500.0) + 1
-    return float(30 + steps * 5)
+    if w <= 0.0:
+        return round(base_m, 2)
+    mode = str(ae.get("compoundMode") or "STEP_LADDER").upper()
+    if mode == "STEP_LADDER":
+        base_bal = max(100.0, float(ae.get("compoundBaseBal") or 1000.0))
+        step_bal = max(100.0, float(ae.get("compoundStepBal") or 500.0))
+        step_usd = max(5.0, float(ae.get("compoundStepUsd") or 10.0))
+        if w < (base_bal + step_bal):
+            return round(base_m, 2)
+        steps = int((w - base_bal) // step_bal)
+        scaled = base_m + (steps * step_usd)
+        return round(min(cap_m, max(base_m, scaled)), 2)
+    pct = max(2.0, min(25.0, float(ae.get("compoundPct") or 10.0))) / 100.0
+    scaled = round(w * pct, 2)
+    return round(min(cap_m, max(base_m, scaled)), 2)
 
 
 def _ap_ema_series(vals, period):
@@ -4641,8 +4800,8 @@ def _ap_check_liq_sweep(highs, lows, closes, opens, i_last, is_buy):
     """
     if i_last < 12 or i_last >= len(closes):
         return True
-    # 1. Check for true stop-hunt sweep & reclaim in last 10 bars
-    for k in range(max(8, i_last - 9), i_last + 1):
+    # 1. v109 Check for true stop-hunt sweep & reclaim valid for last 5 candles
+    for k in range(max(8, i_last - 4), i_last + 1):
         prior_lo = min(lows[k - 8:k])
         prior_hi = max(highs[k - 8:k])
         if is_buy and lows[k] < prior_lo and closes[k] > prior_lo:
@@ -6026,7 +6185,8 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     p5_adx = adx14 >= 22.0
 
     ob_confirmed = False
-    for j in range(i_last - 1, max(1, i_last - 19), -1):
+    # v109 Supply/Demand Order-Block origin scans the last 20 candles
+    for j in range(i_last - 1, max(1, i_last - 21), -1):
         if is_buy and closes[j] < opens[j]:
             if c_now > highs[j] and lows[i_last] >= lows[j]:
                 ob_confirmed = True
@@ -6133,29 +6293,74 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
 
     min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.55) / 100.0) if fl.get("minSl", True) else 0.002
     max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.5) / 100.0)
-    sl_swing = max(2, min(20, int(float(ud.get("slSwing") or 6))))
-    sl_atr_m = max(0.0, min(3.0, float(ud.get("slAtrMult") or 0.5)))
+    sl_swing = max(2, min(15, int(float(ud.get("slSwing") or 5))))
+    sl_atr_m = max(0.0, min(3.0, float(ud.get("slAtrMult") if ud.get("slAtrMult") is not None else 0.25)))
+    sl_fb_atr = max(1.0, min(4.0, float(ud.get("slFallbackAtrMult") or 2.25)))
     tp1_r = max(0.5, float(ud.get("tp1R") or 1.0))
     tp2_r = max(1.0, float(ud.get("tp2R") or 2.2))
     tp3_r = max(1.5, float(ud.get("tp3R") or 3.5))
-    sw_lo = min(lows[max(0, i_last - sl_swing + 1):i_last + 1])
-    sw_hi = max(highs[max(0, i_last - sl_swing + 1):i_last + 1])
-    raw_sl = (sw_lo - atr14 * sl_atr_m) if is_buy else (sw_hi + atr14 * sl_atr_m)
+    # v109 11-Candle Confirmed Swing High/Low (pivotlow(low, 5, 5) / pivothigh(high, 5, 5)) + 0.25 * ATR(14)
+    # Fallback (if no valid confirmed swing on the protective side of entry): 2.0*ATR14 + 0.25*ATR14 = 2.25*ATR14
+    confirmed_swing = None
+    _piv_end = i_last - sl_swing
+    _piv_start = max(sl_swing, i_last - 40)
+    for _p in range(_piv_end, _piv_start - 1, -1):
+        if _p - sl_swing < 0 or _p + sl_swing > i_last:
+            continue
+        if is_buy:
+            _v = lows[_p]
+            if _v < c_now and all(_v <= lows[_k] for _k in range(_p - sl_swing, _p + sl_swing + 1)):
+                confirmed_swing = _v
+                break
+        else:
+            _v = highs[_p]
+            if _v > c_now and all(_v >= highs[_k] for _k in range(_p - sl_swing, _p + sl_swing + 1)):
+                confirmed_swing = _v
+                break
+    if confirmed_swing is not None:
+        raw_sl = (confirmed_swing - atr14 * sl_atr_m) if is_buy else (confirmed_swing + atr14 * sl_atr_m)
+        sl_method = f"Swing({sl_swing},{sl_swing})+{sl_atr_m:.2f}ATR"
+    else:
+        raw_sl = (c_now - atr14 * sl_fb_atr) if is_buy else (c_now + atr14 * sl_fb_atr)
+        sl_method = f"Fallback {sl_fb_atr:.2f}ATR"
     base_dist = min(c_now * max_sl_frac, max(c_now * min_sl_frac, abs(c_now - raw_sl)))
-    # v105 Institutional Anti-Sweep SL Buffer (+0.18% Crypto / +0.12% NSE / +0.10% US)
-    # Cushion is added ONLY to SL (capped at max_sl_frac) so stop-hunt wicks miss SL while TP1/2/3 stay fast!
+    # Institutional Anti-Sweep SL Buffer (+0.18% Crypto / +0.12% NSE / +0.10% US) capped at max_sl_frac
     sl_buf_frac = _get_market_sl_buffer_frac(sym, ud)
     buffered_sl_dist = min(c_now * max_sl_frac, base_dist + (c_now * sl_buf_frac))
     sign = 1.0 if is_buy else -1.0
+    sl_px = c_now - sign * buffered_sl_dist
+    tp1_px = c_now + sign * base_dist * tp1_r
+    tp2_px = c_now + sign * base_dist * tp2_r
+    tp3_px = c_now + sign * base_dist * tp3_r
+
+    # v109 Min TP1 Move (>=0.25%) & Blended 30/40/30 R:R (>=0.65:1) Fee-Killer Gate
+    min_tp1_move_pct = max(0.0, float(ud.get("minTp1MovePct") if ud.get("minTp1MovePct") is not None else 0.25))
+    min_blended_rr = max(0.0, float(ud.get("minBlendedRR") if ud.get("minBlendedRR") is not None else 0.65))
+    tp1_move_pct = (abs(tp1_px - c_now) / max(1e-9, c_now)) * 100.0
+    actual_sl_dist = max(1e-9, abs(c_now - sl_px))
+    rr1_act = abs(tp1_px - c_now) / actual_sl_dist
+    rr2_act = abs(tp2_px - c_now) / actual_sl_dist
+    rr3_act = abs(tp3_px - c_now) / actual_sl_dist
+    blended_rr = (0.30 * rr1_act) + (0.40 * rr2_act) + (0.30 * rr3_act)
+    if min_tp1_move_pct > 0 and tp1_move_pct < min_tp1_move_pct:
+        failed.append(f"Fee-Killer: TP1 {tp1_move_pct:.2f}%<{min_tp1_move_pct:.2f}%")
+        return None, passed_cnt, failed
+    if min_blended_rr > 0 and blended_rr < min_blended_rr:
+        failed.append(f"Fee-Killer: Blended R:R {blended_rr:.2f}<{min_blended_rr:.2f}")
+        return None, passed_cnt, failed
+
     return {
         "symbol": sym,
         "side": side,
         "entry": c_now,
-        "sl": c_now - sign * buffered_sl_dist,
+        "sl": sl_px,
+        "sl_method": sl_method,
         "sl_buffer_pct": round(sl_buf_frac * 100.0, 2),
-        "tp1": c_now + sign * base_dist * tp1_r,
-        "tp2": c_now + sign * base_dist * tp2_r,
-        "tp3": c_now + sign * base_dist * tp3_r,
+        "tp1_move_pct": round(tp1_move_pct, 2),
+        "blended_rr": round(blended_rr, 2),
+        "tp1": tp1_px,
+        "tp2": tp2_px,
+        "tp3": tp3_px,
         "rvol": round(rel_vol, 2),
         "rsi": round(rsi, 1),
         "adx": round(adx14, 1),
@@ -6167,19 +6372,111 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     }, len(active_checks), []
 
 
-def _cs_fmt_sl_price(px):
+def _cs_fmt_sl_price(px, symbol=None):
     v = float(px or 0)
     if v <= 0:
         return "0"
-    if v >= 1000:
-        return f"{v:.2f}"
-    if v >= 10:
-        return f"{v:.3f}"
-    if v >= 1:
-        return f"{v:.4f}"
-    if v >= 0.01:
-        return f"{v:.5f}"
-    return f"{v:.6f}"
+    tick = None
+    if symbol:
+        spec = _hft_get_symbol_spec(symbol)
+        tick = spec.get("tickSize")
+    return round_price_to_tick(v, tick_size=tick)
+
+
+def hft_cancel_and_verify_terminal(symbol, order_id, max_wait_sec=2.0):
+    """v109 Double-Close Guard: Cancels a resting CoinSwitch order and verifies terminal status
+    (Cancelled/Filled/Rejected/Deactivated) before any Market fallback can execute."""
+    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+    if not (api_key and api_secret and symbol and order_id):
+        return False, "missing_params"
+    sym_u = str(symbol).upper().strip()
+    with get_symbol_lock(sym_u):
+        c_path = "/v5/order/cancel"
+        body_str = json.dumps({"category": "linear", "symbol": sym_u, "orderId": str(order_id)}, separators=(",", ":"))
+        ep = str(int(time.time() * 1000))
+        sig = _coinswitch_sign("POST", c_path, ep, api_secret, body_str=body_str)
+        _http_json(
+            f"https://dma.coinswitch.co{c_path}",
+            method="POST",
+            data=body_str.encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep},
+            timeout=5,
+        )
+        deadline = time.time() + max(0.5, float(max_wait_sec))
+        while time.time() <= deadline:
+            q_path = f"/v5/order/realtime?category=linear&symbol={urllib.parse.quote(sym_u)}&orderId={urllib.parse.quote(str(order_id))}"
+            ep2 = str(int(time.time() * 1000))
+            sig2 = _coinswitch_sign("GET", q_path, ep2, api_secret)
+            code, res = _http_json(
+                f"https://dma.coinswitch.co{q_path}",
+                method="GET",
+                headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig2, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep2},
+                timeout=5,
+            )
+            if code == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+                lst = (res.get("result") or {}).get("list") or []
+                if not lst:
+                    return True, "terminal_not_open"
+                st = str(lst[0].get("orderStatus") or "").upper()
+                if st in ("CANCELLED", "CANCELED", "FILLED", "REJECTED", "DEACTIVATED", "EXPIRED"):
+                    return True, st
+            time.sleep(0.25)
+    return False, "still_open"
+
+
+def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_pct=30.0, tp2_pct=40.0):
+    """v109 Runner-Protection Lock: Enforces hard target_remaining_qty floor so TP1 (30%) and TP2 (40%)
+    can NEVER double-close the protected 30% Supertrend runner."""
+    sym_u = str(symbol).upper().strip()
+    cur_q = max(0.0, float(current_qty or 0.0))
+    ini_q = max(cur_q, float(init_qty or 0.0))
+    if ini_q <= 0 or cur_q <= 0:
+        return True, 0.0, "no_qty"
+    f1 = max(0.05, min(0.80, float(tp1_pct or 30.0) / 100.0))
+    f2 = max(0.05, min(0.80, float(tp2_pct or 40.0) / 100.0))
+    runner_floor = max(0.05, 1.0 - f1 - f2)
+    if str(stage).upper() == "TP1":
+        target_remaining_qty = ini_q * (1.0 - f1)
+    elif str(stage).upper() == "TP2":
+        target_remaining_qty = ini_q * runner_floor
+    else:
+        return True, 0.0, "runner_protected"
+    # If exchange already filled the resting Limit TP order, cur_q <= target_remaining_qty (+2% tolerance)
+    if cur_q <= (target_remaining_qty * 1.02):
+        return True, 0.0, "already_filled_or_protected"
+    excess_to_close = max(0.0, cur_q - target_remaining_qty)
+    spec = _hft_get_symbol_spec(sym_u)
+    q_str = round_qty_to_step(excess_to_close, qty_step=spec.get("qtyStep"))
+    q_num = float(q_str or 0.0)
+    if q_num <= 0.0 or (cur_q - q_num) < (ini_q * runner_floor * 0.95):
+        return True, 0.0, "runner_floor_locked"
+    with get_symbol_lock(sym_u):
+        # Cancel any resting reduceOnly Limit orders first and verify terminal before Market fallback
+        api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+        api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+        if api_key and api_secret:
+            q_path = f"/v5/order/realtime?category=linear&symbol={urllib.parse.quote(sym_u)}&openOnly=0&limit=30"
+            ep = str(int(time.time() * 1000))
+            sig = _coinswitch_sign("GET", q_path, ep, api_secret)
+            code, res = _http_json(
+                f"https://dma.coinswitch.co{q_path}",
+                method="GET",
+                headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep},
+                timeout=5,
+            )
+            if code == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+                for o in ((res.get("result") or {}).get("list") or []):
+                    if bool(o.get("reduceOnly")) and str(o.get("orderType") or "").lower() == "limit":
+                        oid = o.get("orderId")
+                        if oid:
+                            ok_t, st_t = hft_cancel_and_verify_terminal(sym_u, oid, max_wait_sec=1.5)
+                            if st_t == "FILLED":
+                                return True, 0.0, "resting_tp_filled"
+                            if not ok_t:
+                                return False, 0.0, "cancel_not_terminal"
+        ok_m, err_m = _cs_close_position_market(sym_u, side=side, qty=q_num)
+        return ok_m, (q_num if ok_m else 0.0), ("market_partial_filled" if ok_m else str(err_m))
 
 
 def _cs_close_position_market(symbol, side="BUY", qty=0.0):
@@ -6336,7 +6633,7 @@ def _ap_calc_supertrend(symbol, interval="15m", period=10, mult=3.0):
     return direction, st_line
 
 
-def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct=40.0, tp2_pct=35.0):
+def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct=30.0, tp2_pct=40.0):
     """v71: Auto-attaches missing TP1/TP2 reduceOnly Limit orders on CoinSwitch PRO once a Post-Only Maker Limit entry fills.
     Checks active open orders first so it NEVER creates duplicate TP orders.
     """
@@ -6383,7 +6680,12 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
         else:
             step, dec = 1.0, 0
 
+        _spec_tp = _hft_get_symbol_spec(sym_u)
+        _q_step_tp = _spec_tp.get("qtyStep")
         def _fmt_q(raw_q):
+            if _q_step_tp:
+                s = round_qty_to_step(raw_q, qty_step=_q_step_tp)
+                return "" if (not s or float(s) <= 0) else s
             snapped = math.floor((float(raw_q) + 1e-12) / step) * step
             if snapped <= 0:
                 return ""
@@ -6411,7 +6713,7 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                     "side": exit_side,
                     "orderType": "Limit",
                     "qty": q_s,
-                    "price": _cs_fmt_sl_price(tp_px),
+                    "price": _cs_fmt_sl_price(tp_px, symbol=sym_u),
                     "timeInForce": "GTC",
                     "reduceOnly": True,
                     "positionIdx": pos_idx,
@@ -6456,8 +6758,8 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
     _tp1_r = max(0.5, float(_ud.get("tp1R") or 1.0))
     _tp2_r = max(_tp1_r + 0.2, float(_ud.get("tp2R") or 2.2))
     _tp3_r = max(_tp2_r + 0.2, float(_ud.get("tp3R") or 3.5))
-    _tp1_pct = max(5.0, min(80.0, float(_ud.get("tp1QtyPct") or 40.0)))
-    _tp2_pct = max(5.0, min(80.0, float(_ud.get("tp2QtyPct") or 35.0)))
+    _tp1_pct = max(5.0, min(80.0, float(_ud.get("tp1QtyPct") or 30.0)))
+    _tp2_pct = max(5.0, min(80.0, float(_ud.get("tp2QtyPct") or 40.0)))
     _run_pct = max(5.0, round(100.0 - _tp1_pct - _tp2_pct, 1))
     _trail_mode = str(_ud.get("trailMode") or "TP2_TO_TP1").strip().upper()
     _st_p = max(3, min(30, int(float(_ud.get("stPeriod") or 10))))
@@ -6639,37 +6941,59 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
         except Exception:
             pass
 
-        # v71 Stage 1: TP1 Hit (Desk tp1R) -> Immediately move live SL on CoinSwitch PRO to Fee-Covered Break-Even (+0.1R) & retry until confirmed!
+        # v109 Stage 1: TP1 Hit -> Mode 3 keeps SL untouched so normal pullbacks don't stop you out early,
+        # while enforcing Runner-Protection Lock on the 30% TP1 partial exit!
         tp1_reached = tr["tp1_hit"] or ((is_buy and mark >= tp1) or ((not is_buy) and mark <= tp1))
         if tp1_reached:
             first_tp1 = not tr["tp1_hit"]
             tr["tp1_hit"] = True
-            be_pad = abs(tp1 - entry) * 0.10
-            be_sl = (entry + be_pad) if is_buy else (entry - be_pad)
-            if not _is_sl_already_at_or_better(ex_sl, be_sl):
-                safe_be = min(be_sl, mark * 0.998) if is_buy else max(be_sl, mark * 1.002)
-                ok_be, err_be = _cs_set_trading_stop(sym, safe_be, side=side, clear_tp=False, trigger_by="LastPrice")
-                if ok_be:
-                    tr["current_sl"] = safe_be
-                    tr["sl_shifted_be"] = True
-                    ex_sl = safe_be
+            if first_tp1:
+                try:
+                    execute_or_confirm_tp_fill(sym, side, "TP1", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct)
+                except Exception:
+                    pass
+            if _trail_mode == "MODE3_ST_RUNNER":
+                if first_tp1:
                     est_p1 = abs(tp1 - entry) * (tr["init_qty"] * (_tp1_pct / 100.0))
-                    updates_made.append({"symbol": sym, "action": "TP1 -> Break-Even SL", "new_sl": round(safe_be, 6), "ok": True})
+                    updates_made.append({"symbol": sym, "action": "TP1 30% Booked (Mode 3 Keep SL)", "new_sl": round(float(ex_sl or tr.get("current_sl") or 0), 6), "ok": True})
                     _ap_record_event(
                         "TP", sym, side,
-                        f"TP1 HIT · {sym} Profit Booked +${est_p1:.2f} · SL → Break-Even",
-                        f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1)} · Live CoinSwitch SL shifted to Break-Even (${_cs_fmt_sl_price(safe_be)}) — risk-free trade!",
+                        f"TP1 HIT · {sym} {_tp1_pct:.0f}% Booked +${est_p1:.2f} · SL Held (Mode 3)",
+                        f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Mode 3 keeps SL untouched until TP2 so pullbacks don't stop out the runner!",
                     )
-                elif first_tp1:
-                    updates_made.append({"symbol": sym, "action": "TP1 -> BE SL RETRY", "error": err_be, "ok": False})
             else:
-                tr["sl_shifted_be"] = True
+                be_pad = abs(tp1 - entry) * 0.10
+                be_sl = (entry + be_pad) if is_buy else (entry - be_pad)
+                if not _is_sl_already_at_or_better(ex_sl, be_sl):
+                    safe_be = min(be_sl, mark * 0.998) if is_buy else max(be_sl, mark * 1.002)
+                    ok_be, err_be = _cs_set_trading_stop(sym, safe_be, side=side, clear_tp=False, trigger_by="LastPrice")
+                    if ok_be:
+                        tr["current_sl"] = safe_be
+                        tr["sl_shifted_be"] = True
+                        ex_sl = safe_be
+                        est_p1 = abs(tp1 - entry) * (tr["init_qty"] * (_tp1_pct / 100.0))
+                        updates_made.append({"symbol": sym, "action": "TP1 -> Break-Even SL", "new_sl": round(safe_be, 6), "ok": True})
+                        _ap_record_event(
+                            "TP", sym, side,
+                            f"TP1 HIT · {sym} Profit Booked +${est_p1:.2f} · SL → Break-Even",
+                            f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Live CoinSwitch SL shifted to Break-Even (${_cs_fmt_sl_price(safe_be, symbol=sym)}) — risk-free trade!",
+                        )
+                    elif first_tp1:
+                        updates_made.append({"symbol": sym, "action": "TP1 -> BE SL RETRY", "error": err_be, "ok": False})
+                else:
+                    tr["sl_shifted_be"] = True
 
         # Stage 2: TP2 Hit (Desk tp2R) -> Shift live SL on CoinSwitch PRO to TP1 (retries until exchange confirms!)
         tp2_reached = tr["tp2_hit"] or ((is_buy and mark >= tp2) or ((not is_buy) and mark <= tp2))
         if tp2_reached:
+            first_tp2 = not tr["tp2_hit"]
             tr["tp1_hit"] = True
             tr["tp2_hit"] = True
+            if first_tp2:
+                try:
+                    execute_or_confirm_tp_fill(sym, side, "TP2", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct)
+                except Exception:
+                    pass
             if not _is_sl_already_at_or_better(ex_sl, tp1):
                 safe_sl = min(tp1, mark * 0.997) if is_buy else max(tp1, mark * 1.003)
                 ok_sl, err_sl = _cs_set_trading_stop(sym, safe_sl, side=side, clear_tp=False, trigger_by="LastPrice")
