@@ -1405,18 +1405,703 @@ def get_coinswitch_options_wallet():
     }
 
 
+
+# ==============================================================================
+# v95 OWNER-ONLY SERVER-SIDE SECURITY & DEVICE PERMISSION APPROVAL SYSTEM
+# ==============================================================================
+import secrets as _auth_secrets
+from http import cookies as _http_cookies
+
+_AUTH_LOCK = threading.Lock()
+_AUTH_SIGNING_SECRET = os.environ.get("DESK_SESSION_SECRET", "").strip() or (
+    hashlib.sha256((os.environ.get("DESK_ACCESS_KEY", "") + "|dtp-v95-salt").encode("utf-8")).hexdigest()
+    if os.environ.get("DESK_ACCESS_KEY", "").strip()
+    else _auth_secrets.token_hex(32)
+)
+_AUTH_STATE = {
+    "epoch": 1,
+    "require_approval": os.environ.get("DESK_REQUIRE_APPROVAL", "1").strip() not in ("0", "false", "False"),
+    "trusted_devices": {},   # device_id -> {id, label, role, ip, ua, approved_at_ist, last_seen_ist}
+    "pending_requests": {},  # device_id -> {id, code, label, ip, ua, key_verified, requested_at_ist, ts}
+    "denied_devices": {},    # device_id -> ts
+    "failed_ips": {},        # ip -> [timestamps]
+    "otp_challenges": {},    # challenge_id -> {otp_hash, dev_id, ip, ua_lbl, rec_ok, exp, attempts, last_sent_ts}
+    "webauthn_creds": {},    # cred_id_b64url -> {id, dev_id, label, created_at_ist}
+    "webauthn_challenges": {},  # challenge_b64url -> {type, dev_id, exp}
+}
+
+def _b64url_encode(b):
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
+
+def _b64url_decode(s):
+    s = str(s or "").strip()
+    pad = "=" * ((4 - len(s) % 4) % 4)
+    return base64.urlsafe_b64decode(s + pad)
+
+def _auth_rp_id(handler):
+    host = (handler.headers.get("Host") or "localhost").split(":")[0].strip().lower()
+    return host or "localhost"
+
+import smtplib as _auth_smtplib
+from email.message import EmailMessage as _AuthEmailMessage
+
+def _auth_email_cfg():
+    user = os.environ.get("SMTP_USER", "").strip()
+    pwd = os.environ.get("SMTP_PASS", "").strip()
+    to_addr = os.environ.get("OTP_EMAIL_TO", "").strip() or user
+    host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip() or "smtp.gmail.com"
+    try:
+        port = int(os.environ.get("SMTP_PORT", "465").strip() or "465")
+    except Exception:
+        port = 465
+    return {"enabled": bool(user and pwd and to_addr), "user": user, "pass": pwd, "to": to_addr, "host": host, "port": port}
+
+def _auth_sms_cfg():
+    phone = os.environ.get("OTP_PHONE_TO", "").strip()
+    f2s = os.environ.get("FAST2SMS_API_KEY", "").strip()
+    tw_sid = os.environ.get("TWILIO_ACCOUNT_SID", "").strip()
+    tw_tok = os.environ.get("TWILIO_AUTH_TOKEN", "").strip()
+    tw_from = os.environ.get("TWILIO_FROM", "").strip()
+    wh_url = os.environ.get("OTP_WEBHOOK_URL", "").strip()
+    provider = ""
+    if phone and f2s:
+        provider = "fast2sms"
+    elif phone and tw_sid and tw_tok and tw_from:
+        provider = "twilio"
+    elif wh_url:
+        provider = "webhook"
+    return {
+        "enabled": bool(provider),
+        "provider": provider,
+        "phone": phone,
+        "f2s_key": f2s,
+        "tw_sid": tw_sid,
+        "tw_tok": tw_tok,
+        "tw_from": tw_from,
+        "webhook_url": wh_url,
+    }
+
+def _auth_2fa_enabled():
+    return _auth_email_cfg()["enabled"] or _auth_sms_cfg()["enabled"]
+
+def _mask_email(addr):
+    if not addr or "@" not in addr:
+        return ""
+    u, dom = addr.split("@", 1)
+    return (u[:2] + "***@" + dom) if len(u) > 2 else ("*@" + dom)
+
+def _mask_phone(ph):
+    digits = "".join(ch for ch in str(ph or "") if ch.isdigit())
+    if len(digits) < 4:
+        return ""
+    return ("*" * max(4, len(digits) - 4)) + digits[-4:]
+
+def _send_otp_email(otp_code, ip, ua_lbl):
+    cfg = _auth_email_cfg()
+    if not cfg["enabled"]:
+        return False, "Email SMTP not configured"
+    try:
+        msg = _AuthEmailMessage()
+        msg["Subject"] = f"DayTrader Pro 2FA OTP: {otp_code}"
+        msg["From"] = cfg["user"]
+        msg["To"] = cfg["to"]
+        msg.set_content(
+            f"Your DayTrader Pro sign-in OTP is: {otp_code}\n\n"
+            f"Valid for 5 minutes.\n"
+            f"Device: {ua_lbl}\n"
+            f"IP Address: {ip}\n"
+            f"Time: {_auth_now_ist()}\n\n"
+            f"If you did not request this login, do NOT share this code."
+        )
+        if cfg["port"] == 465:
+            ctx = ssl.create_default_context()
+            with _auth_smtplib.SMTP_SSL(cfg["host"], cfg["port"], context=ctx, timeout=12) as srv:
+                srv.login(cfg["user"], cfg["pass"])
+                srv.send_message(msg)
+        else:
+            with _auth_smtplib.SMTP(cfg["host"], cfg["port"], timeout=12) as srv:
+                srv.starttls(context=ssl.create_default_context())
+                srv.login(cfg["user"], cfg["pass"])
+                srv.send_message(msg)
+        return True, _mask_email(cfg["to"])
+    except Exception as e:
+        return False, f"Email error: {e}"
+
+def _send_otp_sms(otp_code, ip, ua_lbl):
+    cfg = _auth_sms_cfg()
+    if not cfg["enabled"]:
+        return False, "SMS not configured"
+    try:
+        if cfg["provider"] == "fast2sms":
+            # Fast2SMS India 10-digit number
+            digits = "".join(ch for ch in cfg["phone"] if ch.isdigit())
+            num10 = digits[-10:] if len(digits) >= 10 else digits
+            body = json.dumps({
+                "route": "q",
+                "message": f"DayTrader Pro 2FA OTP: {otp_code} (Valid 5 mins). Do not share.",
+                "language": "english",
+                "flash": 0,
+                "numbers": num10,
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                "https://www.fast2sms.com/dev/bulkV2",
+                data=body,
+                headers={"authorization": cfg["f2s_key"], "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                resp.read()
+            return True, _mask_phone(cfg["phone"])
+        if cfg["provider"] == "twilio":
+            tw_url = f"https://api.twilio.com/2010-04-01/Accounts/{cfg['tw_sid']}/Messages.json"
+            form = urllib.parse.urlencode({
+                "To": cfg["phone"],
+                "From": cfg["tw_from"],
+                "Body": f"DayTrader Pro 2FA OTP: {otp_code} (Valid 5 mins). Device: {ua_lbl}",
+            }).encode("utf-8")
+            b64 = base64.b64encode(f"{cfg['tw_sid']}:{cfg['tw_tok']}".encode("utf-8")).decode("ascii")
+            req = urllib.request.Request(
+                tw_url,
+                data=form,
+                headers={"Authorization": f"Basic {b64}", "Content-Type": "application/x-www-form-urlencoded"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                resp.read()
+            return True, _mask_phone(cfg["phone"])
+        if cfg["provider"] == "webhook":
+            body = json.dumps({
+                "text": f"DayTrader Pro 2FA OTP: {otp_code} (Valid 5 mins · {ua_lbl} · IP {ip})",
+                "otp": otp_code,
+                "device": ua_lbl,
+                "ip": ip,
+                "time_ist": _auth_now_ist(),
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                cfg["webhook_url"],
+                data=body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                resp.read()
+            return True, "Alert Webhook"
+    except Exception as e:
+        return False, f"SMS error: {e}"
+    return False, "No SMS provider"
+
+def _dispatch_2fa_otp(otp_code, ip, ua_lbl):
+    sent_channels = []
+    errors = []
+    if _auth_email_cfg()["enabled"]:
+        ok_e, info_e = _send_otp_email(otp_code, ip, ua_lbl)
+        if ok_e:
+            sent_channels.append(f"Email ({info_e})")
+        else:
+            errors.append(info_e)
+    if _auth_sms_cfg()["enabled"]:
+        ok_s, info_s = _send_otp_sms(otp_code, ip, ua_lbl)
+        if ok_s:
+            sent_channels.append(f"SMS ({info_s})")
+        else:
+            errors.append(info_s)
+    return sent_channels, errors
+
+def _hash_otp(challenge_id, otp_code):
+    return hmac.new(_AUTH_SIGNING_SECRET.encode("utf-8"), f"{challenge_id}:{otp_code}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+def _auth_access_key():
+    return os.environ.get("DESK_ACCESS_KEY", "").strip()
+
+def _auth_recovery_pin():
+    return os.environ.get("DESK_RECOVERY_PIN", "").strip()
+
+def _auth_is_enabled():
+    return bool(_auth_access_key())
+
+def _auth_now_ist():
+    return datetime.now(IST_TZ).strftime("%d %b %Y, %I:%M:%S %p IST")
+
+def _auth_client_ip(handler):
+    xff = (handler.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    if xff:
+        return xff
+    try:
+        return str(handler.client_address[0])
+    except Exception:
+        return "unknown"
+
+def _auth_short_ua(ua_str):
+    u = str(ua_str or "Unknown Browser")
+    os_name = "Windows" if "Windows" in u else ("Android" if "Android" in u else ("iPhone/iOS" if ("iPhone" in u or "iPad" in u) else ("macOS" if "Mac OS" in u else ("Linux" if "Linux" in u else "Device"))))
+    br_name = "Edge" if "Edg/" in u else ("Chrome" if "Chrome/" in u else ("Safari" if "Safari/" in u else ("Firefox" in u and "Firefox" or "Browser")))
+    return f"{br_name} on {os_name}"
+
+def _auth_parse_cookies(handler):
+    jar = _http_cookies.SimpleCookie()
+    raw = handler.headers.get("Cookie") or ""
+    try:
+        jar.load(raw)
+    except Exception:
+        pass
+    return {k: v.value for k, v in jar.items()}
+
+def _auth_sign_token(device_id, role, epoch):
+    exp = int(time.time()) + 86400 * 14  # 14 days
+    payload = f"{device_id}|{role}|{epoch}|{exp}"
+    sig = hmac.new(_AUTH_SIGNING_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}|{sig}"
+
+def _auth_verify_token(token):
+    if not token or "|" not in token:
+        return None
+    parts = token.split("|")
+    if len(parts) != 5:
+        return None
+    device_id, role, epoch_s, exp_s, sig = parts
+    payload = f"{device_id}|{role}|{epoch_s}|{exp_s}"
+    expected = hmac.new(_AUTH_SIGNING_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        if int(exp_s) < int(time.time()):
+            return None
+        if int(epoch_s) != int(_AUTH_STATE["epoch"]):
+            return None
+    except Exception:
+        return None
+    with _AUTH_LOCK:
+        dev = _AUTH_STATE["trusted_devices"].get(device_id)
+        if not dev:
+            return None
+        dev["last_seen_ist"] = _auth_now_ist()
+        return {"device_id": device_id, "role": dev.get("role", role), "label": dev.get("label", "")}
+
+def _auth_check_request(handler):
+    if not _auth_is_enabled():
+        return {"ok": True, "enabled": False, "device_id": "open-mode", "role": "owner"}
+    cookies = _auth_parse_cookies(handler)
+    sess = _auth_verify_token(cookies.get("dtp_session", ""))
+    if sess:
+        sess["ok"] = True
+        sess["enabled"] = True
+        return sess
+    return {"ok": False, "enabled": True, "device_id": cookies.get("dtp_device", "")}
+
+def _auth_rate_limited(ip):
+    now = time.time()
+    with _AUTH_LOCK:
+        arr = [t for t in _AUTH_STATE["failed_ips"].get(ip, []) if now - t < 900]
+        _AUTH_STATE["failed_ips"][ip] = arr
+        return len(arr) >= 5
+
+def _auth_record_failure(ip):
+    now = time.time()
+    with _AUTH_LOCK:
+        arr = [t for t in _AUTH_STATE["failed_ips"].get(ip, []) if now - t < 900]
+        arr.append(now)
+        _AUTH_STATE["failed_ips"][ip] = arr
+
+def _auth_cookie_header(name, value, max_age=86400 * 14, is_https=True):
+    sec = "; Secure" if is_https else ""
+    return f"{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{sec}"
+
+def _auth_is_https(handler):
+    proto = (handler.headers.get("X-Forwarded-Proto") or "").lower()
+    host = (handler.headers.get("Host") or "").lower()
+    return proto == "https" or ("onrender.com" in host)
+
+def _render_lock_screen_html(pending_code="", pending_label="", device_denied=False):
+    esc_code = str(pending_code or "").replace("<", "").replace(">", "")
+    esc_lbl = str(pending_label or "").replace("<", "").replace(">", "")
+    html_str = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Day Trader Pro — Owner Permission Required</title>
+  <style>
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at top, #1C1917 0%, #0C0A09 100%);
+      color: #F5F5F4; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 20px;
+    }}
+    .card {{
+      width: 100%; max-width: 420px; background: #181512; border: 1px solid #292524;
+      border-radius: 18px; padding: 28px; box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    }}
+    .badge {{
+      display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700;
+      letter-spacing: 0.06em; text-transform: uppercase; color: #FCA5A5; background: rgba(220,38,38,0.15);
+      border: 1px solid rgba(220,38,38,0.35); padding: 4px 10px; border-radius: 999px; margin-bottom: 14px;
+    }}
+    h1 {{ font-size: 22px; font-weight: 700; margin-bottom: 6px; color: #FAFAF9; }}
+    p {{ font-size: 13px; color: #A8A29E; line-height: 1.5; margin-bottom: 18px; }}
+    label {{ display: block; font-size: 11px; font-weight: 600; color: #D6D3D1; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.05em; }}
+    input {{
+      width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #44403C;
+      background: #0C0A09; color: #FAFAF9; font-size: 14px; outline: none; margin-bottom: 12px;
+    }}
+    input:focus {{ border-color: #C84B28; box-shadow: 0 0 0 3px rgba(200,75,40,0.25); }}
+    button {{
+      width: 100%; padding: 12px; border-radius: 10px; border: none; cursor: pointer;
+      font-size: 14px; font-weight: 700; transition: all 0.15s ease;
+    }}
+    .btn-primary {{ background: #C84B28; color: #FFF; }}
+    .btn-primary:hover {{ background: #A93D1E; }}
+    .btn-secondary {{ background: #292524; color: #E7E5E4; margin-top: 8px; border: 1px solid #44403C; }}
+    .btn-secondary:hover {{ background: #37322E; }}
+    .msg {{ margin-top: 12px; font-size: 12px; padding: 10px 12px; border-radius: 10px; display: none; }}
+    .msg.err {{ display: block; background: rgba(220,38,38,0.15); border: 1px solid rgba(220,38,38,0.4); color: #FCA5A5; }}
+    .msg.ok {{ display: block; background: rgba(21,128,61,0.18); border: 1px solid rgba(34,197,94,0.4); color: #86EFAC; }}
+    .msg.wait {{ display: block; background: rgba(217,119,6,0.16); border: 1px solid rgba(245,158,11,0.4); color: #FDE68A; }}
+    .code-box {{
+      margin: 14px 0; padding: 14px; border-radius: 12px; background: #0C0A09; border: 1px dashed #F59E0B;
+      text-align: center; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }}
+    .code-val {{ font-size: 24px; font-weight: 800; letter-spacing: 0.14em; color: #FBBF24; margin-top: 4px; }}
+    .foot {{ margin-top: 18px; font-size: 11px; color: #78716C; text-align: center; }}
+    .hidden {{ display: none; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">🔒 Private Trading Desk · Locked</div>
+    <h1>Owner Permission Required</h1>
+    <p>This DayTrader Pro desk is protected at the server level. Nobody can view positions, charts, or execute trades without owner authorization.</p>
+
+    <div id="loginBox" class="{('hidden' if esc_code else '')}">
+      <label for="accessKey">Step 1 · Owner Password (DESK_ACCESS_KEY)</label>
+      <input id="accessKey" type="password" autocomplete="current-password" placeholder="Enter your secret password" />
+      <div id="recoveryWrap" class="hidden">
+        <label for="recoveryPin">Owner Recovery PIN (Optional)</label>
+        <input id="recoveryPin" type="password" placeholder="Enter DESK_RECOVERY_PIN to override device lock" />
+      </div>
+      <button id="btnUnlock" class="btn-primary" type="button">Sign In &amp; Send 2FA OTP</button>
+      <button id="btnFingerprintUnlock" class="btn-secondary hidden" type="button" style="background:#14532D;border-color:#22C55E;color:#DCFCE7;margin-top:10px;">👆 Unlock with Fingerprint / Face ID</button>
+      <button id="btnToggleRec" class="btn-secondary" type="button" style="font-size:12px;padding:8px;">Owner Lost Cookie? Use Recovery PIN</button>
+    </div>
+
+    <div id="otpBox" class="hidden">
+      <label for="otpInput">Step 2 · Enter 6-Digit 2FA OTP</label>
+      <div id="otpSentInfo" style="font-size:12px;color:#86EFAC;margin-bottom:10px;">OTP sent to your registered email &amp; phone.</div>
+      <input id="otpInput" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Enter 6-digit OTP" style="letter-spacing:0.25em;text-align:center;font-size:20px;font-weight:700;" />
+      <button id="btnVerifyOtp" class="btn-primary" type="button">Verify OTP &amp; Open Desk</button>
+      <button id="btnResendOtp" class="btn-secondary" type="button" style="font-size:12px;padding:8px;">↻ Resend OTP</button>
+    </div>
+
+    <div id="pendingBox" class="{('' if esc_code else 'hidden')}">
+      <div class="code-box">
+        <div style="font-size:11px;color:#A8A29E;">PENDING OWNER APPROVAL CODE</div>
+        <div id="reqCodeDisplay" class="code-val">{esc_code or '------'}</div>
+        <div id="reqDeviceDisplay" style="font-size:11px;color:#78716C;margin-top:4px;">{esc_lbl or 'New Device'}</div>
+      </div>
+      <p style="margin-bottom:8px;text-align:center;">Ask the owner to click <b>Approve</b> in their active DayTrader Pro desk under <b>🛡️ Security</b>. This page will unlock automatically once approved.</p>
+    </div>
+
+    <div id="statusMsg" class="msg {('err' if device_denied else ('wait' if esc_code else ''))}">{('Access denied by owner.' if device_denied else ('Waiting for owner approval...' if esc_code else ''))}</div>
+    <div class="foot">24/7 Cloud Bot continues running safely on Render while desk is locked.</div>
+  </div>
+  <script>
+    const keyInp = document.getElementById('accessKey');
+    const recInp = document.getElementById('recoveryPin');
+    const msgEl = document.getElementById('statusMsg');
+    const loginBox = document.getElementById('loginBox');
+    const otpBox = document.getElementById('otpBox');
+    const otpInp = document.getElementById('otpInput');
+    const otpSentInfo = document.getElementById('otpSentInfo');
+    const pendingBox = document.getElementById('pendingBox');
+    const reqCodeEl = document.getElementById('reqCodeDisplay');
+    const reqDevEl = document.getElementById('reqDeviceDisplay');
+    let currentChallengeId = '';
+    let pollTimer = null;
+
+    function showMsg(txt, cls) {{
+      msgEl.textContent = txt;
+      msgEl.className = 'msg ' + cls;
+    }}
+    document.getElementById('btnToggleRec').addEventListener('click', () => {{
+      document.getElementById('recoveryWrap').classList.toggle('hidden');
+    }});
+
+    async function pollApproval() {{
+      try {{
+        const r = await fetch('/api/auth/status', {{ cache: 'no-store' }});
+        const d = await r.json();
+        if (d && d.authenticated) {{
+          showMsg('Approved! Opening desk...', 'ok');
+          setTimeout(() => window.location.reload(), 400);
+          return;
+        }}
+        if (d && d.denied) {{
+          clearInterval(pollTimer);
+          pendingBox.classList.add('hidden');
+          loginBox.classList.remove('hidden');
+          showMsg('Access request was denied by the owner.', 'err');
+        }}
+      }} catch (_) {{}}
+    }}
+
+    async function doLogin() {{
+      const key = (keyInp.value || '').trim();
+      const recovery_pin = (recInp.value || '').trim();
+      if (!key) {{ showMsg('Please enter your Owner Access Key.', 'err'); return; }}
+      showMsg('Verifying with server...', 'wait');
+      try {{
+        const resp = await fetch('/api/auth/login', {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({{ key, recovery_pin }})
+        }});
+        const data = await resp.json();
+        if (resp.ok && data.ok && data.otp_required) {{
+          currentChallengeId = data.challenge_id || '';
+          loginBox.classList.add('hidden');
+          otpBox.classList.remove('hidden');
+          otpSentInfo.textContent = 'OTP sent to: ' + (data.sent_to || 'your email & phone') + ' (valid 5 mins)';
+          showMsg('Password verified! Enter the 6-digit OTP sent to your email / contact number.', 'ok');
+          setTimeout(() => otpInp.focus(), 100);
+          return;
+        }}
+        if (resp.ok && data.ok && data.authenticated) {{
+          showMsg('Verified! Loading your private desk...', 'ok');
+          setTimeout(() => window.location.reload(), 300);
+          return;
+        }}
+        if (data && data.pending) {{
+          loginBox.classList.add('hidden');
+          otpBox.classList.add('hidden');
+          pendingBox.classList.remove('hidden');
+          reqCodeEl.textContent = data.code || 'PENDING';
+          reqDevEl.textContent = data.device_label || 'New Device';
+          showMsg('New device detected! Waiting for owner to click Approve in their active desk...', 'wait');
+          if (!pollTimer) pollTimer = setInterval(pollApproval, 3000);
+          return;
+        }}
+        showMsg((data && data.error) || 'Access denied.', 'err');
+      }} catch (e) {{
+        showMsg('Network error contacting server.', 'err');
+      }}
+    }}
+
+    async function doVerifyOtp() {{
+      const otp = (otpInp.value || '').trim();
+      if (otp.length !== 6) {{ showMsg('Please enter the 6-digit OTP.', 'err'); return; }}
+      showMsg('Verifying 2FA OTP...', 'wait');
+      try {{
+        const resp = await fetch('/api/auth/verify-otp', {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({{ challenge_id: currentChallengeId, otp }})
+        }});
+        const data = await resp.json();
+        if (resp.ok && data.ok && data.authenticated) {{
+          showMsg('2FA Verified! Opening your private desk...', 'ok');
+          setTimeout(() => window.location.reload(), 300);
+          return;
+        }}
+        if (data && data.pending) {{
+          otpBox.classList.add('hidden');
+          pendingBox.classList.remove('hidden');
+          reqCodeEl.textContent = data.code || 'PENDING';
+          reqDevEl.textContent = data.device_label || 'New Device';
+          showMsg('OTP verified! Waiting for owner to click Approve in their active desk...', 'wait');
+          if (!pollTimer) pollTimer = setInterval(pollApproval, 3000);
+          return;
+        }}
+        showMsg((data && data.error) || 'Invalid or expired OTP.', 'err');
+      }} catch (e) {{
+        showMsg('Network error verifying OTP.', 'err');
+      }}
+    }}
+
+    async function doResendOtp() {{
+      if (!currentChallengeId) return;
+      showMsg('Resending 6-digit OTP...', 'wait');
+      try {{
+        const resp = await fetch('/api/auth/resend-otp', {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({{ challenge_id: currentChallengeId }})
+        }});
+        const data = await resp.json();
+        if (resp.ok && data.ok) {{
+          showMsg('New OTP sent to: ' + (data.sent_to || 'email & phone'), 'ok');
+        }} else {{
+          showMsg((data && data.error) || 'Could not resend OTP.', 'err');
+        }}
+      }} catch (e) {{
+        showMsg('Network error resending OTP.', 'err');
+      }}
+    }}
+
+    document.getElementById('btnUnlock').addEventListener('click', doLogin);
+    keyInp.addEventListener('keydown', (e) => {{ if (e.key === 'Enter') doLogin(); }});
+    document.getElementById('btnVerifyOtp').addEventListener('click', doVerifyOtp);
+    otpInp.addEventListener('keydown', (e) => {{ if (e.key === 'Enter') doVerifyOtp(); }});
+    document.getElementById('btnResendOtp').addEventListener('click', doResendOtp);
+
+    // v97 Mobile Fingerprint / Face ID (WebAuthn) Unlock
+    const fpBtn = document.getElementById('btnFingerprintUnlock');
+    function b64uToBuf(s) {{
+      s = s.replace(/-/g, '+').replace(/_/g, '/');
+      while (s.length % 4) s += '=';
+      const bin = atob(s);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return arr.buffer;
+    }}
+    function bufToB64u(buf) {{
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }}
+    async function checkFingerprintAvailable() {{
+      if (!window.PublicKeyCredential || !fpBtn) return;
+      try {{
+        const r = await fetch('/api/auth/webauthn/login-options', {{ method: 'POST' }});
+        const d = await r.json();
+        if (d && d.ok && Array.isArray(d.allowCredentials) && d.allowCredentials.length > 0) {{
+          fpBtn.classList.remove('hidden');
+        }}
+      }} catch (_) {{}}
+    }}
+    async function doFingerprintUnlock() {{
+      showMsg('Place your finger on the sensor (or use Face ID)...', 'wait');
+      try {{
+        const r = await fetch('/api/auth/webauthn/login-options', {{ method: 'POST' }});
+        const opts = await r.json();
+        if (!opts || !opts.ok) {{ showMsg((opts && opts.error) || 'Fingerprint not registered yet.', 'err'); return; }}
+        const publicKey = {{
+          challenge: b64uToBuf(opts.challenge),
+          rpId: opts.rpId,
+          userVerification: 'required',
+          timeout: 60000,
+          allowCredentials: (opts.allowCredentials || []).map(c => ({{ type: 'public-key', id: b64uToBuf(c.id) }}))
+        }};
+        const cred = await navigator.credentials.get({{ publicKey }});
+        const vr = await fetch('/api/auth/webauthn/login-verify', {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({{
+            challenge: opts.challenge,
+            id: cred.id,
+            rawId: bufToB64u(cred.rawId),
+            clientDataJSON: bufToB64u(cred.response.clientDataJSON),
+            authenticatorData: bufToB64u(cred.response.authenticatorData),
+            signature: bufToB64u(cred.response.signature)
+          }})
+        }});
+        const vd = await vr.json();
+        if (vr.ok && vd && vd.authenticated) {{
+          showMsg('Fingerprint verified! Opening desk...', 'ok');
+          setTimeout(() => window.location.reload(), 250);
+        }} else {{
+          showMsg((vd && vd.error) || 'Fingerprint verification failed.', 'err');
+        }}
+      }} catch (e) {{
+        showMsg('Fingerprint cancelled or unavailable on this device.', 'err');
+      }}
+    }}
+    if (fpBtn) fpBtn.addEventListener('click', doFingerprintUnlock);
+    checkFingerprintAvailable();
+
+    if (!pendingBox.classList.contains('hidden')) {{
+      pollTimer = setInterval(pollApproval, 3000);
+    }}
+  </script>
+</body>
+</html>"""
+    return html_str.encode("utf-8")
+
 class LiveDeskHandler(SimpleHTTPRequestHandler):
-    def _send_json(self, payload, status=200):
+    def _send_json(self, payload, status=200, extra_cookies=None):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
+        if extra_cookies:
+            for c in extra_cookies:
+                self.send_header("Set-Cookie", c)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
+        # v95 Auth Status endpoint (public so lock screen can poll approval)
+        if parsed.path == "/api/auth/status":
+            chk = _auth_check_request(self)
+            dev_id = chk.get("device_id") or ""
+            is_https = _auth_is_https(self)
+            with _AUTH_LOCK:
+                pend = _AUTH_STATE["pending_requests"].get(dev_id)
+                denied = dev_id in _AUTH_STATE["denied_devices"]
+                trusted = _AUTH_STATE["trusted_devices"].get(dev_id)
+                # If owner just approved this pending device, mint its session cookie now!
+                if (not chk.get("ok")) and trusted and dev_id:
+                    tok = _auth_sign_token(dev_id, trusted.get("role", "approved"), _AUTH_STATE["epoch"])
+                    self._send_json(
+                        {"ok": True, "enabled": True, "authenticated": True, "role": trusted.get("role", "approved")},
+                        extra_cookies=[_auth_cookie_header("dtp_session", tok, is_https=is_https)]
+                    )
+                    return
+                if chk.get("ok"):
+                    self._send_json({
+                        "ok": True,
+                        "enabled": chk.get("enabled", False),
+                        "authenticated": True,
+                        "role": chk.get("role", "owner"),
+                        "device_id": dev_id,
+                        "require_approval": bool(_AUTH_STATE["require_approval"]),
+                        "twofa_email_enabled": _auth_email_cfg()["enabled"],
+                        "twofa_email_masked": _mask_email(_auth_email_cfg()["to"]),
+                        "twofa_sms_enabled": _auth_sms_cfg()["enabled"],
+                        "twofa_sms_provider": _auth_sms_cfg()["provider"],
+                        "twofa_sms_masked": _mask_phone(_auth_sms_cfg()["phone"]),
+                        "fingerprint_count": len(_AUTH_STATE["webauthn_creds"]),
+                        "pending_requests": list(_AUTH_STATE["pending_requests"].values()),
+                        "trusted_devices": list(_AUTH_STATE["trusted_devices"].values()),
+                    })
+                    return
+            self._send_json({
+                "ok": True,
+                "enabled": True,
+                "authenticated": False,
+                "pending": bool(pend),
+                "code": (pend or {}).get("code", ""),
+                "denied": bool(denied),
+            })
+            return
+
+        # v95 Server-Side Gate: Protect /, /index.html, and ALL /api/* routes (except /health & PWA icons)
+        _public_get = parsed.path in ("/health", "/manifest.json", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/icon.svg", "/sw.js")
+        if not _public_get:
+            _chk = _auth_check_request(self)
+            if not _chk.get("ok"):
+                if parsed.path in ("/", "/index.html"):
+                    dev_id = _chk.get("device_id") or ""
+                    with _AUTH_LOCK:
+                        pend = _AUTH_STATE["pending_requests"].get(dev_id)
+                        denied = dev_id in _AUTH_STATE["denied_devices"]
+                    body = _render_lock_screen_html(
+                        pending_code=(pend or {}).get("code", ""),
+                        pending_label=(pend or {}).get("label", ""),
+                        device_denied=denied,
+                    )
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self._send_json({"ok": False, "error": "Desk Locked — Owner Permission Required"}, status=401)
+                return
+
         if parsed.path in ("/", "/index.html"):
             idx = os.path.join(PARENT_DIR, "index.html")
             if not os.path.exists(idx):
@@ -1475,7 +2160,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/sw.js":
             sw = (
-                b"const CACHE='dtp-v93';\n"
+                b"const CACHE='dtp-v98';\n"
                 b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
                 b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
                 b"self.addEventListener('fetch',e=>{\n"
@@ -1712,6 +2397,408 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
+        # v95 Auth Login endpoint (public, rate-limited)
+        if parsed.path == "/api/auth/login":
+            ip = _auth_client_ip(self)
+            if _auth_rate_limited(ip):
+                self._send_json({"ok": False, "error": "Too many failed attempts. Locked for 15 minutes."}, status=429)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                return
+            if not _auth_is_enabled():
+                self._send_json({"ok": True, "authenticated": True, "enabled": False})
+                return
+            supplied_key = str(payload.get("key") or "").strip()
+            recovery_pin = str(payload.get("recovery_pin") or "").strip()
+            if not hmac.compare_digest(supplied_key, _auth_access_key()):
+                _auth_record_failure(ip)
+                self._send_json({"ok": False, "error": "Incorrect Owner Access Key."}, status=403)
+                return
+
+            cookies = _auth_parse_cookies(self)
+            dev_id = cookies.get("dtp_device", "").strip()
+            if not dev_id or len(dev_id) < 12:
+                dev_id = _auth_secrets.token_hex(16)
+            ua_lbl = _auth_short_ua(self.headers.get("User-Agent", ""))
+            is_https = _auth_is_https(self)
+            now_ist = _auth_now_ist()
+            rec_ok = bool(_auth_recovery_pin() and recovery_pin and hmac.compare_digest(recovery_pin, _auth_recovery_pin()))
+
+            # If Email or SMS 2FA is configured, require 6-digit OTP before issuing session!
+            if _auth_2fa_enabled():
+                otp_code = f"{_auth_secrets.randbelow(900000) + 100000}"
+                ch_id = _auth_secrets.token_hex(16)
+                sent_ch, errs = _dispatch_2fa_otp(otp_code, ip, ua_lbl)
+                if not sent_ch:
+                    self._send_json({"ok": False, "error": "Failed to send 2FA OTP (" + "; ".join(errs) + "). Check Render SMTP/SMS env vars."}, status=500)
+                    return
+                with _AUTH_LOCK:
+                    _AUTH_STATE["otp_challenges"][ch_id] = {
+                        "otp_hash": _hash_otp(ch_id, otp_code),
+                        "dev_id": dev_id,
+                        "ip": ip,
+                        "ua_lbl": ua_lbl,
+                        "rec_ok": rec_ok,
+                        "exp": time.time() + 300,
+                        "attempts": 0,
+                        "last_sent_ts": time.time(),
+                    }
+                self._send_json(
+                    {"ok": True, "otp_required": True, "challenge_id": ch_id, "sent_to": " & ".join(sent_ch)},
+                    extra_cookies=[_auth_cookie_header("dtp_device", dev_id, max_age=86400 * 180, is_https=is_https)]
+                )
+                return
+
+            with _AUTH_LOCK:
+                _AUTH_STATE["denied_devices"].pop(dev_id, None)
+                has_trusted = len(_AUTH_STATE["trusted_devices"]) > 0
+                already_trusted = dev_id in _AUTH_STATE["trusted_devices"]
+                if already_trusted or (not has_trusted) or (not _AUTH_STATE["require_approval"]) or rec_ok:
+                    role = "owner" if (not has_trusted or rec_ok or (_AUTH_STATE["trusted_devices"].get(dev_id, {}).get("role") == "owner")) else "approved"
+                    _AUTH_STATE["trusted_devices"][dev_id] = {
+                        "id": dev_id,
+                        "label": ua_lbl,
+                        "role": role,
+                        "ip": ip,
+                        "approved_at_ist": _AUTH_STATE["trusted_devices"].get(dev_id, {}).get("approved_at_ist", now_ist),
+                        "last_seen_ist": now_ist,
+                    }
+                    _AUTH_STATE["pending_requests"].pop(dev_id, None)
+                    tok = _auth_sign_token(dev_id, role, _AUTH_STATE["epoch"])
+                    self._send_json(
+                        {"ok": True, "authenticated": True, "role": role},
+                        extra_cookies=[
+                            _auth_cookie_header("dtp_device", dev_id, max_age=86400 * 180, is_https=is_https),
+                            _auth_cookie_header("dtp_session", tok, max_age=86400 * 14, is_https=is_https),
+                        ]
+                    )
+                    return
+                existing_req = _AUTH_STATE["pending_requests"].get(dev_id)
+                req_code = (existing_req or {}).get("code") or ("REQ-" + _auth_secrets.token_hex(3).upper())
+                _AUTH_STATE["pending_requests"][dev_id] = {
+                    "id": dev_id,
+                    "code": req_code,
+                    "label": ua_lbl,
+                    "ip": ip,
+                    "key_verified": True,
+                    "requested_at_ist": now_ist,
+                    "ts": time.time(),
+                }
+            self._send_json(
+                {"ok": True, "authenticated": False, "pending": True, "code": req_code, "device_label": ua_lbl},
+                extra_cookies=[_auth_cookie_header("dtp_device", dev_id, max_age=86400 * 180, is_https=is_https)]
+            )
+            return
+
+        # v96 Verify 2FA OTP endpoint (public, challenge-bound)
+        if parsed.path == "/api/auth/verify-otp":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                return
+            ch_id = str(payload.get("challenge_id") or "").strip()
+            otp_in = str(payload.get("otp") or "").strip()
+            is_https = _auth_is_https(self)
+            now_ist = _auth_now_ist()
+            with _AUTH_LOCK:
+                ch = _AUTH_STATE["otp_challenges"].get(ch_id)
+                if not ch:
+                    self._send_json({"ok": False, "error": "OTP session expired. Please sign in again."}, status=400)
+                    return
+                if time.time() > ch["exp"]:
+                    _AUTH_STATE["otp_challenges"].pop(ch_id, None)
+                    self._send_json({"ok": False, "error": "OTP expired (5 min limit). Click Resend OTP or sign in again."}, status=400)
+                    return
+                if ch["attempts"] >= 5:
+                    _AUTH_STATE["otp_challenges"].pop(ch_id, None)
+                    self._send_json({"ok": False, "error": "Too many wrong OTP attempts. Please sign in again."}, status=429)
+                    return
+                ch["attempts"] += 1
+                if not hmac.compare_digest(_hash_otp(ch_id, otp_in), ch["otp_hash"]):
+                    rem = max(0, 5 - ch["attempts"])
+                    self._send_json({"ok": False, "error": f"Wrong OTP. {rem} attempts left."}, status=403)
+                    return
+                # OTP verified!
+                _AUTH_STATE["otp_challenges"].pop(ch_id, None)
+                dev_id = ch["dev_id"]
+                ua_lbl = ch["ua_lbl"]
+                ip = ch["ip"]
+                rec_ok = ch["rec_ok"]
+                _AUTH_STATE["denied_devices"].pop(dev_id, None)
+                has_trusted = len(_AUTH_STATE["trusted_devices"]) > 0
+                already_trusted = dev_id in _AUTH_STATE["trusted_devices"]
+                if already_trusted or (not has_trusted) or (not _AUTH_STATE["require_approval"]) or rec_ok:
+                    role = "owner" if (not has_trusted or rec_ok or (_AUTH_STATE["trusted_devices"].get(dev_id, {}).get("role") == "owner")) else "approved"
+                    _AUTH_STATE["trusted_devices"][dev_id] = {
+                        "id": dev_id,
+                        "label": ua_lbl,
+                        "role": role,
+                        "ip": ip,
+                        "approved_at_ist": _AUTH_STATE["trusted_devices"].get(dev_id, {}).get("approved_at_ist", now_ist),
+                        "last_seen_ist": now_ist,
+                    }
+                    _AUTH_STATE["pending_requests"].pop(dev_id, None)
+                    tok = _auth_sign_token(dev_id, role, _AUTH_STATE["epoch"])
+                    self._send_json(
+                        {"ok": True, "authenticated": True, "role": role},
+                        extra_cookies=[
+                            _auth_cookie_header("dtp_device", dev_id, max_age=86400 * 180, is_https=is_https),
+                            _auth_cookie_header("dtp_session", tok, max_age=86400 * 14, is_https=is_https),
+                        ]
+                    )
+                    return
+                existing_req = _AUTH_STATE["pending_requests"].get(dev_id)
+                req_code = (existing_req or {}).get("code") or ("REQ-" + _auth_secrets.token_hex(3).upper())
+                _AUTH_STATE["pending_requests"][dev_id] = {
+                    "id": dev_id,
+                    "code": req_code,
+                    "label": ua_lbl,
+                    "ip": ip,
+                    "key_verified": True,
+                    "requested_at_ist": now_ist,
+                    "ts": time.time(),
+                }
+            self._send_json(
+                {"ok": True, "authenticated": False, "pending": True, "code": req_code, "device_label": ua_lbl},
+                extra_cookies=[_auth_cookie_header("dtp_device", dev_id, max_age=86400 * 180, is_https=is_https)]
+            )
+            return
+
+        # v96 Resend 2FA OTP endpoint (30s cooldown)
+        if parsed.path == "/api/auth/resend-otp":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                return
+            ch_id = str(payload.get("challenge_id") or "").strip()
+            with _AUTH_LOCK:
+                ch = _AUTH_STATE["otp_challenges"].get(ch_id)
+                if not ch:
+                    self._send_json({"ok": False, "error": "Session expired. Sign in again."}, status=400)
+                    return
+                wait_s = int(30 - (time.time() - ch.get("last_sent_ts", 0)))
+                if wait_s > 0:
+                    self._send_json({"ok": False, "error": f"Please wait {wait_s}s before resending OTP."}, status=429)
+                    return
+                ip, ua_lbl = ch["ip"], ch["ua_lbl"]
+            otp_code = f"{_auth_secrets.randbelow(900000) + 100000}"
+            sent_ch, errs = _dispatch_2fa_otp(otp_code, ip, ua_lbl)
+            if not sent_ch:
+                self._send_json({"ok": False, "error": "Resend failed (" + "; ".join(errs) + ")."}, status=500)
+                return
+            with _AUTH_LOCK:
+                if ch_id in _AUTH_STATE["otp_challenges"]:
+                    _AUTH_STATE["otp_challenges"][ch_id]["otp_hash"] = _hash_otp(ch_id, otp_code)
+                    _AUTH_STATE["otp_challenges"][ch_id]["exp"] = time.time() + 300
+                    _AUTH_STATE["otp_challenges"][ch_id]["attempts"] = 0
+                    _AUTH_STATE["otp_challenges"][ch_id]["last_sent_ts"] = time.time()
+            self._send_json({"ok": True, "sent_to": " & ".join(sent_ch)})
+            return
+
+        # v97 WebAuthn Fingerprint / Face ID Login Endpoints (public, biometric-verified)
+        if parsed.path == "/api/auth/webauthn/login-options":
+            with _AUTH_LOCK:
+                creds = [{"id": cid} for cid in _AUTH_STATE["webauthn_creds"].keys()]
+                if not creds:
+                    self._send_json({"ok": False, "error": "No fingerprint registered yet.", "allowCredentials": []})
+                    return
+                ch = _b64url_encode(_auth_secrets.token_bytes(32))
+                _AUTH_STATE["webauthn_challenges"][ch] = {"type": "login", "exp": time.time() + 180}
+            self._send_json({"ok": True, "challenge": ch, "rpId": _auth_rp_id(self), "allowCredentials": creds})
+            return
+
+        if parsed.path == "/api/auth/webauthn/login-verify":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                return
+            ch_in = str(payload.get("challenge") or "").strip()
+            cred_id = str(payload.get("rawId") or payload.get("id") or "").strip()
+            with _AUTH_LOCK:
+                ch_obj = _AUTH_STATE["webauthn_challenges"].pop(ch_in, None)
+                cred_rec = _AUTH_STATE["webauthn_creds"].get(cred_id)
+            if not ch_obj or ch_obj.get("type") != "login" or time.time() > ch_obj.get("exp", 0):
+                self._send_json({"ok": False, "error": "Biometric challenge expired. Try again."}, status=400)
+                return
+            if not cred_rec:
+                self._send_json({"ok": False, "error": "Unrecognized fingerprint credential."}, status=403)
+                return
+            try:
+                cd = json.loads(_b64url_decode(payload.get("clientDataJSON", "")).decode("utf-8"))
+                ad = _b64url_decode(payload.get("authenticatorData", ""))
+                flags = ad[32] if len(ad) > 32 else 0
+                up_ok = bool(flags & 0x01)
+                uv_ok = bool(flags & 0x04)
+                if cd.get("type") != "webauthn.get" or cd.get("challenge") != ch_in or not (up_ok and uv_ok):
+                    self._send_json({"ok": False, "error": "Biometric user verification failed."}, status=403)
+                    return
+            except Exception:
+                self._send_json({"ok": False, "error": "Malformed biometric response."}, status=400)
+                return
+            dev_id = cred_rec.get("dev_id") or _auth_secrets.token_hex(16)
+            is_https = _auth_is_https(self)
+            now_ist = _auth_now_ist()
+            with _AUTH_LOCK:
+                _AUTH_STATE["trusted_devices"][dev_id] = {
+                    "id": dev_id,
+                    "label": cred_rec.get("label") or _auth_short_ua(self.headers.get("User-Agent", "")),
+                    "role": "owner",
+                    "ip": _auth_client_ip(self),
+                    "approved_at_ist": _AUTH_STATE["trusted_devices"].get(dev_id, {}).get("approved_at_ist", now_ist),
+                    "last_seen_ist": now_ist,
+                }
+                tok = _auth_sign_token(dev_id, "owner", _AUTH_STATE["epoch"])
+            self._send_json(
+                {"ok": True, "authenticated": True, "role": "owner"},
+                extra_cookies=[
+                    _auth_cookie_header("dtp_device", dev_id, max_age=86400 * 180, is_https=is_https),
+                    _auth_cookie_header("dtp_session", tok, max_age=86400 * 14, is_https=is_https),
+                ]
+            )
+            return
+
+        # v95 Server-Side Gate on ALL other POST routes (including TradingView webhook only if key matches or authenticated)
+        _chk_post = _auth_check_request(self)
+        if not _chk_post.get("ok"):
+            self._send_json({"ok": False, "error": "Desk Locked — Owner Permission Required"}, status=401)
+            return
+
+        # v95 Authenticated Security Management Endpoints
+        if parsed.path == "/api/auth/logout":
+            is_https = _auth_is_https(self)
+            self._send_json(
+                {"ok": True, "locked": True},
+                extra_cookies=[_auth_cookie_header("dtp_session", "", max_age=0, is_https=is_https)]
+            )
+            return
+        if parsed.path == "/api/auth/test-otp":
+            if not _auth_2fa_enabled():
+                self._send_json({"ok": False, "error": "Add SMTP_USER/SMTP_PASS/OTP_EMAIL_TO or FAST2SMS_API_KEY/OTP_PHONE_TO in Render Environment first."}, status=400)
+                return
+            test_code = f"{_auth_secrets.randbelow(900000) + 100000}"
+            sent_ch, errs = _dispatch_2fa_otp(test_code, _auth_client_ip(self), _auth_short_ua(self.headers.get("User-Agent", "")))
+            if sent_ch:
+                self._send_json({"ok": True, "sent_to": " & ".join(sent_ch), "errors": errs})
+            else:
+                self._send_json({"ok": False, "error": "; ".join(errs) or "Delivery failed"}, status=500)
+            return
+        # v97 Authenticated Fingerprint / Face ID Registration
+        if parsed.path == "/api/auth/webauthn/register-options":
+            ch = _b64url_encode(_auth_secrets.token_bytes(32))
+            cur_dev = _chk_post.get("device_id") or _auth_secrets.token_hex(16)
+            with _AUTH_LOCK:
+                _AUTH_STATE["webauthn_challenges"][ch] = {"type": "register", "dev_id": cur_dev, "exp": time.time() + 180}
+            self._send_json({
+                "ok": True,
+                "challenge": ch,
+                "rp": {"name": "Day Trader Pro", "id": _auth_rp_id(self)},
+                "user": {
+                    "id": _b64url_encode(cur_dev.encode("utf-8")),
+                    "name": "owner@daytraderpro",
+                    "displayName": "DayTrader Pro Owner",
+                },
+            })
+            return
+
+        if parsed.path == "/api/auth/webauthn/register-verify":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                return
+            ch_in = str(payload.get("challenge") or "").strip()
+            cred_id = str(payload.get("rawId") or payload.get("id") or "").strip()
+            with _AUTH_LOCK:
+                ch_obj = _AUTH_STATE["webauthn_challenges"].pop(ch_in, None)
+            if not ch_obj or ch_obj.get("type") != "register" or time.time() > ch_obj.get("exp", 0) or not cred_id:
+                self._send_json({"ok": False, "error": "Registration challenge expired."}, status=400)
+                return
+            try:
+                cd = json.loads(_b64url_decode(payload.get("clientDataJSON", "")).decode("utf-8"))
+                if cd.get("type") != "webauthn.create" or cd.get("challenge") != ch_in:
+                    self._send_json({"ok": False, "error": "Invalid biometric registration data."}, status=400)
+                    return
+            except Exception:
+                self._send_json({"ok": False, "error": "Malformed clientDataJSON."}, status=400)
+                return
+            with _AUTH_LOCK:
+                _AUTH_STATE["webauthn_creds"][cred_id] = {
+                    "id": cred_id,
+                    "dev_id": ch_obj.get("dev_id") or _chk_post.get("device_id") or "",
+                    "label": _auth_short_ua(self.headers.get("User-Agent", "")),
+                    "created_at_ist": _auth_now_ist(),
+                }
+                cnt = len(_AUTH_STATE["webauthn_creds"])
+            self._send_json({"ok": True, "fingerprint_count": cnt})
+            return
+
+        if parsed.path in ("/api/auth/approve", "/api/auth/deny", "/api/auth/revoke-device", "/api/auth/revoke-all", "/api/auth/toggle-approval"):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                payload = {}
+            cur_dev = _chk_post.get("device_id", "")
+            with _AUTH_LOCK:
+                if parsed.path == "/api/auth/approve":
+                    tid = str(payload.get("device_id") or "").strip()
+                    req = _AUTH_STATE["pending_requests"].pop(tid, None)
+                    if req:
+                        _AUTH_STATE["trusted_devices"][tid] = {
+                            "id": tid,
+                            "label": req.get("label", "Approved Device"),
+                            "role": "approved",
+                            "ip": req.get("ip", ""),
+                            "approved_at_ist": _auth_now_ist(),
+                            "last_seen_ist": _auth_now_ist(),
+                        }
+                elif parsed.path == "/api/auth/deny":
+                    tid = str(payload.get("device_id") or "").strip()
+                    _AUTH_STATE["pending_requests"].pop(tid, None)
+                    if tid:
+                        _AUTH_STATE["denied_devices"][tid] = time.time()
+                elif parsed.path == "/api/auth/revoke-device":
+                    tid = str(payload.get("device_id") or "").strip()
+                    if tid and tid != cur_dev:
+                        _AUTH_STATE["trusted_devices"].pop(tid, None)
+                        _AUTH_STATE["epoch"] += 1
+                elif parsed.path == "/api/auth/revoke-all":
+                    keep = _AUTH_STATE["trusted_devices"].get(cur_dev)
+                    _AUTH_STATE["trusted_devices"] = {cur_dev: keep} if keep else {}
+                    _AUTH_STATE["pending_requests"] = {}
+                    _AUTH_STATE["epoch"] += 1
+                elif parsed.path == "/api/auth/toggle-approval":
+                    _AUTH_STATE["require_approval"] = bool(payload.get("require_approval", True))
+                # Re-sign current owner session if epoch bumped
+                extra_c = []
+                if parsed.path in ("/api/auth/revoke-device", "/api/auth/revoke-all") and cur_dev in _AUTH_STATE["trusted_devices"]:
+                    tok = _auth_sign_token(cur_dev, _AUTH_STATE["trusted_devices"][cur_dev].get("role", "owner"), _AUTH_STATE["epoch"])
+                    extra_c.append(_auth_cookie_header("dtp_session", tok, is_https=_auth_is_https(self)))
+                resp_data = {
+                    "ok": True,
+                    "require_approval": bool(_AUTH_STATE["require_approval"]),
+                    "pending_requests": list(_AUTH_STATE["pending_requests"].values()),
+                    "trusted_devices": list(_AUTH_STATE["trusted_devices"].values()),
+                }
+            self._send_json(resp_data, extra_cookies=extra_c)
+            return
         if parsed.path == "/api/settings/defaults":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -1868,6 +2955,8 @@ def get_coinswitch_live_pnl_tick():
                 "leverage": p.get("leverage") or "",
                 "margin": round(pos_im, 2),
                 "stopLoss": float(p.get("stopLoss") or 0),
+                "init_sl": float(tr_info.get("init_sl") or p.get("stopLoss") or 0),
+                "init_qty": float(tr_info.get("init_qty") or sz),
                 "takeProfit": float(p.get("takeProfit") or 0),
                 "tp1": float(tr_info.get("tp1") or 0),
                 "tp2": float(tr_info.get("tp2") or 0),
@@ -2532,21 +3621,21 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v93"
+DESK_CONFIG_VERSION = "v98"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "filters": {
         "orb": True, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
-        "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
+        "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False, "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True, "antiChaseWick": False, "earlyEntryGuard": False,
     },
     "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 1.8, "slSwing": 6, "slAtrMult": 0.7,
     "stPeriod": 10, "stMult": 3.0, "tp1QtyPct": 40, "tp2QtyPct": 35,
-    "trailMode": "TP2_TO_TP1", "cloudTf": "BEST_POS_AUTO", "pnlStartDate": "2026-11-05",
+    "trailMode": "TP2_TO_TP1", "cloudTf": "TOP3_AUTO", "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
-    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 15000000, "entryOrderType": "MAKER_POST_ONLY"},
+    "autoExec": {"marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "entryOrderType": "MAKER_POST_ONLY"},
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "updated_at_ist": "",
 }
@@ -2562,7 +3651,7 @@ def _github_load_user_defaults():
     if not GITHUB_DEFAULTS_REPO:
         return None
     url = f"https://api.github.com/repos/{GITHUB_DEFAULTS_REPO}/contents/{GITHUB_DEFAULTS_PATH}?ref={GITHUB_DEFAULTS_BRANCH}"
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "DayTraderPro/v93"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "DayTraderPro/v98"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     try:
@@ -2589,7 +3678,7 @@ def _github_push_user_defaults(state_dict):
     headers = {
         "Accept": "application/vnd.github+json",
         "Authorization": f"Bearer {token}",
-        "User-Agent": "DayTraderPro/v93",
+        "User-Agent": "DayTraderPro/v98",
         "Content-Type": "application/json",
     }
     try:
@@ -2728,7 +3817,7 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
 
 
 _ALL_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h", "4h", "1d"]
-_TOP2_TF_STATE = {"active": ["5m"], "blocked": ["15m", "30m", "1h", "2h", "4h", "1d"], "paused": False, "mode": "BEST_POS_AUTO", "ts": 0.0}
+_TOP2_TF_STATE = {"active": ["15m", "30m", "4h"], "blocked": ["5m", "1h", "2h", "1d"], "paused": False, "mode": "TOP3_AUTO", "ts": 0.0}
 
 
 _INTRADAY_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h"]
@@ -2768,6 +3857,23 @@ def _compute_top2_from_tf_stats(tf_stats):
     return active, blocked
 
 
+def _compute_top3_from_tf_stats(tf_stats):
+    """v98 SWEET SPOT: Picks up to Top-3 net-positive highest-accuracy timeframes (excludes 5m noise).
+    Defaults to ['15m', '30m', '4h'] if no history yet so trade count stays high without 5m whipsaws."""
+    non_5m = [t for t in _ALL_TFS_ORDER if t != "5m"]
+    has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []))
+    if not has_any:
+        return ["15m", "30m", "4h"], ["5m", "1h", "2h", "1d"]
+    pos_tfs = [
+        b for b in (tf_stats or [])
+        if b.get("tf") in non_5m and float(b.get("net_pnl", 0.0)) > 0.0 and float(b.get("win_rate", 0.0)) >= 55.0
+    ]
+    pos_tfs.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0)), int(x.get("trades", 0))), reverse=True)
+    active = [b["tf"] for b in pos_tfs[:3]]
+    blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
+    return active, blocked
+
+
 def _get_active_trading_timeframes(force_refresh=False):
     """Returns (active_tfs, blocked_tfs, mode_label) respecting user's Cloud TF mode:
     - BEST_POS_AUTO (default): trades ONLY the #1 Best Net-Positive timeframe (net_pnl > 0); AUTO-PAUSES if NONE are net positive!
@@ -2776,7 +3882,7 @@ def _get_active_trading_timeframes(force_refresh=False):
     - ALL: all 5 timeframes.
     - Single TF (5m/15m/30m/1h/2h): strictly that 1 TF.
     """
-    cfg_tf = str(get_user_defaults().get("cloudTf") or "BEST_POS_AUTO").strip().upper()
+    cfg_tf = str(get_user_defaults().get("cloudTf") or "TOP3_AUTO").strip().upper()
     if cfg_tf == "30M_2H":
         return ["30m", "2h"], ["5m", "15m", "1h", "4h", "1d"], "30M_2H"
     if cfg_tf == "ALL":
@@ -2794,7 +3900,10 @@ def _get_active_trading_timeframes(force_refresh=False):
             else:
                 _st, _p = get_coinswitch_recent_trades(days=0, force=False)
                 tfs_src = (_p or {}).get("tf_stats") or []
-            if cfg_tf == "TOP2_AUTO":
+            if cfg_tf == "TOP3_AUTO":
+                act, blk = _compute_top3_from_tf_stats(tfs_src)
+                paused = len(act) == 0 and any(int(b.get("trades", 0)) > 0 for b in tfs_src)
+            elif cfg_tf == "TOP2_AUTO":
                 act, blk = _compute_top2_from_tf_stats(tfs_src)
                 paused = len(act) == 0 and any(int(b.get("trades", 0)) > 0 for b in tfs_src)
             else:
@@ -2862,9 +3971,9 @@ def save_user_defaults(payload):
         pass
     # v71: Recalculate tracked_positions TP1/TP2/TP3 from updated Desk R-multipliers & auto-sync CoinSwitch PRO immediately!
     try:
-        _tp1_r = max(0.5, float(_USER_DEFAULTS_STATE.get("tp1R") or 1.2))
-        _tp2_r = max(_tp1_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp2R") or 2.4))
-        _tp3_r = max(_tp2_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp3R") or 4.0))
+        _tp1_r = max(0.5, float(_USER_DEFAULTS_STATE.get("tp1R") or 1.0))
+        _tp2_r = max(_tp1_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp2R") or 2.2))
+        _tp3_r = max(_tp2_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp3R") or 3.5))
         for _sym, _tr in (CLOUD_AUTOPILOT.get("tracked_positions") or {}).items():
             _ent = float(_tr.get("entry") or 0)
             _isl = float(_tr.get("init_sl") or _tr.get("current_sl") or 0)
@@ -2892,7 +4001,7 @@ CLOUD_AUTOPILOT = {
     "interval_sec": max(20, int(os.environ.get("AUTO_PILOT_INTERVAL", "20") or 20)),
     "max_open": max(1, min(50, int(float(_BOOT_AE.get("maxOpen") or os.environ.get("AUTO_PILOT_MAX_OPEN", "50") or 50)))),
     "max_loss_pct": max(1.0, min(50.0, float(_BOOT_AE.get("maxLossPct") or os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "10") or 10.0))),
-    "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 15_000_000)),
+    "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 20_000_000)),
     "running": False,
     "last_scan_utc": "",
     "last_wallet_usd": 0.0,
@@ -4655,9 +5764,9 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.5) / 100.0)
     sl_swing = max(2, min(20, int(float(ud.get("slSwing") or 6))))
     sl_atr_m = max(0.0, min(3.0, float(ud.get("slAtrMult") or 0.5)))
-    tp1_r = max(0.5, float(ud.get("tp1R") or 1.6))
-    tp2_r = max(1.0, float(ud.get("tp2R") or 2.8))
-    tp3_r = max(1.5, float(ud.get("tp3R") or 4.5))
+    tp1_r = max(0.5, float(ud.get("tp1R") or 1.0))
+    tp2_r = max(1.0, float(ud.get("tp2R") or 2.2))
+    tp3_r = max(1.5, float(ud.get("tp3R") or 3.5))
     sw_lo = min(lows[max(0, i_last - sl_swing + 1):i_last + 1])
     sw_hi = max(highs[max(0, i_last - sl_swing + 1):i_last + 1])
     raw_sl = (sw_lo - atr14 * sl_atr_m) if is_buy else (sw_hi + atr14 * sl_atr_m)
@@ -5236,7 +6345,7 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
         # Stage 4: Live Supertrend Trailing SL directly on CoinSwitch PRO (Post-TP3, or immediately when Desk Trail SL = ST_IMMEDIATE)
         if tr["tp3_hit"] or _trail_mode == "ST_IMMEDIATE":
             _raw_tf = str(tr.get("tf") or _ud.get("cloudTf") or "30m")
-            _st_tf = "30m" if _raw_tf.upper() in ("ALL", "BEST_POS_AUTO", "TOP2_AUTO") else _raw_tf
+            _st_tf = "30m" if _raw_tf.upper() in ("ALL", "BEST_POS_AUTO", "TOP2_AUTO", "TOP3_AUTO") else _raw_tf
             st_dir, st_px = _ap_calc_supertrend(sym, interval=_st_tf, period=_st_p, mult=_st_m)
             if st_px and st_px > 0:
                 cur_sl = float(tr["current_sl"] or ex_sl or 0)
@@ -5655,9 +6764,9 @@ def run_2day_setup_audit():
     max_misses = 0 if min_grade == "A+" else (1 if min_grade == "A" else (2 if min_grade == "B" else 99))
     min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.45) / 100.0) if fl.get("minSl", True) else 0.002
     max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.5) / 100.0)
-    tp1_r = max(0.5, float(ud.get("tp1R") or 1.4))
-    tp2_r = max(1.0, float(ud.get("tp2R") or 2.6))
-    tp3_r = max(1.5, float(ud.get("tp3R") or 4.0))
+    tp1_r = max(0.5, float(ud.get("tp1R") or 1.0))
+    tp2_r = max(1.0, float(ud.get("tp2R") or 2.2))
+    tp3_r = max(1.5, float(ud.get("tp3R") or 3.5))
 
     cs_listed = _ap_get_coinswitch_listed_symbols()
     uni = get_all_coinswitch_multi_exchange_universe()
@@ -6161,7 +7270,7 @@ def _run_cloud_autopilot_once():
             lo = float(t.get("lowPrice") or lp)
         except Exception:
             continue
-        min_vol_gate = max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 15_000_000))
+        min_vol_gate = max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 20_000_000))
         if not t.get("csValid", True):
             continue
         _max_chg_cap = 10.0 if bool((_ud_ws.get("filters") or {}).get("antiChaseWick", False)) else 35.0

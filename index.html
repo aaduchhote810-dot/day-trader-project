@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Day Trader Pro — 11-Skill Live App (v93)</title>
+  <title>Day Trader Pro — 11-Skill Live App (v98)</title>
   <meta name="theme-color" content="#C84B28" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -113,6 +113,13 @@
         <button id="btnInstallPwa" type="button" class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-[#C84B28] text-white hover:bg-[#A93D1E] transition-colors" title="Install as native App on Android, iOS, or Windows">
           <i data-lucide="download" class="w-3.5 h-3.5"></i>
           <span>Install App</span>
+        </button>
+        <button id="btnDeskSecurity" type="button" class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[#1C1917] bg-[#1C1917] text-white hover:bg-[#342F2B] transition-colors" title="Owner Security & Device Permission Approvals">
+          <span>🛡️ Security</span>
+          <span id="secPendingBadge" class="hidden px-1.5 py-0.2 rounded-full bg-[#DC2626] text-white text-[10px] font-bold animate-pulse">0</span>
+        </button>
+        <button id="btnDeskLockNow" type="button" class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] text-[#DC2626] hover:bg-[#FEE2E2] transition-colors" title="Lock Desk immediately">
+          <span>🔒 Lock</span>
         </button>
 
         <!-- Screening Timeframe Switcher (AUTO Best 5m/15m, no 1h) -->
@@ -363,7 +370,8 @@
         <label class="flex items-center gap-1 bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2 py-1">
           <span class="text-[#78716C]">Cloud TF:</span>
           <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#C84B28] focus:outline-none">
-            <option value="BEST_POS_AUTO" selected>AUTO #1 Best Intraday Accuracy TF Only (HTF System Aligned)</option>
+            <option value="TOP3_AUTO" selected>AUTO Top-3 +Profit TFs (No 5m Noise · Sweet Spot)</option>
+            <option value="BEST_POS_AUTO">AUTO #1 Best Intraday Accuracy TF Only</option>
             <option value="TOP2_AUTO">AUTO Top-2 +Profit TFs</option>
             <option value="30M_2H">30m &amp; 2h Only (Locked)</option>
             <option value="ALL">ALL (5m/15m/30m/1h/2h)</option>
@@ -663,22 +671,34 @@
       </div>
     </section>
 
-    <!-- VIEW 4: EXIT PLANNER -->
+    <!-- VIEW 4: EXIT PLANNER (v94 LIVE CHART + POSITION SYNC · BOOKED/HIT TICKS · CUSTOM R:R DEFAULT) -->
     <section id="view-exit" class="hidden space-y-4">
       <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-exit · Bracket Trade Plan</div>
+          <div class="text-xs font-mono-num text-[#C84B28] font-medium">/trader-exit · Live Synced Bracket Trade Plan</div>
           <h2 class="font-serif-display text-2xl font-semibold">Exit Planner — Stop Loss &amp; Take Profit</h2>
         </div>
-        <button data-goto="timemachine" type="button" class="goto-btn text-xs font-medium px-3.5 py-2 rounded-lg bg-[#C84B28] text-white hover:bg-[#A93D1E]">
-          Next: Replay in Time Machine →
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="exitLiveSyncPill" class="text-[11px] font-mono-num font-semibold px-2.5 py-1 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#BBF7D0]">● LIVE CHART SYNC</span>
+          <button id="btnExitSyncLive" type="button" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2] text-[#1C1917]" title="Re-sync Exit Planner with live chart & open position">
+            ↻ Sync Live
+          </button>
+          <button id="btnExitSetDefault" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#15803D] text-white hover:bg-[#166534]" title="Save these R:R settings as permanent default on Render & GitHub">
+            ★ Set as Default
+          </button>
+          <button data-goto="timemachine" type="button" class="goto-btn text-xs font-medium px-3.5 py-2 rounded-lg bg-[#C84B28] text-white hover:bg-[#A93D1E]">
+            Next: Replay in Time Machine →
+          </button>
+        </div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div class="card p-5 space-y-4">
-          <div class="flex items-center justify-between">
-            <span class="text-sm font-semibold">Order Direction</span>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="text-sm font-semibold">Order Direction &amp; Live Price</span>
+              <div id="exitPositionBasis" class="text-[11px] font-mono-num text-[#78716C] mt-0.5">Synced with live running settings</div>
+            </div>
             <div class="inline-flex rounded-lg border border-[#E5DAC8] bg-[#FBF7F0] p-0.5 text-xs font-semibold">
               <button id="btnSideBuy" type="button" class="px-4 py-1.5 rounded-md bg-[#15803D] text-white">BUY (Long)</button>
               <button id="btnSideSell" type="button" class="px-4 py-1.5 rounded-md text-[#78716C]">SELL (Short)</button>
@@ -691,53 +711,103 @@
               <input id="inputEntry" type="number" step="0.0001" class="w-full font-mono-num text-xs font-semibold bg-[#FBF7F0] border border-[#E5DAC8] rounded-lg px-2.5 py-2" />
             </div>
             <div>
-              <label for="inputStop" class="block text-[11px] text-[#DC2626] mb-1">Stop Loss</label>
+              <label id="lblExitStop" for="inputStop" class="block text-[11px] text-[#DC2626] mb-1 font-semibold">Stop Loss</label>
               <input id="inputStop" type="number" step="0.0001" class="w-full font-mono-num text-xs font-semibold bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-2.5 py-2 text-[#DC2626]" />
             </div>
             <div>
-              <label for="inputTarget" class="block text-[11px] text-[#15803D] mb-1">TP1 (40%)</label>
+              <label id="lblExitTp1" for="inputTarget" class="block text-[11px] text-[#15803D] mb-1 font-semibold">TP1 (40% · 1.0R)</label>
               <input id="inputTarget" type="number" step="0.0001" class="w-full font-mono-num text-xs font-semibold bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg px-2.5 py-2 text-[#15803D]" />
             </div>
             <div>
-              <label for="inputTarget2" class="block text-[11px] text-[#15803D] mb-1">TP2 (35%)</label>
+              <label id="lblExitTp2" for="inputTarget2" class="block text-[11px] text-[#15803D] mb-1 font-semibold">TP2 (35% · 2.2R)</label>
               <input id="inputTarget2" type="number" step="0.0001" class="w-full font-mono-num text-xs font-semibold bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg px-2.5 py-2 text-[#15803D]" />
             </div>
             <div>
-              <label for="inputTarget3" class="block text-[11px] text-[#15803D] mb-1">TP3 (25%)</label>
+              <label id="lblExitTp3" for="inputTarget3" class="block text-[11px] text-[#15803D] mb-1 font-semibold">TP3 (25% · 3.5R)</label>
               <input id="inputTarget3" type="number" step="0.0001" class="w-full font-mono-num text-xs font-semibold bg-[#DCFCE7] border border-[#86EFAC] rounded-lg px-2.5 py-2 text-[#15803D]" />
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-xs text-[#78716C]">Quick R:R Preset:</span>
-            <button data-rr="1.5" type="button" class="rr-preset-btn text-xs font-mono-num px-2.5 py-1 rounded-md border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">1.5:1</button>
-            <button data-rr="2.0" type="button" class="rr-preset-btn text-xs font-mono-num px-2.5 py-1 rounded-md border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">2.0:1</button>
-            <button data-rr="3.0" type="button" class="rr-preset-btn text-xs font-mono-num px-2.5 py-1 rounded-md border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">3.0:1</button>
+          <div class="p-2.5 rounded-xl bg-[#FBF7F0] border border-[#E5DAC8] space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-[#57534E]">Active Risk:Reward Multipliers</span>
+              <div class="flex items-center gap-1.5 text-[11px] font-mono-num">
+                <label class="flex items-center gap-1 bg-white border border-[#E5DAC8] rounded px-1.5 py-0.5">
+                  <span class="text-[#15803D] font-bold">TP1</span>
+                  <input id="exitTp1R" type="number" step="0.1" min="0.5" max="10" value="1.0" class="w-10 text-right font-bold bg-transparent outline-none" />R
+                </label>
+                <label class="flex items-center gap-1 bg-white border border-[#E5DAC8] rounded px-1.5 py-0.5">
+                  <span class="text-[#15803D] font-bold">TP2</span>
+                  <input id="exitTp2R" type="number" step="0.1" min="0.8" max="15" value="2.2" class="w-10 text-right font-bold bg-transparent outline-none" />R
+                </label>
+                <label class="flex items-center gap-1 bg-white border border-[#E5DAC8] rounded px-1.5 py-0.5">
+                  <span class="text-[#166534] font-bold">TP3</span>
+                  <input id="exitTp3R" type="number" step="0.1" min="1.2" max="25" value="3.5" class="w-10 text-right font-bold bg-transparent outline-none" />R
+                </label>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[11px] text-[#78716C]">Quick R:R Preset:</span>
+              <button data-rr1="1.0" data-rr2="2.2" data-rr3="3.5" type="button" class="rr-preset-btn text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-md border border-[#15803D] bg-[#ECFDF5] text-[#15803D] hover:bg-[#DCFCE7]">1.0 / 2.2 / 3.5R (Live)</button>
+              <button data-rr1="1.5" data-rr2="2.5" data-rr3="4.0" type="button" class="rr-preset-btn text-[11px] font-mono-num px-2 py-0.5 rounded-md border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">1.5 / 2.5 / 4.0R</button>
+              <button data-rr1="2.0" data-rr2="3.0" data-rr3="4.5" type="button" class="rr-preset-btn text-[11px] font-mono-num px-2 py-0.5 rounded-md border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">2.0 / 3.0 / 4.5R</button>
+              <button data-rr1="3.0" data-rr2="4.0" data-rr3="5.5" type="button" class="rr-preset-btn text-[11px] font-mono-num px-2 py-0.5 rounded-md border border-[#E5DAC8] bg-white hover:bg-[#F4EDE2]">3.0 / 4.0 / 5.5R</button>
+            </div>
+          </div>
+
+          <div id="exitPnlBreakdown" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div id="exitCardTp1" class="p-2.5 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4]">
+              <div class="flex items-center justify-between"><span class="text-[10px] font-bold text-[#15803D]">TP1</span><span id="exitBadgeTp1" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-white text-[#78716C]">PENDING</span></div>
+              <div id="exitAmtTp1" class="font-mono-num font-bold text-sm text-[#15803D] mt-1">—</div>
+              <div id="exitSubTp1" class="text-[10px] font-mono-num text-[#57534E]">40% · 1.0R</div>
+            </div>
+            <div id="exitCardTp2" class="p-2.5 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4]">
+              <div class="flex items-center justify-between"><span class="text-[10px] font-bold text-[#15803D]">TP2</span><span id="exitBadgeTp2" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-white text-[#78716C]">PENDING</span></div>
+              <div id="exitAmtTp2" class="font-mono-num font-bold text-sm text-[#15803D] mt-1">—</div>
+              <div id="exitSubTp2" class="text-[10px] font-mono-num text-[#57534E]">35% · 2.2R</div>
+            </div>
+            <div id="exitCardTp3" class="p-2.5 rounded-lg border border-[#86EFAC] bg-[#DCFCE7]/60">
+              <div class="flex items-center justify-between"><span class="text-[10px] font-bold text-[#166534]">TP3</span><span id="exitBadgeTp3" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-white text-[#78716C]">PENDING</span></div>
+              <div id="exitAmtTp3" class="font-mono-num font-bold text-sm text-[#166534] mt-1">—</div>
+              <div id="exitSubTp3" class="text-[10px] font-mono-num text-[#57534E]">25% · 3.5R</div>
+            </div>
+            <div id="exitCardSl" class="p-2.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2]">
+              <div class="flex items-center justify-between"><span class="text-[10px] font-bold text-[#DC2626]">STOP LOSS</span><span id="exitBadgeSl" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-white text-[#DC2626]">ACTIVE</span></div>
+              <div id="exitAmtSl" class="font-mono-num font-bold text-sm text-[#DC2626] mt-1">—</div>
+              <div id="exitSubSl" class="text-[10px] font-mono-num text-[#7F1D1D]">If SL hits</div>
+            </div>
           </div>
 
           <div class="grid grid-cols-3 gap-2 pt-2 border-t border-[#E5DAC8] text-xs">
             <div class="p-2.5 rounded-lg bg-[#FBF7F0]">
-              <span class="text-[#78716C] block">Risk / Share</span>
+              <span class="text-[#78716C] block">Risk / Unit</span>
               <span id="exitRiskShare" class="font-mono-num font-bold text-[#DC2626]">—</span>
             </div>
             <div class="p-2.5 rounded-lg bg-[#FBF7F0]">
-              <span class="text-[#78716C] block">Reward / Share</span>
+              <span class="text-[#78716C] block">TP1 Reward / Unit</span>
               <span id="exitRewardShare" class="font-mono-num font-bold text-[#15803D]">—</span>
             </div>
             <div class="p-2.5 rounded-lg bg-[#FBF7F0]">
-              <span class="text-[#78716C] block">Reward : Risk</span>
+              <span class="text-[#78716C] block">Reward : Risk (TP1 / Blend)</span>
               <span id="exitRR" class="font-mono-num font-bold text-[#1C1917]">—</span>
             </div>
           </div>
         </div>
 
         <div class="card p-5 flex flex-col justify-between">
-          <div class="flex items-center justify-between mb-2">
-            <h3 class="text-sm font-semibold">Visual Bracket Zone</h3>
-            <span id="exitTicketBadge" class="text-xs font-mono-num px-2 py-0.5 rounded bg-[#F4EDE2]">BRACKET · PAPER</span>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div>
+              <h3 class="text-sm font-semibold">Visual Bracket Zone (Live Chart Sync)</h3>
+              <div id="exitChartLiveMeta" class="text-[11px] font-mono-num text-[#78716C]">Live price &amp; hit ticks update automatically</div>
+            </div>
+            <span id="exitTicketBadge" class="text-xs font-mono-num font-semibold px-2.5 py-0.5 rounded bg-[#F4EDE2]">LIVE CHART SYNC</span>
           </div>
-          <div class="relative h-60 w-full">
-            <canvas id="exitCanvas" height="240"></canvas>
+          <div class="relative h-72 w-full">
+            <canvas id="exitCanvas" height="288"></canvas>
+          </div>
+          <div id="exitTotalSummary" class="mt-2 pt-2 border-t border-[#E5DAC8] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num text-[#57534E]">
+            <span>All-TP Total Profit: <b id="exitTotalTpProfit" class="text-[#15803D]">—</b></span>
+            <span>Live P&amp;L: <b id="exitLiveUpl" class="text-[#1C1917]">—</b></span>
           </div>
         </div>
       </div>
@@ -1004,7 +1074,7 @@
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Min 24h Vol ($M)</span>
-            <input id="autoMinVolM" type="number" min="0" max="500" step="1" value="15" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5 font-bold text-[#0F766E]" />
+            <input id="autoMinVolM" type="number" min="0" max="500" step="1" value="20" class="w-full bg-white border border-[#E5DAC8] rounded-lg px-2 py-1.5 font-bold text-[#0F766E]" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#78716C]">Type YES to Arm</span>
@@ -2001,9 +2071,12 @@
       audioCtx: null,
       seenSignalKeys: new Set(),
       timeframe: 'AUTO',
-      prefTp1R: 1.5,
-      prefTp2R: 2.5,
-      prefTp3R: 4.0,
+      prefTp1R: 1.0,
+      prefTp2R: 2.2,
+      prefTp3R: 3.5,
+      prefTp1QtyPct: 40,
+      prefTp2QtyPct: 35,
+      exitManualOverrideSym: null,
       prefMinRR: 1.5,
       prefMinRvol: 1.6,
       prefMinSlPct: 0.75,
@@ -2424,8 +2497,8 @@
       if (markPx > 0 && entryPx > 0) {
         const slPx = deskOrd && deskOrd.stop ? Number(deskOrd.stop) : Number(p.stopLoss || 0);
         const r1 = Math.max(0.4, Number(state.prefTp1R || 1.0));
-        const r2 = Math.max(0.8, Number(state.prefTp2R || 1.8));
-        const r3 = Math.max(1.2, Number(state.prefTp3R || 2.8));
+        const r2 = Math.max(0.8, Number(state.prefTp2R || 2.2));
+        const r3 = Math.max(1.2, Number(state.prefTp3R || 3.5));
         const riskDist = (slPx > 0 && Math.abs(entryPx - slPx) / entryPx >= 0.002 && Math.abs(entryPx - slPx) / entryPx <= 0.12)
           ? Math.abs(entryPx - slPx)
           : (entryPx * 0.012);
@@ -2496,10 +2569,14 @@
               <span>Live: <b>$${markPx}</b></span>
               <span class="text-[#DC2626]">SL: <b>${slTxt}</b></span>
             </div>
-            <div class="flex items-center gap-1 pt-0.5 font-mono-num">
-              ${pill('TP1', tpSt.tp1Hit)}
-              ${pill('TP2', tpSt.tp2Hit)}
-              ${pill('TP3', tpSt.tp3Hit)}
+            <div class="flex items-center justify-between gap-1 pt-0.5 font-mono-num">
+              <div class="flex items-center gap-1">
+                ${pill('TP1', tpSt.tp1Hit)}
+                ${pill('TP2', tpSt.tp2Hit)}
+                ${pill('TP3', tpSt.tp3Hit)}
+                ${tpSt.slHit ? `<span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white font-bold text-[9px]">SL ✓</span>` : ''}
+              </div>
+              <button type="button" onclick="(function(){ state.exitManualOverrideSym=null; if(typeof selectSymbol==='function'){selectSymbol('${p.symbol}');} else { state.symbol='${p.symbol}'; const sel=document.getElementById('symbolSelect'); if(sel){sel.value='${p.symbol}';} if(typeof renderAll==='function') renderAll(); } })()" class="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-white border border-[#E5DAC8] text-[#57534E] hover:bg-[#F4EDE2]">Sync Exit</button>
             </div>
           </div>
         `;
@@ -3293,69 +3370,375 @@
       }
     }
 
-    // --- 4. Exit Planner ---
-    function syncExitInputs() {
-      const d = priceDecimals(state.entry);
-      document.getElementById('inputEntry').value = Number(state.entry).toFixed(d);
-      document.getElementById('inputStop').value = Number(state.stop).toFixed(d);
-      document.getElementById('inputTarget').value = Number(state.target).toFixed(d);
-      document.getElementById('inputTarget2').value = Number(state.target2).toFixed(d);
-      document.getElementById('inputTarget3').value = Number(state.target3).toFixed(d);
-      const isBuy = state.side === 'BUY';
-      document.getElementById('btnSideBuy').className = isBuy ? 'px-4 py-1.5 rounded-md bg-[#15803D] text-white' : 'px-4 py-1.5 rounded-md text-[#78716C]';
-      document.getElementById('btnSideSell').className = !isBuy ? 'px-4 py-1.5 rounded-md bg-[#DC2626] text-white' : 'px-4 py-1.5 rounded-md text-[#78716C]';
+    // --- 4. Exit Planner (v94 Live Chart + Position Sync · Exact Profit/Loss + BOOKED/HIT Ticks) ---
+    function getExitPlanContext() {
+      const sym = String(state.symbol || '').toUpperCase();
+      const normSym = sym.replace(/[^A-Z0-9]/g, '');
+      const stock = typeof activeStock === 'function' ? activeStock() : null;
+      const chartLivePx = Number((stock && stock.price) || state.entry || 0);
+      const r1 = Math.max(0.5, Number(state.prefTp1R || parseFloat((document.getElementById('prefTp1R') || {}).value) || 1.0));
+      const r2 = Math.max(r1 + 0.2, Number(state.prefTp2R || parseFloat((document.getElementById('prefTp2R') || {}).value) || 2.2));
+      const r3 = Math.max(r2 + 0.2, Number(state.prefTp3R || parseFloat((document.getElementById('prefTp3R') || {}).value) || 3.5));
+      const p1 = Math.max(10, Math.min(80, Number(parseFloat((document.getElementById('prefTp1QtyPct') || {}).value) || state.prefTp1QtyPct || 40)));
+      const p2 = Math.max(10, Math.min(90 - p1, Number(parseFloat((document.getElementById('prefTp2QtyPct') || {}).value) || state.prefTp2QtyPct || 35)));
+      const p3 = Math.max(0, 100 - p1 - p2);
 
-      const risk = Math.max(0.01, Math.abs(state.entry - state.stop));
-      const reward = Math.max(0.01, Math.abs(state.target - state.entry));
-      const rr = reward / risk;
-      document.getElementById('exitRiskShare').textContent = fmt(risk);
-      document.getElementById('exitRewardShare').textContent = fmt(reward);
-      document.getElementById('exitRR').textContent = `${rr.toFixed(2)}:1`;
-      drawExitChart();
+      const livePos = Array.isArray(state.hftPositions)
+        ? state.hftPositions.find(p => String(p.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === normSym && Number(p.size || 0) > 0)
+        : null;
+      const deskOrd = (state.orders || []).find(o => String(o.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === normSym && o.status === 'OPEN')
+        || (state.orders || []).find(o => String(o.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === normSym);
+
+      const isManual = state.exitManualOverrideSym === normSym;
+      let isLivePos = Boolean(livePos);
+      let side = state.side || 'BUY';
+      let entry = Number(state.entry || chartLivePx || 0);
+      let livePx = chartLivePx;
+      let sl = Number(state.stop || 0);
+      let initSl = sl;
+      let tp1 = Number(state.target || 0);
+      let tp2 = Number(state.target2 || 0);
+      let tp3 = Number(state.target3 || 0);
+      let qty = 0;
+      let initQty = 0;
+      let margin = Number(parseFloat((document.getElementById('autoTradeUsd') || {}).value) || 30);
+      let maxLossPct = Number(parseFloat((document.getElementById('autoMaxLossPct') || {}).value) || 10);
+      let leverage = 10;
+      let tf = (document.getElementById('timeframeSelect') || {}).value || '30m';
+      let liveUpl = null;
+      let tp1Hit = false, tp2Hit = false, tp3Hit = false, slHit = false;
+
+      if (livePos) {
+        const sUp = String(livePos.side || 'BUY').toUpperCase();
+        const isLong = sUp === 'BUY' || sUp === 'LONG';
+        const posEntry = Number(livePos.entry || livePos.entryPrice || entry || 0);
+        const posMark = Number(livePos.mark || livePos.markPrice || chartLivePx || posEntry || 0);
+        const posSl = Number(livePos.stopLoss || 0);
+        const posInitSl = Number(livePos.init_sl || posSl || 0);
+        const posSize = Number(livePos.size || 0);
+        const posInitQty = Math.max(posSize, Number(livePos.init_qty || posSize));
+        leverage = Number(livePos.leverage || 10) || 10;
+        margin = Number(livePos.margin || margin || 30);
+        tf = livePos.tf || tf;
+        liveUpl = Number(livePos.pnl || 0);
+        livePx = posMark > 0 ? posMark : chartLivePx;
+        qty = posSize > 0 ? posSize : (posEntry > 0 ? (margin * leverage) / posEntry : 0);
+        initQty = posInitQty > 0 ? posInitQty : qty;
+
+        const tpSt = _computeLiveTpState(livePos);
+        tp1Hit = tpSt.tp1Hit;
+        tp2Hit = tpSt.tp2Hit;
+        tp3Hit = tpSt.tp3Hit;
+        slHit = tpSt.slHit;
+
+        if (!isManual) {
+          side = isLong ? 'BUY' : 'SELL';
+          entry = posEntry;
+          const sign = isLong ? 1 : -1;
+          const baseSl = posSl > 0 ? posSl : (posInitSl > 0 ? posInitSl : (entry - sign * entry * 0.012));
+          sl = baseSl;
+          initSl = (posInitSl > 0 && Math.abs(entry - posInitSl) / Math.max(1e-9, entry) >= 0.0015) ? posInitSl : baseSl;
+          const riskForTp = Math.max(1e-9, Math.abs(entry - initSl) > entry * 0.001 ? Math.abs(entry - initSl) : (entry * 0.012));
+          tp1 = entry + sign * riskForTp * r1;
+          tp2 = entry + sign * riskForTp * r2;
+          tp3 = entry + sign * riskForTp * r3;
+          const d = priceDecimals(entry);
+          state.side = side;
+          state.entry = Number(entry.toFixed(d));
+          state.stop = Number(sl.toFixed(d));
+          state.target = Number(tp1.toFixed(d));
+          state.target2 = Number(tp2.toFixed(d));
+          state.target3 = Number(tp3.toFixed(d));
+        }
+      } else {
+        if (!isManual && chartLivePx > 0) {
+          const d = priceDecimals(chartLivePx);
+          const sign = side === 'BUY' ? 1 : -1;
+          const prevRisk = Math.abs(Number(state.entry || 0) - Number(state.stop || 0));
+          const atrRisk = (stock && Number(stock.atr || 0) > 0) ? Number(stock.atr) * 0.9 : chartLivePx * 0.012;
+          const riskDist = (prevRisk > chartLivePx * 0.002 && prevRisk < chartLivePx * 0.12) ? prevRisk : atrRisk;
+          entry = Number(chartLivePx.toFixed(d));
+          sl = Number((entry - sign * riskDist).toFixed(d));
+          tp1 = Number((entry + sign * riskDist * r1).toFixed(d));
+          tp2 = Number((entry + sign * riskDist * r2).toFixed(d));
+          tp3 = Number((entry + sign * riskDist * r3).toFixed(d));
+          state.entry = entry;
+          state.stop = sl;
+          state.target = tp1;
+          state.target2 = tp2;
+          state.target3 = tp3;
+        }
+        initSl = sl;
+        const maxLossUsd = Math.max(0.5, margin * (maxLossPct / 100));
+        const unitRisk = Math.max(1e-9, Math.abs(entry - sl));
+        qty = unitRisk > 0 ? (maxLossUsd / unitRisk) : 0;
+        if (entry > 0 && qty * entry > margin * 12) {
+          qty = (margin * 12) / entry;
+        }
+        initQty = qty;
+        leverage = entry > 0 && margin > 0 ? Math.max(1, Math.round((qty * entry) / margin)) : 10;
+        if (deskOrd) {
+          tp1Hit = Boolean(deskOrd.tp1Hit);
+          tp2Hit = Boolean(deskOrd.tp2Hit);
+          tp3Hit = Boolean(deskOrd.tp3Hit);
+          slHit = deskOrd.status === 'SL HIT' || deskOrd.status === 'TRAIL SL';
+        }
+      }
+
+      const isBuy = side === 'BUY';
+      const sign = isBuy ? 1 : -1;
+      const riskUnit = Math.max(1e-9, Math.abs(entry - (Math.abs(entry - initSl) > 1e-9 ? initSl : sl)));
+      const curSlDelta = sign * (sl - entry);
+      const tp1Delta = Math.max(0, sign * (tp1 - entry));
+      const tp2Delta = Math.max(0, sign * (tp2 - entry));
+      const tp3Delta = Math.max(0, sign * (tp3 - entry));
+
+      const q1 = initQty * (p1 / 100);
+      const q2 = initQty * (p2 / 100);
+      const q3 = initQty * (p3 / 100);
+      const remFrac = tp3Hit ? 0 : (tp2Hit ? (p3 / 100) : (tp1Hit ? ((p2 + p3) / 100) : 1.0));
+      const remQty = isLivePos ? qty : (initQty * remFrac);
+
+      const tp1Usd = q1 * tp1Delta;
+      const tp2Usd = q2 * tp2Delta;
+      const tp3Usd = q3 * tp3Delta;
+      const slUsd = remQty * curSlDelta;
+      const totalTpUsd = tp1Usd + tp2Usd + tp3Usd;
+
+      const rr1 = tp1Delta / riskUnit;
+      const rr2 = tp2Delta / riskUnit;
+      const rr3 = tp3Delta / riskUnit;
+      const blendedRR = (rr1 * (p1 / 100)) + (rr2 * (p2 / 100)) + (rr3 * (p3 / 100));
+
+      return {
+        sym, isLivePos, isManual, side, isBuy, entry, livePx, sl, initSl, tp1, tp2, tp3,
+        qty, initQty, remQty, margin, maxLossPct, leverage, tf, liveUpl,
+        r1, r2, r3, p1, p2, p3,
+        tp1Hit, tp2Hit, tp3Hit, slHit,
+        riskUnit, tp1Delta, tp2Delta, tp3Delta,
+        tp1Usd, tp2Usd, tp3Usd, slUsd, totalTpUsd,
+        rr1, rr2, rr3, blendedRR
+      };
     }
 
-    function drawExitChart() {
+    function syncExitInputs() {
+      const ctxInfo = getExitPlanContext();
+      const d = priceDecimals(ctxInfo.entry);
+      const activeEl = document.activeElement;
+      const setInp = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && el !== activeEl) el.value = Number(val).toFixed(d);
+      };
+      setInp('inputEntry', ctxInfo.entry);
+      setInp('inputStop', ctxInfo.sl);
+      setInp('inputTarget', ctxInfo.tp1);
+      setInp('inputTarget2', ctxInfo.tp2);
+      setInp('inputTarget3', ctxInfo.tp3);
+
+      const setR = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && el !== activeEl) el.value = Number(val).toFixed(1);
+      };
+      setR('exitTp1R', ctxInfo.r1);
+      setR('exitTp2R', ctxInfo.r2);
+      setR('exitTp3R', ctxInfo.r3);
+
+      const lblSl = document.getElementById('lblExitStop');
+      if (lblSl) lblSl.textContent = ctxInfo.slHit ? 'Stop Loss ✓ HIT' : (ctxInfo.slUsd > 0.01 ? 'Stop Loss (Trail ✓)' : (Math.abs(ctxInfo.slUsd) <= 0.01 && ctxInfo.tp1Hit ? 'Stop Loss (BE ✓)' : 'Stop Loss'));
+      const lblT1 = document.getElementById('lblExitTp1');
+      if (lblT1) lblT1.textContent = `TP1 (${ctxInfo.p1}% · ${ctxInfo.r1.toFixed(1)}R)${ctxInfo.tp1Hit ? ' ✓' : ''}`;
+      const lblT2 = document.getElementById('lblExitTp2');
+      if (lblT2) lblT2.textContent = `TP2 (${ctxInfo.p2}% · ${ctxInfo.r2.toFixed(1)}R)${ctxInfo.tp2Hit ? ' ✓' : ''}`;
+      const lblT3 = document.getElementById('lblExitTp3');
+      if (lblT3) lblT3.textContent = `TP3 (${ctxInfo.p3}% · ${ctxInfo.r3.toFixed(1)}R)${ctxInfo.tp3Hit ? ' ✓' : ''}`;
+
+      document.getElementById('btnSideBuy').className = ctxInfo.isBuy ? 'px-4 py-1.5 rounded-md bg-[#15803D] text-white' : 'px-4 py-1.5 rounded-md text-[#78716C]';
+      document.getElementById('btnSideSell').className = !ctxInfo.isBuy ? 'px-4 py-1.5 rounded-md bg-[#DC2626] text-white' : 'px-4 py-1.5 rounded-md text-[#78716C]';
+
+      const syncPill = document.getElementById('exitLiveSyncPill');
+      const ticketBadge = document.getElementById('exitTicketBadge');
+      const basisEl = document.getElementById('exitPositionBasis');
+      const metaEl = document.getElementById('exitChartLiveMeta');
+      const cSym = cur();
+      const fmtUsd = (v, signed = true) => {
+        const a = Math.abs(Number(v || 0)).toFixed(2);
+        if (!signed) return `${cSym}${a}`;
+        return `${v >= 0 ? '+' : '-'}${cSym}${a}`;
+      };
+
+      if (ctxInfo.isLivePos) {
+        if (syncPill) {
+          syncPill.textContent = `● LIVE POSITION · ${ctxInfo.sym} ${ctxInfo.leverage}x · ${ctxInfo.tf}`;
+          syncPill.className = 'text-[11px] font-mono-num font-semibold px-2.5 py-1 rounded-full bg-[#15803D] text-white border border-[#166534]';
+        }
+        if (ticketBadge) {
+          ticketBadge.textContent = `LIVE HFT · ${ctxInfo.leverage}x · ${ctxInfo.tf}`;
+          ticketBadge.className = 'text-xs font-mono-num font-semibold px-2.5 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]';
+        }
+        if (basisEl) basisEl.textContent = `Live Pos Qty: ${ctxInfo.qty.toFixed(3)} · Margin ${cSym}${ctxInfo.margin.toFixed(2)} (${ctxInfo.leverage}x) · Live ${fmt(ctxInfo.livePx)}`;
+      } else {
+        if (syncPill) {
+          syncPill.textContent = ctxInfo.isManual ? `● CUSTOM PLAN · ${ctxInfo.sym}` : `● LIVE CHART SYNC · ${ctxInfo.sym}`;
+          syncPill.className = 'text-[11px] font-mono-num font-semibold px-2.5 py-1 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]';
+        }
+        if (ticketBadge) {
+          ticketBadge.textContent = `LIVE CHART · AUTO-TIER (${cSym}${ctxInfo.margin})`;
+          ticketBadge.className = 'text-xs font-mono-num font-semibold px-2.5 py-0.5 rounded bg-[#FEF3C7] text-[#B45309]';
+        }
+        if (basisEl) basisEl.textContent = `Auto-Tier ${cSym}${ctxInfo.margin} Margin · Max Loss ${ctxInfo.maxLossPct}% (${cSym}${(ctxInfo.margin * ctxInfo.maxLossPct / 100).toFixed(2)}) · Live ${fmt(ctxInfo.livePx)}`;
+      }
+      if (metaEl) metaEl.textContent = `${ctxInfo.sym} Live: ${fmt(ctxInfo.livePx)} · R:R ${ctxInfo.r1.toFixed(1)}R / ${ctxInfo.r2.toFixed(1)}R / ${ctxInfo.r3.toFixed(1)}R`;
+
+      const paintTpCard = (n, hit, usd, pct, rVal, px) => {
+        const card = document.getElementById(`exitCardTp${n}`);
+        const badge = document.getElementById(`exitBadgeTp${n}`);
+        const amt = document.getElementById(`exitAmtTp${n}`);
+        const sub = document.getElementById(`exitSubTp${n}`);
+        const distPct = ctxInfo.livePx > 0 ? Math.abs((px - ctxInfo.livePx) / ctxInfo.livePx * 100) : 0;
+        if (hit) {
+          if (card) card.className = 'p-2.5 rounded-lg border-2 border-[#15803D] bg-[#DCFCE7]';
+          if (badge) { badge.textContent = '✓ BOOKED'; badge.className = 'text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-[#15803D] text-white'; }
+          if (amt) amt.textContent = `BOOKED (${fmtUsd(usd)})`;
+          if (sub) sub.textContent = `✓ Hit @ ${fmt(px)} · ${pct}%`;
+        } else {
+          if (card) card.className = 'p-2.5 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4]';
+          if (badge) { badge.textContent = `${distPct.toFixed(2)}% away`; badge.className = 'text-[9px] font-mono-num font-semibold px-1.5 py-0.5 rounded bg-white text-[#15803D] border border-[#BBF7D0]'; }
+          if (amt) amt.textContent = `${fmtUsd(usd)} will book`;
+          if (sub) sub.textContent = `${pct}% · ${rVal.toFixed(1)}R @ ${fmt(px)}`;
+        }
+      };
+      paintTpCard(1, ctxInfo.tp1Hit, ctxInfo.tp1Usd, ctxInfo.p1, ctxInfo.r1, ctxInfo.tp1);
+      paintTpCard(2, ctxInfo.tp2Hit, ctxInfo.tp2Usd, ctxInfo.p2, ctxInfo.r2, ctxInfo.tp2);
+      paintTpCard(3, ctxInfo.tp3Hit, ctxInfo.tp3Usd, ctxInfo.p3, ctxInfo.r3, ctxInfo.tp3);
+
+      const slCard = document.getElementById('exitCardSl');
+      const slBadge = document.getElementById('exitBadgeSl');
+      const slAmt = document.getElementById('exitAmtSl');
+      const slSub = document.getElementById('exitSubSl');
+      if (ctxInfo.slHit) {
+        if (slCard) slCard.className = 'p-2.5 rounded-lg border-2 border-[#DC2626] bg-[#FEE2E2]';
+        if (slBadge) { slBadge.textContent = 'SL ✓ HIT'; slBadge.className = 'text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-[#DC2626] text-white'; }
+        if (slAmt) slAmt.textContent = `${fmtUsd(ctxInfo.slUsd)} booked`;
+        if (slSub) slSub.textContent = `✓ Triggered @ ${fmt(ctxInfo.sl)}`;
+      } else if (ctxInfo.slUsd > 0.01) {
+        if (slCard) slCard.className = 'p-2.5 rounded-lg border border-[#86EFAC] bg-[#ECFDF5]';
+        if (slBadge) { slBadge.textContent = 'TRAIL LOCK ✓'; slBadge.className = 'text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-[#15803D] text-white'; }
+        if (slAmt) { slAmt.textContent = `${fmtUsd(ctxInfo.slUsd)} locked`; slAmt.className = 'font-mono-num font-bold text-sm text-[#15803D] mt-1'; }
+        if (slSub) slSub.textContent = `Profit locked if SL hits @ ${fmt(ctxInfo.sl)}`;
+      } else if (Math.abs(ctxInfo.slUsd) <= 0.01 && ctxInfo.tp1Hit) {
+        if (slCard) slCard.className = 'p-2.5 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4]';
+        if (slBadge) { slBadge.textContent = 'BREAKEVEN ✓'; slBadge.className = 'text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-[#15803D] text-white'; }
+        if (slAmt) { slAmt.textContent = `${cSym}0.00 (Safe)`; slAmt.className = 'font-mono-num font-bold text-sm text-[#15803D] mt-1'; }
+        if (slSub) slSub.textContent = `Risk-free BE @ ${fmt(ctxInfo.sl)}`;
+      } else {
+        if (slCard) slCard.className = 'p-2.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2]';
+        if (slBadge) { slBadge.textContent = 'ACTIVE SL'; slBadge.className = 'text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-white text-[#DC2626] border border-[#FECACA]'; }
+        if (slAmt) { slAmt.textContent = `${fmtUsd(-Math.abs(ctxInfo.slUsd))} loss`; slAmt.className = 'font-mono-num font-bold text-sm text-[#DC2626] mt-1'; }
+        const slPct = ctxInfo.entry > 0 ? Math.abs((ctxInfo.sl - ctxInfo.entry) / ctxInfo.entry * 100) : 0;
+        if (slSub) slSub.textContent = `If SL hits (-${slPct.toFixed(2)}%)`;
+      }
+
+      const riskPct = ctxInfo.entry > 0 ? (ctxInfo.riskUnit / ctxInfo.entry * 100) : 0;
+      document.getElementById('exitRiskShare').textContent = `${fmt(ctxInfo.riskUnit)} (${riskPct.toFixed(2)}%)`;
+      document.getElementById('exitRewardShare').textContent = `${fmt(ctxInfo.tp1Delta)} (TP1)`;
+      document.getElementById('exitRR').textContent = `${ctxInfo.rr1.toFixed(2)}:1 / ${ctxInfo.blendedRR.toFixed(2)}:1`;
+
+      const totEl = document.getElementById('exitTotalTpProfit');
+      if (totEl) totEl.textContent = `${fmtUsd(ctxInfo.totalTpUsd)} (TP1+TP2+TP3)`;
+      const uplEl = document.getElementById('exitLiveUpl');
+      if (uplEl) {
+        if (ctxInfo.liveUpl !== null) {
+          uplEl.textContent = fmtUsd(ctxInfo.liveUpl);
+          uplEl.className = ctxInfo.liveUpl >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]';
+        } else {
+          const estUpl = (ctxInfo.isBuy ? 1 : -1) * (ctxInfo.livePx - ctxInfo.entry) * ctxInfo.qty;
+          uplEl.textContent = `${fmtUsd(estUpl)} (Preview)`;
+          uplEl.className = 'text-[#57534E]';
+        }
+      }
+
+      drawExitChart(ctxInfo);
+    }
+
+    function drawExitChart(ctxInfo) {
       const canvas = document.getElementById('exitCanvas');
       if (!canvas) return;
+      const info = ctxInfo || getExitPlanContext();
       const rect = canvas.parentElement.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
-      const w = Math.max(260, rect.width || 420);
-      const h = 240;
+      const w = Math.max(280, rect.width || 440);
+      const h = 288;
       canvas.width = w * dpr;
       canvas.height = h * dpr;
       const ctx = canvas.getContext('2d');
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, w, h);
 
-      const hi = Math.max(state.entry, state.stop, state.target, state.target2, state.target3);
-      const lo = Math.min(state.entry, state.stop, state.target, state.target2, state.target3);
-      const margin = (hi - lo) * 0.14 || 5;
+      const prices = [info.entry, info.sl, info.tp1, info.tp2, info.tp3];
+      if (info.livePx > 0) prices.push(info.livePx);
+      const hi = Math.max(...prices);
+      const lo = Math.min(...prices);
+      const span = Math.max(1e-9, hi - lo);
+      const margin = span * 0.16;
       const topV = hi + margin, botV = lo - margin;
-      const y = (v) => 16 + ((topV - v) / (topV - botV)) * (h - 32);
+      const y = (v) => 20 + ((topV - v) / Math.max(1e-9, topV - botV)) * (h - 40);
 
-      const yE = y(state.entry), yT1 = y(state.target), yT2 = y(state.target2), yT3 = y(state.target3), yS = y(state.stop);
-      ctx.fillStyle = 'rgba(21, 128, 61, 0.12)';
-      ctx.fillRect(16, Math.min(yE, yT3), w - 32, Math.abs(yT3 - yE));
-      ctx.fillStyle = 'rgba(220, 38, 38, 0.14)';
-      ctx.fillRect(16, Math.min(yE, yS), w - 32, Math.abs(yS - yE));
+      const yE = y(info.entry), yT1 = y(info.tp1), yT2 = y(info.tp2), yT3 = y(info.tp3), yS = y(info.sl);
+      ctx.fillStyle = 'rgba(21, 128, 61, 0.11)';
+      ctx.fillRect(14, Math.min(yE, yT3), w - 28, Math.abs(yT3 - yE));
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.13)';
+      ctx.fillRect(14, Math.min(yE, yS), w - 28, Math.abs(yS - yE));
 
-      const drawLine = (yv, color, label, dashed = false) => {
+      const cSym = cur();
+      const usdTag = (v) => `${v >= 0 ? '+' : '-'}${cSym}${Math.abs(v).toFixed(2)}`;
+
+      const drawLine = (yv, color, leftLbl, rightLbl = '', dashed = false) => {
         ctx.strokeStyle = color;
         ctx.lineWidth = dashed ? 1.5 : 2;
         ctx.setLineDash(dashed ? [4, 4] : []);
         ctx.beginPath();
-        ctx.moveTo(16, yv); ctx.lineTo(w - 16, yv);
+        ctx.moveTo(14, yv); ctx.lineTo(w - 14, yv);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = color;
         ctx.font = 'bold 10px JetBrains Mono, monospace';
-        ctx.fillText(label, 22, yv - 4);
+        ctx.textAlign = 'left';
+        ctx.fillText(leftLbl, 18, Math.max(12, Math.min(h - 6, yv - 4)));
+        if (rightLbl) {
+          ctx.textAlign = 'right';
+          ctx.fillText(rightLbl, w - 18, Math.max(12, Math.min(h - 6, yv - 4)));
+          ctx.textAlign = 'left';
+        }
       };
-      drawLine(yT3, '#166534', `TP3 (25% · 4.0R)  ${fmt(state.target3)}`, true);
-      drawLine(yT2, '#15803D', `TP2 (35% · 2.5R)  ${fmt(state.target2)}`, true);
-      drawLine(yT1, '#16A34A', `TP1 (40% · 1.5R)  ${fmt(state.target)}`);
-      drawLine(yE, '#1C1917', `ENTRY (${state.side})  ${fmt(state.entry)}`);
-      drawLine(yS, '#DC2626', `STOP LOSS  ${fmt(state.stop)}`);
+
+      drawLine(yT3, '#166534', `TP3 (${info.p3}% · ${info.r3.toFixed(1)}R) ${fmt(info.tp3)}`, info.tp3Hit ? `✓ BOOKED (${usdTag(info.tp3Usd)})` : `${usdTag(info.tp3Usd)}`, !info.tp3Hit);
+      drawLine(yT2, '#15803D', `TP2 (${info.p2}% · ${info.r2.toFixed(1)}R) ${fmt(info.tp2)}`, info.tp2Hit ? `✓ BOOKED (${usdTag(info.tp2Usd)})` : `${usdTag(info.tp2Usd)}`, !info.tp2Hit);
+      drawLine(yT1, '#16A34A', `TP1 (${info.p1}% · ${info.r1.toFixed(1)}R) ${fmt(info.tp1)}`, info.tp1Hit ? `✓ BOOKED (${usdTag(info.tp1Usd)})` : `${usdTag(info.tp1Usd)}`, false);
+      drawLine(yE, '#1C1917', `ENTRY (${info.side}) ${fmt(info.entry)}`, info.isLivePos ? `${info.leverage}x LIVE` : '');
+      const slRight = info.slHit
+        ? `✓ HIT (${usdTag(info.slUsd)})`
+        : (info.slUsd > 0.01 ? `✓ LOCK ${usdTag(info.slUsd)}` : (Math.abs(info.slUsd) <= 0.01 && info.tp1Hit ? '✓ BE $0.00' : `${usdTag(-Math.abs(info.slUsd))}`));
+      drawLine(yS, info.slUsd >= 0 && info.tp1Hit ? '#15803D' : '#DC2626', `STOP LOSS ${fmt(info.sl)}`, slRight);
+
+      if (info.livePx > 0) {
+        const yL = Math.max(14, Math.min(h - 14, y(info.livePx)));
+        ctx.strokeStyle = '#2563EB';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(14, yL); ctx.lineTo(w - 14, yL);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const liveTxt = `LIVE ${fmt(info.livePx)}`;
+        ctx.font = 'bold 10px JetBrains Mono, monospace';
+        const tw = ctx.measureText(liveTxt).width + 12;
+        const bx = w - tw - 16;
+        const by = Math.max(4, Math.min(h - 20, yL - 9));
+        ctx.fillStyle = '#2563EB';
+        ctx.fillRect(bx, by, tw, 17);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(liveTxt, bx + 6, by + 12);
+      }
     }
 
     // --- 5. Time Machine (Real 10,000-path Monte Carlo) ---
@@ -4334,45 +4717,100 @@
 
     document.getElementById('btnSideBuy').addEventListener('click', () => {
       state.side = 'BUY';
+      state.exitManualOverrideSym = String(state.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const d = priceDecimals(state.entry);
       const dist = Math.abs(state.entry - state.stop) || activeStock().atr;
-      state.stop = Number((state.entry - dist).toFixed(2));
-      state.target = Number((state.entry + dist * 2).toFixed(2));
+      state.stop = Number((state.entry - dist).toFixed(d));
+      recalcThreeTPs();
       state.tmResult = null;
       renderAll();
     });
     document.getElementById('btnSideSell').addEventListener('click', () => {
       state.side = 'SELL';
+      state.exitManualOverrideSym = String(state.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const d = priceDecimals(state.entry);
       const dist = Math.abs(state.entry - state.stop) || activeStock().atr;
-      state.stop = Number((state.entry + dist).toFixed(2));
-      state.target = Number((state.entry - dist * 2).toFixed(2));
+      state.stop = Number((state.entry + dist).toFixed(d));
+      recalcThreeTPs();
       state.tmResult = null;
       renderAll();
     });
     ['inputEntry', 'inputStop', 'inputTarget', 'inputTarget2', 'inputTarget3'].forEach(id => {
       document.getElementById(id).addEventListener('input', () => {
+        state.exitManualOverrideSym = String(state.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
         state.entry = parseFloat(document.getElementById('inputEntry').value) || state.entry;
         state.stop = parseFloat(document.getElementById('inputStop').value) || state.stop;
-        state.target = parseFloat(document.getElementById('inputTarget').value) || state.target;
-        state.target2 = parseFloat(document.getElementById('inputTarget2').value) || state.target2;
-        state.target3 = parseFloat(document.getElementById('inputTarget3').value) || state.target3;
+        if (id === 'inputEntry' || id === 'inputStop') {
+          recalcThreeTPs();
+        } else {
+          state.target = parseFloat(document.getElementById('inputTarget').value) || state.target;
+          state.target2 = parseFloat(document.getElementById('inputTarget2').value) || state.target2;
+          state.target3 = parseFloat(document.getElementById('inputTarget3').value) || state.target3;
+        }
         state.tmResult = null;
         syncExitInputs();
         renderRiskAndBudget();
       });
     });
-    document.querySelectorAll('.rr-preset-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const rr = parseFloat(btn.dataset.rr);
-        const d = priceDecimals(state.entry);
-        const dist = Math.max(0.0001, Math.abs(state.entry - state.stop));
-        const sign = state.side === 'BUY' ? 1 : -1;
-        state.target = Number((state.entry + sign * dist * rr).toFixed(d));
-        state.target2 = Number((state.entry + sign * dist * (rr + 1.0)).toFixed(d));
-        state.target3 = Number((state.entry + sign * dist * (rr + 2.5)).toFixed(d));
-        state.tmResult = null;
-        renderAll();
+    const _applyExitRRMultipliers = (r1, r2, r3) => {
+      state.prefTp1R = Math.max(0.5, Number(r1) || 1.0);
+      state.prefTp2R = Math.max(state.prefTp1R + 0.2, Number(r2) || 2.2);
+      state.prefTp3R = Math.max(state.prefTp2R + 0.2, Number(r3) || 3.5);
+      const p1El = document.getElementById('prefTp1R');
+      const p2El = document.getElementById('prefTp2R');
+      const p3El = document.getElementById('prefTp3R');
+      if (p1El) p1El.value = state.prefTp1R.toFixed(1);
+      if (p2El) p2El.value = state.prefTp2R.toFixed(1);
+      if (p3El) p3El.value = state.prefTp3R.toFixed(1);
+      if (state.prefs) {
+        state.prefs.tp1R = state.prefTp1R;
+        state.prefs.tp2R = state.prefTp2R;
+        state.prefs.tp3R = state.prefTp3R;
+      }
+      recalcThreeTPs();
+      state.tmResult = null;
+      if (typeof savePrefs === 'function') savePrefs();
+      renderAll();
+    };
+    ['exitTp1R', 'exitTp2R', 'exitTp3R'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        const r1 = parseFloat((document.getElementById('exitTp1R') || {}).value) || 1.0;
+        const r2 = parseFloat((document.getElementById('exitTp2R') || {}).value) || 2.2;
+        const r3 = parseFloat((document.getElementById('exitTp3R') || {}).value) || 3.5;
+        _applyExitRRMultipliers(r1, r2, r3);
       });
     });
+    document.querySelectorAll('.rr-preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const r1 = parseFloat(btn.dataset.rr1 || btn.dataset.rr || '1.0');
+        const r2 = parseFloat(btn.dataset.rr2 || String(r1 + 1.0));
+        const r3 = parseFloat(btn.dataset.rr3 || String(r1 + 2.5));
+        _applyExitRRMultipliers(r1, r2, r3);
+        showToast(`Applied R:R ${r1.toFixed(1)}R / ${r2.toFixed(1)}R / ${r3.toFixed(1)}R. Click ★ Set as Default to save permanently.`, 'info');
+      });
+    });
+    const _btnExitSyncLive = document.getElementById('btnExitSyncLive');
+    if (_btnExitSyncLive) {
+      _btnExitSyncLive.addEventListener('click', () => {
+        state.exitManualOverrideSym = null;
+        syncExitInputs();
+        showToast(`Exit Planner synced live with ${state.symbol}.`, 'success');
+      });
+    }
+    const _btnExitSetDef = document.getElementById('btnExitSetDefault');
+    if (_btnExitSetDef) {
+      _btnExitSetDef.addEventListener('click', () => {
+        const r1 = parseFloat((document.getElementById('exitTp1R') || {}).value) || state.prefTp1R || 1.0;
+        const r2 = parseFloat((document.getElementById('exitTp2R') || {}).value) || state.prefTp2R || 2.2;
+        const r3 = parseFloat((document.getElementById('exitTp3R') || {}).value) || state.prefTp3R || 3.5;
+        _applyExitRRMultipliers(r1, r2, r3);
+        if (typeof saveDeskDefaultsToLocalAndCloud === 'function') {
+          saveDeskDefaultsToLocalAndCloud(`Exit Plan R:R (${r1.toFixed(1)}/${r2.toFixed(1)}/${r3.toFixed(1)}R)`);
+        }
+      });
+    }
 
     document.getElementById('btnRunTM').addEventListener('click', runTimeMachine);
     document.getElementById('tmVolSlider').addEventListener('input', (e) => {
@@ -4505,6 +4943,7 @@
         state.hftOpenSymbols = liveSyms;
         state.hftPositions = Array.isArray(data.positions) ? data.positions : [];
         if (typeof renderOpenPositionsSidebar === 'function') renderOpenPositionsSidebar();
+        if (typeof syncExitInputs === 'function') syncExitInputs();
         const sumOpenPosUpl = state.hftPositions.reduce((acc, p) => acc + Number(p.pnl || 0), 0);
         const apiUpl = Number(data.hft_unrealized_pnl);
         const liveUpl = state.hftPositions.length > 0
@@ -5466,6 +5905,7 @@
         state.hftLiveOpenPnl = Number(liveUpl.toFixed(4));
         applyLiveUnrealizedToDailySeries(state.hftLiveOpenPnl);
         if (typeof updateDeskProfitStrip === 'function') updateDeskProfitStrip();
+        if (typeof syncExitInputs === 'function') syncExitInputs();
         if (typeof renderWinStatsView === 'function') renderWinStatsView();
       } catch (_) {
       } finally {
@@ -6299,21 +6739,21 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v93';
+    const DT_CONFIG_VERSION = 'v98';
     const DT_V45_FACTORY_DEFAULTS = {
       configVersion: DT_CONFIG_VERSION,
       filters: {
         orb: true, obv: true, rvol: true, supertrend: true,
         adx: true, squeeze: false, minSl: true, minRR: true,
-        istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
+        istGuard: true, obZone: true, preSweepBE: false, dailyBreaker: false,
         gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: false, earlyEntryGuard: false,
       },
       tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.6, minSlPct: 0.75, minAdx: 22,
       minGrade: 'A+', maxSlPct: 1.8, slSwing: 6, slAtrMult: 0.7,
       stPeriod: 10, stMult: 3.0, tp1QtyPct: 40, tp2QtyPct: 35,
-      trailMode: 'TP2_TO_TP1', cloudTf: 'BEST_POS_AUTO', pnlStartDate: '2026-11-05',
+      trailMode: 'TP2_TO_TP1', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
       budget: { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 },
-      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50, minVolUsd: 15000000, entryOrderType: 'MAKER_POST_ONLY' },
+      autoExec: { marginUsd: 30, maxLossPct: 10, maxOpen: 50, minVolUsd: 20000000, entryOrderType: 'MAKER_POST_ONLY' },
       topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
     };
 
@@ -6361,7 +6801,7 @@
           marginUsd: numVal('autoTradeUsd', 30),
           maxLossPct: numVal('autoMaxLossPct', 10),
           maxOpen: numVal('autoMaxOpen', 50),
-          minVolUsd: Math.max(0, numVal('autoMinVolM', 15)) * 1000000,
+          minVolUsd: Math.max(0, numVal('autoMinVolM', 20)) * 1000000,
         },
         topBar: {
           timeframe: tfEl ? tfEl.value : 'AUTO',
@@ -6412,6 +6852,11 @@
       if (cfg.minAdx !== undefined) { state.prefMinAdx = Number(cfg.minAdx); const _l = document.getElementById('lblMinAdxVal'); if (_l) _l.textContent = String(cfg.minAdx); }
       if (cfg.minRvol !== undefined) { state.prefMinRvol = Number(cfg.minRvol); const _rv = document.getElementById('lblMinRvolVal'); if (_rv) _rv.textContent = String(cfg.minRvol); }
       if (cfg.minSlPct !== undefined) { state.prefMinSlPct = Number(cfg.minSlPct); const _sl = document.getElementById('lblMinSlVal'); if (_sl) _sl.textContent = String(cfg.minSlPct); }
+      if (cfg.tp1R !== undefined && Number.isFinite(Number(cfg.tp1R))) state.prefTp1R = Math.max(0.5, Number(cfg.tp1R));
+      if (cfg.tp2R !== undefined && Number.isFinite(Number(cfg.tp2R))) state.prefTp2R = Math.max(state.prefTp1R + 0.2, Number(cfg.tp2R));
+      if (cfg.tp3R !== undefined && Number.isFinite(Number(cfg.tp3R))) state.prefTp3R = Math.max(state.prefTp2R + 0.2, Number(cfg.tp3R));
+      if (cfg.tp1QtyPct !== undefined && Number.isFinite(Number(cfg.tp1QtyPct))) state.prefTp1QtyPct = Number(cfg.tp1QtyPct);
+      if (cfg.tp2QtyPct !== undefined && Number.isFinite(Number(cfg.tp2QtyPct))) state.prefTp2QtyPct = Number(cfg.tp2QtyPct);
       if (state.prefs) {
         if (cfg.tp1R !== undefined) state.prefs.tp1R = Number(cfg.tp1R);
         if (cfg.tp2R !== undefined) state.prefs.tp2R = Number(cfg.tp2R);
@@ -6420,6 +6865,7 @@
         if (cfg.minRvol !== undefined) state.prefs.minRvol = Number(cfg.minRvol);
         if (cfg.minSlPct !== undefined) state.prefs.minSlPct = Number(cfg.minSlPct);
       }
+      if (typeof recalcThreeTPs === 'function') recalcThreeTPs();
       if (cfg.budget) {
         setV('cfgCapital', cfg.budget.capital);
         setV('cfgRiskPct', cfg.budget.riskPct);
@@ -6540,10 +6986,10 @@
       const cloudTfEl = document.getElementById('prefCloudTf');
       if (topTfEl && cloudTfEl) {
         topTfEl.addEventListener('change', () => {
-          cloudTfEl.value = topTfEl.value === 'AUTO' ? 'BEST_POS_AUTO' : topTfEl.value;
+          cloudTfEl.value = topTfEl.value === 'AUTO' ? 'TOP3_AUTO' : topTfEl.value;
         });
         cloudTfEl.addEventListener('change', () => {
-          topTfEl.value = (cloudTfEl.value === 'BEST_POS_AUTO' || cloudTfEl.value === 'TOP2_AUTO' || cloudTfEl.value === 'ALL') ? 'AUTO' : cloudTfEl.value;
+          topTfEl.value = (cloudTfEl.value === 'TOP3_AUTO' || cloudTfEl.value === 'BEST_POS_AUTO' || cloudTfEl.value === 'TOP2_AUTO' || cloudTfEl.value === 'ALL') ? 'AUTO' : cloudTfEl.value;
         });
       }
 
@@ -7871,9 +8317,11 @@
     // Custom Risk:Reward & Threshold inputs
     ['prefTp1R', 'prefTp2R', 'prefTp3R', 'prefMinRR', 'prefMinRvol', 'prefMinSlPct', 'prefMinAdx'].forEach(id => {
       document.getElementById(id).addEventListener('input', () => {
-        state.prefTp1R = Math.max(0.5, parseFloat(document.getElementById('prefTp1R').value) || 1.5);
-        state.prefTp2R = Math.max(state.prefTp1R + 0.2, parseFloat(document.getElementById('prefTp2R').value) || 2.5);
-        state.prefTp3R = Math.max(state.prefTp2R + 0.2, parseFloat(document.getElementById('prefTp3R').value) || 4.0);
+        state.prefTp1R = Math.max(0.5, parseFloat(document.getElementById('prefTp1R').value) || 1.0);
+        state.prefTp2R = Math.max(state.prefTp1R + 0.2, parseFloat(document.getElementById('prefTp2R').value) || 2.2);
+        state.prefTp3R = Math.max(state.prefTp2R + 0.2, parseFloat(document.getElementById('prefTp3R').value) || 3.5);
+        if (typeof recalcThreeTPs === 'function') recalcThreeTPs();
+        if (typeof syncExitInputs === 'function') syncExitInputs();
         state.prefMinRR = Math.max(0.5, parseFloat(document.getElementById('prefMinRR').value) || 1.5);
         state.prefMinRvol = Math.max(1.0, parseFloat(document.getElementById('prefMinRvol').value) || 1.5);
         state.prefMinSlPct = Math.max(0.0, parseFloat(document.getElementById('prefMinSlPct').value) || 0.45);
@@ -7918,7 +8366,7 @@
 
     document.getElementById('btnResetPrefs').addEventListener('click', () => {
       state.timeframe = 'AUTO';
-      state.prefTp1R = 1.5; state.prefTp2R = 2.5; state.prefTp3R = 4.0;
+      state.prefTp1R = 1.0; state.prefTp2R = 2.2; state.prefTp3R = 3.5; state.prefTp1QtyPct = 40; state.prefTp2QtyPct = 35;
       state.prefMinRR = 1.5; state.prefMinRvol = 1.5; state.prefMinSlPct = 0.45; state.prefMinAdx = 20;
       state.filters = { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true };
       saveUserPrefs();
@@ -8036,7 +8484,7 @@
     seedRecentSignalsForMarket('CRYPTO');
     seedRecentSignalsForMarket('NSE');
     seedRecentSignalsForMarket('US');
-    addNotification('SIGNAL', 'DESK READY (v93)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Sync Active', 'v93 Auto-Applied (Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · BEST_POS_AUTO · $15M Vol · 24/7): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25% Supertrend) · Liquidity Sweep + FVG + Deep News/Macro Guard · $30 / 10% Max Loss.');
+    addNotification('SIGNAL', 'DESK READY (v98)', 'High-Frequency A+ Sniper · 1.0/2.2/3.5R + Live Exit Sync Active', 'v94 Auto-Applied (Live Exit Planner Sync · Exact TP1/2/3 & SL $ Profit/Loss + BOOKED/✓ Marks · Custom R:R Default Sync · Early Entry OFF · Anti-Chase OFF · Global OI OFF · A+ Only ON · $15M Vol): TP1 1.0R (40%→BE) · TP2 2.2R (35%) · TP3 3.5R (25%).');
     // v93 READ-ONLY Live All-Exchange Overall Volume Bias Speedometer (Zero Trade Impact)
     function _fmtVolUsd(v) {
       const n = Number(v || 0);
@@ -8174,6 +8622,288 @@
     hydrateExecutedCoinsToNotifs();
     setInterval(hydrateExecutedCoinsToNotifs, 15000);
     if (window.lucide) lucide.createIcons();
+  </script>
+
+  <!-- v95 OWNER SECURITY & PERMISSION APPROVAL MODAL -->
+  <div id="deskSecurityModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-[#FFFDF9] border border-[#E5DAC8] rounded-2xl shadow-2xl max-w-lg w-full p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-[#E5DAC8] pb-3">
+        <div>
+          <h3 class="font-serif-display text-lg font-bold text-[#1C1917]">🛡️ Desk Security &amp; Owner Permissions</h3>
+          <p id="secStatusLine" class="text-xs text-[#78716C] mt-0.5">Checking server lock status...</p>
+        </div>
+        <button id="btnCloseSecModal" type="button" class="text-xs font-bold px-2.5 py-1 rounded-lg bg-[#F4EDE2] hover:bg-[#E5DAC8]">✕ Close</button>
+      </div>
+
+      <div id="secUnlockedWarning" class="hidden p-3 rounded-xl bg-[#FEF3C7] border border-[#F59E0B] text-xs text-[#92400E]">
+        <b>Desk is currently UNLOCKED!</b> Add <code>DESK_ACCESS_KEY</code> (your secret password) in <b>Render → Environment</b> and save. Once set, nobody can open this URL or any API without your key and permission.
+      </div>
+
+      <div class="p-3 rounded-xl bg-[#FBF7F0] border border-[#E5DAC8] space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-[#1C1917]">2FA OTP Delivery Channels (Password + 6-Digit OTP)</span>
+          <button id="btnSecTestOtp" type="button" class="text-[11px] font-semibold px-2.5 py-1 rounded bg-[#1C1917] text-white hover:bg-[#342F2B]">Send Test OTP</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-[11px] font-mono-num">
+          <div id="sec2faEmailStatus" class="p-2 rounded-lg bg-white border border-[#E5DAC8] text-[#78716C]">Email OTP: Checking...</div>
+          <div id="sec2faSmsStatus" class="p-2 rounded-lg bg-white border border-[#E5DAC8] text-[#78716C]">SMS OTP: Checking...</div>
+        </div>
+        <div class="flex items-center justify-between pt-2 border-t border-[#E5DAC8]">
+          <div id="secFpStatus" class="text-[11px] font-mono-num text-[#57534E]">Fingerprint / Face ID: Not registered</div>
+          <button id="btnSecRegFp" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded bg-[#15803D] text-white hover:bg-[#166534]">👆 Register Fingerprint / Face ID</button>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between p-3 rounded-xl bg-[#FBF7F0] border border-[#E5DAC8]">
+        <div>
+          <div class="text-xs font-bold text-[#1C1917]">Require My Permission for Any New Device</div>
+          <div class="text-[11px] text-[#78716C]">Even after Password + OTP, new browsers must wait until you click Approve here.</div>
+        </div>
+        <input id="chkSecRequireApproval" type="checkbox" checked class="w-4 h-4 accent-[#15803D] cursor-pointer" />
+      </div>
+
+      <div>
+        <div class="text-xs font-bold text-[#DC2626] uppercase tracking-wider mb-1.5">Pending Permission Requests</div>
+        <div id="secPendingList" class="space-y-2 text-xs text-[#78716C]">No pending requests.</div>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-xs font-bold text-[#15803D] uppercase tracking-wider">Approved Devices</span>
+          <button id="btnSecRevokeAll" type="button" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626] hover:bg-[#FECACA]">⚡ Revoke All Other Devices</button>
+        </div>
+        <div id="secTrustedList" class="space-y-1.5 text-xs text-[#78716C]">Loading...</div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#E5DAC8]">
+        <button id="btnSecLockNowModal" type="button" class="text-xs font-bold px-3.5 py-2 rounded-lg bg-[#DC2626] text-white hover:bg-[#B91C1C]">🔒 Lock Desk Now</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function initDeskSecurityV95() {
+      const modal = document.getElementById('deskSecurityModal');
+      const btnOpen = document.getElementById('btnDeskSecurity');
+      const btnClose = document.getElementById('btnCloseSecModal');
+      const btnLockTop = document.getElementById('btnDeskLockNow');
+      const btnLockMod = document.getElementById('btnSecLockNowModal');
+      const btnRevokeAll = document.getElementById('btnSecRevokeAll');
+      const chkReqApp = document.getElementById('chkSecRequireApproval');
+      const badge = document.getElementById('secPendingBadge');
+      const statusLine = document.getElementById('secStatusLine');
+      const warnBox = document.getElementById('secUnlockedWarning');
+      const pendBox = document.getElementById('secPendingList');
+      const trustBox = document.getElementById('secTrustedList');
+      let lastPendingCount = 0;
+
+      function renderSecData(d) {
+        if (!d || !d.ok) return;
+        const enabled = Boolean(d.enabled);
+        if (warnBox) warnBox.classList.toggle('hidden', enabled);
+        if (statusLine) {
+          statusLine.textContent = enabled
+            ? 'Server-Side Lock ACTIVE · Protected by DESK_ACCESS_KEY + Owner Approval'
+            : 'Open Mode — Set DESK_ACCESS_KEY in Render Environment to lock desk';
+        }
+        if (chkReqApp && typeof d.require_approval === 'boolean') {
+          chkReqApp.checked = d.require_approval;
+        }
+        const eSt = document.getElementById('sec2faEmailStatus');
+        const sSt = document.getElementById('sec2faSmsStatus');
+        if (eSt) {
+          eSt.textContent = d.twofa_email_enabled ? `Email OTP: ON (${d.twofa_email_masked})` : 'Email OTP: Not Set (SMTP_USER/PASS)';
+          eSt.className = d.twofa_email_enabled ? 'p-2 rounded-lg bg-[#DCFCE7] border border-[#86EFAC] text-[#15803D] font-bold' : 'p-2 rounded-lg bg-white border border-[#E5DAC8] text-[#78716C]';
+        }
+        if (sSt) {
+          sSt.textContent = d.twofa_sms_enabled ? `SMS OTP: ON (${d.twofa_sms_masked})` : 'SMS OTP: Not Set (FAST2SMS/TWILIO)';
+          sSt.className = d.twofa_sms_enabled ? 'p-2 rounded-lg bg-[#DCFCE7] border border-[#86EFAC] text-[#15803D] font-bold' : 'p-2 rounded-lg bg-white border border-[#E5DAC8] text-[#78716C]';
+        }
+        const fpSt = document.getElementById('secFpStatus');
+        if (fpSt) {
+          const cnt = Number(d.fingerprint_count || 0);
+          fpSt.textContent = cnt > 0 ? `👆 Fingerprint / Face ID: ACTIVE (${cnt} device${cnt > 1 ? 's' : ''})` : '👆 Fingerprint / Face ID: Tap Register on your phone';
+        }
+        const pending = Array.isArray(d.pending_requests) ? d.pending_requests : [];
+        const trusted = Array.isArray(d.trusted_devices) ? d.trusted_devices : [];
+
+        if (badge) {
+          if (pending.length > 0) {
+            badge.textContent = String(pending.length);
+            badge.classList.remove('hidden');
+            if (pending.length > lastPendingCount && typeof showToast === 'function') {
+              showToast(`🛡️ New device requesting access (${pending[0].code})! Open Security to Approve/Deny.`, 'warn');
+            }
+          } else {
+            badge.classList.add('hidden');
+          }
+          lastPendingCount = pending.length;
+        }
+
+        if (pendBox) {
+          if (!pending.length) {
+            pendBox.innerHTML = '<div class="p-2.5 rounded-lg bg-[#FBF7F0] text-[#78716C]">No pending access requests.</div>';
+          } else {
+            pendBox.innerHTML = pending.map(r => `
+              <div class="p-2.5 rounded-lg border border-[#F59E0B] bg-[#FEF3C7]/60 flex items-center justify-between gap-2">
+                <div>
+                  <div class="font-mono-num font-bold text-[#92400E]">${r.code} · ${r.label}</div>
+                  <div class="text-[10px] text-[#78716C]">IP: ${r.ip} · ${r.requested_at_ist} · Key Verified ✓</div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" data-sec-act="approve" data-dev="${r.id}" class="sec-act-btn px-2.5 py-1 rounded bg-[#15803D] text-white font-bold text-[11px]">✓ Approve</button>
+                  <button type="button" data-sec-act="deny" data-dev="${r.id}" class="sec-act-btn px-2.5 py-1 rounded bg-[#DC2626] text-white font-bold text-[11px]">✕ Deny</button>
+                </div>
+              </div>
+            `).join('');
+          }
+        }
+
+        if (trustBox) {
+          if (!trusted.length) {
+            trustBox.innerHTML = '<div class="p-2.5 rounded-lg bg-[#FBF7F0] text-[#78716C]">No locked devices yet (set DESK_ACCESS_KEY in Render).</div>';
+          } else {
+            trustBox.innerHTML = trusted.map(t => {
+              const isMe = t.id === d.device_id;
+              return `
+                <div class="p-2 rounded-lg border border-[#E5DAC8] bg-white flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-semibold text-[#1C1917]">${t.label} ${isMe ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#15803D] font-bold">THIS DEVICE</span>' : ''}</div>
+                    <div class="text-[10px] text-[#78716C]">Role: ${t.role} · IP: ${t.ip} · Last active: ${t.last_seen_ist}</div>
+                  </div>
+                  ${!isMe ? `<button type="button" data-sec-act="revoke-device" data-dev="${t.id}" class="sec-act-btn px-2 py-1 rounded bg-[#FEE2E2] text-[#DC2626] font-bold text-[10px]">Revoke</button>` : ''}
+                </div>
+              `;
+            }).join('');
+          }
+        }
+
+        document.querySelectorAll('.sec-act-btn').forEach(b => {
+          b.addEventListener('click', async () => {
+            const act = b.getAttribute('data-sec-act');
+            const dev = b.getAttribute('data-dev');
+            const r = await fetch(`/api/auth/${act}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ device_id: dev })
+            });
+            const j = await r.json();
+            if (j && j.ok) pollSec();
+          });
+        });
+      }
+
+      async function pollSec() {
+        try {
+          const r = await fetch('/api/auth/status', { cache: 'no-store' });
+          if (r.status === 401) { window.location.reload(); return; }
+          const d = await r.json();
+          if (d && d.enabled && !d.authenticated) { window.location.reload(); return; }
+          renderSecData(d);
+        } catch (_) {}
+      }
+
+      async function lockNow() {
+        try {
+          await fetch('/api/auth/logout', { method: 'POST' });
+        } catch (_) {}
+        window.location.reload();
+      }
+
+      if (btnOpen) btnOpen.addEventListener('click', () => { modal.classList.remove('hidden'); pollSec(); });
+      if (btnClose) btnClose.addEventListener('click', () => modal.classList.add('hidden'));
+      if (btnLockTop) btnLockTop.addEventListener('click', lockNow);
+      if (btnLockMod) btnLockMod.addEventListener('click', lockNow);
+      if (btnRevokeAll) btnRevokeAll.addEventListener('click', async () => {
+        await fetch('/api/auth/revoke-all', { method: 'POST' });
+        pollSec();
+        if (typeof showToast === 'function') showToast('⚡ All other devices revoked immediately.', 'success');
+      });
+      if (chkReqApp) chkReqApp.addEventListener('change', async () => {
+        await fetch('/api/auth/toggle-approval', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ require_approval: chkReqApp.checked })
+        });
+        pollSec();
+      });
+
+      const btnTestOtp = document.getElementById('btnSecTestOtp');
+      if (btnTestOtp) {
+        btnTestOtp.addEventListener('click', async () => {
+          btnTestOtp.disabled = true;
+          btnTestOtp.textContent = 'Sending...';
+          try {
+            const r = await fetch('/api/auth/test-otp', { method: 'POST' });
+            const j = await r.json();
+            if (j && j.ok) {
+              if (typeof showToast === 'function') showToast(`✓ Test OTP sent to ${j.sent_to}`, 'success');
+            } else {
+              if (typeof showToast === 'function') showToast(`OTP Error: ${(j && j.error) || 'Check Render env vars'}`, 'error');
+            }
+          } catch (_) {}
+          btnTestOtp.disabled = false;
+          btnTestOtp.textContent = 'Send Test OTP';
+        });
+      }
+      const btnRegFp = document.getElementById('btnSecRegFp');
+      if (btnRegFp) {
+        const _b64uToBuf = (s) => {
+          s = s.replace(/-/g, '+').replace(/_/g, '/');
+          while (s.length % 4) s += '=';
+          const bin = atob(s);
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          return arr.buffer;
+        };
+        const _bufToB64u = (buf) => {
+          const bytes = new Uint8Array(buf);
+          let bin = '';
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        };
+        btnRegFp.addEventListener('click', async () => {
+          if (!window.PublicKeyCredential) {
+            if (typeof showToast === 'function') showToast('Biometrics require HTTPS on Android, iOS, or Windows Hello.', 'error');
+            return;
+          }
+          try {
+            const r = await fetch('/api/auth/webauthn/register-options', { method: 'POST' });
+            const opts = await r.json();
+            if (!opts || !opts.ok) return;
+            const cred = await navigator.credentials.create({
+              publicKey: {
+                challenge: _b64uToBuf(opts.challenge),
+                rp: opts.rp,
+                user: { id: _b64uToBuf(opts.user.id), name: opts.user.name, displayName: opts.user.displayName },
+                pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+                authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
+                timeout: 60000
+              }
+            });
+            const vr = await fetch('/api/auth/webauthn/register-verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                challenge: opts.challenge,
+                id: cred.id,
+                rawId: _bufToB64u(cred.rawId),
+                clientDataJSON: _bufToB64u(cred.response.clientDataJSON)
+              })
+            });
+            const vj = await vr.json();
+            if (vj && vj.ok) {
+              if (typeof showToast === 'function') showToast('✓ Fingerprint / Face ID registered for this device!', 'success');
+              pollSec();
+            }
+          } catch (e) {
+            if (typeof showToast === 'function') showToast('Fingerprint setup cancelled or not supported on this browser.', 'warn');
+          }
+        });
+      }
+      pollSec();
+      setInterval(pollSec, 10000);
+    })();
   </script>
 </body>
 </html>
