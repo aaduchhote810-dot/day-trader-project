@@ -2510,6 +2510,166 @@ def _get_adaptive_crypto_min_vol(default_vol=20_000_000):
             pass
     return float(default_vol)
 
+def _check_major_market_open_settle(settle_mins=20, now_utc=None):
+    """v118 Major Market Opening Settling Block (DST-safe, Mon-Fri only).
+    Blocks new entries during the first `settle_mins` (default 20m) of:
+    - Asia Open (Tokyo 09:00 JST & HK 09:30 HKT)
+    - India Open (NSE 09:15 IST)
+    - London Open (LSE 08:00 Europe/London — auto GMT/BST)
+    - New York / US Open (NYSE 09:30 America/New_York — auto EST/EDT)
+    Returns (is_clear_to_trade: bool, label: str).
+    """
+    try:
+        from zoneinfo import ZoneInfo
+    except Exception:
+        return True, "Market Open Clear"
+    utc_dt = now_utc or datetime.now(timezone.utc)
+    sessions = [
+        ("Tokyo/Asia Open", "Asia/Tokyo", 9, 0),
+        ("HK/Asia Open", "Asia/Hong_Kong", 9, 30),
+        ("India NSE Open", "Asia/Kolkata", 9, 15),
+        ("London Open", "Europe/London", 8, 0),
+        ("New York/US Open", "America/New_York", 9, 30),
+    ]
+    for label, tz_name, open_h, open_m in sessions:
+        try:
+            loc = utc_dt.astimezone(ZoneInfo(tz_name))
+            if loc.weekday() >= 5:  # Sat/Sun equity markets closed
+                continue
+            cur_mins = loc.hour * 60 + loc.minute
+            open_mins = open_h * 60 + open_m
+            if open_mins <= cur_mins < (open_mins + settle_mins):
+                rem = (open_mins + settle_mins) - cur_mins
+                return False, f"{label} Settling ({rem}m left)"
+        except Exception:
+            continue
+    return True, "Market Open Clear"
+
+
+_BTC_LEADER_CACHE = {"ts": 0.0, "data": None}
+_FUNDING_RATE_CACHE = {}  # sym -> {"ts": float, "pct": float}
+
+
+def _check_btc_leader_gate(sym, is_buy):
+    """v119 BTC Leader / Macro Momentum Gate (cached 30s).
+    Blocks altcoin Longs when BTC 15m is actively flushing, and blocks altcoin Shorts when BTC 15m is actively squeezing.
+    """
+    clean = str(sym or "").upper().replace(".P", "").replace("/", "").strip()
+    if clean in ("BTCUSDT", "BTCUSD"):
+        return True, "BTC Self"
+    now = time.time()
+    cached = _BTC_LEADER_CACHE.get("data")
+    if (cached is None) or ((now - float(_BTC_LEADER_CACHE.get("ts") or 0.0)) > 30.0):
+        try:
+            rows, _src = _fetch_multi_exchange_klines("BTCUSDT", interval="15m", limit=25)
+            if rows and len(rows) >= 20:
+                closes = [float(r[4]) for r in rows]
+                c_now = closes[-1]
+                # 20-bar EMA
+                k = 2.0 / 21.0
+                ema20 = sum(closes[:20]) / 20.0
+                for c in closes[20:]:
+                    ema20 = c * k + ema20 * (1.0 - k)
+                chg_3 = ((c_now - closes[-4]) / max(1e-9, closes[-4])) * 100.0
+                chg_1 = ((c_now - closes[-2]) / max(1e-9, closes[-2])) * 100.0
+                cached = {"close": c_now, "ema20": ema20, "chg3": chg_3, "chg1": chg_1}
+                _BTC_LEADER_CACHE["data"] = cached
+                _BTC_LEADER_CACHE["ts"] = now
+        except Exception:
+            pass
+    if not cached:
+        return True, "BTC Neutral"
+    below_ema = cached["close"] < cached["ema20"]
+    above_ema = cached["close"] > cached["ema20"]
+    if is_buy and ((below_ema and cached["chg3"] <= -0.55) or cached["chg1"] <= -0.50):
+        return False, f"BTC Flushing ({cached['chg3']:+.2f}%)"
+    if (not is_buy) and ((above_ema and cached["chg3"] >= 0.55) or cached["chg1"] >= 0.50):
+        return False, f"BTC Squeezing ({cached['chg3']:+.2f}%)"
+    return True, f"BTC OK ({cached['chg3']:+.2f}%)"
+
+
+def _check_funding_rate_guard(sym, is_buy, now_utc=None):
+    """v119 Extreme Funding-Rate & 8h Settlement Guard.
+    1. Pauses ±10 mins around 8h funding settlement (00:00, 08:00, 16:00 UTC = 05:30, 13:30, 21:30 IST).
+    2. Blocks Longs when funding > +0.05% and blocks Shorts when funding < -0.05%.
+    """
+    utc_dt = now_utc or datetime.now(timezone.utc)
+    cur_mins = utc_dt.hour * 60 + utc_dt.minute
+    for settle_h in (0, 8, 16, 24):
+        diff = abs(cur_mins - settle_h * 60)
+        if diff <= 10:
+            return False, f"8h Funding Settlement (±10m)"
+    clean = str(sym or "").upper().replace(".P", "").replace("/", "").strip()
+    now = time.time()
+    rec = _FUNDING_RATE_CACHE.get(clean)
+    if (not rec) or ((now - float(rec.get("ts") or 0.0)) > 60.0):
+        fpct = None
+        try:
+            c, d = _http_json(f"https://fapi.binance.com/fapi/v1/premiumIndex?symbol={urllib.parse.quote(clean)}", method="GET", timeout=3)
+            if c == 200 and isinstance(d, dict) and d.get("lastFundingRate") is not None:
+                fpct = round(float(d.get("lastFundingRate") or 0.0) * 100.0, 4)
+        except Exception:
+            pass
+        if fpct is None:
+            try:
+                c, d = _http_json(f"https://api.bybit.com/v5/market/tickers?category=linear&symbol={urllib.parse.quote(clean)}", method="GET", timeout=3)
+                lst = ((d or {}).get("result") or {}).get("list") or []
+                if c == 200 and lst and lst[0].get("fundingRate") is not None:
+                    fpct = round(float(lst[0].get("fundingRate") or 0.0) * 100.0, 4)
+            except Exception:
+                pass
+        if fpct is not None:
+            rec = {"ts": now, "pct": fpct}
+            _FUNDING_RATE_CACHE[clean] = rec
+    if rec:
+        fp = float(rec.get("pct") or 0.0)
+        if is_buy and fp > 0.05:
+            return False, f"Funding Overheated (+{fp:.3f}%)"
+        if (not is_buy) and fp < -0.05:
+            return False, f"Funding Squeeze ({fp:.3f}%)"
+        return True, f"Funding OK ({fp:+.3f}%)"
+    return True, "Funding Clear"
+
+
+_US_CPI_DATES = {
+    "2026-01-13", "2026-02-11", "2026-03-11", "2026-04-10", "2026-05-12", "2026-06-10",
+    "2026-07-14", "2026-08-12", "2026-09-11", "2026-10-13", "2026-11-12", "2026-12-10",
+    "2027-01-13", "2027-02-10", "2027-03-10", "2027-04-13", "2027-05-12", "2027-06-10",
+}
+_US_FOMC_DATES = {
+    "2026-01-28", "2026-03-18", "2026-04-29", "2026-06-17",
+    "2026-07-29", "2026-09-16", "2026-10-28", "2026-12-09",
+    "2027-01-27", "2027-03-17", "2027-04-28", "2027-06-16",
+}
+
+
+def _check_scheduled_macro_event_lock(now_utc=None):
+    """v119 Scheduled Macro Event Lock (DST-safe ET clock).
+    Blocks new entries 15m before to 15m after:
+    - US NFP Jobs (First Friday of every month @ 08:30 ET -> blocks 08:15-08:45 ET)
+    - US CPI Release (@ 08:30 ET -> blocks 08:15-08:45 ET)
+    - US FOMC Rate Decision (@ 14:00 ET -> blocks 13:45-14:30 ET)
+    """
+    try:
+        from zoneinfo import ZoneInfo
+    except Exception:
+        return True, "Macro Clock Clear"
+    utc_dt = now_utc or datetime.now(timezone.utc)
+    et = utc_dt.astimezone(ZoneInfo("America/New_York"))
+    d_str = et.strftime("%Y-%m-%d")
+    cur_m = et.hour * 60 + et.minute
+    # 1. NFP: First Friday of the month (weekday == 4 and day <= 7), 08:30 ET
+    if et.weekday() == 4 and et.day <= 7 and (8 * 60 + 15) <= cur_m <= (8 * 60 + 45):
+        return False, "US NFP Event Lock (08:15-08:45 ET)"
+    # 2. US CPI: Scheduled release @ 08:30 ET
+    if d_str in _US_CPI_DATES and (8 * 60 + 15) <= cur_m <= (8 * 60 + 45):
+        return False, "US CPI Event Lock (08:15-08:45 ET)"
+    # 3. US FOMC: Scheduled rate decision @ 14:00 ET (13:45-14:30 ET)
+    if d_str in _US_FOMC_DATES and (13 * 60 + 45) <= cur_m <= (14 * 60 + 30):
+        return False, "US FOMC Event Lock (13:45-14:30 ET)"
+    return True, "Macro Clock Clear"
+
+
 def _is_early_entry_active(fl=None):
     fl_use = fl if isinstance(fl, dict) else (get_user_defaults().get("filters") or {})
     if bool(fl_use.get("autoRegimeEarlyCatch", True)):
@@ -4269,7 +4429,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v117"
+DESK_CONFIG_VERSION = "v120"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -4280,7 +4440,7 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True,
         "antiChaseWick": False, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True,
+        "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True,
     },
     "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.75, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
@@ -5334,12 +5494,12 @@ _GLOBAL_VOL_BIAS_CACHE = {"ts": 0.0, "payload": None}
 
 
 def get_global_all_exchange_volume_bias(force=False):
-    """v93 READ-ONLY: Live All-Exchange 24h Volume Flow & Directional Bias Speedometer
-    (Binance Futures + Bybit Linear + OKX Perps + CoinSwitch PRO).
+    """v120 READ-ONLY: Live All-Exchange Buying/Selling Pressure & Volume Speedometer
+    (Binance Futures + Bybit Linear + OKX Perps + CoinSwitch PRO + Live 15m/1h Taker Order-Flow).
     Strictly informational — ZERO impact on any trade execution or signal filter.
     """
     now = time.time()
-    if not force and _GLOBAL_VOL_BIAS_CACHE["payload"] and (now - _GLOBAL_VOL_BIAS_CACHE["ts"]) < 25.0:
+    if not force and _GLOBAL_VOL_BIAS_CACHE["payload"] and (now - _GLOBAL_VOL_BIAS_CACHE["ts"]) < 14.0:
         return _GLOBAL_VOL_BIAS_CACHE["payload"]
 
     exchanges = []
@@ -5349,13 +5509,20 @@ def get_global_all_exchange_volume_bias(force=False):
         buy_v = 0.0
         sell_v = 0.0
         pairs = 0
-        for qv, chg in rows_list:
+        for item in rows_list:
+            qv, chg = item[0], item[1]
+            rng_pos = item[2] if len(item) > 2 else None  # 0..1 intraday range position (last-low)/(high-low)
             if qv <= 0:
                 continue
             pairs += 1
             tot_v += qv
-            # Soft directional weighting: split flat moves 50/50, smooth ramp up to +/-3% -> 100% directional
-            w = max(-1.0, min(1.0, chg / 3.0))
+            # Blend 24h % momentum + live intraday range pressure so needle swings dynamically with real flow
+            w_chg = max(-1.0, min(1.0, chg / 3.0))
+            if rng_pos is not None:
+                w_rng = max(-1.0, min(1.0, (rng_pos - 0.5) * 2.0))
+                w = 0.60 * w_chg + 0.40 * w_rng
+            else:
+                w = w_chg
             b_share = 0.5 + 0.5 * w
             buy_v += qv * b_share
             sell_v += qv * (1.0 - b_share)
@@ -5372,12 +5539,12 @@ def get_global_all_exchange_volume_bias(force=False):
             "net_usd": round(buy_v - sell_v, 2),
             "buy_pct": bp,
             "sell_pct": sp,
-            "bias": "STRONG BUY" if bp >= 62 else ("BUY" if bp >= 53 else ("STRONG SELL" if bp <= 38 else ("SELL" if bp <= 47 else "NEUTRAL"))),
+            "bias": "STRONG BUY" if bp >= 60 else ("BUY" if bp >= 52.5 else ("STRONG SELL" if bp <= 40 else ("SELL" if bp <= 47.5 else "NEUTRAL"))),
         }
 
     # 1. Binance Futures 24h tickers
     try:
-        raw = http_get_json("https://fapi.binance.com/fapi/v1/ticker/24hr", timeout=6)
+        raw = http_get_json("https://fapi.binance.com/fapi/v1/ticker/24hr", timeout=5)
         if isinstance(raw, list):
             pts = []
             for r in raw:
@@ -5386,8 +5553,12 @@ def get_global_all_exchange_volume_bias(force=False):
                     continue
                 qv = float(r.get("quoteVolume") or 0)
                 chg = float(r.get("priceChangePercent") or 0)
+                lp = float(r.get("lastPrice") or 0)
+                hp = float(r.get("highPrice") or 0)
+                lowp = float(r.get("lowPrice") or 0)
+                rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
                 if qv > 0:
-                    pts.append((qv, chg))
+                    pts.append((qv, chg, rng_pos))
             ex = _agg_exchange("Binance Futures", pts)
             if ex:
                 exchanges.append(ex)
@@ -5396,7 +5567,7 @@ def get_global_all_exchange_volume_bias(force=False):
 
     # 2. Bybit Linear Futures 24h tickers
     try:
-        raw = http_get_json("https://api.bybit.com/v5/market/tickers?category=linear", timeout=6)
+        raw = http_get_json("https://api.bybit.com/v5/market/tickers?category=linear", timeout=5)
         lst = ((raw or {}).get("result") or {}).get("list") if isinstance(raw, dict) else None
         if isinstance(lst, list):
             pts = []
@@ -5406,8 +5577,12 @@ def get_global_all_exchange_volume_bias(force=False):
                     continue
                 qv = float(r.get("turnover24h") or 0)
                 chg = float(r.get("price24hPcnt") or 0) * 100.0
+                lp = float(r.get("lastPrice") or 0)
+                hp = float(r.get("highPrice24h") or 0)
+                lowp = float(r.get("lowPrice24h") or 0)
+                rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
                 if qv > 0:
-                    pts.append((qv, chg))
+                    pts.append((qv, chg, rng_pos))
             ex = _agg_exchange("Bybit Futures", pts)
             if ex:
                 exchanges.append(ex)
@@ -5416,7 +5591,7 @@ def get_global_all_exchange_volume_bias(force=False):
 
     # 3. OKX USDT Perpetual Swaps
     try:
-        raw = http_get_json("https://www.okx.com/api/v5/market/tickers?instType=SWAP", timeout=6)
+        raw = http_get_json("https://www.okx.com/api/v5/market/tickers?instType=SWAP", timeout=5)
         lst = (raw or {}).get("data") if isinstance(raw, dict) else None
         if isinstance(lst, list):
             pts = []
@@ -5426,18 +5601,21 @@ def get_global_all_exchange_volume_bias(force=False):
                     continue
                 last_p = float(r.get("last") or 0)
                 open_p = float(r.get("open24h") or 0)
+                hp = float(r.get("high24h") or 0)
+                lowp = float(r.get("low24h") or 0)
                 v_ccy = float(r.get("volCcy24h") or 0)
                 qv = v_ccy * last_p if (v_ccy > 0 and last_p > 0) else 0.0
                 chg = ((last_p - open_p) / open_p * 100.0) if (open_p > 0 and last_p > 0) else 0.0
+                rng_pos = ((last_p - lowp) / (hp - lowp)) if (hp > lowp > 0 and last_p > 0) else None
                 if qv > 0:
-                    pts.append((qv, chg))
+                    pts.append((qv, chg, rng_pos))
             ex = _agg_exchange("OKX Perps", pts)
             if ex:
                 exchanges.append(ex)
     except Exception:
         pass
 
-    # 4. CoinSwitch PRO Live Universe (fallback/4th venue)
+    # 4. CoinSwitch PRO Live Universe (reads exact priceChangePercent + intraday range pressure!)
     try:
         uni = get_all_coinswitch_multi_exchange_universe()
         items = (uni or {}).get("items") or []
@@ -5445,9 +5623,13 @@ def get_global_all_exchange_volume_bias(force=False):
             pts = []
             for it in items:
                 qv = float(it.get("quoteVolume") or it.get("volUsd") or 0)
-                chg = float(it.get("changePct") or it.get("change") or 0)
+                chg = float(it.get("priceChangePercent") or it.get("changePct") or it.get("change") or 0)
+                lp = float(it.get("lastPrice") or it.get("price") or 0)
+                hp = float(it.get("highPrice") or 0)
+                lowp = float(it.get("lowPrice") or 0)
+                rng_pos = ((lp - lowp) / (hp - lowp)) if (hp > lowp > 0 and lp > 0) else None
                 if qv > 0:
-                    pts.append((qv, chg))
+                    pts.append((qv, chg, rng_pos))
             ex = _agg_exchange("CoinSwitch PRO", pts)
             if ex:
                 exchanges.append(ex)
@@ -5458,22 +5640,60 @@ def get_global_all_exchange_volume_bias(force=False):
     buy_all = sum(e["buy_usd"] for e in exchanges)
     sell_all = sum(e["sell_usd"] for e in exchanges)
     net_all = buy_all - sell_all
-    buy_pct = round((buy_all / tot_all) * 100.0, 1) if tot_all > 0 else 50.0
+    buy_pct_24h = round((buy_all / tot_all) * 100.0, 1) if tot_all > 0 else 50.0
+
+    # 4B. Live Short-Term Buying vs Selling Pressure (15m recent taker/candle volume across BTC/ETH/SOL)
+    live_buy_15m = 50.0
+    try:
+        tot_15_qv = 0.0
+        buy_15_qv = 0.0
+        for _psym in ("BTCUSDT", "ETHUSDT", "SOLUSDT"):
+            _rows_15, _src_15 = _fetch_multi_exchange_klines(_psym, interval="15m", limit=6)
+            if _rows_15:
+                for _k in _rows_15[-4:]:
+                    _o = float(_k[1] or 0)
+                    _h = float(_k[2] or 0)
+                    _l = float(_k[3] or 0)
+                    _c = float(_k[4] or 0)
+                    _qv = float(_k[7] or 0) or (float(_k[5] or 0) * _c)
+                    _tb = float(_k[10] or 0)
+                    if _qv <= 0:
+                        continue
+                    tot_15_qv += _qv
+                    if _tb > 0:
+                        buy_15_qv += min(_qv, _tb)
+                    else:
+                        # Candle close pressure fallback when taker quote vol is unavailable
+                        _rng = max(1e-9, _h - _l)
+                        _clv = max(0.0, min(1.0, (_c - _l) / _rng))
+                        buy_15_qv += _qv * _clv
+        if tot_15_qv > 0:
+            live_buy_15m = round((buy_15_qv / tot_15_qv) * 100.0, 1)
+    except Exception:
+        pass
+
+    # Blend 65% All-Exchange 24h Volume Flow + 35% Live 15m Buying/Selling Pressure
+    buy_pct = round(0.65 * buy_pct_24h + 0.35 * live_buy_15m, 1)
     sell_pct = round(100.0 - buy_pct, 1)
-    # Amplify 35%..65% raw global buy share into 0..100 Fear-&-Greed style speedometer score
-    score = int(round(max(0.0, min(100.0, 50.0 + (buy_pct - 50.0) * 2.8))))
-    if score >= 80:
+    if tot_all > 0:
+        buy_all = round(tot_all * (buy_pct / 100.0), 2)
+        sell_all = round(tot_all - buy_all, 2)
+        net_all = round(buy_all - sell_all, 2)
+
+    # Dynamic Fear-&-Greed speedometer swing: maps 35%..65% -> 0..100 cleanly
+    score = int(round(max(0.0, min(100.0, 50.0 + (buy_pct - 50.0) * 3.2))))
+    if score >= 75:
         verdict = "STRONG BUY"
-    elif score >= 58:
+    elif score >= 56:
         verdict = "BUY"
-    elif score <= 20:
+    elif score <= 25:
         verdict = "STRONG SELL"
-    elif score <= 42:
+    elif score <= 44:
         verdict = "SELL"
     else:
         verdict = "NEUTRAL"
 
-    # 5. Fixed MON -> SUN 7-Day Live Volume Strip (constant MON..SUN slots; today's slot updates live!)
+    # 5. Fixed MON -> SUN 7-Day Live Volume Strip (Binance Futures -> Bybit -> Binance Spot fallback)
     _WEEK_LABELS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
     _now_ist = datetime.now(IST_TZ)
     _today_wd = _now_ist.weekday()  # 0=MON .. 6=SUN
@@ -5483,20 +5703,27 @@ def get_global_all_exchange_volume_bias(force=False):
         _by_day_raw = {}  # iso_date -> [tot_qv, buy_qv, sell_qv, wd_idx, label_dt]
         for _msym in _majors:
             try:
-                _kl = http_get_json(f"https://fapi.binance.com/fapi/v1/klines?symbol={_msym}&interval=1d&limit=7", timeout=5)
+                _kl, _ksrc = _fetch_multi_exchange_klines(_msym, interval="1d", limit=7)
                 if not isinstance(_kl, list):
                     continue
                 for _k in _kl:
-                    if not isinstance(_k, list) or len(_k) < 11:
+                    if not isinstance(_k, list) or len(_k) < 8:
                         continue
                     _ot = int(float(_k[0]))
                     _dt_i = datetime.fromtimestamp(_ot / 1000.0, tz=IST_TZ)
                     _iso = _dt_i.strftime("%Y-%m-%d")
-                    _qv = float(_k[7] or 0)          # quote asset volume (USDT)
-                    _tb_qv = float(_k[10] or 0)      # taker buy quote asset volume (USDT)
-                    _ts_qv = max(0.0, _qv - _tb_qv)  # taker sell quote asset volume (USDT)
+                    _o = float(_k[1] or 0)
+                    _h = float(_k[2] or 0)
+                    _l = float(_k[3] or 0)
+                    _c = float(_k[4] or 0)
+                    _qv = float(_k[7] or 0) or (float(_k[5] or 0) * _c)
+                    _tb_qv = float(_k[10] or 0) if len(_k) > 10 else 0.0
                     if _qv <= 0:
                         continue
+                    if _tb_qv <= 0:
+                        _clv = max(0.0, min(1.0, (_c - _l) / max(1e-9, _h - _l)))
+                        _tb_qv = _qv * _clv
+                    _ts_qv = max(0.0, _qv - _tb_qv)
                     _cur = _by_day_raw.get(_iso)
                     if not _cur:
                         _by_day_raw[_iso] = [_qv, _tb_qv, _ts_qv, _dt_i.weekday(), _dt_i.strftime("%d %b")]
@@ -5506,7 +5733,6 @@ def get_global_all_exchange_volume_bias(force=False):
                         _cur[2] += _ts_qv
             except Exception:
                 continue
-        # Scale major-6 volume to all-exchange volume scale using today's live all-exchange / major-6 ratio
         _today_iso = _now_ist.strftime("%Y-%m-%d")
         _today_maj = (_by_day_raw.get(_today_iso) or [0.0])[0]
         _scale_mult = (tot_all / _today_maj) if (_today_maj > 0 and tot_all > 0) else 2.2
@@ -5528,7 +5754,6 @@ def get_global_all_exchange_volume_bias(force=False):
     except Exception:
         pass
 
-    # Always override Today's weekday slot with exact LIVE all-exchange volume & bias
     _wd_map[_today_wd] = {
         "day": _WEEK_LABELS[_today_wd],
         "date_lbl": _now_ist.strftime("%d %b"),
@@ -5565,6 +5790,7 @@ def get_global_all_exchange_volume_bias(force=False):
         "net_flow_usd": round(net_all, 2),
         "buy_pct": buy_pct,
         "sell_pct": sell_pct,
+        "live_15m_buy_pct": live_buy_15m,
         "exchange_count": len(exchanges),
         "exchanges": exchanges,
         "updated_ist": datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST"),
@@ -6674,6 +6900,23 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         _ist_hr_now = datetime.now(IST_TZ).hour
         _ist_ok = _ist_hr_now not in (3, 4, 5, 8)
         all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
+    # v118 Major Market Open Settling Block (Asia/Tokyo, HK, India/NSE, London, New York/US — Mon-Fri DST-safe)
+    if bool(fl.get("openSettleBlock", True)):
+        _settle_mins = max(5, min(60, int(float(ud.get("openSettleMins", 20) or 20))))
+        _settle_ok, _settle_lbl = _check_major_market_open_settle(_settle_mins)
+        all_checks.append(("openSettleBlock", _settle_lbl, _settle_ok))
+    # v119 Institutional Gate 1: BTC Leader / Macro Momentum Gate
+    if bool(fl.get("btcLeaderGate", True)):
+        _btc_ok, _btc_lbl = _check_btc_leader_gate(sym, is_buy)
+        all_checks.append(("btcLeaderGate", _btc_lbl, _btc_ok))
+    # v119 Institutional Gate 2: Extreme Funding-Rate & 8h Settlement Guard
+    if bool(fl.get("fundingGuard", True)):
+        _fnd_ok, _fnd_lbl = _check_funding_rate_guard(sym, is_buy)
+        all_checks.append(("fundingGuard", _fnd_lbl, _fnd_ok))
+    # v119 Institutional Gate 3: Scheduled Macro Event Lock (CPI / FOMC / NFP)
+    if bool(fl.get("macroEventLock", True)):
+        _mac_ok, _mac_lbl = _check_scheduled_macro_event_lock()
+        all_checks.append(("macroEventLock", _mac_lbl, _mac_ok))
         # v82 Early-Entry Guard (No Late Entries: blocks price stretched >1.35 ATR from EMA20 or exhaustion bars >2.2 ATR)
     if _is_early_entry_active(fl) and atr14 > 0:
         ema_dist_atr = abs(c_now - e20) / max(1e-10, atr14)
@@ -7288,6 +7531,7 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
             }
 
         tr = tracked[sym]
+        tr.setdefault("opened_ts", time.time())
         tr["last_upl"] = upl
         if ex_sl > 0:
             tr["current_sl"] = ex_sl
@@ -7369,6 +7613,32 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
                             f"LIVE SL TIGHTENED · {sym} → ${_cs_fmt_sl_price(strict_sl)}",
                             f"Auto-updated on CoinSwitch PRO to strictly cap loss at {max_loss_cap:.0f}% ({pos_lev:.0f}x · SL {max_sl_dist*100:.2f}%)",
                         )
+        except Exception:
+            pass
+
+        # v119 Institutional Gate 4: Stale-Trade Time-Stop Cleaner (~20 candles near breakeven without TP1/SL)
+        try:
+            if bool((_ud.get("filters") or {}).get("staleTimeStop", True)) and (not tr.get("tp1_hit")) and (not tr.get("tp2_hit")):
+                _tf_mins_map = {"1m": 1, "3m": 3, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "1.5h": 90, "2h": 120, "3h": 180, "4h": 240, "1d": 1440}
+                _pos_tf = str(tr.get("tf") or p.get("tf") or "15m").lower()
+                _bar_mins = _tf_mins_map.get(_pos_tf, 15)
+                _max_hold_sec = max(3600, min(72 * 3600, _bar_mins * 20 * 60))
+                _held_sec = time.time() - float(tr.get("opened_ts") or time.time())
+                _risk_u = max(1e-9, abs(entry - float(tr.get("init_sl") or ex_sl or entry * 0.99)))
+                _r_now = ((mark - entry) if is_buy else (entry - mark)) / _risk_u
+                if _held_sec >= _max_hold_sec and abs(_r_now) <= 0.15:
+                    ok_st, err_st = _cs_close_position_market(sym, side=side, qty=sz)
+                    if ok_st:
+                        _cs_sweep_closed_symbol_orders(sym)
+                        _CS_LIVE_TICK_CACHE["ts"] = 0.0
+                        _hrs = _held_sec / 3600.0
+                        updates_made.append({"symbol": sym, "action": "STALE TIME-STOP EXIT", "reason": f"≥20 bars ({_hrs:.1f}h) near BE ({_r_now:+.2f}R)", "ok": True})
+                        _ap_record_event(
+                            "SL", sym, side,
+                            f"⏱️ STALE TIME-STOP · {sym} Closed Near BE ({_r_now:+.2f}R)",
+                            f"Held {_hrs:.1f}h (≥20 {_pos_tf} bars) without hitting TP1/SL · Closed via Market reduceOnly to free margin · UPL {'+' if upl >= 0 else '-'}${abs(upl):.2f}",
+                        )
+                        continue
         except Exception:
             pass
 

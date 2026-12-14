@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v117)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v120)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -569,6 +569,26 @@
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF5FF] border border-[#C084FC] cursor-pointer" title="Pooled HTTP TCP Reuse + Per-Symbol Thread Lock + Pre-Warmed Decimal Tick/Qty Rounding">
           <input type="checkbox" data-flt="hftFastExec" checked class="accent-[#7C3AED] w-3.5 h-3.5" />
           <span class="font-semibold text-[#6D28D9]">Decimal Tick + Pooled HFT Lock</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border border-[#F59E0B] cursor-pointer" title="Pauses new entries during the first 20 mins of Asia (Tokyo/HK), India (NSE), London, and New York (US) opens so opening volatility settles first">
+          <input type="checkbox" data-flt="openSettleBlock" checked class="accent-[#D97706] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#B45309]">Major Open Settle Block (20m · Asia/IN/LDN/NY)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#6366F1] cursor-pointer" title="Blocks altcoin Longs while BTC 15m is flushing and blocks Shorts while BTC 15m is squeezing">
+          <input type="checkbox" data-flt="btcLeaderGate" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#3730A3]">BTC Leader / Macro Momentum Gate</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FDF2F8] border border-[#EC4899] cursor-pointer" title="Blocks Longs when Funding > +0.05%, blocks Shorts when Funding < -0.05%, and pauses ±10m around 8h funding settlement (05:30 / 13:30 / 21:30 IST)">
+          <input type="checkbox" data-flt="fundingGuard" checked class="accent-[#DB2777] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#9D174D]">Funding-Rate &amp; 8h Settlement Guard</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#EF4444] cursor-pointer" title="Blocks new entries 15m before to 15m after scheduled US CPI, FOMC Rate Decision, and NFP Jobs releases">
+          <input type="checkbox" data-flt="macroEventLock" checked class="accent-[#DC2626] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#991B1B]">Scheduled Macro Lock (CPI/FOMC/NFP)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#10B981] cursor-pointer" title="Auto-closes dead/sideways trades that have not hit TP1 or SL after 20 candles while hovering near breakeven (±0.15R)">
+          <input type="checkbox" data-flt="staleTimeStop" checked class="accent-[#059669] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#065F46]">Stale-Trade Time-Stop (20 Bars BE)</span>
         </label>
       </div>
     </section>
@@ -4442,6 +4462,29 @@
           checks.push({ rule: 'US Prime Session Guard (09:40–15:45 ET)', ok: okUs, detail: `${parts[0]}:${parts[1]} ET` });
         }
       }
+      if (f.openSettleBlock !== false) {
+        const nowD = new Date();
+        const sessions = [
+          { name: 'Tokyo/Asia Open', tz: 'Asia/Tokyo', h: 9, m: 0 },
+          { name: 'HK/Asia Open', tz: 'Asia/Hong_Kong', h: 9, m: 30 },
+          { name: 'India NSE Open', tz: 'Asia/Kolkata', h: 9, m: 15 },
+          { name: 'London Open', tz: 'Europe/London', h: 8, m: 0 },
+          { name: 'New York/US Open', tz: 'America/New_York', h: 9, m: 30 },
+        ];
+        let blockedLbl = '';
+        for (const sess of sessions) {
+          const wd = new Intl.DateTimeFormat('en-US', { timeZone: sess.tz, weekday: 'short' }).format(nowD);
+          if (wd === 'Sat' || wd === 'Sun') continue;
+          const hm = new Intl.DateTimeFormat('en-GB', { timeZone: sess.tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(nowD).split(':');
+          const curM = Number(hm[0]) * 60 + Number(hm[1]);
+          const openM = sess.h * 60 + sess.m;
+          if (curM >= openM && curM < openM + 20) {
+            blockedLbl = `${sess.name} Settling (${(openM + 20) - curM}m left)`;
+            break;
+          }
+        }
+        checks.push({ rule: 'Major Market Open Settling Block (20m)', ok: !blockedLbl, detail: blockedLbl || 'All Major Opens Settled' });
+      }
       if (f.minRR) checks.push({ rule: `Reward:Risk >= ${state.prefMinRR.toFixed(2)}:1`, ok: rr >= state.prefMinRR - 0.01, detail: `${rr.toFixed(2)}:1` });
       checks.push({ rule: 'Risk per trade within limit', ok: lossPct <= maxRiskPct + 0.05, detail: `${lossPct.toFixed(2)}% vs max ${maxRiskPct}%` });
       checks.push({ rule: 'Single-stock cap respected', ok: posPct <= maxPosPct + 0.05, detail: `${posPct.toFixed(1)}% vs max ${maxPosPct}%` });
@@ -7500,7 +7543,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v117';
+    const DT_CONFIG_VERSION = 'v120';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -7513,7 +7556,7 @@
           gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true,
           antiChaseWick: false, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, hftFastExec: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true,
         },
         tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.6,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
@@ -9473,7 +9516,7 @@
     const _btnGvb = document.getElementById('btnRefreshGlobalVolBias');
     if (_btnGvb) _btnGvb.addEventListener('click', () => fetchGlobalVolumeBias(true));
     fetchGlobalVolumeBias(false);
-    setInterval(() => fetchGlobalVolumeBias(false), 30000);
+    setInterval(() => fetchGlobalVolumeBias(false), 15000);
 
     loadStock('BTCUSDT');
     startOrStopLivePolling();
