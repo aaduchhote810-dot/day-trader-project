@@ -4525,7 +4525,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v126"
+DESK_CONFIG_VERSION = "v127"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -4584,8 +4584,11 @@ def _github_load_user_defaults():
     return None
 
 
+_GH_PUSH_LOCK = threading.Lock()
+
+
 def _github_push_user_defaults(state_dict):
-    """Commit updated user_defaults.json to GitHub asynchronously when GITHUB_TOKEN is set on Render."""
+    """v127 Thread-safe serialized commit of user_defaults.json to GitHub on every setting change (with 409 SHA retry)."""
     token = os.environ.get("GITHUB_TOKEN", "").strip()
     if not token or not GITHUB_DEFAULTS_REPO:
         return False
@@ -4593,30 +4596,34 @@ def _github_push_user_defaults(state_dict):
     headers = {
         "Accept": "application/vnd.github+json",
         "Authorization": f"Bearer {token}",
-        "User-Agent": "DayTraderPro/v103",
+        "User-Agent": "DayTraderPro/v127",
         "Content-Type": "application/json",
     }
-    try:
-        sha = None
-        try:
-            req_g = urllib.request.Request(f"{url}?ref={GITHUB_DEFAULTS_BRANCH}", headers=headers)
-            with urllib.request.urlopen(req_g, timeout=6) as rg:
-                sha = (json.loads(rg.read().decode("utf-8", errors="replace")) or {}).get("sha")
-        except Exception:
-            sha = None
-        body_bytes = json.dumps(state_dict, indent=2).encode("utf-8")
-        payload_gh = {
-            "message": f"chore: sync desk Set-as-Default ({state_dict.get('updated_at_ist', '')})",
-            "content": base64.b64encode(body_bytes).decode("ascii"),
-            "branch": GITHUB_DEFAULTS_BRANCH,
-        }
-        if sha:
-            payload_gh["sha"] = sha
-        req_p = urllib.request.Request(url, data=json.dumps(payload_gh).encode("utf-8"), headers=headers, method="PUT")
-        with urllib.request.urlopen(req_p, timeout=8) as rp:
-            return 200 <= rp.status < 300
-    except Exception:
-        return False
+    with _GH_PUSH_LOCK:
+        for _attempt in range(2):
+            try:
+                sha = None
+                try:
+                    req_g = urllib.request.Request(f"{url}?ref={GITHUB_DEFAULTS_BRANCH}", headers=headers)
+                    with urllib.request.urlopen(req_g, timeout=6) as rg:
+                        sha = (json.loads(rg.read().decode("utf-8", errors="replace")) or {}).get("sha")
+                except Exception:
+                    sha = None
+                body_bytes = json.dumps(state_dict, indent=2).encode("utf-8")
+                payload_gh = {
+                    "message": f"chore: auto-sync desk default ({state_dict.get('updated_at_ist', '')})",
+                    "content": base64.b64encode(body_bytes).decode("ascii"),
+                    "branch": GITHUB_DEFAULTS_BRANCH,
+                }
+                if sha:
+                    payload_gh["sha"] = sha
+                req_p = urllib.request.Request(url, data=json.dumps(payload_gh).encode("utf-8"), headers=headers, method="PUT")
+                with urllib.request.urlopen(req_p, timeout=8) as rp:
+                    if 200 <= rp.status < 300:
+                        return True
+            except Exception:
+                time.sleep(0.4)
+    return False
 
 _USER_DEFAULTS_STATE = json.loads(json.dumps(DEFAULT_USER_SETTINGS))
 _USER_DEFAULTS_STATE["updated_at_ts"] = 0

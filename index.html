@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v126)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v127)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -5745,11 +5745,15 @@
           autoOpt.textContent = 'TF: AUTO · ⛔ PAUSED (<80% Acc)';
         } else if (Array.isArray(activeTfs) && activeTfs.length) {
           const _tfCnt = activeTfs.length;
-          const _modeLbl = _tfCnt >= 3 ? 'Top-3 (≥80%)' : (_tfCnt === 2 ? 'Top-2 (≥80%)' : 'Best-1 (≥80%)');
-          autoOpt.textContent = `TF: ALL-TF ${_modeLbl} → ${activeTfs.join(' + ')}`;
+          const _cloudMode = String((document.getElementById('prefCloudTf') || {}).value || state.prefCloudTf || 'TOP3_AUTO').toUpperCase();
+          const _isTop3Mode = _cloudMode === 'TOP3_AUTO';
+          const _modeLbl = _isTop3Mode
+            ? `TOP-3→2→1 (≥80% · ${_tfCnt}/3)`
+            : (_tfCnt >= 3 ? 'Top-3 (≥80%)' : (_tfCnt === 2 ? 'Top-2 (≥80%)' : 'Best-1 (≥80%)'));
+          autoOpt.textContent = `TF: ${_modeLbl} → ${activeTfs.join(' + ')}`;
           const _topPill = document.getElementById('topActiveTfsPill');
           if (_topPill) {
-            _topPill.textContent = `★ ALL-TF ${_modeLbl.toUpperCase()}: ${activeTfs.join(' · ')} (1m–1d)`;
+            _topPill.textContent = `★ ${_modeLbl.toUpperCase()}: ${activeTfs.join(' · ')} (1m–1d)`;
             _topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]';
           }
         } else {
@@ -7565,7 +7569,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v126';
+    const DT_CONFIG_VERSION = 'v127';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -7720,7 +7724,16 @@
       };
     }
 
+    let _isApplyingDeskDefaults = false;
     function applyDeskDefaultsObject(cfg) {
+      _isApplyingDeskDefaults = true;
+      try {
+        _applyDeskDefaultsObjectInner(cfg);
+      } finally {
+        setTimeout(() => { _isApplyingDeskDefaults = false; }, 120);
+      }
+    }
+    function _applyDeskDefaultsObjectInner(cfg) {
       if (!cfg || typeof cfg !== 'object') return;
       const fl = cfg.filters || {};
       document.querySelectorAll('#filterCheckboxesGrid input[type="checkbox"][data-flt]').forEach(cb => {
@@ -7830,7 +7843,8 @@
         });
         const data = await resp.json();
         if (resp.ok && data.ok) {
-          cloudMsg = mkt === 'CRYPTO' ? ' + Synced to 24/7 Cloud Bot ✓' : ` + Saved ${mkt} Profile ✓`;
+          const ghTag = (data.defaults && data.defaults.github_synced) || data.github_synced ? ' + GitHub ✓' : '';
+          cloudMsg = mkt === 'CRYPTO' ? ` + Render${ghTag} ✓` : ` + Saved ${mkt} Profile${ghTag} ✓`;
         }
       } catch (_) {}
       refreshBrokerCompoundingPreview();
@@ -7972,6 +7986,43 @@
           if (pnlDtEl.value) {
             DAILY_PNL_START_DATE = pnlDtEl.value;
             if (typeof fetchDailyOverallPnl === 'function') fetchDailyOverallPnl(true);
+          }
+        });
+      }
+
+      // v127 AUTO-SET AS DEFAULT ON EVERY CHANGE (Local + Render + GitHub!)
+      let _autoSaveDefTimer = null;
+      function scheduleAutoSaveDefaults(reasonLabel) {
+        if (_isApplyingDeskDefaults) return;
+        if (_autoSaveDefTimer) clearTimeout(_autoSaveDefTimer);
+        _autoSaveDefTimer = setTimeout(() => {
+          if (_isApplyingDeskDefaults) return;
+          saveDeskDefaultsToLocalAndCloud(reasonLabel || 'Auto-Saved Default');
+        }, 750);
+      }
+      window.scheduleAutoSaveDefaults = scheduleAutoSaveDefaults;
+
+      const _AUTO_SAVE_IDS = [
+        'prefTp1R', 'prefTp2R', 'prefTp3R', 'prefMinRR', 'prefMinRvol', 'prefMinSlPct', 'prefMinAdx',
+        'prefMinGrade', 'prefMaxSlPct', 'prefSlSwing', 'prefSlAtrMult', 'prefMinTp1MovePct', 'prefMinBlendedRR',
+        'prefObScanBars', 'prefLiqSweepValidBars', 'prefStPeriod', 'prefStMult', 'prefTp1QtyPct', 'prefTp2QtyPct',
+        'prefTrailMode', 'prefCloudTf', 'prefPnlStartDate', 'timeframeSelect', 'signalDirFilter',
+        'cfgCapital', 'cfgRiskPct', 'cfgMaxPosPct', 'cfgBufferPct',
+        'autoTradeUsd', 'autoMaxLossPct', 'autoMaxOpen', 'autoMinVolM', 'autoEntryOrderType',
+        'autoCompoundToggle', 'autoCompoundMode', 'autoCompoundBaseBal', 'autoCompoundStepBal',
+        'autoCompoundStepUsd', 'autoCompoundPct', 'autoCompoundMaxUsd'
+      ];
+      _AUTO_SAVE_IDS.forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const evName = (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'date') ? 'change' : 'change';
+        el.addEventListener(evName, () => scheduleAutoSaveDefaults('Updated Setting'));
+      });
+      const _fltGrid = document.getElementById('filterCheckboxesGrid');
+      if (_fltGrid) {
+        _fltGrid.addEventListener('change', (e) => {
+          if (e.target && e.target.matches('input[type="checkbox"]')) {
+            scheduleAutoSaveDefaults('Filter Toggle');
           }
         });
       }
