@@ -2468,9 +2468,9 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "theme_color": "#6D28D9",
                 "categories": ["finance", "business"],
                 "icons": [
-                    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
-                    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
-                    {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}
+                    {"src": "/icon-192.png?v=113", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+                    {"src": "/icon-512.png?v=113", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+                    {"src": "/icon.svg?v=113", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}
                 ],
                 "shortcuts": [
                     {"name": "Macro Calendar & News", "short_name": "Macro News", "url": "/?tab=news"},
@@ -2479,27 +2479,28 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             }
             self._send_json(manifest)
             return
-        if parsed.path in ("/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"):
-            sz_px = 512 if "512" in parsed.path else (180 if "apple" in parsed.path else 192)
+        if parsed.path in ("/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.ico"):
+            sz_px = 512 if "512" in parsed.path else (180 if "apple" in parsed.path else (64 if "favicon" in parsed.path else 192))
             png_bytes = _build_pwa_png_icon(sz_px)
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
-            self.send_header("Cache-Control", "public, max-age=604800")
+            self.send_header("Cache-Control", "no-cache, must-revalidate")
             self.send_header("Content-Length", str(len(png_bytes)))
             self.end_headers()
             self.wfile.write(png_bytes)
             return
         if parsed.path == "/icon.svg":
-            svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="vg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#7C3AED"/><stop offset="55%" stop-color="#5B21B6"/><stop offset="100%" stop-color="#2E1065"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#vg)"/><polygon points="64,16 106,38 106,86 64,112 22,86 22,38" fill="none" stroke="#DDD6FE" stroke-opacity="0.35" stroke-width="3"/><path d="M38 42 L64 92 L90 42 L77 42 L64 69 L51 42 Z" fill="#FFFFFF"/><path d="M55 34 L64 24 L73 34 L64 42 Z" fill="#C4B5FD"/></svg>'
+            svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="vg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#7C3AED"/><stop offset="55%" stop-color="#5B21B6"/><stop offset="100%" stop-color="#2E1065"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#vg)"/><polygon points="64,14 108,38 108,88 64,114 20,88 20,38" fill="rgba(255,255,255,0.06)" stroke="#DDD6FE" stroke-opacity="0.55" stroke-width="4"/><path d="M36 40 L64 96 L92 40 L78 40 L64 71 L50 40 Z" fill="#FFFFFF"/><polygon points="64,20 75,32 64,44 53,32" fill="#DDD6FE"/><path d="M34 88 L48 76 L58 82 L74 62 L94 52" fill="none" stroke="#34D399" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
             self.send_response(200)
             self.send_header("Content-Type", "image/svg+xml")
+            self.send_header("Cache-Control", "no-cache, must-revalidate")
             self.send_header("Content-Length", str(len(svg)))
             self.end_headers()
             self.wfile.write(svg)
             return
         if parsed.path == "/sw.js":
             sw = (
-                b"const CACHE='dtp-v103';\n"
+                b"const CACHE='vibranium-v113';\n"
                 b"self.addEventListener('install',e=>{self.skipWaiting();});\n"
                 b"self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});\n"
                 b"self.addEventListener('fetch',e=>{\n"
@@ -3969,7 +3970,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v112"
+DESK_CONFIG_VERSION = "v113"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -5673,21 +5674,20 @@ def _get_htf_4h_trend_bias(sym, entry_iv="15m"):
 _PWA_PNG_CACHE = {}
 
 def _build_pwa_png_icon(size=192):
-    """Pure-Python stdlib PNG generator for crisp Android / iOS / Windows app icons (zero Pillow dependency)."""
+    """v113 Pure-Python stdlib PNG generator: Royal Purple Adarsh Vibranium Shield Crest logo (zero Pillow dependency)."""
     if size in _PWA_PNG_CACHE:
         return _PWA_PNG_CACHE[size]
     w = h = int(size)
-    # Terracotta brand badge (#C84B28) with crisp cream inner emblem (#FBF7F0) and bullish upward bars
-    bg = (200, 75, 40, 255)
-    cream = (251, 247, 240, 255)
-    gold = (253, 224, 71, 255)
-    dark = (28, 25, 23, 255)
     rad = int(w * 0.22)
+    white = (255, 255, 255, 255)
+    lavender = (221, 214, 254, 255)
+    shield_line = (196, 181, 253, 255)
+    emerald = (52, 211, 153, 255)
     rows = []
     for y in range(h):
         row = bytearray([0])
+        ny = y / float(h)
         for x in range(w):
-            # Rounded corners transparency
             in_corner = False
             if x < rad and y < rad and (x - rad) ** 2 + (y - rad) ** 2 > rad ** 2:
                 in_corner = True
@@ -5701,31 +5701,33 @@ def _build_pwa_png_icon(size=192):
                 row.extend((0, 0, 0, 0))
                 continue
             nx = x / float(w)
-            ny = y / float(h)
-            # Three ascending candlestick bars inside clean dark-cream emblem
-            px = bg
-            if 0.14 <= nx <= 0.86 and 0.14 <= ny <= 0.86:
-                # Subtle inner frame
-                if (0.14 <= nx <= 0.165 or 0.835 <= nx <= 0.86 or 0.14 <= ny <= 0.165 or 0.835 <= ny <= 0.86):
-                    px = (245, 225, 200, 255)
-            # Bar 1 (left)
-            if 0.24 <= nx <= 0.34 and 0.56 <= ny <= 0.76:
-                px = cream
-            elif 0.28 <= nx <= 0.30 and 0.48 <= ny <= 0.80:
-                px = cream
-            # Bar 2 (middle)
-            elif 0.45 <= nx <= 0.55 and 0.42 <= ny <= 0.76:
-                px = cream
-            elif 0.49 <= nx <= 0.51 and 0.34 <= ny <= 0.80:
-                px = cream
-            # Bar 3 (right breakout gold bar)
-            elif 0.66 <= nx <= 0.76 and 0.26 <= ny <= 0.76:
-                px = gold
-            elif 0.70 <= nx <= 0.72 and 0.20 <= ny <= 0.80:
-                px = gold
-            # Subtle base axis line
-            elif 0.20 <= nx <= 0.80 and 0.78 <= ny <= 0.81:
-                px = dark
+            # Smooth Royal Vibranium Purple diagonal gradient (#7C3AED -> #5B21B6 -> #2E1065)
+            t = max(0.0, min(1.0, (nx + ny) * 0.5))
+            r_c = int(124 * (1.0 - t) + 46 * t)
+            g_c = int(58 * (1.0 - t) + 16 * t)
+            b_c = int(237 * (1.0 - t) + 101 * t)
+            px = (r_c, g_c, b_c, 255)
+            # Hexagonal Vibranium shield outline
+            dx = abs(nx - 0.5)
+            dy = abs(ny - 0.5)
+            hex_metric = max(dx / 0.36, (dx * 0.5 + dy * 0.866) / 0.36)
+            if 0.92 <= hex_metric <= 1.02:
+                px = shield_line
+            # Top Kinetic Diamond (center 0.50, 0.25)
+            if (abs(nx - 0.50) + abs(ny - 0.25)) <= 0.085:
+                px = lavender
+            # Bold Geometric White "V" Crest (y from 0.31 to 0.76)
+            if 0.31 <= ny <= 0.76:
+                prog = (ny - 0.31) / 0.45
+                outer_x = 0.22 * (1.0 - prog)
+                inner_x = max(0.0, 0.115 * (1.0 - prog * 1.35))
+                if inner_x <= dx <= outer_x:
+                    px = white
+            # Subtle Emerald Quant Pulse bar along bottom-right edge
+            if 0.54 <= nx <= 0.74:
+                py_line = 0.68 - (nx - 0.54) * 1.15
+                if abs(ny - py_line) <= 0.024:
+                    px = emerald
             row.extend(px)
         rows.append(bytes(row))
 
