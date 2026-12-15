@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v133)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v135)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -14,7 +14,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=113" />
   <link rel="shortcut icon" href="/favicon.ico?v=113" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=113" />
-  <link rel="manifest" href="/manifest.json?v=133" />
+  <link rel="manifest" href="/manifest.json?v=135" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <style>
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v133</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v134</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -551,6 +551,10 @@
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#6366F1] cursor-pointer" title="v129/v130 Dual-HTF Alignment: Requires 4h &amp; 1d trends to align with intraday trade direction (uncheck to allow counter-HTF setups)">
           <input type="checkbox" data-flt="htfAlign4h1d" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
           <span class="font-semibold text-[#3730A3]">HTF 4h / 1d Trend Align</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#EF4444] cursor-pointer" title="v135 Per-Coin 3-Consecutive-Loss Guard: If a coin makes 3 losses in a row (L→L→L), pause ONLY that coin for 24 hours. Any winning trade resets the streak to 0 so it keeps trading.">
+          <input type="checkbox" data-flt="coin3LossCooldown24h" checked class="accent-[#DC2626] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#B91C1C]">3-Loss Coin Cooldown (24h)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#818CF8] cursor-pointer" title="Early-Entry Pullback Guard: Blocks late entries >1.35 ATR from EMA20, skips exhaustion bars >2.2 ATR, and places Maker Limit 0.10% into pullback">
           <input type="checkbox" data-flt="earlyEntryGuard" class="accent-[#4338CA] w-3.5 h-3.5" />
@@ -2474,7 +2478,7 @@
             time_ist: takenTxt,
             duration_label: heldTxt,
             timing_summary: `Taken: ${takenTxt} · Open ${heldTxt}`,
-            ts: Number(p.updated_ms || p.created_ms || (Date.now() - idx * 1000)),
+            ts: (crMs > 0 ? crMs : Number(p.created_ms || p.updated_ms || (Date.now() - idx * 1000))),
             market: 'CRYPTO',
           });
         });
@@ -2904,8 +2908,14 @@
       const scope = getActiveMarketScope();
       const scEl = document.getElementById('openPosScopeBadge');
       if (scEl) scEl.textContent = scope;
-      const openList = state.orders.filter(o => o.status === 'OPEN' && classifyItemMarket(o.symbol, o.market, o.broker || '') === scope);
-      const liveHft = (scope === 'CRYPTO' && Array.isArray(state.hftPositions)) ? state.hftPositions.filter(p => Number(p.size || 0) > 0) : [];
+      const _posTs = (p) => Number(p.created_ms || p.createdTime || p.opened_ms || p.ts || p.updated_ms || p.updatedTime || 0);
+      const openList = state.orders
+        .filter(o => o.status === 'OPEN' && classifyItemMarket(o.symbol, o.market, o.broker || '') === scope)
+        .slice()
+        .sort((a, b) => _posTs(b) - _posTs(a));
+      const liveHft = (scope === 'CRYPTO' && Array.isArray(state.hftPositions))
+        ? state.hftPositions.filter(p => Number(p.size || 0) > 0).slice().sort((a, b) => _posTs(b) - _posTs(a))
+        : [];
       const totalOpen = liveHft.length + openList.length;
       const cntEl = document.getElementById('openPosCount');
       if (cntEl) cntEl.textContent = `${totalOpen} Open`;
@@ -7645,7 +7655,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v133';
+    const DT_CONFIG_VERSION = 'v135';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -7657,7 +7667,7 @@
           istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
           gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
-          antiChaseWick: true, htfAlign4h1d: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
+          antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
           feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true,
         },
         tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.35,
@@ -7775,6 +7785,7 @@
         trailMode: (document.getElementById('prefTrailMode') || {}).value || 'MODE3_ST_RUNNER',
         cloudTf: (document.getElementById('prefCloudTf') || {}).value || 'TOP3_AUTO',
         htfAlign4h1d: Boolean(filters.htfAlign4h1d),
+        coin3LossCooldown24h: Boolean(filters.coin3LossCooldown24h),
         pnlStartDate: (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-05',
         budget: {
           capital: numVal('cfgCapital', 30),
@@ -7821,6 +7832,9 @@
         } else if (k === 'htfAlign4h1d' && Object.prototype.hasOwnProperty.call(cfg, 'htfAlign4h1d')) {
           cb.checked = Boolean(cfg.htfAlign4h1d);
           if (state.prefs && state.prefs.filters) state.prefs.filters[k] = Boolean(cfg.htfAlign4h1d);
+        } else if (k === 'coin3LossCooldown24h' && Object.prototype.hasOwnProperty.call(cfg, 'coin3LossCooldown24h')) {
+          cb.checked = Boolean(cfg.coin3LossCooldown24h);
+          if (state.prefs && state.prefs.filters) state.prefs.filters[k] = Boolean(cfg.coin3LossCooldown24h);
         }
       });
       const setV = (id, val) => {
@@ -9589,7 +9603,8 @@
         if (!r.ok) return;
         const d = await r.json();
         if (!d || !d.ok) return;
-        const score = Math.max(0, Math.min(100, Number(d.score || 50)));
+        const _rawSc = (d.score !== undefined && d.score !== null && Number.isFinite(Number(d.score))) ? Number(d.score) : ((d.buy_pct !== undefined && d.buy_pct !== null) ? Number(d.buy_pct) : 50);
+        const score = Math.max(0, Math.min(100, Math.round(_rawSc)));
         const angle = ((score / 100) * 180) - 90;
         const needle = document.getElementById('gvbNeedleGroup');
         if (needle) needle.setAttribute('transform', `rotate(${angle.toFixed(1)} 130 132)`);
@@ -9619,8 +9634,8 @@
           netEl.textContent = `${nf >= 0 ? '+' : ''}${_fmtVolUsd(nf)}`;
           netEl.className = `text-sm font-bold mt-0.5 ${nf >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'}`;
         }
-        const bp = Number(d.buy_pct || 50);
-        const sp = Number(d.sell_pct || 50);
+        const bp = (d.buy_pct !== undefined && d.buy_pct !== null) ? Number(d.buy_pct) : 50;
+        const sp = (d.sell_pct !== undefined && d.sell_pct !== null) ? Number(d.sell_pct) : (100 - bp);
         const bpEl = document.getElementById('gvbBuyPctLbl');
         if (bpEl) bpEl.textContent = `BUY FLOW: ${bp.toFixed(1)}%`;
         const spEl = document.getElementById('gvbSellPctLbl');

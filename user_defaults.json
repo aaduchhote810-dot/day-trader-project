@@ -1,5 +1,5 @@
 {
-  "configVersion": "v133",
+  "configVersion": "v135",
   "market": "CRYPTO",
   "filters": {
     "orb": false,
@@ -34,7 +34,8 @@
     "btcLeaderGate": true,
     "fundingGuard": true,
     "macroEventLock": true,
-    "staleTimeStop": true
+    "staleTimeStop": true,
+    "coin3LossCooldown24h": true
   },
   "tp1R": 1.0,
   "tp2R": 2.2,
@@ -138,5 +139,6 @@
       "htfAlign4h1d": true
     }
   },
-  "github_synced": false
+  "github_synced": false,
+  "coin3LossCooldown24h": true
 }

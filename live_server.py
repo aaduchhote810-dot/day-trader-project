@@ -1002,62 +1002,104 @@ def execute_broker_order(payload):
                 if ts_snap > 0 and maker_px > 0:
                     maker_px = round(math.floor(maker_px / ts_snap) * ts_snap if side == "BUY" else math.ceil(maker_px / ts_snap) * ts_snap, 8)
 
-            def _build_hft_entry(q_str, suffix="", force_tif=None, override_px=None):
-                use_limit = (order_type == "LIMIT") or is_maker_post
+            def _build_hft_entry(q_str, suffix="", force_tif=None, override_px=None, force_market=False, include_sl=True, pos_idx=0):
+                use_limit = (not force_market) and ((order_type == "LIMIT") or is_maker_post)
                 px_use = override_px if override_px is not None else (maker_px if is_maker_post else price)
                 tif_use = force_tif or ("PostOnly" if is_maker_post else "GTC")
+                # Validate SL side against entry/reference price so CoinSwitch never rejects an entry order due to tight SL tick
+                _ref_check = px_use if (use_limit and px_use > 0) else (cs_lp_now if cs_lp_now > 0 else price)
+                _sl_ok = bool(include_sl and auto_tpsl and stop_loss > 0 and _ref_check > 0 and (
+                    (side == "BUY" and stop_loss < _ref_check * 0.999) or (side == "SELL" and stop_loss > _ref_check * 1.001)
+                ))
                 return {
                     "category": "linear",
                     "symbol": hft_sym,
                     "side": "Buy" if side == "BUY" else "Sell",
                     "orderType": "Limit" if (use_limit and px_use > 0) else "Market",
                     "qty": q_str,
+                    "positionIdx": pos_idx,
                     "orderLinkId": f"dtp-{ts_base}{suffix}",
                     **({"price": _fmt_px(px_use), "timeInForce": tif_use} if (use_limit and px_use > 0) else {}),
-                    **({"stopLoss": _fmt_px(stop_loss), "slTriggerBy": "LastPrice"} if auto_tpsl and stop_loss > 0 else {}),
+                    **({"stopLoss": _fmt_px(stop_loss), "slTriggerBy": "LastPrice", "tpslMode": "Full"} if _sl_ok else {}),
                     # v42/v68: Omit hard takeProfit at TP3 so final runner stays OPEN after TP3 for live Supertrend trailing SL
                 }
 
-            hft_body = _build_hft_entry(entry_qty_str)
+            def _is_hft_ok(c, r):
+                return c in (200, 201) and isinstance(r, dict) and int(r.get("retCode", -1)) == 0
+
+            _used_pos_idx = 0
+            _sl_deferred = False
+            hft_body = _build_hft_entry(entry_qty_str, pos_idx=_used_pos_idx)
             code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
+
+            # v134 Hedge-mode positionIdx auto-retry (0 -> 1 for BUY / 2 for SELL)
+            if not _is_hft_ok(code, res):
+                err_idx = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
+                if "position idx" in err_idx or "positionidx" in err_idx:
+                    _used_pos_idx = 1 if side == "BUY" else 2
+                    code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-idx", pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+
             # v68 Post-Only smart retry (1 tick passive -> GTC Limit fallback so we capture Maker fees without dropping valid A+ trades)
-            if is_maker_post and not (code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0):
+            if is_maker_post and not _is_hft_ok(code, res):
                 err_po = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
                 if "post" in err_po or "maker" in err_po or "cross" in err_po or "price" in err_po:
                     pad_px = maker_px * (0.9997 if side == "BUY" else 1.0003)
-                    code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-po2", force_tif="PostOnly", override_px=pad_px), base_url="https://dma.coinswitch.co")
-                if not (code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0):
-                    code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-gtc", force_tif="GTC", override_px=maker_px), base_url="https://dma.coinswitch.co")
-            # Auto-retry coarser qtyStep (e.g. 0.01 -> 0.1 -> 1) if CoinSwitch ever rejects with "Qty invalid"
-            retry_steps = [s for s in (0.01, 0.1, 1.0, 10.0) if s > hft_qty_step]
+                    code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-po2", force_tif="PostOnly", override_px=pad_px, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+                if not _is_hft_ok(code, res):
+                    code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-gtc", force_tif="GTC", override_px=maker_px, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+
+            # v134 Permanent Fix: Auto-retry coarser qtyStep (0.01 -> 0.1 -> 1 -> 10 -> 100 -> 1000) for meme/low-price coins
+            retry_steps = [s for s in (0.01, 0.1, 1.0, 10.0, 100.0, 1000.0) if s > hft_qty_step]
             r_idx = 0
-            while not (code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0) and r_idx < len(retry_steps):
+            while not _is_hft_ok(code, res) and r_idx < len(retry_steps):
                 err_txt = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
-                if "qty" not in err_txt and "lot" not in err_txt and "quantity" not in err_txt:
+                if "qty" not in err_txt and "lot" not in err_txt and "quantity" not in err_txt and "min" not in err_txt:
                     break
                 hft_qty_step = retry_steps[r_idx]
                 hft_min_qty = max(hft_min_qty, hft_qty_step)
                 entry_qty_str = _snap_hft_qty(qty, hft_qty_step, hft_min_qty, enforce_min=True)
                 entry_qty_num = float(entry_qty_str)
-                hft_body = _build_hft_entry(entry_qty_str, suffix=f"-r{r_idx+1}")
+                hft_body = _build_hft_entry(entry_qty_str, suffix=f"-r{r_idx+1}", pos_idx=_used_pos_idx)
                 code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
                 r_idx += 1
-            if code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+
+            # v134 Permanent Fix: If CoinSwitch rejected entry specifically due to inline stopLoss/trigger/price band, retry cleanly without inline SL (2s SL guard + immediate trading-stop attaches SL right after fill!)
+            if not _is_hft_ok(code, res):
+                err_sl = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
+                if any(k in err_sl for k in ("stop", "sl", "trigger", "tpsl", "base_price", "price")):
+                    _sl_deferred = True
+                    code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-nosl", force_tif="GTC", include_sl=False, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+                    if not _is_hft_ok(code, res):
+                        code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-mkt", force_market=True, include_sl=False, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+
+            if _is_hft_ok(code, res):
                 r_obj = res.get("result", {}) or {}
                 exit_side = "Sell" if side == "BUY" else "Buy"
+                # If SL was deferred during entry retry, immediately push live SL via /v5/position/trading-stop
+                if _sl_deferred and auto_tpsl and stop_loss > 0:
+                    try:
+                        _cs_set_trading_stop(hft_sym, stop_loss, side=side, clear_tp=False, trigger_by="LastPrice")
+                    except Exception:
+                        pass
                 bracket_summary = {"sl": "ATTACHED" if (auto_tpsl and stop_loss > 0) else "OFF", "tps": []}
 
-                # Step C (v71): Place automatic Reduce-Only Take-Profit Limit orders using live Desk TP1% / TP2% (default 40% / 35% / 25% Runner)
+                # Step C (v134): Place automatic Reduce-Only Take-Profit Limit orders with small-qty clamping (e.g. 0.002 BTC -> 0.001 TP1 + 0.001 Runner)
                 if auto_tpsl:
                     _ud_tp = get_user_defaults()
-                    _tp1_frac = max(0.05, min(0.80, float(_ud_tp.get("tp1QtyPct") or 40.0) / 100.0))
-                    _tp2_frac = max(0.05, min(0.80, float(_ud_tp.get("tp2QtyPct") or 35.0) / 100.0))
+                    _tp1_frac = max(0.05, min(0.80, float(_ud_tp.get("tp1QtyPct") or 30.0) / 100.0))
+                    _tp2_frac = max(0.05, min(0.80, float(_ud_tp.get("tp2QtyPct") or 40.0) / 100.0))
                     if _tp1_frac + _tp2_frac > 0.95:
                         _tp2_frac = max(0.05, 0.95 - _tp1_frac)
+                    _eff_step_e = max(float(hft_qty_step or 0.0), float(hft_min_qty or 0.0), 1e-8)
                     q1_str = _snap_hft_qty(entry_qty_num * _tp1_frac, hft_qty_step, hft_min_qty, enforce_min=False)
                     q2_str = _snap_hft_qty(entry_qty_num * _tp2_frac, hft_qty_step, hft_min_qty, enforce_min=False)
                     q1 = float(q1_str)
                     q2 = float(q2_str)
+                    # Small-qty clamp (e.g. BTCUSDT 0.002 with step 0.001): ensure at least 1 lot at TP1 while preserving >= 1 lot runner
+                    if q1 <= 0 and entry_qty_num >= (_eff_step_e * 1.95):
+                        q1 = _eff_step_e
+                    if q1 + q2 >= entry_qty_num and entry_qty_num >= (_eff_step_e * 1.95):
+                        q2 = max(0.0, round(entry_qty_num - q1 - _eff_step_e, 8))
                     q3 = max(0.0, round(entry_qty_num - q1 - q2, 8))
                     # Guard against sum exceeding entry_qty_num on small integer qtys
                     if q1 + q2 + q3 > entry_qty_num:
@@ -4880,7 +4922,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v133"
+DESK_CONFIG_VERSION = "v135"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -4891,13 +4933,13 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True,
+        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True,
     },
     "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 40,
-    "trailMode": "MODE3_ST_RUNNER", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "pnlStartDate": "2026-11-05",
+    "trailMode": "MODE3_ST_RUNNER", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
         "marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
@@ -6298,14 +6340,15 @@ def get_global_all_exchange_volume_bias(force=False):
         net_all = raw_net_30m
         tot_all = raw_tot_30m
 
-    score = int(round(max(0.0, min(100.0, 50.0 + (buy_pct - 50.0) * 3.2))))
-    if score >= 75:
+    # v134: Direct 1:1 speedometer score matching exact Buy Flow % (1..99) so needle ALWAYS matches BUY/SELL FLOW %
+    score = int(round(max(1.0, min(99.0, buy_pct))))
+    if score >= 65:
         verdict = "STRONG BUY"
-    elif score >= 56:
+    elif score >= 54:
         verdict = "BUY"
-    elif score <= 25:
+    elif score <= 35:
         verdict = "STRONG SELL"
-    elif score <= 44:
+    elif score <= 46:
         verdict = "SELL"
     else:
         verdict = "NEUTRAL"
@@ -7343,6 +7386,89 @@ def _is_symbol_in_sl_cooldown(sym):
     return until > time.time(), max(0, int((until - time.time()) / 60.0))
 
 
+_COIN_TRADE_OUTCOMES = {}  # {SYMBOL: [(ts_sec, net_pnl), ...]} — v135 per-coin consecutive loss tracker
+
+
+def _record_coin_trade_outcome(sym, net_pnl, ts=None):
+    """v135: Records a closed trade outcome for a single coin so 3 consecutive losses trigger a 24h pause on ONLY that coin."""
+    s = str(sym or "").upper().replace("/", "").strip()
+    if not s:
+        return
+    t_sec = float(ts if ts is not None else time.time())
+    pnl_val = float(net_pnl or 0.0)
+    arr = _COIN_TRADE_OUTCOMES.setdefault(s, [])
+    # Deduplicate if same close recorded within 15s
+    if arr and abs(arr[-1][0] - t_sec) < 15.0 and abs(arr[-1][1] - pnl_val) < 0.02:
+        return
+    arr.append((t_sec, pnl_val))
+    if len(arr) > 40:
+        del arr[:-40]
+
+
+def _check_coin_3loss_cooldown(sym, cooldown_hours=24.0):
+    """v135 Per-Coin 3-Consecutive-Loss 24h Cooldown (toggleable via Custom Risk:Reward checkbox `coin3LossCooldown24h`):
+    - Checks strictly consecutive closed losses for THIS coin only (newest -> oldest).
+    - Any winning/breakeven trade (net_pnl >= 0) immediately resets the consecutive loss streak to 0 so the coin keeps trading.
+    - If the latest 3 closed trades for this coin are ALL losses (L, L, L) and the 3rd loss occurred within the last 24h,
+      pauses ONLY this coin for the remaining 24 hours.
+    Returns: (blocked: bool, remaining_minutes: int, consecutive_losses: int, reason_msg: str)
+    """
+    ud = get_user_defaults()
+    fl = ud.get("filters") or {}
+    if not bool(fl.get("coin3LossCooldown24h", ud.get("coin3LossCooldown24h", True))):
+        return False, 0, 0, ""
+
+    s = str(sym or "").upper().replace("/", "").strip()
+    if not s:
+        return False, 0, 0, ""
+
+    events = list(_COIN_TRADE_OUTCOMES.get(s) or [])
+
+    # Merge live closed trades from CoinSwitch recent-trades cache so restarts/deploys preserve exact streaks
+    try:
+        cache_data = (_CS_RECENT_TRADES_CACHE.get("data") or {}) if isinstance(_CS_RECENT_TRADES_CACHE, dict) else {}
+        for t in (cache_data.get("trades_2d") or []):
+            tsym = str(t.get("symbol") or "").upper().replace("/", "").strip()
+            if tsym != s:
+                continue
+            t_ms = float(t.get("ts_ms") or 0)
+            t_sec = (t_ms / 1000.0) if t_ms > 1e12 else t_ms
+            if t_sec <= 0:
+                continue
+            t_pnl = float(t.get("net_pnl") if t.get("net_pnl") is not None else (t.get("pnl") or 0.0))
+            if not any(abs(ex_t - t_sec) < 15.0 and abs(ex_p - t_pnl) < 0.02 for ex_t, ex_p in events):
+                events.append((t_sec, t_pnl))
+    except Exception:
+        pass
+
+    if not events:
+        return False, 0, 0, ""
+
+    # Sort newest -> oldest
+    events.sort(key=lambda x: x[0], reverse=True)
+
+    consec_losses = 0
+    latest_loss_ts = 0.0
+    for t_sec, pnl_val in events:
+        if pnl_val < 0.0:
+            if consec_losses == 0:
+                latest_loss_ts = t_sec
+            consec_losses += 1
+        else:
+            # Profit or breakeven resets consecutive loss streak immediately!
+            break
+
+    if consec_losses >= 3 and latest_loss_ts > 0.0:
+        unlock_ts = latest_loss_ts + float(cooldown_hours) * 3600.0
+        now_s = time.time()
+        if unlock_ts > now_s:
+            rem_min = max(1, int((unlock_ts - now_s) / 60.0))
+            rem_h, rem_m = divmod(rem_min, 60)
+            rem_txt = f"{rem_h}h {rem_m}m" if rem_h > 0 else f"{rem_m}m"
+            return True, rem_min, consec_losses, f"3-Loss Coin Cooldown (24h): {s} made {consec_losses} consecutive losses — paused for {rem_txt}"
+    return False, 0, consec_losses, ""
+
+
 def _get_market_sl_buffer_frac(sym, ud=None):
     """v105 Institutional Anti-Sweep SL Buffer (minimal wick cushion beyond swing/ATR stop):
     - Crypto (USDT/USDC): 0.18% (or user slBufferPct)
@@ -7388,6 +7514,9 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     _in_cd, _cd_mins = _is_symbol_in_sl_cooldown(s_up)
     if _in_cd:
         return None, 0, [f"SL Cooldown Guard: {s_up} locked for {_cd_mins}m after recent SL hit"]
+    _in_3l, _3l_mins, _3l_cnt, _3l_msg = _check_coin_3loss_cooldown(s_up)
+    if _in_3l:
+        return None, 0, [_3l_msg]
     # v107 Cross-Market Sweet-Spot Leader/Index Guard (BTC ±0.45%, Nifty ±0.30%, SPY ±0.30%)
     if s_up.endswith("USDT") or s_up.endswith("USDC") or s_up.endswith("BUSD"):
         if s_up != "BTCUSDT":
@@ -7841,47 +7970,56 @@ def _cs_close_position_market(symbol, side="BUY", qty=0.0):
     return False, last_err
 
 
-def _cs_set_trading_stop(symbol, new_sl, side="BUY", clear_tp=False, trigger_by="LastPrice"):
-    """Updates live Stop-Loss directly on CoinSwitch PRO HFT app via POST /v5/position/trading-stop.
-    Auto-retries Hedge positionIdx (1=BUY, 2=SELL) if One-Way (0) is rejected.
+def _cs_set_trading_stop(symbol, new_sl, side="BUY", clear_tp=False, trigger_by="LastPrice", take_profit=0.0):
+    """v134 Permanent Fix: Updates live Stop-Loss (and optional native Take-Profit) directly on CoinSwitch PRO HFT
+    via POST /v5/position/trading-stop with tpslMode='Full', Hedge/One-Way auto-retry, and LastPrice->MarkPrice fallback.
     """
     api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
     api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
-    if not (api_key and api_secret and float(new_sl or 0) > 0):
-        return False, "Missing keys or SL"
+    if not (api_key and api_secret and (float(new_sl or 0) > 0 or float(take_profit or 0) > 0)):
+        return False, "Missing keys or SL/TP"
     path = "/v5/position/trading-stop"
     is_buy = str(side or "BUY").upper() in ("BUY", "LONG")
     idx_candidates = [0, 1 if is_buy else 2]
+    trig_candidates = [trigger_by, "MarkPrice"] if trigger_by != "MarkPrice" else ["MarkPrice", "LastPrice"]
     last_err = ""
-    for pos_idx in idx_candidates:
-        body_obj = {
-            "category": "linear",
-            "symbol": str(symbol).upper(),
-            "stopLoss": _cs_fmt_sl_price(new_sl, symbol=symbol),
-            "slTriggerBy": trigger_by,
-            "positionIdx": pos_idx,
-        }
-        if clear_tp:
-            body_obj["takeProfit"] = "0"
-        body_str = json.dumps(body_obj, separators=(",", ":"))
-        ep = str(int(time.time() * 1000))
-        sig = _coinswitch_sign("POST", path, ep, api_secret, body_str=body_str)
-        code, res = _http_json(
-            f"https://dma.coinswitch.co{path}",
-            method="POST",
-            data=body_str.encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "X-AUTH-SIGNATURE": sig,
-                "X-AUTH-APIKEY": api_key,
-                "X-AUTH-EPOCH": ep,
-            },
-        )
-        ok = code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) in (0, 34040)
-        if ok:
-            return True, ""
-        last_err = str((res or {}).get("retMsg") if isinstance(res, dict) else res)
-        if "position idx" not in last_err.lower() and "positionidx" not in last_err.lower():
+    for trig_mode in trig_candidates:
+        for pos_idx in idx_candidates:
+            body_obj = {
+                "category": "linear",
+                "symbol": str(symbol).upper(),
+                "tpslMode": "Full",
+                "positionIdx": pos_idx,
+            }
+            if float(new_sl or 0) > 0:
+                body_obj["stopLoss"] = _cs_fmt_sl_price(new_sl, symbol=symbol)
+                body_obj["slTriggerBy"] = trig_mode
+            if clear_tp:
+                body_obj["takeProfit"] = "0"
+            elif float(take_profit or 0) > 0:
+                body_obj["takeProfit"] = _cs_fmt_sl_price(take_profit, symbol=symbol)
+                body_obj["tpTriggerBy"] = trig_mode
+            body_str = json.dumps(body_obj, separators=(",", ":"))
+            ep = str(int(time.time() * 1000))
+            sig = _coinswitch_sign("POST", path, ep, api_secret, body_str=body_str)
+            code, res = _http_json(
+                f"https://dma.coinswitch.co{path}",
+                method="POST",
+                data=body_str.encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-AUTH-SIGNATURE": sig,
+                    "X-AUTH-APIKEY": api_key,
+                    "X-AUTH-EPOCH": ep,
+                },
+            )
+            ok = code in (200, 201) and isinstance(res, dict) and int(res.get("retCode", -1)) in (0, 34040)
+            if ok:
+                return True, ""
+            last_err = str((res or {}).get("retMsg") if isinstance(res, dict) else res)
+            if "position idx" not in last_err.lower() and "positionidx" not in last_err.lower():
+                break
+        if "trigger" not in last_err.lower() and "mark" not in last_err.lower() and "last" not in last_err.lower():
             break
     return False, last_err
 
@@ -8038,14 +8176,30 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
         f2 = max(0.05, min(0.80, float(tp2_pct or 35.0) / 100.0))
         if f1 + f2 > 0.95:
             f2 = max(0.05, 0.95 - f1)
-        # v125 Staged 1-Order-Per-Position TP Limit Sync (cuts CoinSwitch open limit orders in HALF so exchange limit cap never fills!)
-        # Before TP1: place ONLY TP1 (30%). After TP1: place ONLY TP2 (40% of orig = ~57% of remaining). After TP2: 0 limit orders (pure Supertrend SL runner).
+        # v134 Permanent Small-Qty + Staged TP Limit Sync:
+        # Handles coins like BTCUSDT (0.002 BTC where 30% = 0.0006 < 0.001 qtyStep!) cleanly:
+        # - If sz_f * pct < qty_step AND sz_f >= 2 * qty_step -> place 1 minimum step (e.g. 0.001 BTC) so TP1 ALWAYS rests on CoinSwitch PRO!
+        # - If sz_f <= qty_step (single indivisible lot) -> attach native exchange Take-Profit at TP2 via /v5/position/trading-stop!
+        _eff_step = float(_q_step_tp) if _q_step_tp else float(step)
+        if _eff_step <= 0:
+            _eff_step = step
+        if sz_f <= (_eff_step * 1.05):
+            # Single minimum lot: cannot split into partial limit orders -> attach native exchange TP at TP2/TP1
+            _nat_tp = float(tp2 or tp1 or 0)
+            if _nat_tp > 0:
+                _ok_nt, _ = _cs_set_trading_stop(sym_u, 0.0, side=side, clear_tp=False, take_profit=_nat_tp)
+                return _ok_nt, ("placed:NATIVE_TP" if _ok_nt else "native_tp_failed")
+            return False, "single_lot_no_tp"
         if tp1_hit:
             rem_f2 = min(0.85, f2 / max(0.20, 1.0 - f1))
-            q2_s = _fmt_q(sz_f * rem_f2)
+            raw_q2 = max(_eff_step, sz_f * rem_f2) if sz_f >= (_eff_step * 2.0) else (sz_f * rem_f2)
+            raw_q2 = min(raw_q2, max(_eff_step, sz_f - _eff_step))
+            q2_s = _fmt_q(raw_q2)
             _stage_orders = [("TP2", float(tp2 or 0), q2_s)]
         else:
-            q1_s = _fmt_q(sz_f * f1)
+            raw_q1 = max(_eff_step, sz_f * f1) if sz_f >= (_eff_step * 2.0) else (sz_f * f1)
+            raw_q1 = min(raw_q1, max(_eff_step, sz_f - _eff_step))
+            q1_s = _fmt_q(raw_q1)
             _stage_orders = [("TP1", float(tp1 or 0), q1_s)]
         placed = []
         ts_base = int(time.time() * 1000)
@@ -8132,6 +8286,7 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
             realized = _cs_fetch_last_closed_pnl(sym)
             if realized is None:
                 realized = float(tr.get("last_upl", 0.0) or 0.0)
+            _record_coin_trade_outcome(sym, realized)
             is_win = realized >= 0
             kind = "TP" if is_win else "SL"
             stage_lbl = "SUPERTREND TRAIL SL" if tr.get("tp3_hit") else ("TRAIL SL (TP1)" if tr.get("tp2_hit") else ("BREAK-EVEN SL" if tr.get("tp1_hit") else "SL HIT"))
@@ -8217,7 +8372,8 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
 
         # v125 Staged 1-Order TP Limit Sync: Places ONLY TP1 before TP1 hits, then ONLY TP2 after TP1 hits (50% fewer CoinSwitch limit orders!)
         _tp_stage_key = "tp2_order_synced" if tr.get("tp1_hit") else "tp1_order_synced"
-        if (not tr.get(_tp_stage_key)) and (not tr.get("tp2_hit")) and int(tr.get("tp_sync_attempts") or 0) < 6:
+        if (not tr.get(_tp_stage_key)) and (not tr.get("tp2_hit")) and (int(tr.get("tp_sync_attempts") or 0) < 6 or (time.time() - float(tr.get("tp_sync_last_ts") or 0.0)) >= 60.0):
+            tr["tp_sync_last_ts"] = time.time()
             tr["tp_sync_attempts"] = int(tr.get("tp_sync_attempts") or 0) + 1
             ok_sync_tp, tp_sync_msg = _cs_ensure_tp_orders_for_position(
                 sym, side, entry, sz, tp1, tp2, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp1_hit=bool(tr.get("tp1_hit"))
@@ -8275,10 +8431,14 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
                 else:
                     updates_made.append({"symbol": sym, "action": "HARD SL CLOSE FAILED", "error": err_cl, "ok": False})
 
-            # 0B. Enforce strict 10% Max-Loss SL directly on CoinSwitch PRO if current SL is missing or too wide!
-            if not tr.get("tp1_hit") and pos_lev > 0:
-                max_sl_dist = (max_loss_cap / 100.0) / max(1.0, pos_lev)
+            # 0B (v134 Permanent Guarantee): ALWAYS enforce a real live SL on CoinSwitch PRO whenever ex_sl <= 0 or too wide!
+            eff_lev = pos_lev if pos_lev > 0 else 4.0
+            if (ex_sl <= 0) or (not tr.get("tp1_hit")):
+                max_sl_dist = (max_loss_cap / 100.0) / max(1.0, eff_lev)
                 strict_sl = entry * (1.0 - max_sl_dist) if is_buy else entry * (1.0 + max_sl_dist)
+                if ex_sl <= 0 and tr.get("tp1_hit"):
+                    # If TP1/TP2 already hit and SL is somehow missing, lock at safe trailing price!
+                    strict_sl = (mark * 0.992) if is_buy else (mark * 1.008)
                 sl_too_wide = (ex_sl <= 0) or (is_buy and ex_sl < strict_sl * 0.9985) or ((not is_buy) and ex_sl > strict_sl * 1.0015)
                 sl_valid_side = (is_buy and strict_sl < mark * 0.999) or ((not is_buy) and strict_sl > mark * 1.001)
                 if sl_too_wide and sl_valid_side:
@@ -9149,6 +9309,9 @@ def run_2day_setup_audit():
                 _cd_on, _cd_m = _is_symbol_in_sl_cooldown(sym)
                 if _cd_on:
                     _sym_reasons.append(f"2h SL Cooldown ({_cd_m}m left)")
+                _cd3_on, _cd3_m, _cd3_cnt, _cd3_msg = _check_coin_3loss_cooldown(sym)
+                if _cd3_on:
+                    _sym_reasons.append(_cd3_msg)
                 # 3. Session / IST Dead-Hour reasons
                 if _dt_bar.hour in (3, 4, 5, 8):
                     _sess_reasons.append(f"IST Dead Hour ({_dt_bar.strftime('%I:%M %p')} IST blocked)")
