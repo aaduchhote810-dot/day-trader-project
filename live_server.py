@@ -4556,7 +4556,7 @@ def _parse_v17_webhook_sync(daily_log_resp, inv_resp, sheet_id=DEFAULT_GOOGLE_SH
     }
 
 
-def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-29"):
+def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-05"):
     """v130: Pushes exact live CoinSwitch PRO fees, maker/taker counts, closed Net P&L, intraday trade_slices,
     and live HFT wallet/equity/open uPnL directly to Apps Script V17.4 doPost(action='sync_days_batch').
     Guarantees CoinSwitch PRO <-> Desk <-> Google Sheet exact 3-way sync with zero double-deduction.
@@ -4666,6 +4666,20 @@ def get_google_sheet_pool_sync(force=False):
             c2, i_res = _http_json(webhook_url, method="POST", payload={"action": "list_investors"}, timeout=15)
             if c1 == 200 and isinstance(d_res, dict) and str(d_res.get("status") or "").lower() == "ok":
                 parsed = _parse_v17_webhook_sync(d_res, i_res if (c2 == 200 and isinstance(i_res, dict)) else {}, sheet_id=sheet_id)
+                # If POST list_investors returned empty/0 balances, enrich portfolio card from Investors_Master CSV if accessible
+                pf = parsed.get("portfolio") or {}
+                if pf.get("owner_active_usd", 0) == 0 and pf.get("investors_active_usd", 0) == 0:
+                    try:
+                        m_rows, m_err = _gs_fetch_csv_rows(sheet_id, "Investors_Master", timeout=8)
+                        if (not m_err) and m_rows:
+                            csv_p = _parse_gsheet_pool_rows([], m_rows, sheet_id=sheet_id).get("portfolio") or {}
+                            for k in ("owner_active_inr", "owner_active_usd", "owner_closing_inr", "owner_closing_usd",
+                                      "investors_active_inr", "investors_active_usd", "investors_closing_inr", "investors_closing_usd",
+                                      "sheet_live_hft_usd", "sheet_upnl_usd", "active_investor_count"):
+                                if csv_p.get(k):
+                                    pf[k] = csv_p[k]
+                    except Exception:
+                        pass
                 parsed["auth_mode"] = "apps_script_v17_webhook"
                 _GSHEET_POOL_CACHE["ts"] = now
                 _GSHEET_POOL_CACHE["payload"] = parsed
@@ -4780,14 +4794,11 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
     for d, v in api_by_date.items():
         if d >= start_date:
             combined[d] = dict(v)
-    # v130 Exact 3-Way Precedence:
-    # - Historical audited days (< today IST): Google Sheet Daily_Log (V17.4 audited 1:1 with CoinSwitch PRO) takes precedence.
-    # - Today (IST): Live CoinSwitch PRO API takes precedence when present (and auto-pushes to Google Sheet every 60s).
-    _today_ist_merge = datetime.now(IST_TZ).strftime("%Y-%m-%d")
+    # v132 Exact 3-Way Lock (05 Nov 2026 -> Today):
+    # CoinSwitch PRO pushes live to Google Sheet V17.4 every 20s + on every trade event from 2026-11-05 -> Today,
+    # so Google Sheet Daily_Log is the single exact source of truth shared 1:1 by Desk & Sheet (zero cent drift!).
     for d, v in gs_by_date.items():
         if d >= start_date:
-            if d == _today_ist_merge and d in api_by_date and (api_by_date[d].get("trades", 0) > 0 or abs(float(api_by_date[d].get("fees") or 0)) > 0):
-                continue
             combined[d] = dict(v)
     if gs_by_date:
         src_used = "google_sheet_audited+coinswitch_live"
@@ -4869,7 +4880,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v131"
+DESK_CONFIG_VERSION = "v132"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -5404,13 +5415,16 @@ CLOUD_AUTOPILOT = {
 
 
 def _ap_record_event(kind, symbol, side, title, reason, extra=None):
-    """Stores last 20 executed trades & exact skip reasons (newest first) for Trade Notifications."""
+    """v132: Stores ALL executed trades & Not-Executed reasons for the Last 24 Hours (newest first) synced with Desk."""
+    now_ts = int(time.time())
+    cutoff_24h = now_ts - 86400
     CLOUD_AUTOPILOT["event_seq"] += 1
-    ist_now = datetime.utcfromtimestamp(time.time() + 19800).strftime("%d %b %H:%M:%S IST")
+    ist_now = datetime.utcfromtimestamp(now_ts + 19800).strftime("%d %b %H:%M:%S IST")
     ev = {
-        "id": f"ap-{int(time.time())}-{CLOUD_AUTOPILOT['event_seq']}",
+        "id": f"ap-{now_ts}-{CLOUD_AUTOPILOT['event_seq']}",
+        "ts": now_ts,
         "time": ist_now,
-        "kind": kind,  # EXEC | SKIP | ERR
+        "kind": kind,  # EXEC | SKIP | ERR | TP | SL
         "symbol": symbol,
         "side": side,
         "title": title,
@@ -5418,14 +5432,19 @@ def _ap_record_event(kind, symbol, side, title, reason, extra=None):
     }
     if isinstance(extra, dict):
         ev.update(extra)
-    # Avoid consecutive identical spam for the exact same symbol + reason
-    if CLOUD_AUTOPILOT["recent_events"]:
-        top = CLOUD_AUTOPILOT["recent_events"][0]
+    ev_list = CLOUD_AUTOPILOT.setdefault("events", [])
+    # Deduplicate consecutive identical spam for the same symbol + kind + reason (update its timestamp)
+    if ev_list:
+        top = ev_list[0]
         if top.get("symbol") == symbol and top.get("kind") == kind and top.get("reason") == reason:
             top["time"] = ist_now
+            top["ts"] = now_ts
+            CLOUD_AUTOPILOT["recent_events"] = ev_list[:40]
             return
-    CLOUD_AUTOPILOT["recent_events"].insert(0, ev)
-    CLOUD_AUTOPILOT["recent_events"] = CLOUD_AUTOPILOT["recent_events"][:20]
+    ev_list.insert(0, ev)
+    # Keep strictly Last 24 Hours (cap 500 to bound memory)
+    ev_list[:] = [e for e in ev_list if int(e.get("ts") or now_ts) >= cutoff_24h][:500]
+    CLOUD_AUTOPILOT["recent_events"] = ev_list[:40]
 
 
 _MULTI_EXCH_UNI_CACHE = {"ts": 0.0, "payload": None}
@@ -8500,7 +8519,8 @@ def get_coinswitch_recent_trades(days=0, force=False):
         and (now - _CS_RECENT_TRADES_CACHE["ts"]) < 12.0
     ):
         out = dict(_CS_RECENT_TRADES_CACHE["payload"])
-        out["autopilot_events"] = list(CLOUD_AUTOPILOT.get("events", []))[:40]
+        _c24 = int(time.time()) - 86400
+        out["autopilot_events"] = [e for e in (CLOUD_AUTOPILOT.get("events") or CLOUD_AUTOPILOT.get("recent_events") or []) if int(e.get("ts") or _c24) >= _c24][:300]
         _ea, _eb, _em = _get_active_trading_timeframes(force_refresh=False)
         out["active_tfs"] = _ea
         out["blocked_tfs"] = _eb
@@ -8882,7 +8902,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
             "total_fees": tot_fees,
         },
         "trades_2d": trades[:120],
-        "autopilot_events": list(CLOUD_AUTOPILOT.get("events", []))[:40],
+        "autopilot_events": [e for e in (CLOUD_AUTOPILOT.get("events") or CLOUD_AUTOPILOT.get("recent_events") or []) if int(e.get("ts") or (int(time.time()) - 86400)) >= (int(time.time()) - 86400)][:300],
     }
     _CS_RECENT_TRADES_CACHE["ts"] = now
     _CS_RECENT_TRADES_CACHE["days"] = days
