@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v140)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v141)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v140</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v141</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -6549,6 +6549,61 @@
 
 
     
+    let _liveTick1sInFlight = false;
+    async function pollLivePnlEverySecond() {
+      if (_liveTick1sInFlight) return;
+      _liveTick1sInFlight = true;
+      try {
+        const resp = await fetch('/api/brokers/coinswitch/live-pnl-tick');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!data || !data.ok) return;
+        if (Array.isArray(data.positions)) {
+          state.hftPositions = data.positions;
+          const liveSyms = new Set();
+          data.positions.forEach(p => {
+            const ns = String(p.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+            if (ns && Number(p.size || 0) > 0) liveSyms.add(ns);
+          });
+          state.hftOpenSymbols = liveSyms;
+        }
+        const liveUpl = Number(data.overall_unrealized_pnl || 0);
+        state.hftLiveOpenPnl = Number(liveUpl.toFixed(4));
+        applyLiveUnrealizedToDailySeries(state.hftLiveOpenPnl);
+        if (typeof updateDeskProfitStrip === 'function') updateDeskProfitStrip();
+        if (typeof syncExitInputs === 'function') syncExitInputs();
+        if (typeof renderWinStatsView === 'function') renderWinStatsView();
+      } catch (_) {
+      } finally {
+        _liveTick1sInFlight = false;
+      }
+    }
+
+    // Draws Cumulative Pool Growth Curve (%) — Percentage Only from 05-11-2026 -> Today (Live 1s)
+    function _getDailyPctSeries() {
+      if (!state.dailyPnlData || !Array.isArray(state.dailyPnlData.days) || !state.dailyPnlData.days.length) {
+        state.dailyPnlData = _buildDefaultDailySeries(DAILY_PNL_START_DATE);
+      }
+      const days = state.dailyPnlData.days;
+      const lastCum = Number(days[days.length - 1].cum_overall || 0);
+      const curEq = Number(state.hftEquity || 0);
+      // Base starting pool equity on 05-11-2026 (fallback cleanly if equity not synced yet)
+      let baseEq = curEq > 0 ? (curEq - lastCum) : 200;
+      if (baseEq < 25) baseEq = Math.max(50, curEq || 100);
+      return {
+        baseEq,
+        points: days.map(d => {
+          const cumUsd = Number(d.cum_overall || 0);
+          const dayUsd = Number(d.daily_overall || 0);
+          const cumPct = (cumUsd / baseEq) * 100;
+          const dayPct = (dayUsd / baseEq) * 100;
+          const mmdd = (d.date && d.date.length >= 10) ? d.date.slice(5, 10) : (d.label || '');
+          return { ...d, mmdd, cumPct, dayPct };
+        }),
+      };
+    }
+
+
     function _buildDonutSvg(items, centerLabel) {
       const total = items.reduce((a, b) => a + Math.max(0, Number(b.val || 0)), 0);
       const r = 30, c = 2 * Math.PI * r;
