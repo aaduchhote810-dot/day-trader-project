@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v132)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v133)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -14,7 +14,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=113" />
   <link rel="shortcut icon" href="/favicon.ico?v=113" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=113" />
-  <link rel="manifest" href="/manifest.json?v=132" />
+  <link rel="manifest" href="/manifest.json?v=133" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <style>
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v132</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v133</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -2866,7 +2866,7 @@
       let tp1Hit = Boolean(prev.tp1 || p.tp1_hit || (deskOrd && deskOrd.tp1Hit));
       let tp2Hit = Boolean(prev.tp2 || p.tp2_hit || (deskOrd && deskOrd.tp2Hit));
       let tp3Hit = Boolean(prev.tp3 || p.tp3_hit || (deskOrd && deskOrd.tp3Hit));
-      let slHit = Boolean(deskOrd && (deskOrd.status === 'SL HIT' || deskOrd.status === 'TRAIL SL'));
+      let slHit = false; // v133: never inherit closed local SL status onto a live open CoinSwitch position
       if (markPx > 0 && entryPx > 0) {
         const slPx = deskOrd && deskOrd.stop ? Number(deskOrd.stop) : Number(p.stopLoss || 0);
         const r1 = Math.max(0.4, Number(state.prefTp1R || 1.0));
@@ -2951,7 +2951,7 @@
                 ${pill('TP1', tpSt.tp1Hit)}
                 ${pill('TP2', tpSt.tp2Hit)}
                 ${pill('TP3', tpSt.tp3Hit)}
-                ${tpSt.slHit ? `<span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white font-bold text-[9px]">SL ✓</span>` : ''}
+                ${(tpSt.tp2Hit || tpSt.tp3Hit) ? `<span class="px-1.5 py-0.5 rounded bg-[#059669] text-white font-bold text-[9px]">ST TRAIL ✓</span>` : (tpSt.slHit ? `<span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white font-bold text-[9px]">SL HIT</span>` : '')}
               </div>
               <button type="button" onclick="event.stopPropagation(); if(typeof focusOpenPositionOnDesk==='function') focusOpenPositionOnDesk('${p.symbol}', {side:'${side}', entry:${Number(p.entry||0)}, live:${Number(p.mark||p.live||0)}, sl:${Number(p.sl||0)}, pnl:${Number(p.upnl||p.pnl||0)}, tf:'${p.tf||'15m'}', takenAt:'${String(p.time_ist||p.opened_at_ist||p.created_at||'').replace(/'/g,'')}', market:'CRYPTO', openExit:true});" class="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-white border border-[#DDD4FA] text-[#4C4570] hover:bg-[#F3EEFF]">Sync Exit</button>
             </div>
@@ -7645,7 +7645,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v132';
+    const DT_CONFIG_VERSION = 'v133';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {

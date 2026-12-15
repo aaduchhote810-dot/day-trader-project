@@ -4880,7 +4880,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v132"
+DESK_CONFIG_VERSION = "v133"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -8198,6 +8198,8 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
                 "tp1_hit": False,
                 "tp2_hit": False,
                 "tp3_hit": False,
+                "tp1_booked": False,
+                "tp2_booked": False,
                 "sl_shifted_be": False,
                 "sl_shifted_tp1": False,
                 "sl_shifted_tp2": False,
@@ -8325,9 +8327,16 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
         if tp1_reached:
             first_tp1 = not tr["tp1_hit"]
             tr["tp1_hit"] = True
-            if first_tp1 and bool((_ud.get("filters") or {}).get("runnerProtectLock", True)):
+            if (not tr.get("tp1_booked")) and bool((_ud.get("filters") or {}).get("runnerProtectLock", True)):
                 try:
-                    execute_or_confirm_tp_fill(sym, side, "TP1", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct)
+                    _ok_b1, _q_b1, _msg_b1 = execute_or_confirm_tp_fill(sym, side, "TP1", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct)
+                    if _ok_b1:
+                        tr["tp1_booked"] = True
+                        if _q_b1 > 0:
+                            sz = max(0.0, sz - _q_b1)
+                            _CS_LIVE_TICK_CACHE["ts"] = 0.0
+                            _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                            _trigger_gsheet_async_sync(f"tp1_booked_{sym}")
                 except Exception:
                     pass
             if _trail_mode == "MODE3_ST_RUNNER":
@@ -8367,9 +8376,16 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
             first_tp2 = not tr["tp2_hit"]
             tr["tp1_hit"] = True
             tr["tp2_hit"] = True
-            if first_tp2 and bool((_ud.get("filters") or {}).get("runnerProtectLock", True)):
+            if (not tr.get("tp2_booked")) and bool((_ud.get("filters") or {}).get("runnerProtectLock", True)):
                 try:
-                    execute_or_confirm_tp_fill(sym, side, "TP2", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct)
+                    _ok_b2, _q_b2, _msg_b2 = execute_or_confirm_tp_fill(sym, side, "TP2", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct)
+                    if _ok_b2:
+                        tr["tp2_booked"] = True
+                        if _q_b2 > 0:
+                            sz = max(0.0, sz - _q_b2)
+                            _CS_LIVE_TICK_CACHE["ts"] = 0.0
+                            _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                            _trigger_gsheet_async_sync(f"tp2_booked_{sym}")
                 except Exception:
                     pass
             if not _is_sl_already_at_or_better(ex_sl, tp1):
@@ -8448,6 +8464,23 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
                     elif tr["tp3_hit"] and (cur_sl <= 0 or mark < cur_sl * 0.994):
                         target_st_sl = mark * 1.004
                         st_reason = f"Supertrend({_st_p},{_st_m}) Flip Profit Lock"
+            # v133 Guaranteed Deep-Profit Dynamic Trailing Floor (protects runaway TP3 runners if Supertrend lags >3.5% or kline unavailable)
+            if tr["tp3_hit"] and mark > 0:
+                if is_buy:
+                    dyn_floor = mark * 0.975  # Never give back more than 2.5% from peak once past TP3
+                    best_buy_sl = max(target_st_sl, dyn_floor)
+                    if best_buy_sl > max(cur_sl, tp2) * 1.0008 and best_buy_sl < mark * 0.9975:
+                        if best_buy_sl > target_st_sl:
+                            st_reason = f"Supertrend({_st_p},{_st_m}) + Deep Profit Trail"
+                        target_st_sl = best_buy_sl
+                else:
+                    dyn_ceil = mark * 1.025  # Never give back more than 2.5% from trough once past TP3
+                    best_sell_sl = min(target_st_sl, dyn_ceil) if target_st_sl > 0 else dyn_ceil
+                    ref_cur = cur_sl if cur_sl > 0 else tp2
+                    if best_sell_sl < min(ref_cur, tp2) * 0.9992 and best_sell_sl > mark * 1.0025:
+                        if target_st_sl <= 0 or best_sell_sl < target_st_sl:
+                            st_reason = f"Supertrend({_st_p},{_st_m}) + Deep Profit Trail"
+                        target_st_sl = best_sell_sl
             if target_st_sl > 0:
                 ok_st, err_st = _cs_set_trading_stop(sym, target_st_sl, side=side, clear_tp=bool(tr["tp3_hit"]), trigger_by="LastPrice")
                 if ok_st:
@@ -9618,18 +9651,18 @@ def _run_cloud_autopilot_once():
 
 
 def _fast_sl_guard_loop():
-    """v63: Runs every 5 seconds 24/7 on Render (even when browser is closed) to enforce strict 10% Max-Loss,
-    auto-close breached SLs, and trail TP1/TP2/TP3/Supertrend live on CoinSwitch PRO.
-    Also runs immediately on boot/deploy so CoinSwitch PRO auto-updates right after deployment!
+    """v133: Ultra-fast 2-second 24/7 execution guard on Render (runs 0.5s after deploy/boot!).
+    Immediately enforces Hard SL, 10% Max-Loss Market Close, TP1 (30%) & TP2 (40%) partial profit booking,
+    and Supertrend(10, 2.9) + Deep-Profit SL trailing directly on CoinSwitch PRO with zero delay.
     """
-    time.sleep(3)
+    time.sleep(0.5)
     while True:
         try:
             if os.environ.get("COINSWITCH_API_KEY") and (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY")):
                 sync_all_open_positions_live_sl_now()
         except Exception:
             pass
-        time.sleep(5)
+        time.sleep(2)
 
 
 def _cloud_autopilot_loop():
