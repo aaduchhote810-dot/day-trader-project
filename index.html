@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v137)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v139)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v138</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v139</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -6531,6 +6531,7 @@
         const data = await resp.json();
         if (data && data.ok && Array.isArray(data.days) && data.days.length) {
           state.dailyPnlData = data;
+          if (typeof window._renderCsPnlViews === 'function') window._renderCsPnlViews(data);
           if (state.hftLiveOpenPnl !== null && Number.isFinite(state.hftLiveOpenPnl)) {
             applyLiveUnrealizedToDailySeries(state.hftLiveOpenPnl);
           } else {
@@ -10052,7 +10053,7 @@
         a.remove();
       };
 
-      function _renderCsPnlViews(data) {
+      window._renderCsPnlViews = function(data) {
         if (!data || !data.ok) return;
         window._csPnlLastData = data;
         const tot = data.totals || {};
@@ -10165,16 +10166,18 @@
           const resp = await fetch(`/api/brokers/coinswitch/daily-pnl?start=${encodeURIComponent(s)}&end=${encodeURIComponent(e)}${force ? '&force=1' : ''}`);
           if (!resp.ok) return;
           const data = await resp.json();
-          _renderCsPnlViews(data);
+          window._renderCsPnlViews(data);
         } catch (_) {}
       };
 
-      // Initial load + automatic 15s live refresh for current date
+      // Set default To Date on load; refresh drawer automatically every 20s ONLY while drawer is open
       document.addEventListener('DOMContentLoaded', () => {
         const toEl = document.getElementById('csPnlToDate');
         if (toEl && !toEl.value) toEl.value = _todayIstYmd();
-        setTimeout(() => window.loadCsPnlDrawer(false), 1200);
-        setInterval(() => window.loadCsPnlDrawer(false), 15000);
+        setInterval(() => {
+          const drw = document.getElementById('csPnlCornerDrawer');
+          if (drw && !drw.classList.contains('hidden')) window.loadCsPnlDrawer(false);
+        }, 20000);
       });
     })();
   </script>

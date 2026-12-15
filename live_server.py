@@ -4835,24 +4835,16 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
         req_end = req_start
 
     # Pull fresh live CoinSwitch PRO trades/fees (merged cleanly after cutoff_ms)
-    _, recent_payload = get_coinswitch_recent_trades(days=0, force=force)
+    if (not force) and _CS_RECENT_TRADES_CACHE.get("payload") is not None and (now - float(_CS_RECENT_TRADES_CACHE.get("ts") or 0.0)) < 20.0:
+        recent_payload = _CS_RECENT_TRADES_CACHE["payload"]
+    else:
+        _, recent_payload = get_coinswitch_recent_trades(days=0, force=force)
     live_trades_list = (recent_payload.get("trades") or []) if isinstance(recent_payload, dict) else []
 
-    # Also pull live exchange daily history for any future dates (>= 2026-12-15)
-    if (
-        not force
-        and _CS_DAILY_PNL_CACHE.get("start") == "2026-12-15"
-        and (now - float(_CS_DAILY_PNL_CACHE.get("ts") or 0.0)) < 12.0
-    ):
-        api_by_date = _CS_DAILY_PNL_CACHE.get("by_date") or {}
-        rows_cnt = int(_CS_DAILY_PNL_CACHE.get("rows_count") or 0)
-    else:
-        api_by_date, _, rows_cnt = _fetch_coinswitch_hft_history_by_date(start_date="2026-12-15")
-        _CS_DAILY_PNL_CACHE["ts"] = now
-        _CS_DAILY_PNL_CACHE["start"] = "2026-12-15"
-        _CS_DAILY_PNL_CACHE["by_date"] = api_by_date
-        _CS_DAILY_PNL_CACHE["source"] = "coinswitch_pro_hft_direct"
-        _CS_DAILY_PNL_CACHE["rows_count"] = rows_cnt
+    # v139 Instant Direct Mode: zero redundant historical chunk calls — live post-cutoff trades
+    # come directly from the fast 1-call CoinSwitch PRO recent-trades cache!
+    api_by_date = {}
+    rows_cnt = len(live_trades_list)
 
     # Aggregate live closed trades strictly AFTER _CS_PARTIAL_CUTOFF_MS (15 Dec 2026 18:42 IST)
     live_post_cutoff = {}
@@ -8934,6 +8926,10 @@ def get_coinswitch_recent_trades(days=0, force=False):
 
     s_ms = int(start_dt.timestamp() * 1000)
     e_ms = int(now_dt.timestamp() * 1000)
+    # v139 Speed Fix: When using verified CSV baseline (days == 0), never fetch 41 days of redundant chunks;
+    # only fetch from 24h before cutoff_ms -> Now (1 fast API call instead of 60!).
+    if days == 0 and int(_CSV_VERIFIED_BASELINE.get("cutoff_ms") or 0) > 0:
+        s_ms = max(s_ms, int(_CSV_VERIFIED_BASELINE["cutoff_ms"]) - 86400 * 1000)
 
     # Chunk into 7-day windows so CoinSwitch/Bybit v5 closed-pnl returns 100% of trades from 11 Nov 2026 -> Today
     trades = []
