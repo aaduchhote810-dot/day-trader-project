@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v129)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v130)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -14,7 +14,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=113" />
   <link rel="shortcut icon" href="/favicon.ico?v=113" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=113" />
-  <link rel="manifest" href="/manifest.json?v=113" />
+  <link rel="manifest" href="/manifest.json?v=130" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <style>
@@ -122,10 +122,12 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v130</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
             <span id="topMarketRegimePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]" title="Live BTC/ETH ADX(14) + Choppiness(14) + Wick Ratio auto-toggles Early Catch">🚀 REGIME: Syncing...</span>
+            <button id="topSheetSyncPill" type="button" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE] hover:bg-[#EDE9FE] transition-colors cursor-pointer" title="Click to force live 3-Way Sync: CoinSwitch PRO ↔ Desk ↔ Google Sheet V17.4">📊 Sheet Sync: Connecting...</button>
           </div>
           <p id="liveSubline" class="text-xs text-[#635B85] font-medium">Vibranium Quant · Mode 3 Supertrend Runner &amp; Step-Compounding HFT Desk</p>
         </div>
@@ -6545,10 +6547,15 @@
         const linkEl = document.getElementById('gsOpenSheetLink');
         if (linkEl && sh.sheet_url) linkEl.href = sh.sheet_url;
 
+        const topPill = document.getElementById('topSheetSyncPill');
         if (!sh.ok) {
           if (badge) {
-            badge.textContent = sh.needs_access ? 'Share Sheet (Viewer) Needed' : 'Sheet Offline';
-            badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]';
+            badge.textContent = sh.needs_access ? 'Set GOOGLE_SHEET_WEBHOOK_URL' : 'Sheet Offline';
+            badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] border border-[#FCD34D]';
+          }
+          if (topPill) {
+            topPill.textContent = sh.needs_access ? '⚠️ Sheet: Add Webhook URL' : '⚠️ Sheet Offline';
+            topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] border border-[#FCD34D] hover:bg-[#FDE68A] transition-colors cursor-pointer';
           }
           if (alertEl) {
             alertEl.textContent = sh.error || 'Could not read Google Sheet.';
@@ -6564,8 +6571,8 @@
         const fmtU0 = v => `$${Number(v || 0).toFixed(2)}`;
         const fmtInr = v => `₹${Math.round(Number(v || 0)).toLocaleString('en-IN')}`;
 
+        const upd = ps.last_push_ist || pf.sheet_updated_ist || sh.synced_at_ist || 'Live';
         if (badge) {
-          const upd = ps.last_push_ist || pf.sheet_updated_ist || sh.synced_at_ist || 'Live';
           if (rec.two_way_live) {
             badge.textContent = `✓ 3-Way Exact Live Sync · ${upd}`;
             badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
@@ -6575,6 +6582,20 @@
           } else {
             badge.textContent = `✓ Sheet Live · ${upd}`;
             badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]';
+          }
+        }
+        if (topPill) {
+          if (rec.two_way_live) {
+            topPill.textContent = `✓ 3-Way Sheet Synced`;
+            topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC] hover:bg-[#BBF7D0] transition-colors cursor-pointer';
+          } else if (rec.all_4_synced) {
+            topPill.textContent = ps.webhook_configured ? `✓ 3-Way Sheet Synced` : `📊 Sheet Read-Only (Add Webhook)`;
+            topPill.className = ps.webhook_configured
+              ? 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC] hover:bg-[#BBF7D0] transition-colors cursor-pointer'
+              : 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] border border-[#FCD34D] hover:bg-[#FDE68A] transition-colors cursor-pointer';
+          } else {
+            topPill.textContent = `📊 Sheet Live`;
+            topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] hover:bg-[#DBEAFE] transition-colors cursor-pointer';
           }
         }
         const csvPill = document.getElementById('csvSyncStatusPill');
@@ -7071,6 +7092,16 @@
         fetchDailyOverallPnl(false);
         fetchGoogleSheetPoolSync(false, false);
         pollLivePnlEverySecond();
+        const _topGs = document.getElementById('topSheetSyncPill');
+        if (_topGs && !_topGs._v130Wired) {
+          _topGs._v130Wired = true;
+          _topGs.addEventListener('click', async () => {
+            _topGs.textContent = '⏳ Syncing 3-Way...';
+            await fetchGoogleSheetPoolSync(true, true);
+            await fetchDailyOverallPnl(true);
+            if (typeof showToast === 'function') showToast('CoinSwitch PRO ↔ Desk ↔ Google Sheet V17.4 synced!', 'success');
+          });
+        }
         const _btnGs = document.getElementById('btnSyncGsheetNow');
         if (_btnGs && !_btnGs._v130Wired) {
           _btnGs._v130Wired = true;
