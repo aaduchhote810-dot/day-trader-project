@@ -122,12 +122,12 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v134</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v138</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
             <span id="topMarketRegimePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]" title="Live BTC/ETH ADX(14) + Choppiness(14) + Wick Ratio auto-toggles Early Catch">🚀 REGIME: Syncing...</span>
-            <button id="topSheetSyncPill" type="button" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE] hover:bg-[#EDE9FE] transition-colors cursor-pointer" title="Click to force live 3-Way Sync: CoinSwitch PRO ↔ Desk ↔ Google Sheet V17.4">📊 Sheet Sync: Connecting...</button>
+            <button id="topCsPnlPill" type="button" onclick="openCsPnlDrawer()" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC] hover:bg-[#DCFCE7] transition-colors cursor-pointer" title="Open Right-Corner CoinSwitch PRO Real P&amp;L Ledger (05 Nov 2026 → Live)">📊 CoinSwitch PRO: LIVE</button>
           </div>
           <p id="liveSubline" class="text-xs text-[#635B85] font-medium">Vibranium Quant · Mode 3 Supertrend Runner &amp; Step-Compounding HFT Desk</p>
         </div>
@@ -161,6 +161,11 @@
         <button id="btnDeskSecurity" type="button" class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[#1E1B4B] bg-[#1E1B4B] text-white hover:bg-[#342F2B] transition-colors" title="Owner Security & Device Permission Approvals">
           <span>🛡️ Security</span>
           <span id="secPendingBadge" class="hidden px-1.5 py-0.2 rounded-full bg-[#DC2626] text-white text-[10px] font-bold animate-pulse">0</span>
+        </button>
+        <button id="btnOpenCsPnlCorner" type="button" onclick="openCsPnlDrawer()" class="inline-flex items-center gap-1.5 text-xs font-mono-num font-bold px-2.5 py-1.5 rounded-lg border border-[#86EFAC] bg-[#ECFDF5] text-[#15803D] hover:bg-[#DCFCE7] transition-colors shadow-xs" title="CoinSwitch PRO Real P&amp;L Ledger (Date Filter + Live Today + CSV Download)">
+          <span class="w-2 h-2 rounded-full bg-[#15803D] animate-pulse"></span>
+          <span>📊 CoinSwitch P&amp;L</span>
+          <span id="cornerPnlMiniBadge" class="px-1.5 py-0.2 rounded bg-white/80 text-[10px] font-bold">LIVE</span>
         </button>
         <button id="btnDeskLockNow" type="button" class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] text-[#DC2626] hover:bg-[#FEE2E2] transition-colors" title="Lock Desk immediately">
           <span>🔒 Lock</span>
@@ -1833,39 +1838,38 @@
               </div>
             </div>
 
-            <!-- v72 Live 4-Way Sync: Google Sheet (Trading_Pool_Automated) <-> CoinSwitch PRO <-> Render <-> Desk -->
-            <div id="gsheetPoolCard" class="rounded-xl bg-[#FAF8F5] border border-[#DDD4FA] p-3 space-y-2">
+            <!-- v138 Direct CoinSwitch PRO HFT Live P&L Card (Zero Google Sheets) -->
+            <div id="csDirectPnlCard" class="rounded-xl bg-[#FAF8F5] border border-[#DDD4FA] p-3 space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
-                  <span class="text-[11px] font-bold text-[#1E1B4B]">Google Sheet Pool &amp; Portfolio Sync</span>
-                  <span id="gsSyncBadge" class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">Connecting Sheet...</span>
+                  <span class="text-[11px] font-bold text-[#1E1B4B]">CoinSwitch PRO HFT Direct P&amp;L Sync</span>
+                  <span id="csDirectBadge" class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]">✓ Direct CoinSwitch PRO · LIVE</span>
                 </div>
                 <div class="flex items-center gap-1.5">
-                  <button id="btnSyncGsheetNow" type="button" class="text-[10px] font-mono-num px-2 py-0.5 rounded bg-[#1E1B4B] hover:bg-[#6D28D9] text-white font-semibold">Sync Sheet Now</button>
-                  <a id="gsOpenSheetLink" href="https://docs.google.com/spreadsheets/d/19r0txcTbVm-OFD6-gAbm7G7f3Ot1TlTRxFM8byqTkd0/edit?gid=1627974350#gid=1627974350" target="_blank" rel="noopener" class="text-[10px] font-mono-num px-2 py-0.5 rounded bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] border border-[#BFDBFE] font-semibold">Open Sheet ↗</a>
+                  <button type="button" onclick="openCsPnlDrawer()" class="text-[10px] font-mono-num px-2.5 py-0.5 rounded bg-[#1E1B4B] hover:bg-[#6D28D9] text-white font-semibold">Open Date-Range Ledger ↗</button>
+                  <button type="button" onclick="downloadCsPnlCsv()" class="text-[10px] font-mono-num px-2 py-0.5 rounded bg-[#ECFDF5] hover:bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC] font-semibold">⬇ CSV</button>
                 </div>
               </div>
-              <div id="gsSyncAlert" class="hidden text-[10px] font-mono-num rounded-lg bg-[#FAF5FF] border border-[#DDD6FE] text-[#5B21B6] px-2.5 py-1.5"></div>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] font-mono-num">
                 <div class="rounded-lg bg-white border border-[#EFE7DC] px-2 py-1.5">
-                  <div class="text-[9px] uppercase text-[#635B85]">Owner Capital</div>
-                  <div id="gsOwnerVal" class="font-bold text-[#1E1B4B] mt-0.5">—</div>
-                  <div id="gsOwnerSub" class="text-[9px] text-[#635B85]">Closing: —</div>
+                  <div class="text-[9px] uppercase text-[#635B85]">Net P&amp;L (5 Nov → Live)</div>
+                  <div id="csCardNetVal" class="font-bold text-[#1E1B4B] mt-0.5">—</div>
+                  <div id="csCardGrossSub" class="text-[9px] text-[#635B85]">Gross: —</div>
                 </div>
                 <div class="rounded-lg bg-white border border-[#EFE7DC] px-2 py-1.5">
-                  <div class="text-[9px] uppercase text-[#635B85]">Investors Pool</div>
-                  <div id="gsInvVal" class="font-bold text-[#1E1B4B] mt-0.5">—</div>
-                  <div id="gsInvSub" class="text-[9px] text-[#635B85]">Closing: —</div>
+                  <div class="text-[9px] uppercase text-[#635B85]">Exact CoinSwitch Fees</div>
+                  <div id="csCardFeesVal" class="font-bold text-[#7C3AED] mt-0.5">—</div>
+                  <div id="csCardFillsSub" class="text-[9px] text-[#635B85]">Fills: —</div>
                 </div>
                 <div class="rounded-lg bg-white border border-[#EFE7DC] px-2 py-1.5">
-                  <div class="text-[9px] uppercase text-[#635B85]">Audited Net / Fees</div>
-                  <div id="gsNetVal" class="font-bold text-[#1E1B4B] mt-0.5">—</div>
-                  <div id="gsFeesSub" class="text-[9px] text-[#7C3AED]">Fees: —</div>
+                  <div class="text-[9px] uppercase text-[#635B85]">Closed Trades &amp; WR</div>
+                  <div id="csCardTradesVal" class="font-bold text-[#1E1B4B] mt-0.5">—</div>
+                  <div id="csCardWrSub" class="text-[9px] text-[#15803D]">WR: —</div>
                 </div>
                 <div class="rounded-lg bg-white border border-[#EFE7DC] px-2 py-1.5">
-                  <div class="text-[9px] uppercase text-[#635B85]">4-Way Sync Check</div>
-                  <div id="gsReconVal" class="font-bold text-[#15803D] mt-0.5">—</div>
-                  <div id="gsReconSub" class="text-[9px] text-[#635B85]">USDT/INR: —</div>
+                  <div class="text-[9px] uppercase text-[#635B85]">Today Live (IST)</div>
+                  <div id="csCardTodayVal" class="font-bold text-[#15803D] mt-0.5">—</div>
+                  <div id="csCardUpdatedSub" class="text-[9px] text-[#635B85]">Syncing...</div>
                 </div>
               </div>
             </div>
@@ -6543,171 +6547,9 @@
       drawWinStatsEquityGraph();
     }
 
-    async function fetchGoogleSheetPoolSync(force = false, push = false) {
-      try {
-        const qp = [];
-        if (force) qp.push('force=1');
-        if (push) qp.push('push=1');
-        const qs = qp.length ? `?${qp.join('&')}` : '';
-        const resp = await fetch(`/api/sheets/pool-sync${qs}`);
-        if (!resp.ok) return;
-        const data = await resp.json();
-        if (!data || !data.ok) return;
-        const sh = data.sheet || {};
-        const cs = data.coinswitch || {};
-        const rec = data.reconciliation || {};
-        const ps = data.push_sync || {};
-        const badge = document.getElementById('gsSyncBadge');
-        const alertEl = document.getElementById('gsSyncAlert');
-        const linkEl = document.getElementById('gsOpenSheetLink');
-        if (linkEl && sh.sheet_url) linkEl.href = sh.sheet_url;
+    async function fetchGoogleSheetPoolSync() { return; }
 
-        const topPill = document.getElementById('topSheetSyncPill');
-        if (!sh.ok) {
-          if (badge) {
-            badge.textContent = sh.needs_access ? 'Set GOOGLE_SHEET_WEBHOOK_URL' : 'Sheet Offline';
-            badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] border border-[#FCD34D]';
-          }
-          if (topPill) {
-            topPill.textContent = sh.needs_access ? '⚠️ Sheet: Add Webhook URL' : '⚠️ Sheet Offline';
-            topPill.title = sh.error || 'Click to retry Google Sheet V17.4 sync';
-            topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] border border-[#FCD34D] hover:bg-[#FDE68A] transition-colors cursor-pointer';
-          }
-          if (alertEl) {
-            alertEl.textContent = sh.error || 'Could not read Google Sheet.';
-            alertEl.classList.remove('hidden');
-          }
-          return;
-        }
-        if (alertEl) alertEl.classList.add('hidden');
-        const pf = sh.portfolio || {};
-        const tot = sh.totals || {};
-        const fx = Number(pf.usdt_inr || tot.usdt_inr || 92.33);
-        const fmtU = v => `${v >= 0 ? '+' : '-'}$${Math.abs(Number(v || 0)).toFixed(2)}`;
-        const fmtU0 = v => `$${Number(v || 0).toFixed(2)}`;
-        const fmtInr = v => `₹${Math.round(Number(v || 0)).toLocaleString('en-IN')}`;
-
-        const upd = ps.last_push_ist || pf.sheet_updated_ist || sh.synced_at_ist || 'Live';
-        if (badge) {
-          if (rec.two_way_live) {
-            badge.textContent = `✓ 3-Way Exact Live Sync · ${upd}`;
-            badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
-          } else if (rec.all_4_synced) {
-            badge.textContent = ps.webhook_configured ? `✓ 4-Way Synced · ${upd}` : `✓ Read Synced (Add Webhook for Auto-Push)`;
-            badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
-          } else {
-            badge.textContent = `✓ Sheet Live · ${upd}`;
-            badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]';
-          }
-        }
-        if (topPill) {
-          if (rec.two_way_live) {
-            topPill.textContent = `✓ 3-Way Sheet Synced`;
-            topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC] hover:bg-[#BBF7D0] transition-colors cursor-pointer';
-          } else if (rec.all_4_synced) {
-            topPill.textContent = ps.webhook_configured ? `✓ 3-Way Sheet Synced` : `📊 Sheet Read-Only (Add Webhook)`;
-            topPill.className = ps.webhook_configured
-              ? 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC] hover:bg-[#BBF7D0] transition-colors cursor-pointer'
-              : 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] border border-[#FCD34D] hover:bg-[#FDE68A] transition-colors cursor-pointer';
-          } else {
-            topPill.textContent = `📊 Sheet Live`;
-            topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] hover:bg-[#DBEAFE] transition-colors cursor-pointer';
-          }
-        }
-        const csvPill = document.getElementById('csvSyncStatusPill');
-        if (csvPill) csvPill.textContent = '✓ Sheet + CoinSwitch Synced';
-
-        const ownEl = document.getElementById('gsOwnerVal');
-        const ownSub = document.getElementById('gsOwnerSub');
-        if (ownEl) ownEl.textContent = `${fmtU0(pf.owner_active_usd)} (${fmtInr(pf.owner_active_inr)})`;
-        if (ownSub) ownSub.textContent = `Closing: ${fmtU0(pf.owner_closing_usd)} (${fmtInr(pf.owner_closing_inr)})`;
-
-        const invEl = document.getElementById('gsInvVal');
-        const invSub = document.getElementById('gsInvSub');
-        if (invEl) invEl.textContent = `${fmtU0(pf.investors_active_usd)} · ${pf.active_investor_count || 0} Inv`;
-        if (invSub) invSub.textContent = `Closing: ${fmtU0(pf.investors_closing_usd)} (${fmtInr(pf.investors_closing_inr)})`;
-
-        const netEl = document.getElementById('gsNetVal');
-        const feesSub = document.getElementById('gsFeesSub');
-        const netV = Number(tot.net_pnl_usd || pf.sheet_net_pnl_usd || 0);
-        const feeV = Math.abs(Number(tot.fees_usd || 0));
-        if (netEl) {
-          netEl.textContent = `${fmtU(netV)} (${netV >= 0 ? '+' : '-'}${fmtInr(Math.abs(netV * fx))})`;
-          netEl.className = `font-bold mt-0.5 ${netV >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
-        }
-        if (feesSub) feesSub.textContent = `Exact Fees: -$${feeV.toFixed(2)} (${tot.total_fills || 0} fills)`;
-
-        const recEl = document.getElementById('gsReconVal');
-        const recSub = document.getElementById('gsReconSub');
-        const csEq = Number(cs.live_hft_equity_usd || 0);
-        const shEq = Number(pf.sheet_live_hft_usd || 0);
-        if (recEl) {
-          recEl.textContent = csEq > 0
-            ? `CS $${csEq.toFixed(2)} vs Sheet $${shEq.toFixed(2)}`
-            : `Sheet HFT $${shEq.toFixed(2)}`;
-          recEl.className = `font-bold mt-0.5 ${rec.equity_match ? 'text-[#15803D]' : 'text-[#7C3AED]'}`;
-        }
-        if (recSub) {
-          const dlt = Number(rec.delta_usd || 0);
-          recSub.textContent = `USDT/INR ₹${fx.toFixed(2)} · Δ ${dlt >= 0 ? '+' : '-'}$${Math.abs(dlt).toFixed(2)}`;
-        }
-      } catch (_) {}
-    }
-
-    let _liveTick1sInFlight = false;
-    async function pollLivePnlEverySecond() {
-      if (_liveTick1sInFlight) return;
-      _liveTick1sInFlight = true;
-      try {
-        const resp = await fetch('/api/brokers/coinswitch/live-pnl-tick');
-        if (!resp.ok) return;
-        const data = await resp.json();
-        if (!data || !data.ok) return;
-        if (Array.isArray(data.positions)) {
-          state.hftPositions = data.positions;
-          const liveSyms = new Set();
-          data.positions.forEach(p => {
-            const ns = String(p.symbol || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-            if (ns && Number(p.size || 0) > 0) liveSyms.add(ns);
-          });
-          state.hftOpenSymbols = liveSyms;
-        }
-        const liveUpl = Number(data.overall_unrealized_pnl || 0);
-        state.hftLiveOpenPnl = Number(liveUpl.toFixed(4));
-        applyLiveUnrealizedToDailySeries(state.hftLiveOpenPnl);
-        if (typeof updateDeskProfitStrip === 'function') updateDeskProfitStrip();
-        if (typeof syncExitInputs === 'function') syncExitInputs();
-        if (typeof renderWinStatsView === 'function') renderWinStatsView();
-      } catch (_) {
-      } finally {
-        _liveTick1sInFlight = false;
-      }
-    }
-
-    // Draws Cumulative Pool Growth Curve (%) — Percentage Only from 05-11-2026 -> Today (Live 1s)
-    function _getDailyPctSeries() {
-      if (!state.dailyPnlData || !Array.isArray(state.dailyPnlData.days) || !state.dailyPnlData.days.length) {
-        state.dailyPnlData = _buildDefaultDailySeries(DAILY_PNL_START_DATE);
-      }
-      const days = state.dailyPnlData.days;
-      const lastCum = Number(days[days.length - 1].cum_overall || 0);
-      const curEq = Number(state.hftEquity || 0);
-      // Base starting pool equity on 05-11-2026 (fallback cleanly if equity not synced yet)
-      let baseEq = curEq > 0 ? (curEq - lastCum) : 200;
-      if (baseEq < 25) baseEq = Math.max(50, curEq || 100);
-      return {
-        baseEq,
-        points: days.map(d => {
-          const cumUsd = Number(d.cum_overall || 0);
-          const dayUsd = Number(d.daily_overall || 0);
-          const cumPct = (cumUsd / baseEq) * 100;
-          const dayPct = (dayUsd / baseEq) * 100;
-          const mmdd = (d.date && d.date.length >= 10) ? d.date.slice(5, 10) : (d.label || '');
-          return { ...d, mmdd, cumPct, dayPct };
-        }),
-      };
-    }
-
+    
     function _buildDonutSvg(items, centerLabel) {
       const total = items.reduce((a, b) => a + Math.max(0, Number(b.val || 0)), 0);
       const r = 30, c = 2 * Math.PI * r;
@@ -7108,33 +6950,7 @@
         fetchDailyOverallPnl(false);
         fetchGoogleSheetPoolSync(false, false);
         pollLivePnlEverySecond();
-        const _topGs = document.getElementById('topSheetSyncPill');
-        if (_topGs && !_topGs._v130Wired) {
-          _topGs._v130Wired = true;
-          _topGs.addEventListener('click', async () => {
-            _topGs.textContent = '⏳ Syncing 3-Way...';
-            await fetchGoogleSheetPoolSync(true, true);
-            await fetchDailyOverallPnl(true);
-            if (typeof showToast === 'function') showToast('CoinSwitch PRO ↔ Desk ↔ Google Sheet V17.4 synced!', 'success');
-          });
-        }
-        const _btnGs = document.getElementById('btnSyncGsheetNow');
-        if (_btnGs && !_btnGs._v130Wired) {
-          _btnGs._v130Wired = true;
-          _btnGs.addEventListener('click', async () => {
-            _btnGs.disabled = true;
-            const prevTxt = _btnGs.textContent;
-            _btnGs.textContent = 'Syncing 3-Way...';
-            try {
-              await fetchGoogleSheetPoolSync(true, true);
-              await fetchDailyOverallPnl(true);
-              if (typeof showToast === 'function') showToast('CoinSwitch PRO ↔ Desk ↔ Google Sheet V17.4 synced live!', 'success');
-            } finally {
-              _btnGs.textContent = prevTxt;
-              _btnGs.disabled = false;
-            }
-          });
-        }
+
       }, 600);
 
       // 1-second continuous live unrealized P&L + graph ticker
@@ -10084,6 +9900,282 @@
       });
       syncMarketRegime();
       setInterval(syncMarketRegime, 30000);
+    })();
+  </script>
+
+  <!-- v138 Right-Hand Corner CoinSwitch PRO Live P&L Ledger Drawer (05 Nov 2026 → Today Live + CSV Export) -->
+  <div id="csPnlDrawerBackdrop" onclick="closeCsPnlDrawer()" class="hidden fixed inset-0 bg-black/35 backdrop-blur-[1px] z-[79]"></div>
+  <aside id="csPnlCornerDrawer" class="hidden fixed top-0 right-0 h-full w-full sm:w-[540px] bg-white border-l border-[#DDD4FA] shadow-2xl z-[80] flex flex-col">
+    <div class="px-4 py-3 bg-[#1E1B4B] text-white flex items-center justify-between gap-2 shrink-0">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-[#4ADE80] animate-pulse"></span>
+          <h2 class="text-sm font-bold tracking-tight">CoinSwitch PRO Live P&amp;L Ledger</h2>
+          <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-[#15803D] text-white font-bold">DIRECT HFT</span>
+        </div>
+        <p class="text-[10px] text-[#C4B5FD] font-mono-num mt-0.5">05 Nov – 14 Dec Audited CSV · 15 Dec Onward Live CoinSwitch PRO Sync</p>
+      </div>
+      <button type="button" onclick="closeCsPnlDrawer()" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold">✕ Close</button>
+    </div>
+
+    <!-- Date Range Controls + Download CSV -->
+    <div class="px-4 py-3 bg-[#FAF8FF] border-b border-[#DDD4FA] space-y-2.5 shrink-0">
+      <div class="flex flex-wrap items-end gap-2">
+        <div class="flex-1 min-w-[130px]">
+          <label for="csPnlFromDate" class="block text-[10px] font-mono-num font-bold uppercase text-[#635B85] mb-0.5">From Date (IST)</label>
+          <input id="csPnlFromDate" type="date" value="2026-11-05" min="2026-11-05" class="w-full text-xs font-mono-num font-semibold bg-white border border-[#DDD4FA] rounded-lg px-2.5 py-1.5 text-[#1E1B4B]" />
+        </div>
+        <div class="flex-1 min-w-[130px]">
+          <label for="csPnlToDate" class="block text-[10px] font-mono-num font-bold uppercase text-[#635B85] mb-0.5">To Date (IST)</label>
+          <input id="csPnlToDate" type="date" min="2026-11-05" class="w-full text-xs font-mono-num font-semibold bg-white border border-[#DDD4FA] rounded-lg px-2.5 py-1.5 text-[#1E1B4B]" />
+        </div>
+        <button id="btnCsPnlApply" type="button" onclick="loadCsPnlDrawer(true)" class="px-3 py-1.5 rounded-lg bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-xs font-mono-num font-bold">↻ Sync</button>
+        <button id="btnCsPnlDownload" type="button" onclick="downloadCsPnlCsv()" class="px-3 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-mono-num font-bold">⬇ Download CSV</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num">
+        <button type="button" onclick="setCsPnlPreset('all')" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">All (5 Nov → Today)</button>
+        <button type="button" onclick="setCsPnlPreset('audited')" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">5 Nov – 14 Dec</button>
+        <button type="button" onclick="setCsPnlPreset('last3')" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">Last 3 Days</button>
+        <button type="button" onclick="setCsPnlPreset('today')" class="px-2 py-0.5 rounded bg-[#ECFDF5] border border-[#86EFAC] hover:bg-[#DCFCE7] text-[#15803D] font-bold">Today Live</button>
+        <span id="csPnlDrawerUpdated" class="ml-auto text-[10px] text-[#635B85]">Syncing...</span>
+      </div>
+    </div>
+
+    <!-- Filtered Range KPI Strip -->
+    <div class="px-4 py-2.5 bg-white border-b border-[#EFE7DC] grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-num shrink-0">
+      <div class="rounded-lg bg-[#FAF8F5] border border-[#EFE7DC] px-2.5 py-1.5">
+        <div class="text-[9px] uppercase text-[#635B85]">Range Net P&amp;L</div>
+        <div id="csDrwNet" class="text-sm font-bold text-[#1E1B4B] mt-0.5">—</div>
+      </div>
+      <div class="rounded-lg bg-[#FAF8F5] border border-[#EFE7DC] px-2.5 py-1.5">
+        <div class="text-[9px] uppercase text-[#635B85]">Gross / Fees</div>
+        <div id="csDrwGross" class="text-xs font-bold text-[#1E1B4B] mt-0.5">—</div>
+        <div id="csDrwFees" class="text-[9px] text-[#7C3AED]">Fees: —</div>
+      </div>
+      <div class="rounded-lg bg-[#FAF8F5] border border-[#EFE7DC] px-2.5 py-1.5">
+        <div class="text-[9px] uppercase text-[#635B85]">Trades &amp; WR</div>
+        <div id="csDrwTrades" class="text-xs font-bold text-[#1E1B4B] mt-0.5">—</div>
+        <div id="csDrwWr" class="text-[9px] text-[#15803D]">WR: —</div>
+      </div>
+      <div class="rounded-lg bg-[#FAF8F5] border border-[#EFE7DC] px-2.5 py-1.5">
+        <div class="text-[9px] uppercase text-[#635B85]">Live Unrealized</div>
+        <div id="csDrwUpl" class="text-sm font-bold text-[#15803D] mt-0.5">—</div>
+      </div>
+    </div>
+
+    <!-- Day-to-Day Real CoinSwitch PRO Table -->
+    <div class="flex-1 overflow-y-auto">
+      <table class="w-full text-[11px] font-mono-num">
+        <thead class="sticky top-0 bg-[#F5F3FF] text-[#635B85] border-b border-[#DDD4FA] z-10">
+          <tr>
+            <th class="text-left px-3 py-2">Date (IST)</th>
+            <th class="text-center px-2 py-2">Trades (W/L)</th>
+            <th class="text-right px-2 py-2">Gross</th>
+            <th class="text-right px-2 py-2">Fees</th>
+            <th class="text-right px-3 py-2">Net P&amp;L</th>
+          </tr>
+        </thead>
+        <tbody id="csPnlDrawerBody" class="divide-y divide-[#F0E8DA]">
+          <tr><td colspan="5" class="px-4 py-8 text-center text-[#635B85]">Loading CoinSwitch PRO live P&amp;L...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </aside>
+
+  <script>
+    (function() {
+      function _todayIstYmd() {
+        try {
+          const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
+          return fmt.format(new Date());
+        } catch (_) {
+          return new Date().toISOString().slice(0, 10);
+        }
+      }
+      function _fmtSigned(v) {
+        const n = Number(v || 0);
+        return `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`;
+      }
+      window._csPnlLastData = null;
+
+      window.openCsPnlDrawer = function() {
+        const drw = document.getElementById('csPnlCornerDrawer');
+        const bd = document.getElementById('csPnlDrawerBackdrop');
+        const toEl = document.getElementById('csPnlToDate');
+        if (toEl && !toEl.value) toEl.value = _todayIstYmd();
+        if (bd) bd.classList.remove('hidden');
+        if (drw) drw.classList.remove('hidden');
+        window.loadCsPnlDrawer(false);
+      };
+
+      window.closeCsPnlDrawer = function() {
+        const drw = document.getElementById('csPnlCornerDrawer');
+        const bd = document.getElementById('csPnlDrawerBackdrop');
+        if (drw) drw.classList.add('hidden');
+        if (bd) bd.classList.add('hidden');
+      };
+
+      window.setCsPnlPreset = function(mode) {
+        const fromEl = document.getElementById('csPnlFromDate');
+        const toEl = document.getElementById('csPnlToDate');
+        const today = _todayIstYmd();
+        if (!fromEl || !toEl) return;
+        if (mode === 'all') {
+          fromEl.value = '2026-11-05';
+          toEl.value = today;
+        } else if (mode === 'audited') {
+          fromEl.value = '2026-11-05';
+          toEl.value = '2026-12-14';
+        } else if (mode === 'last3') {
+          const dt = new Date(today + 'T00:00:00Z');
+          dt.setUTCDate(dt.getUTCDate() - 2);
+          fromEl.value = dt.toISOString().slice(0, 10);
+          toEl.value = today;
+        } else if (mode === 'today') {
+          fromEl.value = today;
+          toEl.value = today;
+        }
+        window.loadCsPnlDrawer(false);
+      };
+
+      window.downloadCsPnlCsv = function() {
+        const fromEl = document.getElementById('csPnlFromDate');
+        const toEl = document.getElementById('csPnlToDate');
+        const s = (fromEl && fromEl.value) ? fromEl.value : '2026-11-05';
+        const e = (toEl && toEl.value) ? toEl.value : _todayIstYmd();
+        const url = `/api/brokers/coinswitch/daily-pnl.csv?start=${encodeURIComponent(s)}&end=${encodeURIComponent(e)}`;
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `CoinSwitch_PRO_PnL_${s}_to_${e}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      };
+
+      function _renderCsPnlViews(data) {
+        if (!data || !data.ok) return;
+        window._csPnlLastData = data;
+        const tot = data.totals || {};
+        const allT = data.all_time_totals || tot;
+        const days = Array.isArray(data.days) ? data.days : [];
+        const upl = Number(data.live_unrealized_pnl || 0);
+        const todayRow = days.find(d => d.is_today) || null;
+
+        // Top-right corner button mini badge + top pill
+        const mini = document.getElementById('cornerPnlMiniBadge');
+        if (mini) {
+          const netA = Number(allT.realized_net || 0);
+          mini.textContent = _fmtSigned(netA);
+          mini.className = `px-1.5 py-0.2 rounded bg-white/90 text-[10px] font-bold ${netA >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+        }
+        const pill = document.getElementById('topCsPnlPill');
+        if (pill && todayRow) {
+          const tNet = Number(todayRow.realized_net || 0);
+          pill.textContent = `📊 CoinSwitch Today: ${_fmtSigned(tNet)}`;
+          pill.className = `text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${tNet >= 0 ? 'bg-[#ECFDF5] text-[#15803D] border-[#86EFAC] hover:bg-[#DCFCE7]' : 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA] hover:bg-[#FEE2E2]'}`;
+        }
+
+        // Inline Card (#csDirectPnlCard)
+        const cNet = document.getElementById('csCardNetVal');
+        if (cNet) {
+          const nv = Number(allT.realized_net || 0);
+          cNet.textContent = _fmtSigned(nv);
+          cNet.className = `font-bold mt-0.5 ${nv >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+        }
+        const cGross = document.getElementById('csCardGrossSub');
+        if (cGross) cGross.textContent = `Gross: ${_fmtSigned(allT.booked_gross || 0)}`;
+        const cFees = document.getElementById('csCardFeesVal');
+        if (cFees) cFees.textContent = `$${Number(allT.fees || 0).toFixed(2)}`;
+        const cFills = document.getElementById('csCardFillsSub');
+        if (cFills) cFills.textContent = `Fills: ${Number(allT.fills || 0).toLocaleString('en-IN')}`;
+        const cTr = document.getElementById('csCardTradesVal');
+        if (cTr) cTr.textContent = `${Number(allT.trades || 0).toLocaleString('en-IN')} (${allT.wins || 0}W/${allT.losses || 0}L)`;
+        const cWr = document.getElementById('csCardWrSub');
+        if (cWr) cWr.textContent = `WR: ${Number(allT.win_rate || 0).toFixed(1)}%`;
+        const cTod = document.getElementById('csCardTodayVal');
+        if (cTod && todayRow) {
+          const tn = Number(todayRow.realized_net || 0);
+          cTod.textContent = `${_fmtSigned(tn)} (Open ${_fmtSigned(upl)})`;
+          cTod.className = `font-bold mt-0.5 ${tn >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+        }
+        const cUpd = document.getElementById('csCardUpdatedSub');
+        if (cUpd) cUpd.textContent = data.updated_ist || 'Live';
+
+        // Drawer KPI Strip (Filtered Range)
+        const dNet = document.getElementById('csDrwNet');
+        if (dNet) {
+          const nv = Number(tot.realized_net || 0);
+          dNet.textContent = _fmtSigned(nv);
+          dNet.className = `text-sm font-bold mt-0.5 ${nv >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+        }
+        const dGross = document.getElementById('csDrwGross');
+        if (dGross) dGross.textContent = _fmtSigned(tot.booked_gross || 0);
+        const dFees = document.getElementById('csDrwFees');
+        if (dFees) dFees.textContent = `Fees: $${Number(tot.fees || 0).toFixed(2)}`;
+        const dTr = document.getElementById('csDrwTrades');
+        if (dTr) dTr.textContent = `${tot.trades || 0} (${tot.wins || 0}W/${tot.losses || 0}L)`;
+        const dWr = document.getElementById('csDrwWr');
+        if (dWr) dWr.textContent = `WR: ${Number(tot.win_rate || 0).toFixed(1)}% · ${tot.green_days || 0}G/${tot.red_days || 0}R`;
+        const dUpl = document.getElementById('csDrwUpl');
+        if (dUpl) {
+          dUpl.textContent = _fmtSigned(upl);
+          dUpl.className = `text-sm font-bold mt-0.5 ${upl >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+        }
+        const dUpd = document.getElementById('csPnlDrawerUpdated');
+        if (dUpd) dUpd.textContent = data.updated_ist ? `Updated ${data.updated_ist}` : 'Live';
+
+        // Day-to-Day Table (Newest First so Today LIVE is Row 1)
+        const tbody = document.getElementById('csPnlDrawerBody');
+        if (!tbody) return;
+        if (!days.length) {
+          tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-8 text-center text-[#635B85]">No trades in selected date range.</td></tr>';
+          return;
+        }
+        const ordered = days.slice().reverse();
+        tbody.innerHTML = ordered.map(d => {
+          const net = Number(d.realized_net || 0);
+          const gross = Number(d.booked || 0);
+          const fee = Number(d.fees || 0);
+          const isLive = d.is_today || d.source_tag === 'LIVE';
+          const badge = isLive
+            ? '<span class="ml-1 px-1.5 py-0.2 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC] text-[9px] font-bold">LIVE</span>'
+            : '<span class="ml-1 px-1.5 py-0.2 rounded-full bg-[#F3F4F6] text-[#475569] text-[9px] font-semibold">CSV</span>';
+          const rowBg = isLive ? 'bg-[#F0FDF4]' : (net > 0 ? 'bg-white' : (net < 0 ? 'bg-[#FFF5F5]/40' : 'bg-white'));
+          const netCls = net >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]';
+          const wlTxt = (d.wins || d.losses) ? `${d.trades} (${d.wins}W/${d.losses}L)` : `${d.trades || 0}`;
+          const liveSub = d.is_today ? `<div class="text-[9px] text-[#635B85]">Open: ${_fmtSigned(d.unrealized || 0)}</div>` : '';
+          return `<tr class="${rowBg} hover:bg-[#FAF5FF]">
+            <td class="px-3 py-2 font-semibold text-[#1E1B4B] whitespace-nowrap">${d.full_label || d.date}${badge}</td>
+            <td class="px-2 py-2 text-center text-[#475569] whitespace-nowrap">${wlTxt}</td>
+            <td class="px-2 py-2 text-right ${gross >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'} whitespace-nowrap">${_fmtSigned(gross)}</td>
+            <td class="px-2 py-2 text-right text-[#7C3AED] whitespace-nowrap">$${fee.toFixed(2)}</td>
+            <td class="px-3 py-2 text-right font-bold ${netCls} whitespace-nowrap">${_fmtSigned(net)}${liveSub}</td>
+          </tr>`;
+        }).join('');
+      }
+
+      window.loadCsPnlDrawer = async function(force = false) {
+        const fromEl = document.getElementById('csPnlFromDate');
+        const toEl = document.getElementById('csPnlToDate');
+        const today = _todayIstYmd();
+        if (toEl && !toEl.value) toEl.value = today;
+        const s = (fromEl && fromEl.value) ? fromEl.value : '2026-11-05';
+        const e = (toEl && toEl.value) ? toEl.value : today;
+        try {
+          const resp = await fetch(`/api/brokers/coinswitch/daily-pnl?start=${encodeURIComponent(s)}&end=${encodeURIComponent(e)}${force ? '&force=1' : ''}`);
+          if (!resp.ok) return;
+          const data = await resp.json();
+          _renderCsPnlViews(data);
+        } catch (_) {}
+      };
+
+      // Initial load + automatic 15s live refresh for current date
+      document.addEventListener('DOMContentLoaded', () => {
+        const toEl = document.getElementById('csPnlToDate');
+        if (toEl && !toEl.value) toEl.value = _todayIstYmd();
+        setTimeout(() => window.loadCsPnlDrawer(false), 1200);
+        setInterval(() => window.loadCsPnlDrawer(false), 15000);
+      });
     })();
   </script>
 </body>

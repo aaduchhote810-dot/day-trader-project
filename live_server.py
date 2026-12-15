@@ -2936,18 +2936,28 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json(payload, status=st)
             return
         if parsed.path == "/api/sheets/pool-sync":
-            qs = urllib.parse.parse_qs(parsed.query)
-            force_flag = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
-            push_flag = (qs.get("push") or ["0"])[0] in ("1", "true", "yes")
-            st, payload = get_4way_pool_sync_status(force=force_flag, push=push_flag)
-            self._send_json(payload, status=st)
+            self._send_json({"ok": False, "removed": True, "message": "Google Sheet sync removed — Desk syncs 100% directly with CoinSwitch PRO HFT."}, status=200)
             return
         if parsed.path == "/api/brokers/coinswitch/daily-pnl":
             qs = urllib.parse.parse_qs(parsed.query)
             start_dt = (qs.get("start") or ["2026-11-05"])[0]
+            end_dt = (qs.get("end") or [None])[0]
             force_flag = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
-            st, payload = get_coinswitch_daily_pnl(start_date=start_dt, force=force_flag)
+            st, payload = get_coinswitch_daily_pnl(start_date=start_dt, end_date=end_dt, force=force_flag)
             self._send_json(payload, status=st)
+            return
+        if parsed.path == "/api/brokers/coinswitch/daily-pnl.csv":
+            qs = urllib.parse.parse_qs(parsed.query)
+            start_dt = (qs.get("start") or ["2026-11-05"])[0]
+            end_dt = (qs.get("end") or [None])[0]
+            csv_body, fname = build_coinswitch_daily_pnl_csv(start_date=start_dt, end_date=end_dt)
+            raw = csv_body.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
             return
         if parsed.path == "/api/brokers/coinswitch/recent-trades":
             qs = urllib.parse.parse_qs(parsed.query)
@@ -3674,8 +3684,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json({"ok": True, "defaults": saved, "message": "Saved as Default & synced to 24/7 Cloud Bot."}, status=200)
             return
         if parsed.path == "/api/sheets/sync-now":
-            st, res = push_coinswitch_to_google_sheet_v17(force=True)
-            self._send_json(res, status=st)
+            self._send_json({"ok": False, "removed": True, "message": "Google Sheet sync removed."}, status=200)
             return
         if parsed.path == "/api/brokers/coinswitch/sync-live-sl":
             st, res = sync_all_open_positions_live_sl_now()
@@ -3820,6 +3829,15 @@ def _resolve_live_pos_timestamps(sym, p, tr_info=None):
     opened_ist = datetime.fromtimestamp(open_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p")
     upd_ms = raw_up if raw_up > 0 else open_ms
     return open_ms, upd_ms, opened_ist
+
+# === v138 DEPLOYMENT SAFETY GUARD ===
+# During Render deploy/restart, NEVER execute new entries or disturb existing CoinSwitch PRO positions/orders.
+_DEPLOY_BOOT_TS = time.time()
+_DEPLOY_ENTRY_GRACE_SEC = 30.0
+_CS_AUDITED_CLOSED_DAYS = {"2026-11-05":{"gross":14.6509,"fees":1.0359,"net":13.615,"trades":30,"wins":26,"losses":4,"fills":77,"maker":19,"taker":58},"2026-11-06":{"gross":-9.2327,"fees":2.0724,"net":-11.3051,"trades":54,"wins":40,"losses":14,"fills":217,"maker":36,"taker":181},"2026-11-07":{"gross":2.7592,"fees":1.0183,"net":1.7409,"trades":12,"wins":10,"losses":2,"fills":103,"maker":10,"taker":93},"2026-11-08":{"gross":-26.2163,"fees":1.3183,"net":-27.5346,"trades":19,"wins":12,"losses":7,"fills":112,"maker":9,"taker":103},"2026-11-09":{"gross":23.9289,"fees":1.1132,"net":22.8157,"trades":38,"wins":35,"losses":3,"fills":114,"maker":39,"taker":75},"2026-11-10":{"gross":-11.955,"fees":1.3244,"net":-13.2794,"trades":29,"wins":22,"losses":7,"fills":101,"maker":11,"taker":90},"2026-11-11":{"gross":10.4026,"fees":0.7042,"net":9.6984,"trades":22,"wins":16,"losses":6,"fills":93,"maker":20,"taker":73},"2026-11-12":{"gross":-9.9716,"fees":0.8159,"net":-10.7875,"trades":15,"wins":7,"losses":8,"fills":76,"maker":6,"taker":70},"2026-11-13":{"gross":1.0661,"fees":1.6571,"net":-0.591,"trades":27,"wins":19,"losses":8,"fills":90,"maker":22,"taker":68},"2026-11-14":{"gross":27.0321,"fees":1.4833,"net":25.5488,"trades":33,"wins":30,"losses":3,"fills":126,"maker":18,"taker":108},"2026-11-15":{"gross":16.146,"fees":1.028,"net":15.118,"trades":23,"wins":20,"losses":3,"fills":116,"maker":11,"taker":105},"2026-11-16":{"gross":-7.9637,"fees":0.1924,"net":-8.1561,"trades":3,"wins":1,"losses":2,"fills":16,"maker":0,"taker":16},"2026-11-17":{"gross":26.7452,"fees":1.066,"net":25.6792,"trades":25,"wins":23,"losses":2,"fills":102,"maker":13,"taker":89},"2026-11-18":{"gross":-4.5789,"fees":2.5164,"net":-7.0953,"trades":37,"wins":30,"losses":7,"fills":166,"maker":0,"taker":166},"2026-11-19":{"gross":0.8312,"fees":3.8028,"net":-2.9716,"trades":35,"wins":31,"losses":4,"fills":175,"maker":0,"taker":175},"2026-11-20":{"gross":-7.9167,"fees":1.1403,"net":-9.057,"trades":17,"wins":14,"losses":3,"fills":87,"maker":0,"taker":87},"2026-11-21":{"gross":0.4628,"fees":1.2605,"net":-0.7977,"trades":13,"wins":11,"losses":2,"fills":93,"maker":0,"taker":93},"2026-11-22":{"gross":53.2873,"fees":3.5909,"net":49.6964,"trades":37,"wins":36,"losses":1,"fills":224,"maker":0,"taker":224},"2026-11-23":{"gross":-23.8747,"fees":4.2737,"net":-28.1484,"trades":47,"wins":37,"losses":10,"fills":249,"maker":0,"taker":249},"2026-11-24":{"gross":-2.1396,"fees":2.1167,"net":-4.2563,"trades":11,"wins":9,"losses":2,"fills":105,"maker":0,"taker":105},"2026-11-25":{"gross":8.6831,"fees":4.7751,"net":3.908,"trades":35,"wins":30,"losses":5,"fills":237,"maker":0,"taker":237},"2026-11-26":{"gross":13.2495,"fees":14.0598,"net":-0.8103,"trades":71,"wins":63,"losses":8,"fills":485,"maker":18,"taker":467},"2026-11-27":{"gross":58.4273,"fees":13.1028,"net":45.3245,"trades":77,"wins":69,"losses":8,"fills":444,"maker":58,"taker":386},"2026-11-28":{"gross":-12.4943,"fees":3.9219,"net":-16.4162,"trades":12,"wins":6,"losses":6,"fills":139,"maker":5,"taker":134},"2026-11-29":{"gross":75.1492,"fees":23.7691,"net":51.3801,"trades":88,"wins":74,"losses":14,"fills":630,"maker":85,"taker":545},"2026-11-30":{"gross":-47.5598,"fees":11.2764,"net":-58.8362,"trades":58,"wins":44,"losses":14,"fills":408,"maker":43,"taker":365},"2026-12-01":{"gross":-46.2472,"fees":7.8731,"net":-54.1203,"trades":41,"wins":31,"losses":10,"fills":288,"maker":39,"taker":249},"2026-12-02":{"gross":-52.5873,"fees":6.2916,"net":-58.8789,"trades":40,"wins":30,"losses":10,"fills":310,"maker":34,"taker":276},"2026-12-03":{"gross":-7.7326,"fees":2.0704,"net":-9.803,"trades":18,"wins":13,"losses":5,"fills":93,"maker":15,"taker":78},"2026-12-04":{"gross":-11.6669,"fees":0.9359,"net":-12.6028,"trades":5,"wins":2,"losses":3,"fills":83,"maker":11,"taker":72},"2026-12-05":{"gross":-1.7078,"fees":5.647,"net":-7.3548,"trades":20,"wins":16,"losses":4,"fills":170,"maker":17,"taker":153},"2026-12-06":{"gross":15.395,"fees":8.1132,"net":7.2818,"trades":29,"wins":21,"losses":8,"fills":218,"maker":17,"taker":201},"2026-12-07":{"gross":9.8903,"fees":5.6647,"net":4.2256,"trades":35,"wins":30,"losses":5,"fills":235,"maker":24,"taker":211},"2026-12-08":{"gross":-3.7458,"fees":6.7631,"net":-10.5089,"trades":50,"wins":44,"losses":6,"fills":275,"maker":38,"taker":237},"2026-12-09":{"gross":-30.3237,"fees":3.502,"net":-33.8257,"trades":44,"wins":35,"losses":9,"fills":280,"maker":28,"taker":252},"2026-12-10":{"gross":-9.6353,"fees":0.0277,"net":-9.663,"trades":24,"wins":15,"losses":9,"fills":13,"maker":4,"taker":9},"2026-12-11":{"gross":-50.027,"fees":4.783,"net":-54.81,"trades":74,"wins":46,"losses":28,"fills":133,"maker":13,"taker":120},"2026-12-12":{"gross":-13.2273,"fees":2.492,"net":-15.7193,"trades":227,"wins":150,"losses":77,"fills":664,"maker":180,"taker":484},"2026-12-13":{"gross":38.7473,"fees":0.1162,"net":38.6311,"trades":87,"wins":74,"losses":13,"fills":234,"maker":105,"taker":129},"2026-12-14":{"gross":-92.0222,"fees":1.554,"net":-93.5762,"trades":198,"wins":107,"losses":91,"fills":637,"maker":266,"taker":371}}
+_CS_PARTIAL_DAY_BASELINE = {"2026-12-15":{"gross":14.1759,"fees":3.7054,"net":10.4705,"trades":203,"wins":157,"losses":46,"fills":465,"maker":153,"taker":312}}
+_CS_PARTIAL_CUTOFF_MS = 1797340320000
+
 _CS_DAILY_PNL_CACHE = {"ts": 0.0, "start": "2026-11-05", "by_date": {}, "source": "none", "rows_count": 0}
 _CS_CSV_IMPORTED_BY_DATE = {}  # date_str -> {"booked": float, "fees": float, "funding": float, "net": float, "trades": int}
 
@@ -4459,28 +4477,8 @@ _GSHEET_PUSH_STATE = {
 
 
 def _trigger_gsheet_async_sync(reason="activity"):
-    """v131: Debounced (2s) non-blocking 3-way sync trigger fired on EVERY CoinSwitch & Desk activity."""
-    if not _get_gsheet_webhook_url():
-        return
-    with _GSHEET_ASYNC_LOCK:
-        _GSHEET_ASYNC_PENDING["reason"] = reason
-        if _GSHEET_ASYNC_PENDING["scheduled"]:
-            return
-        _GSHEET_ASYNC_PENDING["scheduled"] = True
-
-    def _worker():
-        try:
-            time.sleep(2.0)
-            with _GSHEET_ASYNC_LOCK:
-                rsn = _GSHEET_ASYNC_PENDING["reason"]
-                _GSHEET_ASYNC_PENDING["scheduled"] = False
-            _GSHEET_PUSH_STATE["last_reason"] = rsn
-            push_coinswitch_to_google_sheet_v17(force=True)
-        except Exception:
-            with _GSHEET_ASYNC_LOCK:
-                _GSHEET_ASYNC_PENDING["scheduled"] = False
-
-    threading.Thread(target=_worker, name="gsheet-event-sync", daemon=True).start()
+    # v138: Google Sheet sync permanently removed — Desk syncs 100% directly with CoinSwitch PRO HFT.
+    return
 
 
 def _get_gsheet_webhook_url():
@@ -4807,155 +4805,263 @@ def get_4way_pool_sync_status(force=False, push=False):
     }
 
 
-def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
-    """Returns full daily Overall P&L series from start_date (11 Nov 2026) through today (IST) + live unrealized P&L."""
+def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False):
+    """v138: 100% Direct CoinSwitch PRO HFT Daily P&L (Zero Google Sheets!).
+    - 2026-11-05 -> 2026-12-14 (40 closed days): Locked 1:1 to verified CoinSwitch PRO CSV history.
+    - 2026-12-15 (Today) & all future dates: Live-synced directly from CoinSwitch PRO HFT API + live unrealized P&L.
+    Supports From Date (`start_date`) and To Date (`end_date`) filtering + CSV export.
+    """
     now = time.time()
-    if (
-        not force
-        and _CS_DAILY_PNL_CACHE["start"] == start_date
-        and (now - _CS_DAILY_PNL_CACHE["ts"]) < 12.0
-    ):
-        api_by_date = _CS_DAILY_PNL_CACHE["by_date"]
-        src_used = _CS_DAILY_PNL_CACHE["source"]
-        rows_cnt = _CS_DAILY_PNL_CACHE["rows_count"]
-    else:
-        api_by_date, src_used, rows_cnt = _fetch_coinswitch_hft_history_by_date(start_date=start_date)
-        _CS_DAILY_PNL_CACHE["ts"] = now
-        _CS_DAILY_PNL_CACHE["start"] = start_date
-        _CS_DAILY_PNL_CACHE["by_date"] = api_by_date
-        _CS_DAILY_PNL_CACHE["source"] = src_used
-        _CS_DAILY_PNL_CACHE["rows_count"] = rows_cnt
-
-    # v72: Merge audited Google Sheet Daily_Log (exact CoinSwitch Gross, Fees & Net P&L) + live CoinSwitch API
-    _, _gs_sync = get_google_sheet_pool_sync(force=force)
-    gs_by_date = (_gs_sync.get("daily_by_date") or {}) if isinstance(_gs_sync, dict) and _gs_sync.get("ok") else {}
-
-    combined = {}
-    for d, v in _CS_CSV_IMPORTED_BY_DATE.items():
-        if d >= start_date:
-            combined[d] = dict(v)
-    for d, v in api_by_date.items():
-        if d >= start_date:
-            combined[d] = dict(v)
-    # v132 Exact 3-Way Lock (05 Nov 2026 -> Today):
-    # CoinSwitch PRO pushes live to Google Sheet V17.4 every 20s + on every trade event from 2026-11-05 -> Today,
-    # so Google Sheet Daily_Log is the single exact source of truth shared 1:1 by Desk & Sheet (zero cent drift!).
-    for d, v in gs_by_date.items():
-        if d >= start_date:
-            combined[d] = dict(v)
-    if gs_by_date:
-        src_used = "google_sheet_audited+coinswitch_live"
-    elif _CS_CSV_IMPORTED_BY_DATE:
-        src_used = f"{src_used}+csv"
-
-    # Fetch live unrealized P&L right now
-    _, tick = get_coinswitch_live_pnl_tick()
-    live_upl = float(tick.get("overall_unrealized_pnl") or 0.0) if isinstance(tick, dict) and tick.get("ok") else 0.0
-
-    try:
-        cur_dt = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=IST_TZ)
-    except Exception:
-        cur_dt = datetime(2026, 11, 5, tzinfo=IST_TZ)
     today_dt = datetime.now(IST_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
     today_ymd = today_dt.strftime("%Y-%m-%d")
 
-    days = []
-    cum_realized = 0.0
-    tot_booked = 0.0
-    tot_fees = 0.0
-    tot_funding = 0.0
-    tot_trades = 0
+    try:
+        req_start = datetime.strptime(str(start_date or "2026-11-05")[:10], "%Y-%m-%d").strftime("%Y-%m-%d")
+    except Exception:
+        req_start = "2026-11-05"
+    if req_start < "2026-11-05":
+        req_start = "2026-11-05"
+
+    if end_date:
+        try:
+            req_end = datetime.strptime(str(end_date)[:10], "%Y-%m-%d").strftime("%Y-%m-%d")
+        except Exception:
+            req_end = today_ymd
+    else:
+        req_end = today_ymd
+    if req_end > today_ymd:
+        req_end = today_ymd
+    if req_end < req_start:
+        req_end = req_start
+
+    # Pull fresh live CoinSwitch PRO trades/fees (merged cleanly after cutoff_ms)
+    _, recent_payload = get_coinswitch_recent_trades(days=0, force=force)
+    live_trades_list = (recent_payload.get("trades") or []) if isinstance(recent_payload, dict) else []
+
+    # Also pull live exchange daily history for any future dates (>= 2026-12-15)
+    if (
+        not force
+        and _CS_DAILY_PNL_CACHE.get("start") == "2026-12-15"
+        and (now - float(_CS_DAILY_PNL_CACHE.get("ts") or 0.0)) < 12.0
+    ):
+        api_by_date = _CS_DAILY_PNL_CACHE.get("by_date") or {}
+        rows_cnt = int(_CS_DAILY_PNL_CACHE.get("rows_count") or 0)
+    else:
+        api_by_date, _, rows_cnt = _fetch_coinswitch_hft_history_by_date(start_date="2026-12-15")
+        _CS_DAILY_PNL_CACHE["ts"] = now
+        _CS_DAILY_PNL_CACHE["start"] = "2026-12-15"
+        _CS_DAILY_PNL_CACHE["by_date"] = api_by_date
+        _CS_DAILY_PNL_CACHE["source"] = "coinswitch_pro_hft_direct"
+        _CS_DAILY_PNL_CACHE["rows_count"] = rows_cnt
+
+    # Aggregate live closed trades strictly AFTER _CS_PARTIAL_CUTOFF_MS (15 Dec 2026 18:42 IST)
+    live_post_cutoff = {}
+    for t in live_trades_list:
+        tms = int(t.get("ts_ms") or 0)
+        if tms <= _CS_PARTIAL_CUTOFF_MS:
+            continue
+        dk = datetime.fromtimestamp(tms / 1000.0, tz=IST_TZ).strftime("%Y-%m-%d")
+        rec = live_post_cutoff.setdefault(dk, {"net": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0})
+        np = float(t.get("net_pnl") or 0.0)
+        fp = abs(float(t.get("fee") or 0.0))
+        rec["net"] += np
+        rec["fees"] += fp
+        rec["trades"] += 1
+        rec["fills"] += 2
+        if np > 0:
+            rec["wins"] += 1
+        elif np < 0:
+            rec["losses"] += 1
+
+    # Fetch live unrealized P&L right now from CoinSwitch PRO HFT
+    _, tick = get_coinswitch_live_pnl_tick()
+    live_upl = float(tick.get("overall_unrealized_pnl") or 0.0) if isinstance(tick, dict) and tick.get("ok") else 0.0
+
+    # Build full day-by-day map from 2026-11-05 -> today_ymd
+    full_days = []
+    cur_dt = datetime(2026, 11, 5, tzinfo=IST_TZ)
+    all_cum_realized = 0.0
+    all_booked = all_fees = 0.0
+    all_trades = all_wins = all_losses = all_fills = 0
 
     while cur_dt.strftime("%Y-%m-%d") <= today_ymd:
         ymd = cur_dt.strftime("%Y-%m-%d")
-        label = cur_dt.strftime("%d %b")
-        rec = combined.get(ymd) or {"booked": 0.0, "fees": 0.0, "funding": 0.0, "net": 0.0, "trades": 0}
-        b_v = round(float(rec.get("booked") or 0.0), 4)
-        f_v = round(float(rec.get("fees") or 0.0), 4)
-        fn_v = round(float(rec.get("funding") or 0.0), 4)
-        n_v = round(float(rec.get("net") or 0.0), 4)
-        tr_c = int(rec.get("trades") or 0)
+        label = cur_dt.strftime("%d %b %Y")
+        short_label = cur_dt.strftime("%d %b")
         is_today = (ymd == today_ymd)
 
-        cum_realized = round(cum_realized + n_v, 4)
-        tot_booked = round(tot_booked + b_v, 4)
-        tot_fees = round(tot_fees + f_v, 4)
-        tot_funding = round(tot_funding + fn_v, 4)
-        tot_trades += tr_c
+        if ymd in _CS_AUDITED_CLOSED_DAYS:
+            a = _CS_AUDITED_CLOSED_DAYS[ymd]
+            b_v = round(float(a["gross"]), 4)
+            f_v = round(float(a["fees"]), 4)
+            n_v = round(float(a["net"]), 4)
+            tr_c = int(a["trades"])
+            w_c = int(a["wins"])
+            l_c = int(a["losses"])
+            fl_c = int(a["fills"])
+            src_tag = "AUDITED"
+        elif ymd in _CS_PARTIAL_DAY_BASELINE:
+            p0 = _CS_PARTIAL_DAY_BASELINE[ymd]
+            lp = live_post_cutoff.get(ymd) or {"net": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0}
+            api_r = api_by_date.get(ymd) or {}
+            # Use max(partial_base + post_cutoff_delta, api_r) safely while enforcing gross - fee == net
+            n_v = round(float(p0["net"]) + float(lp["net"]), 4)
+            f_v = round(max(float(p0["fees"]) + float(lp["fees"]), float(api_r.get("fees") or 0.0)), 4)
+            b_v = round(n_v + f_v, 4)
+            tr_c = int(p0["trades"]) + int(lp["trades"])
+            w_c = int(p0["wins"]) + int(lp["wins"])
+            l_c = int(p0["losses"]) + int(lp["losses"])
+            fl_c = max(int(p0["fills"]) + int(lp["fills"]), int(api_r.get("trades") or 0))
+            src_tag = "LIVE"
+        else:
+            lp = live_post_cutoff.get(ymd) or {"net": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0}
+            api_r = api_by_date.get(ymd) or {}
+            if lp["trades"] > 0:
+                n_v = round(float(lp["net"]), 4)
+                f_v = round(max(float(lp["fees"]), float(api_r.get("fees") or 0.0)), 4)
+                b_v = round(n_v + f_v, 4)
+                tr_c = int(lp["trades"])
+                w_c = int(lp["wins"])
+                l_c = int(lp["losses"])
+                fl_c = max(int(lp["fills"]), int(api_r.get("trades") or 0))
+            else:
+                n_v = round(float(api_r.get("net") or 0.0), 4)
+                f_v = round(float(api_r.get("fees") or 0.0), 4)
+                b_v = round(n_v + f_v, 4)
+                tr_c = int(api_r.get("trades") or 0)
+                w_c = 0
+                l_c = 0
+                fl_c = tr_c
+            src_tag = "LIVE"
 
-        daily_overall = round(n_v + (live_upl if is_today else 0.0), 4)
-        cum_overall = round(cum_realized + (live_upl if is_today else 0.0), 4)
-        days.append({
+        all_cum_realized = round(all_cum_realized + n_v, 4)
+        all_booked = round(all_booked + b_v, 4)
+        all_fees = round(all_fees + f_v, 4)
+        all_trades += tr_c
+        all_wins += w_c
+        all_losses += l_c
+        all_fills += fl_c
+
+        full_days.append({
             "date": ymd,
-            "label": label,
+            "label": short_label,
+            "full_label": label,
             "booked": b_v,
             "fees": f_v,
-            "funding": fn_v,
+            "funding": 0.0,
             "realized_net": n_v,
             "unrealized": round(live_upl, 4) if is_today else 0.0,
-            "daily_overall": daily_overall,
-            "cum_overall": cum_overall,
+            "daily_overall": round(n_v + (live_upl if is_today else 0.0), 4),
+            "cum_overall": round(all_cum_realized + (live_upl if is_today else 0.0), 4),
             "trades": tr_c,
+            "wins": w_c,
+            "losses": l_c,
+            "fills": fl_c,
             "is_today": is_today,
+            "source_tag": src_tag,
         })
         cur_dt += timedelta(days=1)
 
+    # Filter to requested [req_start, req_end] range & recompute range cumulative totals
+    filtered_days = []
+    rng_cum = 0.0
+    rng_booked = rng_fees = 0.0
+    rng_trades = rng_wins = rng_losses = rng_fills = 0
+    green_days = red_days = 0
+    for d in full_days:
+        if d["date"] < req_start or d["date"] > req_end:
+            continue
+        dc = dict(d)
+        rng_cum = round(rng_cum + dc["realized_net"], 4)
+        rng_booked = round(rng_booked + dc["booked"], 4)
+        rng_fees = round(rng_fees + dc["fees"], 4)
+        rng_trades += dc["trades"]
+        rng_wins += dc["wins"]
+        rng_losses += dc["losses"]
+        rng_fills += dc["fills"]
+        if dc["realized_net"] > 0:
+            green_days += 1
+        elif dc["realized_net"] < 0:
+            red_days += 1
+        dc["cum_overall"] = round(rng_cum + (live_upl if dc["is_today"] else 0.0), 4)
+        filtered_days.append(dc)
+
+    rng_includes_today = any(d["is_today"] for d in filtered_days)
+    rng_wr = round((rng_wins / (rng_wins + rng_losses) * 100.0), 1) if (rng_wins + rng_losses) > 0 else 0.0
+    all_wr = round((all_wins / (all_wins + all_losses) * 100.0), 1) if (all_wins + all_losses) > 0 else 0.0
+
     return 200, {
         "ok": True,
-        "start_date": start_date,
+        "start_date": req_start,
+        "end_date": req_end,
         "today_date": today_ymd,
-        "source": src_used,
-        "sheet_synced": bool(gs_by_date),
-        "sheet_url": DEFAULT_GOOGLE_SHEET_URL,
+        "source": "coinswitch_pro_hft_direct",
         "api_rows": rows_cnt,
         "live_unrealized_pnl": round(live_upl, 4),
+        "updated_ist": datetime.now(IST_TZ).strftime("%d %b %Y %I:%M:%S %p IST"),
         "totals": {
-            "booked_gross": round(tot_booked, 2),
-            "fees": round(tot_fees, 2),
-            "funding": round(tot_funding, 2),
-            "realized_net": round(cum_realized, 2),
-            "overall_net": round(cum_realized + live_upl, 2),
-            "trades": tot_trades,
+            "booked_gross": round(rng_booked, 2),
+            "fees": round(rng_fees, 2),
+            "funding": 0.0,
+            "realized_net": round(rng_cum, 2),
+            "overall_net": round(rng_cum + (live_upl if rng_includes_today else 0.0), 2),
+            "trades": rng_trades,
+            "wins": rng_wins,
+            "losses": rng_losses,
+            "win_rate": rng_wr,
+            "fills": rng_fills,
+            "green_days": green_days,
+            "red_days": red_days,
+            "days_count": len(filtered_days),
         },
-        "days": days,
+        "all_time_totals": {
+            "booked_gross": round(all_booked, 2),
+            "fees": round(all_fees, 2),
+            "realized_net": round(all_cum_realized, 2),
+            "overall_net": round(all_cum_realized + live_upl, 2),
+            "trades": all_trades,
+            "wins": all_wins,
+            "losses": all_losses,
+            "win_rate": all_wr,
+            "fills": all_fills,
+        },
+        "days": filtered_days,
     }
 
 
-# === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
-USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v137"
-DEFAULT_USER_SETTINGS = {
-    "configVersion": DESK_CONFIG_VERSION,
-    "market": "CRYPTO",
-    "filters": {
-        "orb": False, "obv": False, "rvol": True, "supertrend": True,
-        "adx": True, "squeeze": False, "minSl": True, "minRR": True,
-        "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
-        "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
-        "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True,
-    },
-    "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
-    "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
-    "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
-    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 40,
-    "trailMode": "MODE3_ST_RUNNER", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
-    "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
-    "autoExec": {
-        "marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
-        "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
-        "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 500.0,
-        "compoundStepUsd": 10.0, "compoundPct": 10.0, "compoundMaxUsd": 250.0,
-    },
-    "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
-    "marketProfiles": {},
-    "updated_at_ist": "",
-}
+def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None):
+    """Generates downloadable CSV directly from real CoinSwitch PRO HFT daily P&L data."""
+    import io
+    st, data = get_coinswitch_daily_pnl(start_date=start_date, end_date=end_date, force=False)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([
+        "Date_IST", "Status", "Trades", "Wins", "Losses", "Win_Rate_Pct",
+        "Fills", "Gross_PnL_USDT", "Fees_USDT", "Net_Realized_PnL_USDT",
+        "Live_Unrealized_USDT", "Daily_Overall_USDT", "Cumulative_Net_USDT"
+    ])
+    for d in (data.get("days") or []):
+        decided = int(d.get("wins", 0)) + int(d.get("losses", 0))
+        wr = round((int(d.get("wins", 0)) / decided * 100.0), 1) if decided > 0 else 0.0
+        w.writerow([
+            d["date"], d.get("source_tag", "LIVE"), d.get("trades", 0),
+            d.get("wins", 0), d.get("losses", 0), wr, d.get("fills", 0),
+            f"{float(d.get('booked', 0)):.4f}", f"{float(d.get('fees', 0)):.4f}",
+            f"{float(d.get('realized_net', 0)):.4f}", f"{float(d.get('unrealized', 0)):.4f}",
+            f"{float(d.get('daily_overall', 0)):.4f}", f"{float(d.get('cum_overall', 0)):.4f}",
+        ])
+    tot = data.get("totals") or {}
+    w.writerow([
+        f"TOTAL ({data.get('start_date')} to {data.get('end_date')})", "SUMMARY",
+        tot.get("trades", 0), tot.get("wins", 0), tot.get("losses", 0), tot.get("win_rate", 0),
+        tot.get("fills", 0), f"{float(tot.get('booked_gross', 0)):.2f}",
+        f"{float(tot.get('fees', 0)):.2f}", f"{float(tot.get('realized_net', 0)):.2f}",
+        f"{float(data.get('live_unrealized_pnl', 0)):.2f}",
+        f"{float(tot.get('overall_net', 0)):.2f}", f"{float(tot.get('realized_net', 0)):.2f}",
+    ])
+    fname = f"CoinSwitch_PRO_PnL_{data.get('start_date')}_to_{data.get('end_date')}.csv"
+    return buf.getvalue(), fname
 
-GITHUB_DEFAULTS_REPO = os.environ.get("GITHUB_REPO", "aaduchhote810-dot/day-trader-project").strip()
-GITHUB_DEFAULTS_BRANCH = os.environ.get("GITHUB_BRANCH", "main").strip()
-GITHUB_DEFAULTS_PATH = os.environ.get("GITHUB_DEFAULTS_PATH", "user_defaults.json").strip()
 
 
 def _github_load_user_defaults():
@@ -9658,6 +9764,13 @@ def _run_cloud_autopilot_once():
     if not CLOUD_AUTOPILOT["enabled"]:
         CLOUD_AUTOPILOT["last_status"] = "Paused by user"
         return
+    # v138 Deployment Freeze Guard: during first 30s after Render deploy/restart, NEVER execute new entries
+    # or disturb existing open positions/orders on CoinSwitch PRO.
+    _boot_elapsed = time.time() - _DEPLOY_BOOT_TS
+    if _boot_elapsed < _DEPLOY_ENTRY_GRACE_SEC:
+        _rem = int(max(1, round(_DEPLOY_ENTRY_GRACE_SEC - _boot_elapsed)))
+        CLOUD_AUTOPILOT["last_status"] = f"Deploy Safe Warm-Up ({_rem}s) · Existing positions untouched"
+        return
     if not (os.environ.get("COINSWITCH_API_KEY") and (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY"))):
         CLOUD_AUTOPILOT["last_status"] = "Waiting for CoinSwitch API keys in Render"
         return
@@ -9869,11 +9982,10 @@ def _run_cloud_autopilot_once():
 
 
 def _fast_sl_guard_loop():
-    """v133: Ultra-fast 2-second 24/7 execution guard on Render (runs 0.5s after deploy/boot!).
-    Immediately enforces Hard SL, 10% Max-Loss Market Close, TP1 (30%) & TP2 (40%) partial profit booking,
-    and Supertrend(10, 2.9) + Deep-Profit SL trailing directly on CoinSwitch PRO with zero delay.
+    """v138: Deployment-safe 2-second SL/TP guard (waits 10s after Render deploy/boot so existing
+    positions & exchange orders remain 100% untouched during container handoff).
     """
-    time.sleep(0.5)
+    time.sleep(10.0)
     while True:
         try:
             if os.environ.get("COINSWITCH_API_KEY") and (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY")):
@@ -9907,12 +10019,10 @@ def _gsheet_live_sync_loop():
 
 
 def start_cloud_autopilot_thread():
-    t_sl = threading.Thread(target=_fast_sl_guard_loop, name="coinswitch-sl-guard-5s", daemon=True)
+    t_sl = threading.Thread(target=_fast_sl_guard_loop, name="coinswitch-sl-guard-2s", daemon=True)
     t_sl.start()
     t = threading.Thread(target=_cloud_autopilot_loop, name="cloud-autopilot-24x7", daemon=True)
     t.start()
-    t_gs = threading.Thread(target=_gsheet_live_sync_loop, name="gsheet-v17-live-sync-60s", daemon=True)
-    t_gs.start()
 
 
 if __name__ == "__main__":
