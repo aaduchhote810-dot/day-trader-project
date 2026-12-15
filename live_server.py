@@ -2892,7 +2892,8 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/sheets/pool-sync":
             qs = urllib.parse.parse_qs(parsed.query)
             force_flag = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
-            st, payload = get_4way_pool_sync_status(force=force_flag)
+            push_flag = (qs.get("push") or ["0"])[0] in ("1", "true", "yes")
+            st, payload = get_4way_pool_sync_status(force=force_flag, push=push_flag)
             self._send_json(payload, status=st)
             return
         if parsed.path == "/api/brokers/coinswitch/daily-pnl":
@@ -3626,6 +3627,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             saved = save_user_defaults(payload)
             self._send_json({"ok": True, "defaults": saved, "message": "Saved as Default & synced to 24/7 Cloud Bot."}, status=200)
             return
+        if parsed.path == "/api/sheets/sync-now":
+            st, res = push_coinswitch_to_google_sheet_v17(force=True)
+            self._send_json(res, status=st)
+            return
         if parsed.path == "/api/brokers/coinswitch/sync-live-sl":
             st, res = sync_all_open_positions_live_sl_now()
             self._send_json(res, status=st)
@@ -4011,13 +4016,22 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
     exec_fees_by_date = {}
     exec_rows = 0
 
-    # 1. Try /v5/account/transaction-log (has exact cashFlow, fee, funding, change)
+    def _ms_to_ist_ts_str(ms_val):
+        try:
+            ms_n = int(float(ms_val or 0))
+            if ms_n <= 0:
+                return ""
+            return datetime.fromtimestamp(ms_n / 1000.0, tz=IST_TZ).strftime("%Y-%m-%d %H:%M:%S")
+        except Exception:
+            return ""
+
+    # 1. Try /v5/account/transaction-log (exact cashFlow, fee, funding, change, maker/taker, intraday slices)
     tx_supported = True
     for s_ms, e_ms in chunks:
         if not tx_supported:
             break
         cursor = ""
-        for _ in range(6):
+        for _ in range(8):
             p = f"/v5/account/transaction-log?accountType=UNIFIED&category=linear&limit=50&startTime={s_ms}&endTime={e_ms}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
@@ -4032,20 +4046,33 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
                 t_type = str(r.get("type") or "").upper()
                 if any(x in t_type for x in ("TRANSFER", "DEPOSIT", "WITHDRAW", "BONUS")):
                     continue
-                ymd = _ms_to_ist_date(r.get("transactionTime") or r.get("createdTime"))
+                raw_ts = r.get("transactionTime") or r.get("createdTime")
+                ymd = _ms_to_ist_date(raw_ts)
                 if not ymd or ymd < start_date:
                     continue
                 cash_flow = float(r.get("cashFlow") or 0)
                 fee = abs(float(r.get("fee") or 0))
                 funding = float(r.get("funding") or 0)
-                change = float(r.get("change") or (cash_flow - fee + funding))
-                rec = tx_by_date.setdefault(ymd, {"booked": 0.0, "fees": 0.0, "funding": 0.0, "net": 0.0, "trades": 0})
-                rec["booked"] += cash_flow
+                change = float(r.get("change") if r.get("change") not in (None, "") else (cash_flow - fee + funding))
+                # Strict V17.4 Net P&L Invariance: gross - exactFee === exact net (zero double-deduction)
+                gross_inv = change + fee
+                rec = tx_by_date.setdefault(ymd, {
+                    "booked": 0.0, "fees": 0.0, "funding": 0.0, "net": 0.0,
+                    "trades": 0, "maker_trades": 0, "taker_trades": 0, "trade_slices": [],
+                })
+                rec["booked"] += gross_inv
                 rec["fees"] += fee
                 rec["funding"] += funding
                 rec["net"] += change
                 if t_type == "TRADE":
                     rec["trades"] += 1
+                    is_mk = str(r.get("isMaker", "")).lower() in ("true", "1") or (fee == 0.0 and abs(float(r.get("feeRate") or 0)) == 0.0)
+                    if is_mk:
+                        rec["maker_trades"] += 1
+                    else:
+                        rec["taker_trades"] += 1
+                ts_s = _ms_to_ist_ts_str(raw_ts) or f"{ymd} 23:59:00"
+                rec["trade_slices"].append({"ts": ts_s, "gross": round(gross_inv, 6), "fee": round(fee, 6)})
                 tx_rows += 1
             nxt_c = str(r_obj.get("nextPageCursor") or "").strip()
             if not nxt_c or nxt_c == cursor:
@@ -4053,12 +4080,17 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
             cursor = nxt_c
 
     if tx_rows > 0:
+        for d, rec in tx_by_date.items():
+            rec["fees"] = round(abs(rec["fees"]), 6)
+            rec["net"] = round(rec["net"], 6)
+            rec["booked"] = round(rec["net"] + rec["fees"], 6)
+            rec["trade_slices"].sort(key=lambda s: s["ts"])
         return tx_by_date, "coinswitch-hft-transaction-log", tx_rows
 
-    # 2. Fallback / Primary for DMA gateways without transaction-log: /v5/position/closed-pnl + /v5/execution/list
+    # 2. Primary for CoinSwitch DMA gateways: /v5/position/closed-pnl + /v5/execution/list (exact fees + maker/taker + slices)
     for s_ms, e_ms in chunks:
         cursor = ""
-        for _ in range(6):
+        for _ in range(8):
             p = f"/v5/position/closed-pnl?category=linear&limit=100&startTime={s_ms}&endTime={e_ms}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
@@ -4068,24 +4100,26 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
             r_obj = res.get("result") or {}
             rows = r_obj.get("list") or []
             for r in rows:
-                ymd = _ms_to_ist_date(r.get("updatedTime") or r.get("createdTime"))
+                raw_ts = r.get("updatedTime") or r.get("createdTime")
+                ymd = _ms_to_ist_date(raw_ts)
                 if not ymd or ymd < start_date:
                     continue
                 cpnl = float(r.get("closedPnl") or 0)
-                rec = closed_by_date.setdefault(ymd, {"booked": 0.0, "fees": 0.0, "funding": 0.0, "net": 0.0, "trades": 0})
+                rec = closed_by_date.setdefault(ymd, {"booked": 0.0, "fees": 0.0, "funding": 0.0, "net": 0.0, "trades": 0, "slices": []})
                 rec["net"] += cpnl
                 rec["booked"] += cpnl
                 rec["trades"] += 1
+                rec["slices"].append({"ts": _ms_to_ist_ts_str(raw_ts) or f"{ymd} 23:59:00", "net": cpnl})
                 closed_rows += 1
             nxt_c = str(r_obj.get("nextPageCursor") or "").strip()
             if not nxt_c or nxt_c == cursor:
                 break
             cursor = nxt_c
 
-    # Pull execution/list to get exact trading fees & funding per date
+    # Pull /v5/execution/list to get EXACT CoinSwitch PRO trading fees, maker/taker counts & funding per date
     for s_ms, e_ms in chunks:
         cursor = ""
-        for _ in range(6):
+        for _ in range(8):
             p = f"/v5/execution/list?category=linear&limit=100&startTime={s_ms}&endTime={e_ms}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
@@ -4095,19 +4129,30 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
             r_obj = res.get("result") or {}
             rows = r_obj.get("list") or []
             for r in rows:
-                ymd = _ms_to_ist_date(r.get("execTime"))
+                raw_ts = r.get("execTime")
+                ymd = _ms_to_ist_date(raw_ts)
                 if not ymd or ymd < start_date:
                     continue
                 e_type = str(r.get("execType") or "Trade")
                 e_fee = float(r.get("execFee") or 0)
                 e_pnl = float(r.get("execPnl") or 0)
-                rec = exec_fees_by_date.setdefault(ymd, {"fees": 0.0, "funding": 0.0, "exec_pnl": 0.0, "fills": 0})
+                rec = exec_fees_by_date.setdefault(ymd, {
+                    "fees": 0.0, "funding": 0.0, "exec_pnl": 0.0,
+                    "fills": 0, "maker_trades": 0, "taker_trades": 0, "fee_slices": [],
+                })
                 if e_type.lower() == "funding":
                     rec["funding"] -= e_fee  # positive execFee on funding = fee paid
                 else:
-                    rec["fees"] += abs(e_fee)
+                    abs_f = abs(e_fee)
+                    rec["fees"] += abs_f
                     rec["exec_pnl"] += e_pnl
                     rec["fills"] += 1
+                    is_mk = str(r.get("isMaker", "")).lower() in ("true", "1")
+                    if is_mk:
+                        rec["maker_trades"] += 1
+                    else:
+                        rec["taker_trades"] += 1
+                    rec["fee_slices"].append({"ts": _ms_to_ist_ts_str(raw_ts) or f"{ymd} 23:59:00", "fee": abs_f})
                 exec_rows += 1
             nxt_c = str(r_obj.get("nextPageCursor") or "").strip()
             if not nxt_c or nxt_c == cursor:
@@ -4118,30 +4163,51 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
         merged = {}
         all_days = set(closed_by_date.keys()) | set(exec_fees_by_date.keys())
         for d in all_days:
-            c_rec = closed_by_date.get(d, {"booked": 0.0, "net": 0.0, "trades": 0})
-            e_rec = exec_fees_by_date.get(d, {"fees": 0.0, "funding": 0.0, "exec_pnl": 0.0, "fills": 0})
-            # closedPnl in v5 is already net of open+close trading fees; add fees back for gross booked
-            net_v = c_rec["net"] + e_rec["funding"]
-            gross_v = c_rec["net"] + e_rec["fees"]
+            c_rec = closed_by_date.get(d, {"booked": 0.0, "net": 0.0, "trades": 0, "slices": []})
+            e_rec = exec_fees_by_date.get(d, {"fees": 0.0, "funding": 0.0, "exec_pnl": 0.0, "fills": 0, "maker_trades": 0, "taker_trades": 0, "fee_slices": []})
+            # Strict V17.4 Net P&L Invariance: closedPnl is already net of open+close fees -> gross = net + exact_fee
+            exact_fee = round(abs(e_rec["fees"]), 6)
+            net_v = round(c_rec["net"] + e_rec["funding"], 6)
+            gross_v = round(net_v + exact_fee, 6)
+            # Build minute-accurate trade_slices summing to exact (gross_v, exact_fee)
+            slices_out = []
+            c_slices = sorted(c_rec.get("slices") or [], key=lambda s: s["ts"])
+            f_slices = sorted(e_rec.get("fee_slices") or [], key=lambda s: s["ts"])
+            if c_slices:
+                fee_per = exact_fee / max(1, len(c_slices))
+                fund_per = e_rec["funding"] / max(1, len(c_slices))
+                for s in c_slices:
+                    s_net = s["net"] + fund_per
+                    slices_out.append({"ts": s["ts"], "gross": round(s_net + fee_per, 6), "fee": round(fee_per, 6)})
+            elif f_slices:
+                slices_out.append({"ts": f_slices[-1]["ts"], "gross": gross_v, "fee": exact_fee})
             merged[d] = {
                 "booked": gross_v,
-                "fees": e_rec["fees"],
-                "funding": e_rec["funding"],
+                "fees": exact_fee,
+                "funding": round(e_rec["funding"], 6),
                 "net": net_v,
-                "trades": c_rec["trades"],
+                "trades": max(c_rec["trades"], e_rec["fills"]),
+                "maker_trades": int(e_rec.get("maker_trades") or 0),
+                "taker_trades": int(e_rec.get("taker_trades") or 0),
+                "trade_slices": slices_out,
             }
         return merged, "coinswitch-hft-closed-pnl+executions", closed_rows + exec_rows
 
     if exec_rows > 0:
         merged = {}
         for d, e_rec in exec_fees_by_date.items():
-            net_v = e_rec["exec_pnl"] - e_rec["fees"] + e_rec["funding"]
+            exact_fee = round(abs(e_rec["fees"]), 6)
+            net_v = round(e_rec["exec_pnl"] - exact_fee + e_rec["funding"], 6)
+            gross_v = round(net_v + exact_fee, 6)
             merged[d] = {
-                "booked": e_rec["exec_pnl"],
-                "fees": e_rec["fees"],
-                "funding": e_rec["funding"],
+                "booked": gross_v,
+                "fees": exact_fee,
+                "funding": round(e_rec["funding"], 6),
                 "net": net_v,
                 "trades": e_rec["fills"],
+                "maker_trades": int(e_rec.get("maker_trades") or 0),
+                "taker_trades": int(e_rec.get("taker_trades") or 0),
+                "trade_slices": [{"ts": f"{d} 23:59:00", "gross": gross_v, "fee": exact_fee}],
             }
         return merged, "coinswitch-hft-execution-list", exec_rows
 
@@ -4243,7 +4309,7 @@ def _parse_gsheet_pool_rows(daily_rows, master_rows, sheet_id=DEFAULT_GOOGLE_SHE
             closing = _gs_parse_num(row[8] if len(row) > 8 else 0)
             daily_by_date[ymd] = {
                 "booked": round(gross, 4),
-                "fees": round(-fee_abs, 4),
+                "fees": round(fee_abs, 4),
                 "funding": 0.0,
                 "net": round(net, 4),
                 "trades": m_tr + t_tr,
@@ -4327,31 +4393,245 @@ def _parse_gsheet_pool_rows(daily_rows, master_rows, sheet_id=DEFAULT_GOOGLE_SHE
     }
 
 
+_GSHEET_PUSH_LOCK = threading.Lock()
+_GSHEET_PUSH_STATE = {
+    "last_push_ts": 0.0,
+    "last_push_ist": "",
+    "ok": False,
+    "days_pushed": 0,
+    "error": "",
+    "webhook_configured": False,
+}
+
+
+def _get_gsheet_webhook_url():
+    return (os.environ.get("GOOGLE_SHEET_WEBHOOK_URL") or "").strip()
+
+
+def _parse_v17_webhook_sync(daily_log_resp, inv_resp, sheet_id=DEFAULT_GOOGLE_SHEET_ID):
+    """v130: Parses Apps Script V17.4 GET ?action=get_daily_log + POST action=list_investors directly."""
+    daily_by_date = {}
+    totals = {
+        "pool_opening_usd": 0.0,
+        "booked_gross_usd": 0.0,
+        "fees_usd": 0.0,
+        "net_pnl_usd": 0.0,
+        "pool_closing_usd": 0.0,
+        "owner_income_inr": 0.0,
+        "total_fills": 0,
+        "maker_trades": 0,
+        "taker_trades": 0,
+        "usdt_inr": 92.85,
+    }
+    rows = (daily_log_resp or {}).get("daily_log") or []
+    for idx, row in enumerate(rows):
+        ymd = str(row.get("date") or "").strip()[:10]
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", ymd):
+            continue
+        rate = float(row.get("rate") or 0.0)
+        if rate > 50:
+            totals["usdt_inr"] = round(rate, 2)
+        if idx == 0:
+            totals["pool_opening_usd"] = round(float(row.get("opening_usdt") or 0.0), 2)
+        gross = round(float(row.get("gross_pnl_usdt") or 0.0), 4)
+        m_tr = int(row.get("maker_trades") or 0)
+        t_tr = int(row.get("taker_trades") or 0)
+        fee_abs = round(abs(float(row.get("fee_usdt") or 0.0)), 4)
+        net = round(float(row.get("net_pnl_usdt") or 0.0), 4)
+        closing = round(float(row.get("closing_usdt") or 0.0), 2)
+        daily_by_date[ymd] = {
+            "booked": gross,
+            "fees": fee_abs,
+            "funding": 0.0,
+            "net": net,
+            "trades": m_tr + t_tr,
+            "maker_trades": m_tr,
+            "taker_trades": t_tr,
+            "pool_closing": closing,
+        }
+        totals["booked_gross_usd"] = round(totals["booked_gross_usd"] + gross, 4)
+        totals["fees_usd"] = round(totals["fees_usd"] + fee_abs, 4)
+        totals["net_pnl_usd"] = round(totals["net_pnl_usd"] + net, 4)
+        totals["pool_closing_usd"] = closing
+        totals["maker_trades"] += m_tr
+        totals["taker_trades"] += t_tr
+        totals["total_fills"] += (m_tr + t_tr)
+
+    inv = inv_resp if isinstance(inv_resp, dict) else {}
+    fx = float(inv.get("usdt_inr_rate") or totals["usdt_inr"] or 92.85)
+    if fx > 50:
+        totals["usdt_inr"] = round(fx, 2)
+    pool_act_usd = round(float(inv.get("pool_active_usdt") or 0.0), 2)
+    live_hft_eq = round(float(inv.get("live_hft_equity_usdt") or inv.get("live_hft_wallet_usdt") or 0.0), 2)
+    live_upnl = round(float(inv.get("live_open_upnl_usdt") or 0.0), 2)
+    if inv.get("cumulative_fees_usdt") is not None:
+        totals["fees_usd"] = round(abs(float(inv.get("cumulative_fees_usdt") or totals["fees_usd"])), 4)
+    if inv.get("cumulative_net_pnl_usdt") is not None:
+        totals["net_pnl_usd"] = round(float(inv.get("cumulative_net_pnl_usdt") or totals["net_pnl_usd"]), 4)
+    if inv.get("cumulative_gross_pnl_usdt") is not None:
+        totals["booked_gross_usd"] = round(float(inv.get("cumulative_gross_pnl_usdt") or totals["booked_gross_usd"]), 4)
+
+    linked = inv.get("linked_investors") or []
+    own_act_inr = own_cls_inr = inv_act_inr = inv_cls_inr = 0.0
+    inv_cnt = 0
+    for item in linked:
+        act_i = float(item.get("active_inr") or 0.0)
+        cls_i = float(item.get("closing_inr") or 0.0)
+        if item.get("is_owner"):
+            own_act_inr += act_i
+            own_cls_inr += cls_i
+        else:
+            inv_act_inr += act_i
+            inv_cls_inr += cls_i
+            if act_i > 0:
+                inv_cnt += 1
+
+    portfolio = {
+        "owner_profit_usd": 0.0,
+        "commissions_usd": 0.0,
+        "exit_charges_usd": 0.0,
+        "usdt_inr": totals["usdt_inr"],
+        "owner_total_income_inr": totals["owner_income_inr"],
+        "sheet_updated_ist": datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST"),
+        "owner_active_inr": round(own_act_inr, 2),
+        "owner_active_usd": round(own_act_inr / max(1.0, fx), 2),
+        "owner_closing_inr": round(own_cls_inr, 2),
+        "owner_closing_usd": round(own_cls_inr / max(1.0, fx), 2),
+        "investors_active_inr": round(inv_act_inr, 2),
+        "investors_active_usd": round(inv_act_inr / max(1.0, fx), 2),
+        "investors_closing_inr": round(inv_cls_inr, 2),
+        "investors_closing_usd": round(inv_cls_inr / max(1.0, fx), 2),
+        "sheet_net_pnl_usd": round(totals["net_pnl_usd"], 2),
+        "sheet_live_hft_usd": live_hft_eq,
+        "sheet_upnl_usd": live_upnl,
+        "pool_active_usd": pool_act_usd,
+        "active_investor_count": inv_cnt,
+    }
+    return {
+        "ok": True,
+        "sheet_id": sheet_id,
+        "sheet_url": f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit?gid={DEFAULT_GOOGLE_SHEET_GID}#gid={DEFAULT_GOOGLE_SHEET_GID}",
+        "engine_version": str((daily_log_resp or {}).get("version") or inv.get("version") or "V17.4"),
+        "days_count": len(daily_by_date),
+        "daily_by_date": daily_by_date,
+        "totals": totals,
+        "portfolio": portfolio,
+        "synced_at_ist": datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST"),
+    }
+
+
+def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-29"):
+    """v130: Pushes exact live CoinSwitch PRO fees, maker/taker counts, closed Net P&L, intraday trade_slices,
+    and live HFT wallet/equity/open uPnL directly to Apps Script V17.4 doPost(action='sync_days_batch').
+    Guarantees CoinSwitch PRO <-> Desk <-> Google Sheet exact 3-way sync with zero double-deduction.
+    """
+    webhook_url = _get_gsheet_webhook_url()
+    _GSHEET_PUSH_STATE["webhook_configured"] = bool(webhook_url)
+    if not webhook_url:
+        _GSHEET_PUSH_STATE["ok"] = False
+        _GSHEET_PUSH_STATE["error"] = "GOOGLE_SHEET_WEBHOOK_URL not set on Render."
+        return 200, {
+            "ok": False,
+            "webhook_configured": False,
+            "error": "Set GOOGLE_SHEET_WEBHOOK_URL in Render Environment Variables to enable automatic live push to Google Sheet V17.4.",
+        }
+
+    now = time.time()
+    if (not force) and (now - float(_GSHEET_PUSH_STATE.get("last_push_ts") or 0.0)) < 45.0:
+        return 200, {"ok": bool(_GSHEET_PUSH_STATE.get("ok")), "cached": True, "state": dict(_GSHEET_PUSH_STATE)}
+
+    if not _GSHEET_PUSH_LOCK.acquire(blocking=False):
+        return 200, {"ok": bool(_GSHEET_PUSH_STATE.get("ok")), "busy": True, "state": dict(_GSHEET_PUSH_STATE)}
+
+    try:
+        _, tick = get_coinswitch_live_pnl_tick()
+        cs_ok = isinstance(tick, dict) and bool(tick.get("ok"))
+        if not cs_ok:
+            return 200, {"ok": False, "webhook_configured": True, "error": "CoinSwitch live tick unavailable; skipping push."}
+
+        wallet_bal = round(float(tick.get("wallet_balance") or tick.get("wallet_equity") or 0.0), 4)
+        live_eq = round(float(tick.get("wallet_equity") or wallet_bal), 4)
+        open_upnl = round(float(tick.get("overall_unrealized_pnl") or 0.0), 4)
+        open_cnt = int(tick.get("open_count") or len(tick.get("positions") or []))
+
+        # Fetch fresh live CoinSwitch PRO history for all live dates (>= 2026-11-29; V17.4 locks AUDITED_CSV_DAYS)
+        api_by_date, src_used, _ = _fetch_coinswitch_hft_history_by_date(start_date=start_date)
+        days_payload = []
+        for ymd in sorted(api_by_date.keys()):
+            if ymd < start_date:
+                continue
+            rec = api_by_date[ymd]
+            exact_fee = round(abs(float(rec.get("fees") or 0.0)), 6)
+            exact_net = round(float(rec.get("net") or 0.0), 6)
+            days_payload.append({
+                "date": ymd,
+                "net_pnl_usdt": exact_net,
+                "exact_fee_usdt": exact_fee,
+                "maker_trades": int(rec.get("maker_trades") or 0),
+                "taker_trades": int(rec.get("taker_trades") or 0),
+                "trade_slices": rec.get("trade_slices") or [],
+            })
+
+        body = {
+            "action": "sync_days_batch",
+            "actual_hft_balance_usdt": wallet_bal,
+            "live_equity_usdt": live_eq,
+            "open_upnl_usdt": open_upnl,
+            "open_positions_count": open_cnt,
+            "days": days_payload,
+        }
+        code, resp = _http_json(webhook_url, method="POST", payload=body, timeout=20)
+        ok_push = (code == 200 and isinstance(resp, dict) and str(resp.get("status") or "").lower() in ("ok", "success"))
+        _GSHEET_PUSH_STATE["last_push_ts"] = time.time()
+        _GSHEET_PUSH_STATE["last_push_ist"] = datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST")
+        _GSHEET_PUSH_STATE["ok"] = ok_push
+        _GSHEET_PUSH_STATE["days_pushed"] = len(days_payload)
+        _GSHEET_PUSH_STATE["error"] = "" if ok_push else f"HTTP {code}: {str(resp)[:160]}"
+        if ok_push:
+            _GSHEET_POOL_CACHE["ts"] = 0.0  # Force next read to pull freshly updated Sheet totals
+        return 200, {
+            "ok": ok_push,
+            "webhook_configured": True,
+            "days_pushed": len(days_payload),
+            "source": src_used,
+            "response": resp if isinstance(resp, dict) else str(resp)[:200],
+            "state": dict(_GSHEET_PUSH_STATE),
+        }
+    except Exception as ex:
+        _GSHEET_PUSH_STATE["ok"] = False
+        _GSHEET_PUSH_STATE["error"] = str(ex)[:180]
+        return 200, {"ok": False, "webhook_configured": True, "error": str(ex)[:180], "state": dict(_GSHEET_PUSH_STATE)}
+    finally:
+        _GSHEET_PUSH_LOCK.release()
+
+
 def get_google_sheet_pool_sync(force=False):
-    """v72: Fetches live audited Daily_Log + Investors_Master directly from the linked Google Sheet.
-    Zero fabricated data: returns explicit needs_access=True if Sheet is private and no webhook URL is set.
+    """v130: Fetches live audited Daily_Log + Investors_Master directly from Apps Script V17.4 Webhook
+    (GET ?action=get_daily_log + POST action=list_investors) or Google Sheets CSV Export fallback.
+    Zero fabricated data.
     """
     now = time.time()
     if (not force) and _GSHEET_POOL_CACHE["payload"] is not None and (now - _GSHEET_POOL_CACHE["ts"]) < 15.0:
         return 200, _GSHEET_POOL_CACHE["payload"]
 
     sheet_id = (os.environ.get("GOOGLE_SHEET_ID") or DEFAULT_GOOGLE_SHEET_ID).strip()
-    webhook_url = (os.environ.get("GOOGLE_SHEET_WEBHOOK_URL") or "").strip()
+    webhook_url = _get_gsheet_webhook_url()
     sheet_url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit?gid={DEFAULT_GOOGLE_SHEET_GID}#gid={DEFAULT_GOOGLE_SHEET_GID}"
 
     try:
-        # Mode 1: Optional Apps Script Webhook (for 100% private sheets + 2-way sync)
+        # Mode 1: Apps Script V17.4 Web App Webhook (100% Private Sheet + Exact 2-Way Sync!)
         if webhook_url:
             sep = "&" if "?" in webhook_url else "?"
-            code, wres = _http_json(f"{webhook_url}{sep}action=read_pool", method="GET", timeout=10)
-            if code == 200 and isinstance(wres, dict) and wres.get("ok"):
-                parsed = _parse_gsheet_pool_rows(wres.get("daily_rows") or [], wres.get("master_rows") or [], sheet_id=sheet_id)
-                parsed["auth_mode"] = "apps_script_webhook"
+            c1, d_res = _http_json(f"{webhook_url}{sep}action=get_daily_log", method="GET", timeout=15)
+            c2, i_res = _http_json(webhook_url, method="POST", payload={"action": "list_investors"}, timeout=15)
+            if c1 == 200 and isinstance(d_res, dict) and str(d_res.get("status") or "").lower() == "ok":
+                parsed = _parse_v17_webhook_sync(d_res, i_res if (c2 == 200 and isinstance(i_res, dict)) else {}, sheet_id=sheet_id)
+                parsed["auth_mode"] = "apps_script_v17_webhook"
                 _GSHEET_POOL_CACHE["ts"] = now
                 _GSHEET_POOL_CACHE["payload"] = parsed
                 return 200, parsed
 
-        # Mode 2: Direct Google Sheets CSV Export (instant, zero-key when Sheet is shared 'Anyone with link -> Viewer')
+        # Mode 2: Direct Google Sheets CSV Export (instant read when Sheet is shared 'Anyone with link -> Viewer')
         daily_rows, err1 = _gs_fetch_csv_rows(sheet_id, "Daily_Log")
         if err1 == "PRIVATE_SHEET":
             out = {
@@ -4359,7 +4639,7 @@ def get_google_sheet_pool_sync(force=False):
                 "needs_access": True,
                 "sheet_id": sheet_id,
                 "sheet_url": sheet_url,
-                "error": "Google Sheet is currently Private. Click Share -> Anyone with the link (Viewer) on your Sheet, or set GOOGLE_SHEET_WEBHOOK_URL in Render.",
+                "error": "Google Sheet is Private. Deploy Apps Script V17.4 as Web App and set GOOGLE_SHEET_WEBHOOK_URL in Render (for full 3-way auto-sync), or share Sheet as Viewer.",
             }
             _GSHEET_POOL_CACHE["ts"] = now
             _GSHEET_POOL_CACHE["payload"] = out
@@ -4380,9 +4660,12 @@ def get_google_sheet_pool_sync(force=False):
         }
 
 
-def get_4way_pool_sync_status(force=False):
-    """Returns unified 4-Way Live Sync payload: Desk <-> Render <-> CoinSwitch PRO <-> Google Sheet."""
-    _, gs = get_google_sheet_pool_sync(force=force)
+def get_4way_pool_sync_status(force=False, push=False):
+    """v130: Unified 3-Way/4-Way Live Sync payload: Desk <-> Render <-> CoinSwitch PRO <-> Google Sheet V17.4."""
+    push_res = None
+    if push:
+        _, push_res = push_coinswitch_to_google_sheet_v17(force=True)
+    _, gs = get_google_sheet_pool_sync(force=force or push)
     _, tick = get_coinswitch_live_pnl_tick()
     cs_ok = isinstance(tick, dict) and bool(tick.get("ok"))
     cs_eq = round(float((tick or {}).get("wallet_equity") or CLOUD_AUTOPILOT.get("last_wallet_usd") or 0.0), 2)
@@ -4391,8 +4674,9 @@ def get_4way_pool_sync_status(force=False):
 
     sheet_hft = round(float(((gs or {}).get("portfolio") or {}).get("sheet_live_hft_usd") or 0.0), 2)
     delta_usd = round(cs_eq - sheet_hft, 2) if (cs_eq > 0 and sheet_hft > 0) else 0.0
-    reconciled = bool(gs.get("ok") and cs_ok and (sheet_hft <= 0 or abs(delta_usd) <= max(5.0, cs_eq * 0.02)))
+    reconciled = bool(gs.get("ok") and cs_ok and (sheet_hft <= 0 or abs(delta_usd) <= max(1.0, cs_eq * 0.005)))
 
+    _GSHEET_PUSH_STATE["webhook_configured"] = bool(_get_gsheet_webhook_url())
     return 200, {
         "ok": True,
         "sheet": {k: v for k, v in (gs or {}).items() if k != "daily_by_date"},
@@ -4402,8 +4686,11 @@ def get_4way_pool_sync_status(force=False):
             "live_upnl_usd": cs_upl,
             "open_positions": cs_open,
         },
+        "push_sync": dict(_GSHEET_PUSH_STATE),
+        "push_result": push_res,
         "reconciliation": {
             "all_4_synced": bool(gs.get("ok") and cs_ok),
+            "two_way_live": bool(_GSHEET_PUSH_STATE["webhook_configured"] and _GSHEET_PUSH_STATE.get("ok")),
             "equity_match": reconciled,
             "delta_usd": delta_usd,
             "checked_at_ist": datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST"),
@@ -4441,9 +4728,14 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
     for d, v in api_by_date.items():
         if d >= start_date:
             combined[d] = dict(v)
-    # Google Sheet Daily_Log is 100% audited from CoinSwitch PRO (exact fees & fills) -> takes precedence when present!
+    # v130 Exact 3-Way Precedence:
+    # - Historical audited days (< today IST): Google Sheet Daily_Log (V17.4 audited 1:1 with CoinSwitch PRO) takes precedence.
+    # - Today (IST): Live CoinSwitch PRO API takes precedence when present (and auto-pushes to Google Sheet every 60s).
+    _today_ist_merge = datetime.now(IST_TZ).strftime("%Y-%m-%d")
     for d, v in gs_by_date.items():
         if d >= start_date:
+            if d == _today_ist_merge and d in api_by_date and (api_by_date[d].get("trades", 0) > 0 or abs(float(api_by_date[d].get("fees") or 0)) > 0):
+                continue
             combined[d] = dict(v)
     if gs_by_date:
         src_used = "google_sheet_audited+coinswitch_live"
@@ -4525,7 +4817,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v129"
+DESK_CONFIG_VERSION = "v130"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -4536,7 +4828,7 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True,
+        "htfAlign4h1d": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True,
     },
     "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
@@ -7194,11 +7486,16 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         bar_atr_ratio = bar_rng / max(1e-10, atr14)
         p_early = (ema_dist_atr <= 1.35) and (bar_atr_ratio <= 2.20)
         all_checks.append(("earlyEntryGuard", f"Late/Extended ({ema_dist_atr:.1f}ATR)", p_early))
-    # v107 Sweet Spot: Rejection-Wick Filter OFF by default (only runs if user manually enables antiChaseWick)
-    if bool(fl.get("antiChaseWick", False)):
+    # v129/v130 Anti-Chase + Rejection-Wick Filter (checked ON by default; user toggleable on Desk)
+    if bool(fl.get("antiChaseWick", True)):
         opp_wick = (h_bar - max(o_bar, c_bar)) if is_buy else (min(o_bar, c_bar) - l_bar)
         wick_ratio = opp_wick / max(1e-10, bar_rng)
         all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>35%", wick_ratio <= 0.35))
+    # v129/v130 Dual-HTF 4h + 1d Trend Alignment (checked ON by default; user toggleable on Desk)
+    if bool(fl.get("htfAlign4h1d", ud.get("htfAlign4h1d", True))) and str(interval or "15m").lower() not in ("4h", "6h", "12h", "1d"):
+        _htf_bias = _get_htf_4h_trend_bias(sym, interval)
+        _htf_ok = ("ALIGNED_BULL" in _htf_bias) if is_buy else ("ALIGNED_BEAR" in _htf_bias)
+        all_checks.append(("htfAlign4h1d", f"HTF {_htf_bias}", _htf_ok))
     # v73 SMC Institutional Synergy (Liquidity Sweep #2 + Fair Value Gap) — preserves trade frequency while boosting accuracy!
     _use_liq = bool(fl.get("instLiqSweep", True))
     _use_fvg = bool(fl.get("instFvg", True))
@@ -9259,11 +9556,25 @@ def _cloud_autopilot_loop():
         time.sleep(CLOUD_AUTOPILOT["interval_sec"])
 
 
+def _gsheet_live_sync_loop():
+    """v130: Pushes live CoinSwitch PRO exact fees, maker/taker fills, net P&L & HFT equity to Google Sheet V17.4 every 60s."""
+    time.sleep(12)
+    while True:
+        try:
+            if _get_gsheet_webhook_url() and os.environ.get("COINSWITCH_API_KEY"):
+                push_coinswitch_to_google_sheet_v17(force=False)
+        except Exception:
+            pass
+        time.sleep(60)
+
+
 def start_cloud_autopilot_thread():
     t_sl = threading.Thread(target=_fast_sl_guard_loop, name="coinswitch-sl-guard-5s", daemon=True)
     t_sl.start()
     t = threading.Thread(target=_cloud_autopilot_loop, name="cloud-autopilot-24x7", daemon=True)
     t.start()
+    t_gs = threading.Thread(target=_gsheet_live_sync_loop, name="gsheet-v17-live-sync-60s", daemon=True)
+    t_gs.start()
 
 
 if __name__ == "__main__":

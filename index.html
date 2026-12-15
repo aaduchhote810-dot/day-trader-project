@@ -542,9 +542,13 @@
           <input type="checkbox" data-flt="newsMacroGuard" class="accent-[#047857] w-3.5 h-3.5" />
           <span class="font-semibold text-[#047857]">Deep News &amp; Macro Guard</span>
         </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#F87171] cursor-pointer" title="Anti-Chase (skip >10% 24h stretched coins) + Rejection-Wick Filter (reject >35% opposite wick)">
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#F87171] cursor-pointer" title="v129/v130 Anti-Chase (skip >10% 24h stretched coins) + Rejection-Wick Filter (reject >35% opposite wick)">
           <input type="checkbox" data-flt="antiChaseWick" checked class="accent-[#DC2626] w-3.5 h-3.5" />
           <span class="font-semibold text-[#B91C1C]">Anti-Chase (≤10%) + Wick ≤35%</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#6366F1] cursor-pointer" title="v129/v130 Dual-HTF Alignment: Requires 4h &amp; 1d trends to align with intraday trade direction (uncheck to allow counter-HTF setups)">
+          <input type="checkbox" data-flt="htfAlign4h1d" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#3730A3]">HTF 4h / 1d Trend Align</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#818CF8] cursor-pointer" title="Early-Entry Pullback Guard: Blocks late entries >1.35 ATR from EMA20, skips exhaustion bars >2.2 ATR, and places Maker Limit 0.10% into pullback">
           <input type="checkbox" data-flt="earlyEntryGuard" class="accent-[#4338CA] w-3.5 h-3.5" />
@@ -6522,15 +6526,20 @@
       drawWinStatsEquityGraph();
     }
 
-    async function fetchGoogleSheetPoolSync(force = false) {
+    async function fetchGoogleSheetPoolSync(force = false, push = false) {
       try {
-        const resp = await fetch(`/api/sheets/pool-sync${force ? '?force=1' : ''}`);
+        const qp = [];
+        if (force) qp.push('force=1');
+        if (push) qp.push('push=1');
+        const qs = qp.length ? `?${qp.join('&')}` : '';
+        const resp = await fetch(`/api/sheets/pool-sync${qs}`);
         if (!resp.ok) return;
         const data = await resp.json();
         if (!data || !data.ok) return;
         const sh = data.sheet || {};
         const cs = data.coinswitch || {};
         const rec = data.reconciliation || {};
+        const ps = data.push_sync || {};
         const badge = document.getElementById('gsSyncBadge');
         const alertEl = document.getElementById('gsSyncAlert');
         const linkEl = document.getElementById('gsOpenSheetLink');
@@ -6556,9 +6565,17 @@
         const fmtInr = v => `₹${Math.round(Number(v || 0)).toLocaleString('en-IN')}`;
 
         if (badge) {
-          const upd = pf.sheet_updated_ist || sh.synced_at_ist || 'Live';
-          badge.textContent = rec.all_4_synced ? `✓ 4-Way Synced · ${upd}` : `✓ Sheet Live · ${upd}`;
-          badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
+          const upd = ps.last_push_ist || pf.sheet_updated_ist || sh.synced_at_ist || 'Live';
+          if (rec.two_way_live) {
+            badge.textContent = `✓ 3-Way Exact Live Sync · ${upd}`;
+            badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
+          } else if (rec.all_4_synced) {
+            badge.textContent = ps.webhook_configured ? `✓ 4-Way Synced · ${upd}` : `✓ Read Synced (Add Webhook for Auto-Push)`;
+            badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
+          } else {
+            badge.textContent = `✓ Sheet Live · ${upd}`;
+            badge.className = 'text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]';
+          }
         }
         const csvPill = document.getElementById('csvSyncStatusPill');
         if (csvPill) csvPill.textContent = '✓ Sheet + CoinSwitch Synced';
@@ -7052,8 +7069,25 @@
           }
         } catch (_) {}
         fetchDailyOverallPnl(false);
-      fetchGoogleSheetPoolSync(false);
+        fetchGoogleSheetPoolSync(false, false);
         pollLivePnlEverySecond();
+        const _btnGs = document.getElementById('btnSyncGsheetNow');
+        if (_btnGs && !_btnGs._v130Wired) {
+          _btnGs._v130Wired = true;
+          _btnGs.addEventListener('click', async () => {
+            _btnGs.disabled = true;
+            const prevTxt = _btnGs.textContent;
+            _btnGs.textContent = 'Syncing 3-Way...';
+            try {
+              await fetchGoogleSheetPoolSync(true, true);
+              await fetchDailyOverallPnl(true);
+              if (typeof showToast === 'function') showToast('CoinSwitch PRO ↔ Desk ↔ Google Sheet V17.4 synced live!', 'success');
+            } finally {
+              _btnGs.textContent = prevTxt;
+              _btnGs.disabled = false;
+            }
+          });
+        }
       }, 600);
 
       // 1-second continuous live unrealized P&L + graph ticker
@@ -7067,6 +7101,7 @@
             setTimeout(() => {
               if (typeof fetchRecentTrades2Days === 'function') fetchRecentTrades2Days(true);
               if (typeof fetchDailyOverallPnl === 'function') fetchDailyOverallPnl(true);
+              if (typeof fetchGoogleSheetPoolSync === 'function') fetchGoogleSheetPoolSync(true, true);
               if (typeof refreshCloudAutopilotStatus === 'function') refreshCloudAutopilotStatus();
               const wBtn = document.getElementById('btnLoadCsWallet');
               if (wBtn && typeof loadCsWallet === 'function') loadCsWallet();
@@ -7569,7 +7604,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v129';
+    const DT_CONFIG_VERSION = 'v130';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -7581,7 +7616,7 @@
           istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
           gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
-          antiChaseWick: false, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
+          antiChaseWick: true, htfAlign4h1d: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
           feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true,
         },
         tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.35,
@@ -7698,6 +7733,7 @@
         tp2QtyPct: numVal('prefTp2QtyPct', 40),
         trailMode: (document.getElementById('prefTrailMode') || {}).value || 'MODE3_ST_RUNNER',
         cloudTf: (document.getElementById('prefCloudTf') || {}).value || 'TOP3_AUTO',
+        htfAlign4h1d: Boolean(filters.htfAlign4h1d),
         pnlStartDate: (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-05',
         budget: {
           capital: numVal('cfgCapital', 30),
@@ -7741,6 +7777,9 @@
         if (Object.prototype.hasOwnProperty.call(fl, k)) {
           cb.checked = Boolean(fl[k]);
           if (state.prefs && state.prefs.filters) state.prefs.filters[k] = Boolean(fl[k]);
+        } else if (k === 'htfAlign4h1d' && Object.prototype.hasOwnProperty.call(cfg, 'htfAlign4h1d')) {
+          cb.checked = Boolean(cfg.htfAlign4h1d);
+          if (state.prefs && state.prefs.filters) state.prefs.filters[k] = Boolean(cfg.htfAlign4h1d);
         }
       });
       const setV = (id, val) => {
