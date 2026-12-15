@@ -3669,6 +3669,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
                 return
             status, result = execute_broker_order(payload)
+            if status == 200 and isinstance(result, dict) and result.get("ok"):
+                _CS_LIVE_TICK_CACHE["ts"] = 0.0
+                _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                _trigger_gsheet_async_sync("desk_order_executed")
             self._send_json(result, status=status)
             return
         if parsed.path == "/api/autopilot/toggle":
@@ -4397,14 +4401,43 @@ def _parse_gsheet_pool_rows(daily_rows, master_rows, sheet_id=DEFAULT_GOOGLE_SHE
 
 
 _GSHEET_PUSH_LOCK = threading.Lock()
+_GSHEET_ASYNC_LOCK = threading.Lock()
+_GSHEET_ASYNC_PENDING = {"scheduled": False, "reason": ""}
+_LAST_CS_POS_SIGNATURE = None
 _GSHEET_PUSH_STATE = {
     "last_push_ts": 0.0,
     "last_push_ist": "",
+    "last_reason": "",
     "ok": False,
     "days_pushed": 0,
     "error": "",
     "webhook_configured": False,
 }
+
+
+def _trigger_gsheet_async_sync(reason="activity"):
+    """v131: Debounced (2s) non-blocking 3-way sync trigger fired on EVERY CoinSwitch & Desk activity."""
+    if not _get_gsheet_webhook_url():
+        return
+    with _GSHEET_ASYNC_LOCK:
+        _GSHEET_ASYNC_PENDING["reason"] = reason
+        if _GSHEET_ASYNC_PENDING["scheduled"]:
+            return
+        _GSHEET_ASYNC_PENDING["scheduled"] = True
+
+    def _worker():
+        try:
+            time.sleep(2.0)
+            with _GSHEET_ASYNC_LOCK:
+                rsn = _GSHEET_ASYNC_PENDING["reason"]
+                _GSHEET_ASYNC_PENDING["scheduled"] = False
+            _GSHEET_PUSH_STATE["last_reason"] = rsn
+            push_coinswitch_to_google_sheet_v17(force=True)
+        except Exception:
+            with _GSHEET_ASYNC_LOCK:
+                _GSHEET_ASYNC_PENDING["scheduled"] = False
+
+    threading.Thread(target=_worker, name="gsheet-event-sync", daemon=True).start()
 
 
 def _get_gsheet_webhook_url():
@@ -4540,7 +4573,7 @@ def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-29"):
         }
 
     now = time.time()
-    if (not force) and (now - float(_GSHEET_PUSH_STATE.get("last_push_ts") or 0.0)) < 45.0:
+    if (not force) and (now - float(_GSHEET_PUSH_STATE.get("last_push_ts") or 0.0)) < 15.0:
         return 200, {"ok": bool(_GSHEET_PUSH_STATE.get("ok")), "cached": True, "state": dict(_GSHEET_PUSH_STATE)}
 
     if not _GSHEET_PUSH_LOCK.acquire(blocking=False):
@@ -4589,7 +4622,11 @@ def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-29"):
         _GSHEET_PUSH_STATE["last_push_ist"] = datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST")
         _GSHEET_PUSH_STATE["ok"] = ok_push
         _GSHEET_PUSH_STATE["days_pushed"] = len(days_payload)
-        _GSHEET_PUSH_STATE["error"] = "" if ok_push else f"HTTP {code}: {str(resp)[:160]}"
+        _raw_r = str((resp or {}).get("raw") or "") if isinstance(resp, dict) else str(resp or "")
+        if (not ok_push) and ("accounts.google.com" in _raw_r.lower() or "<!doctype html" in _raw_r.lower() or "<html" in _raw_r.lower()):
+            _GSHEET_PUSH_STATE["error"] = "Apps Script returned HTML/Login page: redeploy Web App with Who has access = Anyone and paste the /exec URL in GOOGLE_SHEET_WEBHOOK_URL."
+        else:
+            _GSHEET_PUSH_STATE["error"] = "" if ok_push else f"HTTP {code}: {str(resp)[:160]}"
         if ok_push:
             _GSHEET_POOL_CACHE["ts"] = 0.0  # Force next read to pull freshly updated Sheet totals
         return 200, {
@@ -4633,6 +4670,18 @@ def get_google_sheet_pool_sync(force=False):
                 _GSHEET_POOL_CACHE["ts"] = now
                 _GSHEET_POOL_CACHE["payload"] = parsed
                 return 200, parsed
+            _raw_d = str((d_res or {}).get("raw") or "") if isinstance(d_res, dict) else ""
+            if "accounts.google.com" in _raw_d.lower() or "<html" in _raw_d.lower():
+                out = {
+                    "ok": False,
+                    "needs_access": True,
+                    "sheet_id": sheet_id,
+                    "sheet_url": sheet_url,
+                    "error": "GOOGLE_SHEET_WEBHOOK_URL returned a Google Sign-In page. Redeploy Apps Script V17.4 with Execute as: Me and Who has access: Anyone, then use the /exec URL.",
+                }
+                _GSHEET_POOL_CACHE["ts"] = now
+                _GSHEET_POOL_CACHE["payload"] = out
+                return 200, out
 
         # Mode 2: Direct Google Sheets CSV Export (instant read when Sheet is shared 'Anyone with link -> Viewer')
         daily_rows, err1 = _gs_fetch_csv_rows(sheet_id, "Daily_Log")
@@ -4820,7 +4869,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v130"
+DESK_CONFIG_VERSION = "v131"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -8405,12 +8454,26 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
     return updates_made
 
 def sync_all_open_positions_live_sl_now():
-    """Immediately fetches all open CoinSwitch PRO positions and updates their live SLs per TP1/TP2/TP3/Supertrend rules."""
+    """Immediately fetches all open CoinSwitch PRO positions, updates live SLs, and detects ANY CoinSwitch activity
+    (open, partial TP1/TP2 close, SL hit, or manual close) to trigger instant 3-way Desk <-> Google Sheet V17.4 sync."""
+    global _LAST_CS_POS_SIGNATURE
     _, tick = get_coinswitch_live_pnl_tick()
     if not isinstance(tick, dict) or not tick.get("ok"):
         return 400, {"ok": False, "error": (tick or {}).get("error", "Could not fetch CoinSwitch PRO positions.")}
     positions = tick.get("positions") or []
+    # v131 Activity Detector: catches manual CoinSwitch trades, TP fills, SL hits & bot orders every 5s
+    cur_sig = tuple(sorted(
+        (str(p.get("symbol") or ""), str(p.get("side") or ""), round(float(p.get("qty") or p.get("size") or 0.0), 6))
+        for p in positions
+    ))
+    pos_changed = (_LAST_CS_POS_SIGNATURE is not None and cur_sig != _LAST_CS_POS_SIGNATURE)
+    _LAST_CS_POS_SIGNATURE = cur_sig
     updates = _manage_open_coinswitch_trailing_sl(positions)
+    if pos_changed or any(u.get("ok") for u in (updates or [])):
+        _CS_DAILY_PNL_CACHE["ts"] = 0.0
+        _CS_RECENT_TRADES_CACHE["ts"] = 0.0
+        _GSHEET_POOL_CACHE["ts"] = 0.0
+        _trigger_gsheet_async_sync("coinswitch_position_activity" if pos_changed else "sl_tp_updated")
     # Invalidate live-tick cache so next 1s tick reflects the updated stopLoss immediately
     _CS_LIVE_TICK_CACHE["ts"] = 0.0
     return 200, {
@@ -9509,6 +9572,7 @@ def _run_cloud_autopilot_once():
             CLOUD_AUTOPILOT["last_status"] = f"Executed A+ {side} {sym} (${tier_margin:.0f} · {mode_lbl})"
             executed_any = True
             open_syms.add(sym)
+            _trigger_gsheet_async_sync(f"autopilot_{sym}_{side}")
             exec_this_scan = locals().get("exec_this_scan", 0) + 1
             if exec_this_scan >= 4 or (len(live_pos) + exec_this_scan) >= CLOUD_AUTOPILOT["max_open"]:
                 break
@@ -9560,15 +9624,15 @@ def _cloud_autopilot_loop():
 
 
 def _gsheet_live_sync_loop():
-    """v130: Pushes live CoinSwitch PRO exact fees, maker/taker fills, net P&L & HFT equity to Google Sheet V17.4 every 60s."""
-    time.sleep(12)
+    """v131: Continuous 20s live heartbeat pushing CoinSwitch PRO exact fees, maker/taker fills, net P&L & live equity to Google Sheet V17.4."""
+    time.sleep(8)
     while True:
         try:
             if _get_gsheet_webhook_url() and os.environ.get("COINSWITCH_API_KEY"):
                 push_coinswitch_to_google_sheet_v17(force=False)
         except Exception:
             pass
-        time.sleep(60)
+        time.sleep(20)
 
 
 def start_cloud_autopilot_thread():

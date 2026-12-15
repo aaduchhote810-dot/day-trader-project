@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v130)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v131)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -14,7 +14,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=113" />
   <link rel="shortcut icon" href="/favicon.ico?v=113" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=113" />
-  <link rel="manifest" href="/manifest.json?v=130" />
+  <link rel="manifest" href="/manifest.json?v=131" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <style>
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v130</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v131</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -5240,6 +5240,8 @@
     });
 
     document.getElementById('btnRefreshLive').addEventListener('click', () => {
+      if (typeof fetchGoogleSheetPoolSync === 'function') fetchGoogleSheetPoolSync(true, true);
+      if (typeof fetchDailyOverallPnl === 'function') fetchDailyOverallPnl(true);
       fetchLiveCryptoMarket(false);
     });
 
@@ -7145,6 +7147,7 @@
       setInterval(pollLivePnlEverySecond, 1000);
       // 60-second refresh of booked trades, fees & funding from CoinSwitch HFT API
       setInterval(() => fetchDailyOverallPnl(false), 15000);
+      setInterval(() => fetchGoogleSheetPoolSync(false, false), 20000);
 
       // v44: Update CSV Sync Status Pill clearly so user always knows if CSV or HFT API is synced
       window.updateCsvSyncStatusBadge = function updateCsvSyncStatusBadge() {
@@ -7636,7 +7639,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v130';
+    const DT_CONFIG_VERSION = 'v131';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
