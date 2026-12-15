@@ -1109,9 +1109,10 @@ def execute_broker_order(payload):
 
                     # Native position takeProfit handles the final 30% runner (TP3),
                     # while TP1 (30%) and TP2 (40%) book partial profits via reduceOnly Limit orders.
+                    # v136 Staged 1-Order TP on Entry: place ONLY TP1 at entry (leaving runner protected);
+                    # TP2 is automatically placed by the 2s guard once TP1 fills — zero duplicate Limit TP orders!
                     tp_legs = [
                         ("TP1", take_profit, q1),
-                        ("TP2", take_profit2, q2),
                     ]
                     for idx_tp, (lbl, tp_px, tp_q) in enumerate(tp_legs):
                         if tp_px > 0 and tp_q > 0:
@@ -4922,7 +4923,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", force=False):
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v135"
+DESK_CONFIG_VERSION = "v136"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -8139,12 +8140,59 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
         if code != 200 or not isinstance(res, dict) or int(res.get("retCode", -1)) != 0:
             return False, "order_query_failed"
         open_orders = (res.get("result") or {}).get("list") or []
+        def _is_ro(o):
+            v = o.get("reduceOnly")
+            return v is True or str(v or "").strip().lower() == "true"
         existing_tp = [
             o for o in open_orders
-            if bool(o.get("reduceOnly")) and str(o.get("side") or "").lower() == exit_side.lower()
+            if _is_ro(o) and str(o.get("side") or "").lower() == exit_side.lower()
             and str(o.get("orderType") or "").lower() == "limit"
         ]
+
+        # v136 Duplicate-TP Deduplicator & Runner-Protector:
+        # 1) Cancels duplicate reduceOnly Limit TP orders at the same price (within 0.15%)
+        # 2) On multi-lot positions (e.g. BTCUSDT 0.002), ensures resting TP orders NEVER consume 100% of position qty (always keeps >= 1 lot runner!)
+        _cancel_ids = []
+        if len(existing_tp) >= 2:
+            # Sort oldest first so we keep the earliest order and cancel newer duplicates
+            existing_tp.sort(key=lambda o: int(float(o.get("createdTime") or o.get("updatedTime") or 0)))
+            kept = []
+            for o in existing_tp:
+                o_px = float(o.get("price") or 0)
+                oid = str(o.get("orderId") or "").strip()
+                is_dup = any(o_px > 0 and float(k.get("price") or 0) > 0 and abs(o_px - float(k.get("price") or 0)) / max(1e-9, o_px) <= 0.0015 for k in kept)
+                if is_dup and oid:
+                    _cancel_ids.append(oid)
+                else:
+                    kept.append(o)
+            # Also ensure total kept TP qty leaves >= 1 step runner on multi-lot positions
+            sz_check = float(sz or 0)
+            _spec_chk = _hft_get_symbol_spec(sym_u)
+            _step_chk = float(_spec_chk.get("qtyStep") or (0.001 if entry >= 5000 else (0.01 if entry >= 200 else (0.1 if entry >= 10 else 1.0))))
+            if sz_check >= (_step_chk * 1.95) and len(kept) >= 2:
+                while len(kept) >= 2 and sum(float(k.get("qty") or 0) for k in kept) >= (sz_check - _step_chk * 0.5):
+                    drop = kept.pop()
+                    d_oid = str(drop.get("orderId") or "").strip()
+                    if d_oid:
+                        _cancel_ids.append(d_oid)
+            for c_oid in _cancel_ids:
+                try:
+                    c_body = json.dumps({"category": "linear", "symbol": sym_u, "orderId": c_oid}, separators=(",", ":"))
+                    ep_c = str(int(time.time() * 1000))
+                    sig_c = _coinswitch_sign("POST", "/v5/order/cancel", ep_c, api_secret, body_str=c_body)
+                    _http_json(
+                        "https://dma.coinswitch.co/v5/order/cancel",
+                        method="POST",
+                        data=c_body.encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig_c, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep_c},
+                        timeout=6,
+                    )
+                except Exception:
+                    pass
+            existing_tp = kept
         if len(existing_tp) >= 1:
+            if _cancel_ids:
+                return True, f"deduped:{len(_cancel_ids)}_removed"
             return True, "already_present"
 
         # 2. Infer clean qty step from live position size & entry price
@@ -8380,7 +8428,14 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
             )
             if ok_sync_tp:
                 tr[_tp_stage_key] = True
-                if str(tp_sync_msg).startswith("placed:"):
+                if str(tp_sync_msg).startswith("deduped:"):
+                    updates_made.append({"symbol": sym, "action": f"Duplicate TP Cleaned ({tp_sync_msg})", "ok": True})
+                    _ap_record_event(
+                        "TP", sym, side,
+                        f"DUPLICATE TP CLEANED · {sym} ({tp_sync_msg.replace('deduped:', '')})",
+                        f"Cancelled duplicate reduceOnly Limit TP order on CoinSwitch PRO so runner stays protected",
+                    )
+                elif str(tp_sync_msg).startswith("placed:"):
                     updates_made.append({"symbol": sym, "action": f"Staged TP Sync ({tp_sync_msg})", "ok": True})
                     _ap_record_event(
                         "TP", sym, side,
