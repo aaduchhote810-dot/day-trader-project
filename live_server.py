@@ -5064,6 +5064,44 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None):
 
 
 
+# === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
+USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
+DESK_CONFIG_VERSION = "v137"
+DEFAULT_USER_SETTINGS = {
+    "configVersion": DESK_CONFIG_VERSION,
+    "market": "CRYPTO",
+    "filters": {
+        "orb": False, "obv": False, "rvol": True, "supertrend": True,
+        "adx": True, "squeeze": False, "minSl": True, "minRR": True,
+        "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
+        "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
+        "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
+        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True,
+    },
+    "tp1R": 1.0, "tp2R": 2.2, "tp3R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
+    "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
+    "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
+    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 40,
+    "trailMode": "MODE3_ST_RUNNER", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
+    "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
+    "autoExec": {
+        "marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
+        "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
+        "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 500.0,
+        "compoundStepUsd": 10.0, "compoundPct": 10.0, "compoundMaxUsd": 250.0,
+    },
+    "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
+    "marketProfiles": {},
+    "updated_at_ist": "",
+}
+
+GITHUB_DEFAULTS_REPO = os.environ.get("GITHUB_REPO", "aaduchhote810-dot/day-trader-project").strip()
+GITHUB_DEFAULTS_BRANCH = os.environ.get("GITHUB_BRANCH", "main").strip()
+GITHUB_DEFAULTS_PATH = os.environ.get("GITHUB_DEFAULTS_PATH", "user_defaults.json").strip()
+
+
+
 def _github_load_user_defaults():
     """Fetch persisted user_defaults.json from GitHub on Render boot so Set as Default survives restarts."""
     token = os.environ.get("GITHUB_TOKEN", "").strip()
