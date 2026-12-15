@@ -3833,7 +3833,7 @@ def _resolve_live_pos_timestamps(sym, p, tr_info=None):
 # === v138 DEPLOYMENT SAFETY GUARD ===
 # During Render deploy/restart, NEVER execute new entries or disturb existing CoinSwitch PRO positions/orders.
 _DEPLOY_BOOT_TS = time.time()
-_DEPLOY_ENTRY_GRACE_SEC = 30.0
+_DEPLOY_ENTRY_GRACE_SEC = 5.0
 _CS_AUDITED_CLOSED_DAYS = {"2026-11-05":{"gross":14.6509,"fees":1.0359,"net":13.615,"trades":30,"wins":26,"losses":4,"fills":77,"maker":19,"taker":58},"2026-11-06":{"gross":-9.2327,"fees":2.0724,"net":-11.3051,"trades":54,"wins":40,"losses":14,"fills":217,"maker":36,"taker":181},"2026-11-07":{"gross":2.7592,"fees":1.0183,"net":1.7409,"trades":12,"wins":10,"losses":2,"fills":103,"maker":10,"taker":93},"2026-11-08":{"gross":-26.2163,"fees":1.3183,"net":-27.5346,"trades":19,"wins":12,"losses":7,"fills":112,"maker":9,"taker":103},"2026-11-09":{"gross":23.9289,"fees":1.1132,"net":22.8157,"trades":38,"wins":35,"losses":3,"fills":114,"maker":39,"taker":75},"2026-11-10":{"gross":-11.955,"fees":1.3244,"net":-13.2794,"trades":29,"wins":22,"losses":7,"fills":101,"maker":11,"taker":90},"2026-11-11":{"gross":10.4026,"fees":0.7042,"net":9.6984,"trades":22,"wins":16,"losses":6,"fills":93,"maker":20,"taker":73},"2026-11-12":{"gross":-9.9716,"fees":0.8159,"net":-10.7875,"trades":15,"wins":7,"losses":8,"fills":76,"maker":6,"taker":70},"2026-11-13":{"gross":1.0661,"fees":1.6571,"net":-0.591,"trades":27,"wins":19,"losses":8,"fills":90,"maker":22,"taker":68},"2026-11-14":{"gross":27.0321,"fees":1.4833,"net":25.5488,"trades":33,"wins":30,"losses":3,"fills":126,"maker":18,"taker":108},"2026-11-15":{"gross":16.146,"fees":1.028,"net":15.118,"trades":23,"wins":20,"losses":3,"fills":116,"maker":11,"taker":105},"2026-11-16":{"gross":-7.9637,"fees":0.1924,"net":-8.1561,"trades":3,"wins":1,"losses":2,"fills":16,"maker":0,"taker":16},"2026-11-17":{"gross":26.7452,"fees":1.066,"net":25.6792,"trades":25,"wins":23,"losses":2,"fills":102,"maker":13,"taker":89},"2026-11-18":{"gross":-4.5789,"fees":2.5164,"net":-7.0953,"trades":37,"wins":30,"losses":7,"fills":166,"maker":0,"taker":166},"2026-11-19":{"gross":0.8312,"fees":3.8028,"net":-2.9716,"trades":35,"wins":31,"losses":4,"fills":175,"maker":0,"taker":175},"2026-11-20":{"gross":-7.9167,"fees":1.1403,"net":-9.057,"trades":17,"wins":14,"losses":3,"fills":87,"maker":0,"taker":87},"2026-11-21":{"gross":0.4628,"fees":1.2605,"net":-0.7977,"trades":13,"wins":11,"losses":2,"fills":93,"maker":0,"taker":93},"2026-11-22":{"gross":53.2873,"fees":3.5909,"net":49.6964,"trades":37,"wins":36,"losses":1,"fills":224,"maker":0,"taker":224},"2026-11-23":{"gross":-23.8747,"fees":4.2737,"net":-28.1484,"trades":47,"wins":37,"losses":10,"fills":249,"maker":0,"taker":249},"2026-11-24":{"gross":-2.1396,"fees":2.1167,"net":-4.2563,"trades":11,"wins":9,"losses":2,"fills":105,"maker":0,"taker":105},"2026-11-25":{"gross":8.6831,"fees":4.7751,"net":3.908,"trades":35,"wins":30,"losses":5,"fills":237,"maker":0,"taker":237},"2026-11-26":{"gross":13.2495,"fees":14.0598,"net":-0.8103,"trades":71,"wins":63,"losses":8,"fills":485,"maker":18,"taker":467},"2026-11-27":{"gross":58.4273,"fees":13.1028,"net":45.3245,"trades":77,"wins":69,"losses":8,"fills":444,"maker":58,"taker":386},"2026-11-28":{"gross":-12.4943,"fees":3.9219,"net":-16.4162,"trades":12,"wins":6,"losses":6,"fills":139,"maker":5,"taker":134},"2026-11-29":{"gross":75.1492,"fees":23.7691,"net":51.3801,"trades":88,"wins":74,"losses":14,"fills":630,"maker":85,"taker":545},"2026-11-30":{"gross":-47.5598,"fees":11.2764,"net":-58.8362,"trades":58,"wins":44,"losses":14,"fills":408,"maker":43,"taker":365},"2026-12-01":{"gross":-46.2472,"fees":7.8731,"net":-54.1203,"trades":41,"wins":31,"losses":10,"fills":288,"maker":39,"taker":249},"2026-12-02":{"gross":-52.5873,"fees":6.2916,"net":-58.8789,"trades":40,"wins":30,"losses":10,"fills":310,"maker":34,"taker":276},"2026-12-03":{"gross":-7.7326,"fees":2.0704,"net":-9.803,"trades":18,"wins":13,"losses":5,"fills":93,"maker":15,"taker":78},"2026-12-04":{"gross":-11.6669,"fees":0.9359,"net":-12.6028,"trades":5,"wins":2,"losses":3,"fills":83,"maker":11,"taker":72},"2026-12-05":{"gross":-1.7078,"fees":5.647,"net":-7.3548,"trades":20,"wins":16,"losses":4,"fills":170,"maker":17,"taker":153},"2026-12-06":{"gross":15.395,"fees":8.1132,"net":7.2818,"trades":29,"wins":21,"losses":8,"fills":218,"maker":17,"taker":201},"2026-12-07":{"gross":9.8903,"fees":5.6647,"net":4.2256,"trades":35,"wins":30,"losses":5,"fills":235,"maker":24,"taker":211},"2026-12-08":{"gross":-3.7458,"fees":6.7631,"net":-10.5089,"trades":50,"wins":44,"losses":6,"fills":275,"maker":38,"taker":237},"2026-12-09":{"gross":-30.3237,"fees":3.502,"net":-33.8257,"trades":44,"wins":35,"losses":9,"fills":280,"maker":28,"taker":252},"2026-12-10":{"gross":-9.6353,"fees":0.0277,"net":-9.663,"trades":24,"wins":15,"losses":9,"fills":13,"maker":4,"taker":9},"2026-12-11":{"gross":-50.027,"fees":4.783,"net":-54.81,"trades":74,"wins":46,"losses":28,"fills":133,"maker":13,"taker":120},"2026-12-12":{"gross":-13.2273,"fees":2.492,"net":-15.7193,"trades":227,"wins":150,"losses":77,"fills":664,"maker":180,"taker":484},"2026-12-13":{"gross":38.7473,"fees":0.1162,"net":38.6311,"trades":87,"wins":74,"losses":13,"fills":234,"maker":105,"taker":129},"2026-12-14":{"gross":-92.0222,"fees":1.554,"net":-93.5762,"trades":198,"wins":107,"losses":91,"fills":637,"maker":266,"taker":371}}
 _CS_PARTIAL_DAY_BASELINE = {"2026-12-15":{"gross":14.1759,"fees":3.7054,"net":10.4705,"trades":203,"wins":157,"losses":46,"fills":465,"maker":153,"taker":312}}
 _CS_PARTIAL_CUTOFF_MS = 1797340320000
@@ -4835,10 +4835,10 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
         req_end = req_start
 
     # Pull fresh live CoinSwitch PRO trades/fees (merged cleanly after cutoff_ms)
-    if (not force) and _CS_RECENT_TRADES_CACHE.get("payload") is not None and (now - float(_CS_RECENT_TRADES_CACHE.get("ts") or 0.0)) < 20.0:
-        recent_payload = _CS_RECENT_TRADES_CACHE["payload"]
+    if not force:
+        recent_payload = _CS_RECENT_TRADES_CACHE.get("payload") or {}
     else:
-        _, recent_payload = get_coinswitch_recent_trades(days=0, force=force)
+        _, recent_payload = get_coinswitch_recent_trades(days=0, force=True)
     live_trades_list = (recent_payload.get("trades") or []) if isinstance(recent_payload, dict) else []
 
     # v139 Instant Direct Mode: zero redundant historical chunk calls — live post-cutoff trades
@@ -10019,7 +10019,7 @@ def _fast_sl_guard_loop():
     """v138: Deployment-safe 2-second SL/TP guard (waits 10s after Render deploy/boot so existing
     positions & exchange orders remain 100% untouched during container handoff).
     """
-    time.sleep(10.0)
+    time.sleep(1.0)
     while True:
         try:
             if os.environ.get("COINSWITCH_API_KEY") and (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY")):
@@ -10031,7 +10031,7 @@ def _fast_sl_guard_loop():
 
 def _cloud_autopilot_loop():
     CLOUD_AUTOPILOT["running"] = True
-    time.sleep(6)
+    time.sleep(3)
     while True:
         try:
             _run_cloud_autopilot_once()

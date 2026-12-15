@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v139)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v140)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v139</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v140</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -5257,7 +5257,6 @@
     });
 
     document.getElementById('btnRefreshLive').addEventListener('click', () => {
-      if (typeof fetchGoogleSheetPoolSync === 'function') fetchGoogleSheetPoolSync(true, true);
       if (typeof fetchDailyOverallPnl === 'function') fetchDailyOverallPnl(true);
       fetchLiveCryptoMarket(false);
     });
@@ -6548,7 +6547,6 @@
       drawWinStatsEquityGraph();
     }
 
-    async function fetchGoogleSheetPoolSync() { return; }
 
     
     function _buildDonutSvg(items, centerLabel) {
@@ -6948,9 +6946,8 @@
             });
           }
         } catch (_) {}
-        fetchDailyOverallPnl(false);
-        fetchGoogleSheetPoolSync(false, false);
         pollLivePnlEverySecond();
+        setTimeout(() => fetchDailyOverallPnl(false), 400);
 
       }, 600);
 
@@ -6965,7 +6962,6 @@
             setTimeout(() => {
               if (typeof fetchRecentTrades2Days === 'function') fetchRecentTrades2Days(true);
               if (typeof fetchDailyOverallPnl === 'function') fetchDailyOverallPnl(true);
-              if (typeof fetchGoogleSheetPoolSync === 'function') fetchGoogleSheetPoolSync(true, true);
               if (typeof refreshCloudAutopilotStatus === 'function') refreshCloudAutopilotStatus();
               const wBtn = document.getElementById('btnLoadCsWallet');
               if (wBtn && typeof loadCsWallet === 'function') loadCsWallet();
@@ -6977,7 +6973,6 @@
       setInterval(pollLivePnlEverySecond, 1000);
       // 60-second refresh of booked trades, fees & funding from CoinSwitch HFT API
       setInterval(() => fetchDailyOverallPnl(false), 15000);
-      setInterval(() => fetchGoogleSheetPoolSync(false, false), 20000);
 
       // v44: Update CSV Sync Status Pill clearly so user always knows if CSV or HFT API is synced
       window.updateCsvSyncStatusBadge = function updateCsvSyncStatusBadge() {
