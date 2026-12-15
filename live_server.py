@@ -191,16 +191,19 @@ def _hft_get_symbol_spec(symbol):
     return specs.get(sym_u) or {}
 
 
-def _http_json(url, method="GET", headers=None, data=None, timeout=12):
+def _http_json(url, method="GET", headers=None, data=None, timeout=12, payload=None):
     hdrs = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         "Accept": "application/json",
     }
+    if payload is not None and data is None:
+        data = json.dumps(payload).encode("utf-8")
+        hdrs["Content-Type"] = "application/json"
     if headers:
         hdrs.update(headers)
     if HFT_HTTP_SESSION is not None:
         try:
-            resp = HFT_HTTP_SESSION.request(method=method, url=url, headers=hdrs, data=data, timeout=timeout)
+            resp = HFT_HTTP_SESSION.request(method=method, url=url, headers=hdrs, data=data, timeout=timeout, allow_redirects=True)
             raw = resp.text or ""
             try:
                 parsed = json.loads(raw) if raw.strip() else {}

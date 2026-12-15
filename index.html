@@ -6555,6 +6555,7 @@
           }
           if (topPill) {
             topPill.textContent = sh.needs_access ? '⚠️ Sheet: Add Webhook URL' : '⚠️ Sheet Offline';
+            topPill.title = sh.error || 'Click to retry Google Sheet V17.4 sync';
             topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E] border border-[#FCD34D] hover:bg-[#FDE68A] transition-colors cursor-pointer';
           }
           if (alertEl) {
