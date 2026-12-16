@@ -2077,7 +2077,8 @@ def _handle_desk_telegram_webhook(update):
     def _run_admin_cmd():
         try:
             if cmd in ("/exportcsv", "/csv", "/export"):
-                start_arg = args[0].strip() if args else "2026-11-05"
+                _toks = (text or "").strip().split()
+                start_arg = _toks[1].strip() if len(_toks) > 1 else "2026-11-05"
                 if not re.match(r"^\d{4}-\d{2}-\d{2}$", start_arg):
                     start_arg = "2026-11-05"
                 send_desk_telegram("🔄 Syncing live day-wise P&amp;L between <b>CoinSwitch PRO ↔ Desk ↔ Telegram</b>...", chat_id=chat_id, async_send=False)
