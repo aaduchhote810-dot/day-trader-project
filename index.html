@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v150)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v151)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v150</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v151</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -8237,12 +8237,24 @@
           if (!positions.length) {
             posEl.innerHTML = `<span class="text-[#15803D] font-semibold">Connected (${d.wallet_mode})</span> · No open Option positions yet.`;
           } else {
-            posEl.innerHTML = positions.map(p => `
-              <div class="flex items-center justify-between py-1 border-b border-[#DDD4FA] last:border-0">
-                <span><b>${p.side}</b> ${p.symbol} ×${p.size} @ $${Number(p.entry).toFixed(2)}</span>
-                <span class="${Number(p.pnl) >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'} font-bold">${Number(p.pnl) >= 0 ? '+' : '-'}$${Math.abs(Number(p.pnl)).toFixed(2)}</span>
-              </div>
-            `).join('');
+            posEl.innerHTML = positions.map(p => {
+              const slTxt = p.sl ? `SL $${Number(p.sl).toFixed(2)}` : '';
+              const tp1Txt = p.tp1 ? `TP1 $${Number(p.tp1).toFixed(2)}${p.tp1_done ? '✓' : ''}` : '';
+              const tp2Txt = p.tp2 ? `TP2 $${Number(p.tp2).toFixed(2)}${p.tp2_done ? '✓' : ''}` : '';
+              const hrsTxt = (p.hours_to_expiry !== null && p.hours_to_expiry !== undefined) ? `⏰ ${p.hours_to_expiry}h` : '';
+              const metaLine = [slTxt, tp1Txt, tp2Txt, hrsTxt].filter(Boolean).join(' · ');
+              return `
+              <div class="py-1.5 border-b border-[#DDD4FA] last:border-0 space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span><b>${p.side}</b> ${p.symbol} ×${p.size} @ $${Number(p.entry).toFixed(2)} (Mark $${Number(p.mark || p.entry).toFixed(2)})</span>
+                  <div class="flex items-center gap-2">
+                    <span class="${Number(p.pnl) >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'} font-bold">${Number(p.pnl) >= 0 ? '+' : '-'}$${Math.abs(Number(p.pnl)).toFixed(2)}</span>
+                    <button type="button" onclick="window._csOptClosePos('${p.symbol}', 100)" class="px-2 py-0.5 rounded bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[10px] font-bold cursor-pointer">Close</button>
+                  </div>
+                </div>
+                ${metaLine ? `<div class="text-[10px] text-[#6D28D9]">🛡️ Desk Guard: ${metaLine}</div>` : ''}
+              </div>`;
+            }).join('');
           }
         }
       } catch (_) {
@@ -8305,7 +8317,7 @@
               broker,
               symbol: optTicketState.symbol,
               side: 'BUY',
-              order_type: 'MARKET',
+              order_type: 'LIMIT',
               qty: optTicketState.qty,
               price: optTicketState.premium,
               stop: optTicketState.sl,
@@ -8548,6 +8560,46 @@
       showToast(`Loaded ${contractSym} (${sideLabel}) @ ${isNse ? '₹' : '$'}${premium} · Qty ${isNse ? lotSize : 1}`, 'success');
     }
 
+    let liveCoinSwitchOptionsChain = [];
+    let liveCoinSwitchOptionsChainTs = 0;
+
+    window._csOptClosePos = async function(sym, pct) {
+      if (!sym) return;
+      try {
+        showToast(`Closing ${sym} (${pct || 100}%) on CoinSwitch PRO Options...`, 'info');
+        const r = await fetch('/api/coinswitch/options/close', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ symbol: sym, pct: pct || 100 })
+        });
+        const d = await r.json();
+        if (r.ok && d.ok) {
+          showToast(`Closed ${sym} via reduceOnly Limit!`, 'success');
+          fetchCoinSwitchOptionsWallet();
+        } else {
+          showToast(d.error || 'Option close failed.', 'error');
+        }
+      } catch (e) {
+        showToast('Network error closing option.', 'error');
+      }
+    };
+
+    async function fetchLiveCoinSwitchOptionsChain(force) {
+      const statusEl = document.getElementById('optSourceStatus');
+      const offset = parseInt((document.getElementById('optStrikeOffset') || {}).value || '0', 10);
+      const expiry = (document.getElementById('optExpiryType') || {}).value || 'WEEKLY';
+      try {
+        if (statusEl && optionsMarketTab === 'CRYPTO') statusEl.textContent = 'Syncing CoinSwitch PRO DMA Live Options...';
+        const r = await fetch(`/api/coinswitch/options/chain?expiry=${encodeURIComponent(expiry)}&offset=${encodeURIComponent(offset)}&force=${force ? '1' : '0'}`);
+        const d = await r.json();
+        if (r.ok && d.ok && Array.isArray(d.chains) && d.chains.length) {
+          liveCoinSwitchOptionsChain = d.chains;
+          liveCoinSwitchOptionsChainTs = Date.now();
+          if (optionsMarketTab === 'CRYPTO') renderOptionsChain();
+        }
+      } catch (_) {}
+    }
+
     function renderOptionsChain() {
       const grid = document.getElementById('optionsChainGrid');
       const statusEl = document.getElementById('optSourceStatus');
@@ -8595,6 +8647,47 @@
                   <div class="text-[10px] text-[#4C4570]">SL ₹${(pePrem*0.78).toFixed(1)} · TP1 ₹${(pePrem*(1+0.22*state.prefTp1R)).toFixed(1)}</div>
                   <button data-opt-sym="${peSym}" data-opt-type="PE" data-opt-prem="${pePrem}" data-opt-lot="${u.lot}" data-opt-nse="1" type="button" class="opt-trade-btn w-full py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold">Buy ${peStrike} PE →</button>
                 </div>
+              </div>
+            </div>`;
+        }).join('');
+      } else if (liveCoinSwitchOptionsChain && liveCoinSwitchOptionsChain.length) {
+        const slPctNum = Math.max(10, parseFloat((document.getElementById('optSlPct') || {}).value || '35')) / 100;
+        if (statusEl) statusEl.textContent = `CoinSwitch PRO DMA LIVE Options · ${liveCoinSwitchOptionsChain.length} Chains (BTC/ETH/SOL) · <6h Guard ON`;
+        grid.innerHTML = liveCoinSwitchOptionsChain.map(ch => {
+          const c = ch.call;
+          const p = ch.put;
+          const cPx = c ? (c.ask > 0 ? c.ask : c.mark) : 0;
+          const pPx = p ? (p.ask > 0 ? p.ask : p.mark) : 0;
+          const fmtP = (v) => v >= 100 ? Number(v).toFixed(1) : v >= 1 ? Number(v).toFixed(2) : Number(v).toFixed(4);
+          return `
+            <div class="rounded-xl border-2 border-[#7C3AED]/25 bg-[#FCFBFD] p-4 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono-num font-bold text-sm text-[#1E1B4B]">${ch.base} LIVE OPTIONS</span>
+                    <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#15803D] font-bold">DMA LIVE · ${ch.total_contracts} Contracts</span>
+                  </div>
+                  <div class="font-mono-num text-xs text-[#4C1D95] font-semibold">Spot $${Number(ch.spot).toLocaleString()} · Exp ${ch.expiry_label} (⏰ ${ch.hours_to_expiry}h)</div>
+                </div>
+                <span class="text-[10px] font-mono-num font-bold px-2 py-1 rounded-full bg-[#EDE9FE] text-[#6D28D9]">${expiry}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2.5 text-xs font-mono-num">
+                ${c ? `
+                <div class="p-2.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="font-bold text-[#15803D]">CALL · $${c.strike}</span><span class="text-[10px] text-[#4C4570]">Δ ${c.delta} · IV ${c.iv}%</span></div>
+                  <div class="text-[10px] text-[#635B85] truncate" title="${c.symbol}">${c.symbol}</div>
+                  <div class="text-sm font-bold text-[#1E1B4B]">Ask $${fmtP(cPx)} <span class="text-[10px] font-normal text-[#635B85]">(Bid $${fmtP(c.bid)})</span></div>
+                  <div class="text-[10px] text-[#4C4570]">SL $${fmtP(cPx*(1-slPctNum))} · TP1 $${fmtP(cPx*1.5)} · Θ ${c.theta}</div>
+                  <button data-opt-sym="${c.symbol}" data-opt-type="CALL" data-opt-prem="${cPx}" data-opt-lot="1" data-opt-nse="0" type="button" class="opt-trade-btn w-full py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-[11px] font-bold">Buy ${c.strike} Call →</button>
+                </div>` : '<div class="p-2.5 rounded-lg bg-gray-50 text-[11px] text-gray-400">No Call strike</div>'}
+                ${p ? `
+                <div class="p-2.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="font-bold text-[#DC2626]">PUT · $${p.strike}</span><span class="text-[10px] text-[#4C4570]">Δ ${p.delta} · IV ${p.iv}%</span></div>
+                  <div class="text-[10px] text-[#635B85] truncate" title="${p.symbol}">${p.symbol}</div>
+                  <div class="text-sm font-bold text-[#1E1B4B]">Ask $${fmtP(pPx)} <span class="text-[10px] font-normal text-[#635B85]">(Bid $${fmtP(p.bid)})</span></div>
+                  <div class="text-[10px] text-[#4C4570]">SL $${fmtP(pPx*(1-slPctNum))} · TP1 $${fmtP(pPx*1.5)} · Θ ${p.theta}</div>
+                  <button data-opt-sym="${p.symbol}" data-opt-type="PUT" data-opt-prem="${pPx}" data-opt-lot="1" data-opt-nse="0" type="button" class="opt-trade-btn w-full py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold">Buy ${p.strike} Put →</button>
+                </div>` : '<div class="p-2.5 rounded-lg bg-gray-50 text-[11px] text-gray-400">No Put strike</div>'}
               </div>
             </div>`;
         }).join('');
@@ -8676,12 +8769,19 @@
       document.getElementById('btnOptTabCrypto').className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1E1B4B] text-white';
       document.getElementById('btnOptTabNse').className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F3EEFF] text-[#4C4570]';
       renderOptionsChain();
+      fetchLiveCoinSwitchOptionsChain(false);
     });
-    document.getElementById('optStrikeOffset').addEventListener('change', renderOptionsChain);
-    document.getElementById('optExpiryType').addEventListener('change', renderOptionsChain);
+    document.getElementById('optStrikeOffset').addEventListener('change', () => {
+      renderOptionsChain();
+      if (optionsMarketTab === 'CRYPTO') fetchLiveCoinSwitchOptionsChain(true);
+    });
+    document.getElementById('optExpiryType').addEventListener('change', () => {
+      renderOptionsChain();
+      if (optionsMarketTab === 'CRYPTO') fetchLiveCoinSwitchOptionsChain(true);
+    });
     document.getElementById('btnRefreshOptions').addEventListener('click', () => {
       if (optionsMarketTab === 'NSE') fetchLiveNseOptionsSpot();
-      else fetchLiveCryptoMarket(false).then(renderOptionsChain);
+      else { fetchLiveCoinSwitchOptionsChain(true); fetchCoinSwitchOptionsWallet(); }
     });
     seedOptionSignals();
     fetchLiveNseOptionsSpot();

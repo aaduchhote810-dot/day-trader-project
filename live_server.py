@@ -659,21 +659,7 @@ def execute_broker_order(payload):
                     break
             want_type = "Put" if ("-P" in raw_opt or "PUT" in raw_opt or "PE" in raw_opt) else "Call"
 
-            def cs_opt_get_live(path):
-                ep_g = str(int(time.time() * 1000))
-                sig_g = _coinswitch_sign("GET", path, ep_g, cs_sec)
-                return _http_json(
-                    f"https://dma.coinswitch.co{path}",
-                    method="GET",
-                    headers={
-                        "Content-Type": "application/json",
-                        "X-AUTH-SIGNATURE": sig_g,
-                        "X-AUTH-APIKEY": cs_key,
-                        "X-AUTH-EPOCH": ep_g,
-                    },
-                )
-
-            ic, ir = cs_opt_get_live(f"/v5/market/instruments-info?category=option&baseCoin={base_coin}")
+            ic, ir = _cs_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={base_coin}&limit=100")
             live_list = ((ir.get("result") or {}).get("list") or []) if (ic == 200 and isinstance(ir, dict)) else []
             active_opts = [
                 x for x in live_list
@@ -683,75 +669,134 @@ def execute_broker_order(payload):
             if not active_opts:
                 return 400, {
                     "ok": False,
-                    "error": f"CoinSwitch HFT API returned 0 live {base_coin} {want_type} option contracts (CoinSwitch HFT currently lists Linear Futures on dma.coinswitch.co; verify Options API access on your account).",
+                    "error": f"CoinSwitch DMA returned 0 live {base_coin} {want_type} option contracts.",
                     "raw": ir,
                 }
 
-            spot_px = 0.0
-            sc, sr = _http_json(f"https://api.binance.com/api/v3/ticker/price?symbol={base_coin}USDT")
-            if sc == 200 and isinstance(sr, dict):
-                try:
-                    spot_px = float(sr.get("price", 0) or 0)
-                except Exception:
-                    spot_px = 0.0
+            # 1) Honor exact selected live CoinSwitch option symbol if present
+            chosen = None
+            for x in active_opts:
+                if str(x.get("symbol", "")).upper() == raw_opt:
+                    chosen = x
+                    break
 
-            def _opt_sort_key(item):
-                dlv = int(item.get("deliveryTime", 0) or 0)
-                parts = str(item.get("symbol", "")).split("-")
-                strike = 0.0
-                for p in parts:
+            # 2) Otherwise resolve nearest >= 6h expiry ATM contract (theta/expiry guard)
+            if chosen is None:
+                spot_px = 0.0
+                sc, sr = _http_json(f"https://api.binance.com/api/v3/ticker/price?symbol={base_coin}USDT")
+                if sc == 200 and isinstance(sr, dict):
                     try:
-                        v = float(p)
-                        if v > 0:
-                            strike = v
+                        spot_px = float(sr.get("price", 0) or 0)
                     except Exception:
-                        pass
-                dist = abs(strike - spot_px) if (spot_px > 0 and strike > 0) else 0.0
-                return (dlv, dist)
+                        spot_px = 0.0
 
-            now_ms = int(time.time() * 1000)
-            valid_exp = [x for x in active_opts if int(x.get("deliveryTime", 0) or 0) > now_ms + 7200 * 1000] or active_opts
-            min_dlv = min(int(x.get("deliveryTime", 0) or 0) for x in valid_exp)
-            nearest_exp = [x for x in valid_exp if int(x.get("deliveryTime", 0) or 0) == min_dlv]
-            nearest_exp.sort(key=_opt_sort_key)
-            chosen = nearest_exp[0]
+                def _opt_sort_key(item):
+                    dlv = int(item.get("deliveryTime", 0) or 0)
+                    parts = str(item.get("symbol", "")).split("-")
+                    strike = 0.0
+                    for p_tok in parts:
+                        try:
+                            v = float(p_tok)
+                            if v > 0:
+                                strike = v
+                        except Exception:
+                            pass
+                    dist = abs(strike - spot_px) if (spot_px > 0 and strike > 0) else 0.0
+                    return (dlv, dist)
+
+                now_ms = int(time.time() * 1000)
+                valid_exp = [x for x in active_opts if int(x.get("deliveryTime", 0) or 0) > now_ms + 6 * 3600 * 1000] or active_opts
+                min_dlv = min(int(x.get("deliveryTime", 0) or 0) for x in valid_exp)
+                nearest_exp = [x for x in valid_exp if int(x.get("deliveryTime", 0) or 0) == min_dlv]
+                nearest_exp.sort(key=_opt_sort_key)
+                chosen = nearest_exp[0]
+
             opt_sym = str(chosen.get("symbol", "")).upper()
+            dlv_ms = int(chosen.get("deliveryTime", 0) or 0)
+            hrs_left = (dlv_ms - int(time.time() * 1000)) / 3600000.0 if dlv_ms > 0 else 999.0
+            if hrs_left < 6.0 and side in ("BUY", "BUY CALL", "BUY CE", "BUY PUT", "BUY PE"):
+                return 400, {
+                    "ok": False,
+                    "error": f"Pre-Expiry Theta Guard blocked {opt_sym}: only {hrs_left:.1f}h left (< 6h minimum).",
+                }
 
+            # Fetch live option quote (Best Ask / Best Bid / Mark)
+            tc, tr = _cs_dma_get(f"/v5/market/tickers?category=option&symbol={urllib.parse.quote(opt_sym)}")
+            t_item = (((tr.get("result") or {}).get("list") or [{}])[0]) if (tc == 200 and isinstance(tr, dict)) else {}
+            ask_px = float(t_item.get("ask1Price") or 0.0)
+            bid_px = float(t_item.get("bid1Price") or 0.0)
+            mark_px = float(t_item.get("markPrice") or t_item.get("lastPrice") or price or 0.0)
+
+            pf = chosen.get("priceFilter") or {}
+            tick_sz = float(pf.get("tickSize", 5.0 if base_coin == "BTC" else 1.0) or 1.0)
             lf = chosen.get("lotSizeFilter") or {}
             min_q = float(lf.get("minOrderQty", 0.01) or 0.01)
             q_step = float(lf.get("qtyStep", 0.01) or 0.01)
-            req_q = max(min_q, float(qty or min_q))
-            snapped_q = max(min_q, round(round(req_q / q_step) * q_step, 4))
+
+            def _snap_opt_px(val, ts):
+                if ts <= 0:
+                    return round(val, 2)
+                steps = max(1, round(val / ts))
+                dec = max(0, len(str(ts).rstrip("0").split(".")[1]) if "." in str(ts).rstrip("0") else 0)
+                return round(steps * ts, dec)
 
             opt_side = "Buy" if side in ("BUY", "BUY CALL", "BUY CE", "BUY PUT", "BUY PE") else "Sell"
+            ref_px = (ask_px if ask_px > 0 else (mark_px * 1.015 if mark_px > 0 else float(price or 0))) if opt_side == "Buy" else (bid_px if bid_px > 0 else (mark_px * 0.985 if mark_px > 0 else float(price or 0)))
+            if ref_px <= 0:
+                return 400, {"ok": False, "error": f"No live bid/ask/mark price available for {opt_sym}."}
+            limit_px = _snap_opt_px(ref_px * (1.01 if opt_side == "Buy" else 0.99), tick_sz)
+
+            req_q = max(min_q, float(qty or min_q))
+            q_dec = max(0, len(str(q_step).rstrip("0").split(".")[1]) if "." in str(q_step).rstrip("0") else 0)
+            snapped_q = max(min_q, round(round(req_q / q_step) * q_step, q_dec))
+
+            # CoinSwitch/Bybit v5 Options require Limit orders (no leverage call needed)
             opt_body = {
                 "category": "option",
                 "symbol": opt_sym,
                 "side": opt_side,
-                "orderType": "Limit" if order_type == "LIMIT" else "Market",
-                "qty": str(snapped_q),
-                "timeInForce": "GTC" if order_type == "LIMIT" else "IOC",
+                "orderType": "Limit",
+                "qty": f"{snapped_q:.{q_dec}f}".rstrip("0").rstrip(".") if q_dec > 0 else str(int(snapped_q)),
+                "price": str(limit_px),
+                "timeInForce": "GTC",
                 "orderLinkId": f"dtopt-{int(time.time() * 1000)}",
             }
-            if order_type == "LIMIT" and price > 0:
-                opt_body["price"] = str(round(price, 4))
-            ep = str(int(time.time() * 1000))
-            body_bytes = json.dumps(opt_body, separators=(",", ":")).encode("utf-8")
-            sig = _coinswitch_sign("POST", "/v5/order/create", ep, cs_sec, body_str=body_bytes.decode("utf-8"))
-            oc, ores = _http_json(
-                "https://dma.coinswitch.co/v5/order/create",
-                method="POST",
-                headers={
-                    "Content-Type": "application/json",
-                    "X-AUTH-SIGNATURE": sig,
-                    "X-AUTH-APIKEY": cs_key,
-                    "X-AUTH-EPOCH": ep,
-                },
-                data=body_bytes,
-            )
+            oc, ores = _cs_dma_post_signed("/v5/order/create", opt_body, epoch_seconds=False)
             if oc == 200 and isinstance(ores, dict) and int(ores.get("retCode", -1)) == 0:
                 oid = (ores.get("result") or {}).get("orderId") or opt_body["orderLinkId"]
-                return 200, {"ok": True, "broker": "coinswitch_options", "mode": f"OPT LIVE ({opt_sym})", "order_id": oid, "symbol": opt_sym, "raw": ores}
+                entry_est = mark_px if mark_px > 0 else limit_px
+                sl_in = float(payload.get("stop") or 0.0)
+                tp1_in = float(payload.get("target") or 0.0)
+                tp3_in = float(payload.get("target3") or 0.0)
+                if opt_side == "Buy":
+                    sl_val = sl_in if (0 < sl_in < entry_est) else round(entry_est * 0.65, 4)
+                    tp1_val = tp1_in if tp1_in > entry_est else round(entry_est * 1.50, 4)
+                    tp2_val = round(entry_est * 2.00, 4)
+                    tp3_val = tp3_in if tp3_in > tp2_val else round(entry_est * 2.50, 4)
+                    _register_managed_option_position(
+                        opt_sym, entry=entry_est, qty=snapped_q, sl=sl_val,
+                        tp1=tp1_val, tp2=tp2_val, tp3=tp3_val,
+                        delivery_time_ms=dlv_ms, tick_size=tick_sz, qty_step=q_step, min_qty=min_q
+                    )
+                    try:
+                        send_desk_telegram(
+                            f"🎯 <b>OPTIONS LIVE ENTRY</b> · <code>{opt_sym}</code>\n"
+                            f"Side: <b>BUY LIMIT</b> ×{opt_body['qty']} @ <b>${limit_px}</b>\n"
+                            f"Desk Managed Exits: SL <b>${sl_val:.2f}</b> · TP1 <b>${tp1_val:.2f}</b> (30%) · TP2 <b>${tp2_val:.2f}</b> (40%)\n"
+                            f"Expiry Guard: <b>{hrs_left:.1f}h</b> left (auto-exit &lt;6h)"
+                        )
+                    except Exception:
+                        pass
+                return 200, {
+                    "ok": True,
+                    "broker": "coinswitch_options",
+                    "mode": f"OPT LIVE LIMIT ({opt_sym})",
+                    "order_id": oid,
+                    "symbol": opt_sym,
+                    "price": limit_px,
+                    "qty": snapped_q,
+                    "raw": ores,
+                }
             err_msg = (ores.get("retMsg") or ores.get("message") or str(ores)) if isinstance(ores, dict) else str(ores)
             return 400, {"ok": False, "error": f"CoinSwitch Options API ({opt_sym}): {err_msg}", "raw": ores}
 
@@ -1562,13 +1607,23 @@ def get_coinswitch_options_wallet():
             sz = float(p.get("size", 0) or 0)
             if sz > 0:
                 pnl = float(p.get("unrealisedPnl", 0) or 0)
+                psym = str(p.get("symbol", "")).upper()
+                m_st = _get_managed_option_meta(psym)
+                dlv_ms_w = int(m_st.get("delivery_time_ms") or 0)
+                hrs_w = round((dlv_ms_w - int(time.time() * 1000)) / 3600000.0, 1) if dlv_ms_w > 0 else None
                 opt_positions.append({
-                    "symbol": p.get("symbol", ""),
+                    "symbol": psym,
                     "side": p.get("side", ""),
                     "size": sz,
                     "entry": float(p.get("avgPrice", 0) or 0),
                     "mark": float(p.get("markPrice", 0) or 0),
                     "pnl": pnl,
+                    "sl": m_st.get("sl"),
+                    "tp1": m_st.get("tp1"),
+                    "tp2": m_st.get("tp2"),
+                    "tp1_done": bool(m_st.get("tp1_done")),
+                    "tp2_done": bool(m_st.get("tp2_done")),
+                    "hours_to_expiry": hrs_w,
                 })
         if opt_positions:
             opt_upl = sum(p["pnl"] for p in opt_positions)
@@ -3584,6 +3639,17 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             st_o, rep_o = _cs_dma_options_status()
             self._send_json(rep_o, status=st_o)
             return
+        if parsed.path == "/api/coinswitch/options/chain":
+            qs = urllib.parse.parse_qs(parsed.query)
+            exp_t = (qs.get("expiry") or ["WEEKLY"])[0].upper()
+            try:
+                off_v = int((qs.get("offset") or ["0"])[0])
+            except Exception:
+                off_v = 0
+            force_c = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+            st_c, rep_c = _cs_dma_options_chain(expiry_type=exp_t, strike_offset=off_v, force=force_c)
+            self._send_json(rep_c, status=st_c)
+            return
         if parsed.path == "/api/brokers/coinswitch/daily-pnl":
             qs = urllib.parse.parse_qs(parsed.query)
             start_dt = (qs.get("start") or ["2026-11-05"])[0]
@@ -4480,6 +4546,18 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             st_ut, rep_ut = _cs_dma_upgrade_uta()
             self._send_json(rep_ut, status=st_ut if st_ut in (200, 400, 401, 403, 500) else 200)
             return
+        if parsed.path == "/api/coinswitch/options/close":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                payload = {}
+            sym_c = str(payload.get("symbol", "")).strip().upper()
+            pct_c = float(payload.get("pct", 100.0) or 100.0)
+            st_cl, rep_cl = _cs_dma_close_option(sym_c, pct=pct_c, reason="MANUAL CLOSE")
+            self._send_json(rep_cl, status=st_cl if st_cl in (200, 400, 401, 403, 500) else 200)
+            return
         if parsed.path == "/api/brokers/coinswitch/import-csv":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -4725,7 +4803,7 @@ def _cs_dma_options_status():
             lst = ((r_w.get("result") or {}).get("list") or [])
             if lst:
                 out["wallet_equity"] = round(float(lst[0].get("totalEquity") or 0.0), 4)
-                out["available_balance"] = round(float(lst[0].get("totalAvailableBalance") or 0.0), 4)
+                out["available_balance"] = round(float(lst[0].get("totalAvailableBalance") or lst[0].get("totalWalletBalance") or 0.0), 4)
     except Exception:
         pass
     for base_c in ("BTC", "ETH", "SOL"):
@@ -4745,6 +4823,394 @@ def _cs_dma_options_status():
         pass
     out["total_live_options"] = sum(int(v or 0) for v in out["contracts"].values())
     return 200, out
+
+
+# ==============================================================================
+# v151 COINSWITCH PRO DMA LIVE OPTIONS ENGINE (CHAIN + MANAGED EXITS + <6H GUARD)
+# ==============================================================================
+_OPT_STATE_LOCK = threading.Lock()
+_OPT_STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "options_managed_state.json")
+_OPT_CHAIN_CACHE = {}
+_OPT_MANAGED_STATE = None
+
+
+def _load_opt_managed_state():
+    global _OPT_MANAGED_STATE
+    with _OPT_STATE_LOCK:
+        if _OPT_MANAGED_STATE is None:
+            try:
+                if os.path.exists(_OPT_STATE_FILE):
+                    with open(_OPT_STATE_FILE, "r", encoding="utf-8") as f:
+                        d = json.load(f)
+                        _OPT_MANAGED_STATE = d if isinstance(d, dict) else {}
+                else:
+                    _OPT_MANAGED_STATE = {}
+            except Exception:
+                _OPT_MANAGED_STATE = {}
+        return _OPT_MANAGED_STATE
+
+
+def _save_opt_managed_state(st_dict):
+    with _OPT_STATE_LOCK:
+        try:
+            tmp = _OPT_STATE_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(st_dict, f, indent=2)
+            os.replace(tmp, _OPT_STATE_FILE)
+        except Exception:
+            pass
+
+
+def _get_managed_option_meta(opt_sym):
+    st = _load_opt_managed_state()
+    return dict(st.get(str(opt_sym or "").upper()) or {})
+
+
+def _register_managed_option_position(opt_sym, entry, qty, sl, tp1, tp2, tp3, delivery_time_ms=0, tick_size=1.0, qty_step=0.01, min_qty=0.01):
+    st = _load_opt_managed_state()
+    sym_u = str(opt_sym or "").upper()
+    st[sym_u] = {
+        "symbol": sym_u,
+        "entry": round(float(entry or 0), 4),
+        "init_qty": round(float(qty or 0), 4),
+        "sl": round(float(sl or 0), 4),
+        "tp1": round(float(tp1 or 0), 4),
+        "tp2": round(float(tp2 or 0), 4),
+        "tp3": round(float(tp3 or 0), 4),
+        "delivery_time_ms": int(delivery_time_ms or 0),
+        "tick_size": float(tick_size or 1.0),
+        "qty_step": float(qty_step or 0.01),
+        "min_qty": float(min_qty or 0.01),
+        "tp1_done": False,
+        "tp2_done": False,
+        "opened_ts": int(time.time()),
+    }
+    _save_opt_managed_state(st)
+
+
+def _cs_dma_options_chain(expiry_type="WEEKLY", strike_offset=0, force=False):
+    """v151 Fetches live BTC/ETH/SOL option chains from CoinSwitch PRO DMA with Bid/Ask/Mark, IV, Delta, Theta & <6h Expiry Guard."""
+    exp_u = str(expiry_type or "WEEKLY").upper()
+    off_i = max(-2, min(3, int(strike_offset or 0)))
+    ckey = (exp_u, off_i)
+    now_t = time.time()
+    cached = _OPT_CHAIN_CACHE.get(ckey)
+    if (not force) and cached and (now_t - cached.get("ts", 0) < 15.0):
+        return 200, cached["data"]
+
+    now_ms = int(now_t * 1000)
+    min_expiry_ms = now_ms + 6 * 3600 * 1000  # <6h Pre-Expiry / Theta Guard
+
+    def _fetch_coin_chain(bc):
+        c_i, r_i = _cs_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={bc}&limit=100")
+        c_t, r_t = _cs_dma_get(f"/v5/market/tickers?category=option&baseCoin={bc}")
+        inst_list = ((r_i.get("result") or {}).get("list") or []) if (c_i == 200 and isinstance(r_i, dict)) else []
+        tick_list = ((r_t.get("result") or {}).get("list") or []) if (c_t == 200 and isinstance(r_t, dict)) else []
+        tick_map = {str(t.get("symbol", "")).upper(): t for t in tick_list}
+
+        valid = [
+            x for x in inst_list
+            if str(x.get("status", "Trading")).lower() in ("trading", "active", "")
+            and int(x.get("deliveryTime", 0) or 0) > min_expiry_ms
+        ]
+        if not valid:
+            return None
+
+        # Pick expiry bucket
+        expiries = sorted(set(int(x.get("deliveryTime", 0) or 0) for x in valid))
+        if exp_u == "MONTHLY":
+            long_exp = [e for e in expiries if (e - now_ms) >= 10 * 86400 * 1000]
+            chosen_exp = long_exp[0] if long_exp else expiries[-1]
+        else:
+            chosen_exp = expiries[0]
+
+        exp_items = [x for x in valid if int(x.get("deliveryTime", 0) or 0) == chosen_exp]
+
+        # Extract underlying spot price from tickers
+        spot_px = 0.0
+        for x in exp_items:
+            tk = tick_map.get(str(x.get("symbol", "")).upper()) or {}
+            up = float(tk.get("underlyingPrice") or tk.get("indexPrice") or 0.0)
+            if up > 0:
+                spot_px = up
+                break
+        if spot_px <= 0:
+            sc, sr = _http_json(f"https://api.binance.com/api/v3/ticker/price?symbol={bc}USDT")
+            if sc == 200 and isinstance(sr, dict):
+                spot_px = float(sr.get("price") or 0.0)
+
+        def _parse_strike(sym_s):
+            parts = str(sym_s).split("-")
+            if len(parts) >= 3:
+                try:
+                    return float(parts[2])
+                except Exception:
+                    pass
+            return 0.0
+
+        calls = sorted([x for x in exp_items if str(x.get("optionsType", "")).lower() == "call"], key=lambda z: _parse_strike(z.get("symbol", "")))
+        puts = sorted([x for x in exp_items if str(x.get("optionsType", "")).lower() == "put"], key=lambda z: _parse_strike(z.get("symbol", "")))
+        if not calls and not puts:
+            return None
+
+        def _pick_strike(arr, is_call):
+            if not arr:
+                return None
+            strikes = [_parse_strike(x.get("symbol", "")) for x in arr]
+            atm_idx = min(range(len(strikes)), key=lambda idx: abs(strikes[idx] - spot_px)) if spot_px > 0 else len(strikes) // 2
+            tgt_idx = atm_idx + (off_i if is_call else -off_i)
+            tgt_idx = max(0, min(len(arr) - 1, tgt_idx))
+            chosen = arr[tgt_idx]
+            csym = str(chosen.get("symbol", "")).upper()
+            tk = tick_map.get(csym) or {}
+            lf = chosen.get("lotSizeFilter") or {}
+            pf = chosen.get("priceFilter") or {}
+            bid = float(tk.get("bid1Price") or 0.0)
+            ask = float(tk.get("ask1Price") or 0.0)
+            mark = float(tk.get("markPrice") or tk.get("lastPrice") or (ask if ask > 0 else bid))
+            return {
+                "symbol": csym,
+                "strike": _parse_strike(csym),
+                "type": "C" if is_call else "P",
+                "bid": round(bid, 4),
+                "ask": round(ask, 4),
+                "mark": round(mark, 4),
+                "iv": round(float(tk.get("markIv") or 0.0) * 100.0, 1),
+                "delta": round(float(tk.get("delta") or (0.5 if is_call else -0.5)), 3),
+                "theta": round(float(tk.get("theta") or 0.0), 3),
+                "oi": round(float(tk.get("openInterest") or 0.0), 2),
+                "vol24h": round(float(tk.get("volume24h") or 0.0), 2),
+                "tick_size": float(pf.get("tickSize") or 1.0),
+                "min_qty": float(lf.get("minOrderQty") or 0.01),
+                "qty_step": float(lf.get("qtyStep") or 0.01),
+            }
+
+        hrs_left = round((chosen_exp - now_ms) / 3600000.0, 1)
+        exp_dt_str = datetime.fromtimestamp(chosen_exp / 1000.0, tz=timezone.utc).strftime("%d %b %Y %H:%M UTC")
+        return {
+            "base": bc,
+            "spot": round(spot_px, 2),
+            "expiry_ms": chosen_exp,
+            "expiry_label": exp_dt_str,
+            "hours_to_expiry": hrs_left,
+            "total_contracts": len(valid),
+            "call": _pick_strike(calls, True),
+            "put": _pick_strike(puts, False),
+        }
+
+    chains = []
+    with ThreadPoolExecutor(max_workers=3) as ex_ch:
+        futs = [ex_ch.submit(_fetch_coin_chain, bc) for bc in ("BTC", "ETH", "SOL")]
+        for fut in futs:
+            try:
+                res_c = fut.result(timeout=12)
+                if res_c:
+                    chains.append(res_c)
+            except Exception:
+                pass
+
+    order_map = {"BTC": 0, "ETH": 1, "SOL": 2}
+    chains.sort(key=lambda x: order_map.get(x["base"], 9))
+    out_data = {
+        "ok": True,
+        "source": "COINSWITCH_DMA_LIVE",
+        "expiry_type": exp_u,
+        "strike_offset": off_i,
+        "chains": chains,
+        "updated_ts": int(now_t),
+    }
+    _OPT_CHAIN_CACHE[ckey] = {"ts": now_t, "data": out_data}
+    return 200, out_data
+
+
+def _cs_dma_close_option(symbol, pct=100.0, reason="MANUAL"):
+    """v151 Closes 100% or partial % of a live CoinSwitch PRO DMA Option position via reduceOnly Limit Sell."""
+    sym_u = str(symbol or "").strip().upper()
+    if not sym_u:
+        return 400, {"ok": False, "error": "Option symbol required."}
+
+    cp, rp = _cs_dma_get(f"/v5/position/list?category=option&symbol={urllib.parse.quote(sym_u)}")
+    pos_list = ((rp.get("result") or {}).get("list") or []) if (cp == 200 and isinstance(rp, dict)) else []
+    open_p = next((p for p in pos_list if float(p.get("size") or 0) > 0), None)
+    if not open_p:
+        st = _load_opt_managed_state()
+        if sym_u in st:
+            st.pop(sym_u, None)
+            _save_opt_managed_state(st)
+        return 200, {"ok": True, "symbol": sym_u, "closed": False, "message": "Position already closed on CoinSwitch PRO."}
+
+    live_sz = float(open_p.get("size") or 0)
+    pos_side = str(open_p.get("side") or "Buy")
+    close_side = "Sell" if pos_side.lower() == "buy" else "Buy"
+    avg_entry = float(open_p.get("avgPrice") or 0)
+    mark_px = float(open_p.get("markPrice") or 0)
+
+    meta = _get_managed_option_meta(sym_u)
+    q_step = float(meta.get("qty_step") or 0.01)
+    min_q = float(meta.get("min_qty") or 0.01)
+    tick_sz = float(meta.get("tick_size") or (5.0 if sym_u.startswith("BTC") else 1.0))
+
+    pct_clamped = max(10.0, min(100.0, float(pct or 100.0)))
+    raw_close_q = live_sz if pct_clamped >= 99.0 else max(min_q, live_sz * (pct_clamped / 100.0))
+    if raw_close_q > live_sz:
+        raw_close_q = live_sz
+    q_dec = max(0, len(str(q_step).rstrip("0").split(".")[1]) if "." in str(q_step).rstrip("0") else 0)
+    close_q = round(int(raw_close_q / q_step) * q_step, q_dec) if pct_clamped < 99.0 else round(live_sz, q_dec)
+    if close_q < min_q:
+        close_q = round(live_sz, q_dec)
+
+    tc, tr = _cs_dma_get(f"/v5/market/tickers?category=option&symbol={urllib.parse.quote(sym_u)}")
+    t_item = (((tr.get("result") or {}).get("list") or [{}])[0]) if (tc == 200 and isinstance(tr, dict)) else {}
+    bid_px = float(t_item.get("bid1Price") or 0.0)
+    ask_px = float(t_item.get("ask1Price") or 0.0)
+    ref_px = (bid_px if bid_px > 0 else mark_px) if close_side == "Sell" else (ask_px if ask_px > 0 else mark_px)
+    if ref_px <= 0:
+        ref_px = max(tick_sz, avg_entry * 0.5)
+
+    agg_px = ref_px * (0.97 if close_side == "Sell" else 1.03)
+    steps = max(1, round(agg_px / tick_sz))
+    p_dec = max(0, len(str(tick_sz).rstrip("0").split(".")[1]) if "." in str(tick_sz).rstrip("0") else 0)
+    limit_px = round(steps * tick_sz, p_dec)
+
+    body = {
+        "category": "option",
+        "symbol": sym_u,
+        "side": close_side,
+        "orderType": "Limit",
+        "qty": f"{close_q:.{q_dec}f}".rstrip("0").rstrip(".") if q_dec > 0 else str(int(close_q)),
+        "price": str(limit_px),
+        "timeInForce": "IOC",
+        "reduceOnly": True,
+        "orderLinkId": f"dtoptx-{int(time.time() * 1000)}",
+    }
+    oc, ores = _cs_dma_post_signed("/v5/order/create", body, epoch_seconds=False)
+    ok = (oc == 200) and isinstance(ores, dict) and int(ores.get("retCode", -1)) == 0
+    if ok:
+        if pct_clamped >= 99.0 or close_q >= live_sz - 1e-6:
+            st = _load_opt_managed_state()
+            st.pop(sym_u, None)
+            _save_opt_managed_state(st)
+        est_pnl = (mark_px - avg_entry) * close_q * (1 if pos_side.lower() == "buy" else -1)
+        try:
+            send_desk_telegram(
+                f"🏁 <b>OPTIONS EXIT ({reason})</b> · <code>{sym_u}</code>\n"
+                f"Closed: <b>{body['qty']}</b> ({pct_clamped:.0f}%) @ ~<b>${mark_px:.2f}</b> (Limit ${limit_px})\n"
+                f"Est. P&amp;L: <b>{'+' if est_pnl >= 0 else '-'}${abs(est_pnl):.2f}</b>"
+            )
+        except Exception:
+            pass
+        return 200, {"ok": True, "symbol": sym_u, "closed_qty": close_q, "price": limit_px, "reason": reason, "raw": ores}
+    err_msg = (ores.get("retMsg") or ores.get("message") or str(ores)) if isinstance(ores, dict) else str(ores)
+    return 400, {"ok": False, "error": f"Options Close failed ({sym_u}): {err_msg}", "raw": ores}
+
+
+def _cs_dma_options_exit_guard_tick():
+    """v151 Desk-managed Options Exit Engine: enforces TP1 (30%), TP2 (40%), SL/Trail, and <6h Pre-Expiry Theta Guard."""
+    if not (os.environ.get("COINSWITCH_API_KEY") and (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY"))):
+        return
+    cp, rp = _cs_dma_get("/v5/position/list?category=option")
+    if cp != 200 or not isinstance(rp, dict) or int(rp.get("retCode", -1)) != 0:
+        return
+    pos_list = [p for p in ((rp.get("result") or {}).get("list") or []) if float(p.get("size") or 0) > 0]
+    if not pos_list:
+        return
+
+    st = _load_opt_managed_state()
+    now_ms = int(time.time() * 1000)
+    changed = False
+
+    for p in pos_list:
+        sym_u = str(p.get("symbol", "")).upper()
+        sz = float(p.get("size") or 0)
+        entry = float(p.get("avgPrice") or 0)
+        mark = float(p.get("markPrice") or 0)
+        side_l = str(p.get("side") or "Buy").lower()
+        if sz <= 0 or entry <= 0 or mark <= 0 or side_l != "buy":
+            continue
+
+        m = st.get(sym_u)
+        if not m:
+            # Auto-adopt live open option position with conservative default protection
+            dlv_ms = 0
+            try:
+                bc = sym_u.split("-")[0]
+                ic, ir = _cs_dma_get(f"/v5/market/instruments-info?category=option&symbol={urllib.parse.quote(sym_u)}")
+                ilist = ((ir.get("result") or {}).get("list") or []) if (ic == 200 and isinstance(ir, dict)) else []
+                if ilist:
+                    dlv_ms = int(ilist[0].get("deliveryTime") or 0)
+            except Exception:
+                pass
+            m = {
+                "symbol": sym_u,
+                "entry": round(entry, 4),
+                "init_qty": round(sz, 4),
+                "sl": round(entry * 0.65, 4),
+                "tp1": round(entry * 1.50, 4),
+                "tp2": round(entry * 2.00, 4),
+                "tp3": round(entry * 2.50, 4),
+                "delivery_time_ms": dlv_ms,
+                "tick_size": 5.0 if sym_u.startswith("BTC") else 1.0,
+                "qty_step": 0.01,
+                "min_qty": 0.01,
+                "tp1_done": False,
+                "tp2_done": False,
+                "opened_ts": int(time.time()),
+            }
+            st[sym_u] = m
+            changed = True
+
+        # 1. Pre-Expiry / Theta Burn Guard (< 6 hours to delivery)
+        dlv_ms = int(m.get("delivery_time_ms") or 0)
+        if dlv_ms > 0 and (dlv_ms - now_ms) < 6 * 3600 * 1000:
+            _cs_dma_close_option(sym_u, pct=100.0, reason="PRE-EXPIRY <6H GUARD")
+            continue
+
+        # 2. Stop Loss / Trailing Stop Exit
+        sl_px = float(m.get("sl") or 0)
+        if sl_px > 0 and mark <= sl_px:
+            _cs_dma_close_option(sym_u, pct=100.0, reason="SL / TRAIL HIT")
+            continue
+
+        # 3. TP1 (+50%): Book 30% & move SL to Breakeven
+        tp1_px = float(m.get("tp1") or 0)
+        if (not m.get("tp1_done")) and tp1_px > 0 and mark >= tp1_px:
+            sc_c, _ = _cs_dma_close_option(sym_u, pct=30.0, reason="TP1 HIT (30%)")
+            if sc_c == 200:
+                m["tp1_done"] = True
+                m["sl"] = round(max(sl_px, entry), 4)
+                changed = True
+            continue
+
+        # 4. TP2 (+100%): Book 40% & move SL to TP1
+        tp2_px = float(m.get("tp2") or 0)
+        if (not m.get("tp2_done")) and tp2_px > 0 and mark >= tp2_px:
+            sc_c, _ = _cs_dma_close_option(sym_u, pct=40.0, reason="TP2 HIT (40%)")
+            if sc_c == 200:
+                m["tp2_done"] = True
+                m["sl"] = round(max(float(m.get("sl") or 0), tp1_px), 4)
+                changed = True
+            continue
+
+        # 5. Runner Trail after TP2: lock 85% of live mark
+        if m.get("tp2_done"):
+            new_trail = round(mark * 0.85, 4)
+            if new_trail > float(m.get("sl") or 0):
+                m["sl"] = new_trail
+                changed = True
+
+    if changed:
+        _save_opt_managed_state(st)
+
+
+def _options_exit_guard_loop():
+    """v151 Background 5-second Options Exit & <6h Expiry Guard thread (isolated from Futures)."""
+    time.sleep(4.0)
+    while True:
+        try:
+            _cs_dma_options_exit_guard_tick()
+        except Exception:
+            pass
+        time.sleep(5.0)
 
 
 def _ms_to_ist_date(ts_val):
@@ -11452,6 +11918,8 @@ def start_cloud_autopilot_thread():
     t_tg.start()
     t_sl = threading.Thread(target=_fast_sl_guard_loop, name="coinswitch-sl-guard-2s", daemon=True)
     t_sl.start()
+    t_opt = threading.Thread(target=_options_exit_guard_loop, name="coinswitch-options-exit-guard-5s", daemon=True)
+    t_opt.start()
     t = threading.Thread(target=_cloud_autopilot_loop, name="cloud-autopilot-24x7", daemon=True)
     t.start()
 
