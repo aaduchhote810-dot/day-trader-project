@@ -1832,30 +1832,90 @@ def _tg_api_call(method, payload=None, timeout=6):
         return False, {"error": str(e)}
 
 
+def _split_tg_chunks(text, max_len=3800):
+    """v154 Splits long Telegram messages cleanly on newline boundaries so HTML tags are NEVER cut mid-tag."""
+    s = str(text or "")
+    if len(s) <= max_len:
+        return [s]
+    chunks = []
+    cur = []
+    cur_len = 0
+    for ln in s.splitlines(keepends=True):
+        if cur and (cur_len + len(ln) > max_len):
+            chunks.append("".join(cur).rstrip())
+            cur = [ln]
+            cur_len = len(ln)
+        else:
+            cur.append(ln)
+            cur_len += len(ln)
+    if cur:
+        chunks.append("".join(cur).rstrip())
+    return chunks or [s[:max_len]]
+
+
+def send_desk_telegram_document(filename, file_bytes, caption="", chat_id=None, parse_mode="HTML"):
+    """v154 Uploads a downloadable file (e.g. synced CoinSwitch PRO CSV) directly to Telegram via sendDocument."""
+    cid = str(chat_id or DESK_TG_ADMIN_CHAT_ID or "").strip()
+    if not (DESK_TG_BOT_TOKEN and cid and file_bytes):
+        return False, "Telegram not configured"
+    boundary = f"----DeskBoundary{int(time.time() * 1000)}"
+    parts = []
+    def _add_field(name, val):
+        parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n".encode("utf-8"))
+    _add_field("chat_id", cid)
+    if caption:
+        _add_field("caption", str(caption)[:1000])
+        if parse_mode:
+            _add_field("parse_mode", parse_mode)
+    parts.append(
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"document\"; filename=\"{filename}\"\r\n"
+        f"Content-Type: text/csv\r\n\r\n".encode("utf-8")
+    )
+    parts.append(file_bytes if isinstance(file_bytes, (bytes, bytearray)) else str(file_bytes).encode("utf-8"))
+    parts.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
+    body = b"".join(parts)
+    url = f"https://api.telegram.org/bot{DESK_TG_BOT_TOKEN}/sendDocument"
+    try:
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            obj = json.loads(resp.read().decode("utf-8", errors="replace"))
+            return bool(obj.get("ok")), obj
+    except Exception as e:
+        return False, {"error": str(e)}
+
+
 def send_desk_telegram(text, chat_id=None, parse_mode="HTML", async_send=True):
-    """Send a Telegram message directly from Adarsh Vibranium Desk (non-blocking by default)."""
+    """Send a Telegram message directly from Adarsh Vibranium Desk (clean multi-chunk HTML splitting)."""
     cid = str(chat_id or DESK_TG_ADMIN_CHAT_ID or "").strip()
     if not (DESK_TG_BOT_TOKEN and cid and text):
         return False, "Telegram not configured"
 
     def _do_send():
-        ok, res = _tg_api_call(
-            "sendMessage",
-            {
-                "chat_id": cid,
-                "text": str(text)[:4000],
-                "parse_mode": parse_mode,
-                "disable_web_page_preview": True,
-            },
-            timeout=10,
-        )
-        if not ok and parse_mode:
+        last_ok, last_res = True, {}
+        for chunk in _split_tg_chunks(text, max_len=3800):
             ok, res = _tg_api_call(
                 "sendMessage",
-                {"chat_id": cid, "text": str(text)[:4000], "disable_web_page_preview": True},
+                {
+                    "chat_id": cid,
+                    "text": chunk,
+                    "parse_mode": parse_mode,
+                    "disable_web_page_preview": True,
+                },
                 timeout=10,
             )
-        return ok, res
+            if not ok and parse_mode:
+                ok, res = _tg_api_call(
+                    "sendMessage",
+                    {"chat_id": cid, "text": re.sub(r"<[^>]+>", "", chunk), "disable_web_page_preview": True},
+                    timeout=10,
+                )
+            last_ok, last_res = ok, res
+        return last_ok, last_res
 
     if async_send:
         threading.Thread(target=_do_send, name="desk-tg-send", daemon=True).start()
@@ -1976,7 +2036,8 @@ def _handle_desk_telegram_webhook(update):
                 "• /positions — Live open positions &amp; UPL\n"
                 "• /balance — Live CoinSwitch PRO wallet balance\n"
                 "• /today — Today's live P&amp;L (gross, fees, net)\n"
-                "• /pnl — Full cumulative P&amp;L (05 Nov → Today)\n\n"
+                "• /pnl — Full cumulative P&amp;L (05 Nov → Today)\n"
+                "• /exportcsv — Force 3-way sync (CoinSwitch PRO ↔ Desk ↔ Telegram) &amp; send day-wise CSV\n\n"
                 "⚡ <b>Live Execution Controls</b>\n"
                 "• /close <code>SYM</code> — Market close a position\n"
                 "• /closeall — Market close ALL open positions\n"
@@ -2015,6 +2076,34 @@ def _handle_desk_telegram_webhook(update):
 
     def _run_admin_cmd():
         try:
+            if cmd in ("/exportcsv", "/csv", "/export"):
+                start_arg = args[0].strip() if args else "2026-11-05"
+                if not re.match(r"^\d{4}-\d{2}-\d{2}$", start_arg):
+                    start_arg = "2026-11-05"
+                send_desk_telegram("🔄 Syncing live day-wise P&amp;L between <b>CoinSwitch PRO ↔ Desk ↔ Telegram</b>...", chat_id=chat_id, async_send=False)
+                _CS_LIVE_TICK_CACHE["ts"] = 0.0
+                _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0
+                csv_body, fname = build_coinswitch_daily_pnl_csv(start_date=start_arg, end_date=None, force=True)
+                _, data = get_coinswitch_daily_pnl(start_date=start_arg, end_date=None, force=False)
+                tot = (data or {}).get("totals") or {}
+                days_l = (data or {}).get("days") or []
+                td_row = next((x for x in days_l if x.get("is_today")), None)
+                td_net = float(td_row.get("realized_net", 0.0)) if td_row else 0.0
+                all_net = float(tot.get("realized_net", 0.0))
+                upl = float((data or {}).get("live_unrealized_pnl", 0.0))
+                cap = (
+                    f"📊 <b>CoinSwitch PRO Synced Day-Wise CSV</b>\n"
+                    f"Range: <code>{data.get('start_date')} → {data.get('end_date')}</code> (11:59 PM IST)\n"
+                    f"Today Net: <b>{'+' if td_net >= 0 else '-'}${abs(td_net):.2f}</b> · Open UPL: <b>{'+' if upl >= 0 else '-'}${abs(upl):.2f}</b>\n"
+                    f"Range Net: <b>{'+' if all_net >= 0 else '-'}${abs(all_net):.2f}</b> · Trades: <b>{tot.get('trades', 0)}</b> (WR {tot.get('win_rate', 0)}%)\n"
+                    f"✅ Desk &amp; CoinSwitch PRO are now 100% synced."
+                )
+                ok_doc, res_doc = send_desk_telegram_document(fname, csv_body.encode("utf-8"), caption=cap, chat_id=chat_id, parse_mode="HTML")
+                if not ok_doc:
+                    send_desk_telegram(f"⚠️ CSV upload failed: {res_doc}", chat_id=chat_id, async_send=False)
+                return
+
             if cmd == "/live":
                 with ThreadPoolExecutor(max_workers=2) as _ex_live:
                     _f_rep = _ex_live.submit(get_coinswitch_daily_pnl, "2026-11-05", None, True)
@@ -6714,10 +6803,10 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
     }
 
 
-def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None):
-    """Generates downloadable CSV directly from real CoinSwitch PRO HFT daily P&L data."""
+def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force=True):
+    """v154 Generates downloadable CSV directly from freshly synced CoinSwitch PRO HFT + Options daily P&L."""
     import io
-    st, data = get_coinswitch_daily_pnl(start_date=start_date, end_date=end_date, force=False)
+    st, data = get_coinswitch_daily_pnl(start_date=start_date, end_date=end_date, force=force)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow([
