@@ -363,12 +363,22 @@ def get_brokers_status():
                 "env_vars": ["COINSWITCH_API_KEY", "COINSWITCH_API_SECRET"],
             },
             "coinswitch_options": {
-                "label": "CoinSwitch PRO Options Wallet",
-                "market": "CRYPTO",
-                "connected": cs_ok,
-                "configured": cs_ok,
-                "mode": "OPTIONS LIVE",
-                "env_vars": ["COINSWITCH_API_KEY", "COINSWITCH_API_SECRET"],
+                "label": "CoinSwitch PRO Options (Dedicated Account)",
+                "market": "CRYPTO_OPTIONS",
+                "connected": bool(os.environ.get("COINSWITCH_OPTIONS_API_KEY", "").strip() or cs_ok),
+                "configured": bool(os.environ.get("COINSWITCH_OPTIONS_API_KEY", "").strip() or cs_ok),
+                "dedicated_account": bool(os.environ.get("COINSWITCH_OPTIONS_API_KEY", "").strip() and (os.environ.get("COINSWITCH_OPTIONS_API_SECRET") or os.environ.get("COINSWITCH_OPTIONS_SECRET_KEY") or "").strip()),
+                "mode": "OPTIONS DEDICATED" if os.environ.get("COINSWITCH_OPTIONS_API_KEY", "").strip() else "OPTIONS SHARED UTA",
+                "env_vars": ["COINSWITCH_OPTIONS_API_KEY", "COINSWITCH_OPTIONS_API_SECRET"],
+            },
+            "alpaca_options": {
+                "label": "Alpaca US Stock Options (Dedicated Account)",
+                "market": "US_OPTIONS",
+                "connected": bool(os.environ.get("ALPACA_OPTIONS_API_KEY", "").strip() or os.environ.get("ALPACA_API_KEY", "").strip()),
+                "configured": bool(os.environ.get("ALPACA_OPTIONS_API_KEY", "").strip() or os.environ.get("ALPACA_API_KEY", "").strip()),
+                "dedicated_account": bool(os.environ.get("ALPACA_OPTIONS_API_KEY", "").strip() and os.environ.get("ALPACA_OPTIONS_API_SECRET", "").strip()),
+                "mode": "US OPTIONS LIVE",
+                "env_vars": ["ALPACA_OPTIONS_API_KEY", "ALPACA_OPTIONS_API_SECRET"],
             },
             "coinswitch_hft": {
                 "label": "CoinSwitch PRO HFT",
@@ -502,6 +512,33 @@ def execute_broker_order(payload):
         return 400, {"ok": False, "broker": broker, "error": res.get("msg") or res.get("error") or str(res), "raw": res}
 
     # 2. ALPACA US STOCKS (Native Bracket Order with TP1 + SL)
+    if broker == "alpaca_options":
+        api_key = (os.environ.get("ALPACA_OPTIONS_API_KEY") or os.environ.get("ALPACA_API_KEY") or "").strip()
+        api_secret = (os.environ.get("ALPACA_OPTIONS_API_SECRET") or os.environ.get("ALPACA_API_SECRET") or "").strip()
+        is_paper = str(os.environ.get("ALPACA_OPTIONS_PAPER", os.environ.get("ALPACA_PAPER", "false"))).lower() in ("1", "true", "yes")
+        base_url = "https://paper-api.alpaca.markets" if is_paper else "https://api.alpaca.markets"
+        if not api_key or not api_secret:
+            return 400, {"ok": False, "error": "ALPACA_OPTIONS_API_KEY / ALPACA_OPTIONS_API_SECRET not set in Render Environment Variables."}
+        opt_sym_us = symbol.replace(" ", "").upper()
+        body = {
+            "symbol": opt_sym_us,
+            "qty": str(max(1, int(round(qty)))),
+            "side": "buy" if side in ("BUY", "BUY CALL", "BUY PUT") else "sell",
+            "type": "limit" if (order_type == "LIMIT" and price > 0) else "market",
+            "time_in_force": "day",
+        }
+        if body["type"] == "limit":
+            body["limit_price"] = str(round(price, 2))
+        code, res = _http_json(
+            f"{base_url}/v2/orders",
+            method="POST",
+            headers={"APCA-API-KEY-ID": api_key, "APCA-API-SECRET-KEY": api_secret, "Content-Type": "application/json"},
+            payload=body,
+        )
+        if code in (200, 201) and isinstance(res, dict) and res.get("id"):
+            return 200, {"ok": True, "broker": "alpaca_options", "mode": "US OPTIONS PAPER" if is_paper else "US OPTIONS LIVE", "order_id": res.get("id"), "symbol": opt_sym_us, "raw": res}
+        return 400, {"ok": False, "error": f"Alpaca US Options API: {(res or {}).get('message') or res}", "raw": res}
+
     if broker == "alpaca":
         api_key = os.environ.get("ALPACA_API_KEY", "").strip()
         api_secret = os.environ.get("ALPACA_API_SECRET", "").strip()
@@ -662,10 +699,9 @@ def execute_broker_order(payload):
             )
 
         if broker == "coinswitch_options":
-            cs_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
-            cs_sec = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+            cs_key, cs_sec, is_ded_opt = _get_cs_options_creds()
             if not cs_key or not cs_sec:
-                return 400, {"ok": False, "error": "COINSWITCH_API_KEY / COINSWITCH_API_SECRET not set on Render."}
+                return 400, {"ok": False, "error": "COINSWITCH_OPTIONS_API_KEY / COINSWITCH_OPTIONS_API_SECRET not set on Render."}
 
             raw_opt = symbol.upper().replace(" ", "-")
             base_coin = "BTC"
@@ -675,7 +711,7 @@ def execute_broker_order(payload):
                     break
             want_type = "Put" if ("-P" in raw_opt or "PUT" in raw_opt or "PE" in raw_opt) else "Call"
 
-            ic, ir = _cs_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={base_coin}&limit=1000")
+            ic, ir = _cs_opt_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={base_coin}&limit=1000")
             live_list = ((ir.get("result") or {}).get("list") or []) if (ic == 200 and isinstance(ir, dict)) else []
             active_opts = [
                 x for x in live_list
@@ -737,7 +773,7 @@ def execute_broker_order(payload):
                 }
 
             # Fetch live option quote (Best Ask / Best Bid / Mark)
-            tc, tr = _cs_dma_get(f"/v5/market/tickers?category=option&symbol={urllib.parse.quote(opt_sym)}")
+            tc, tr = _cs_opt_dma_get(f"/v5/market/tickers?category=option&symbol={urllib.parse.quote(opt_sym)}")
             t_item = (((tr.get("result") or {}).get("list") or [{}])[0]) if (tc == 200 and isinstance(tr, dict)) else {}
             ask_px = float(t_item.get("ask1Price") or 0.0)
             bid_px = float(t_item.get("bid1Price") or 0.0)
@@ -777,7 +813,7 @@ def execute_broker_order(payload):
                 "timeInForce": "GTC",
                 "orderLinkId": f"dtopt-{int(time.time() * 1000)}",
             }
-            oc, ores = _cs_dma_post_signed("/v5/order/create", opt_body, epoch_seconds=False)
+            oc, ores = _cs_opt_dma_post_signed("/v5/order/create", opt_body, epoch_seconds=False)
             if oc == 200 and isinstance(ores, dict) and int(ores.get("retCode", -1)) == 0:
                 oid = (ores.get("result") or {}).get("orderId") or opt_body["orderLinkId"]
                 entry_est = mark_px if mark_px > 0 else limit_px
@@ -1637,11 +1673,10 @@ def handle_tv_webhook(payload):
 
 
 def get_coinswitch_options_wallet():
-    """Fetches CoinSwitch PRO Options Wallet balance, open option positions, and open option orders."""
-    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
-    secret_key = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+    """v153 Fetches CoinSwitch PRO Options Wallet balance using dedicated COINSWITCH_OPTIONS_API_KEY when set."""
+    api_key, secret_key, is_dedicated_opt = _get_cs_options_creds()
     if not api_key or not secret_key:
-        return 200, {"ok": False, "error": "CoinSwitch PRO keys not set in Render Environment Variables."}
+        return 200, {"ok": False, "error": "COINSWITCH_OPTIONS_API_KEY not set in Render Environment Variables."}
 
     def cs_opt_get(path, base_url="https://dma.coinswitch.co"):
         ep = str(int(time.time() * 1000))
@@ -1728,7 +1763,8 @@ def get_coinswitch_options_wallet():
 
     return 200, {
         "ok": True,
-        "wallet_mode": wallet_mode,
+        "wallet_mode": ("DEDICATED OPTIONS ACCOUNT" if is_dedicated_opt else f"{wallet_mode} (SHARED)"),
+        "is_dedicated_account": is_dedicated_opt,
         "options_equity": round(opt_equity, 4),
         "options_available": round(opt_avail, 4),
         "options_unrealized_pnl": round(opt_upl, 4),
@@ -3771,6 +3807,84 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/settings/defaults":
             self._send_json({"ok": True, "defaults": get_user_defaults()}, status=200)
             return
+        if parsed.path == "/api/options/accounts":
+            cs_k, cs_s, cs_ded = _get_cs_options_creds()
+            dhan_ok = bool(os.environ.get("DHAN_ACCESS_TOKEN", "").strip() and os.environ.get("DHAN_CLIENT_ID", "").strip())
+            z_ok = bool(os.environ.get("ZERODHA_API_KEY", "").strip() and os.environ.get("ZERODHA_ACCESS_TOKEN", "").strip())
+            alp_opt_ded = bool(os.environ.get("ALPACA_OPTIONS_API_KEY", "").strip() and os.environ.get("ALPACA_OPTIONS_API_SECRET", "").strip())
+            alp_any = alp_opt_ded or bool(os.environ.get("ALPACA_API_KEY", "").strip() and os.environ.get("ALPACA_API_SECRET", "").strip())
+            self._send_json({
+                "ok": True,
+                "accounts": {
+                    "CRYPTO_OPT": {
+                        "market": "CRYPTO_OPT",
+                        "label": "Crypto Options ($)",
+                        "broker": "CoinSwitch PRO Options",
+                        "connected": bool(cs_k and cs_s),
+                        "dedicated": cs_ded,
+                        "env_hint": "COINSWITCH_OPTIONS_API_KEY + COINSWITCH_OPTIONS_API_SECRET",
+                        "currency": "$",
+                    },
+                    "NSE_OPT": {
+                        "market": "NSE_OPT",
+                        "label": "NSE India Options (₹)",
+                        "broker": "Dhan / Zerodha",
+                        "connected": bool(dhan_ok or z_ok),
+                        "dedicated": bool(dhan_ok or z_ok),
+                        "env_hint": "DHAN_CLIENT_ID + DHAN_ACCESS_TOKEN (or ZERODHA_API_KEY)",
+                        "currency": "₹",
+                    },
+                    "US_OPT": {
+                        "market": "US_OPT",
+                        "label": "US Stock Options ($)",
+                        "broker": "Alpaca US Options",
+                        "connected": alp_any,
+                        "dedicated": alp_opt_ded,
+                        "env_hint": "ALPACA_OPTIONS_API_KEY + ALPACA_OPTIONS_API_SECRET",
+                        "currency": "$",
+                    },
+                }
+            }, status=200)
+            return
+        if parsed.path == "/api/options/us":
+            us_opt_syms = [
+                ("SPY", "SPY", 1, 100),
+                ("QQQ", "QQQ", 1, 100),
+                ("NVDA", "NVDA", 2.5, 100),
+                ("AAPL", "AAPL", 2.5, 100),
+                ("TSLA", "TSLA", 5, 100),
+                ("MSFT", "MSFT", 5, 100),
+                ("META", "META", 5, 100),
+                ("AMZN", "AMZN", 2.5, 100),
+            ]
+            out_us = []
+            def _fetch_us_opt(row):
+                name, ysym, step, lot = row
+                try:
+                    u = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ysym)}?range=5d&interval=15m"
+                    c, d = _http_json(u, timeout=7)
+                    if c == 200 and isinstance(d, dict):
+                        res = ((d.get("chart") or {}).get("result") or [None])[0]
+                        if res:
+                            meta = res.get("meta") or {}
+                            spot = float(meta.get("regularMarketPrice") or 0)
+                            prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or spot or 1)
+                            chg = round(((spot - prev) / prev) * 100, 2) if prev > 0 else 0.0
+                            q0 = ((res.get("indicators") or {}).get("quote") or [{}])[0]
+                            hs = [float(x) for x in (q0.get("high") or []) if x is not None][-14:]
+                            ls_v = [float(x) for x in (q0.get("low") or []) if x is not None][-14:]
+                            atr = round(sum(h - l for h, l in zip(hs, ls_v)) / max(1, len(hs)), 2) if hs else round(spot * 0.012, 2)
+                            if spot > 0:
+                                return {"underlying": name, "spot": round(spot, 2), "chg": chg, "step": step, "lot": lot, "atr": max(0.5, atr), "live": True}
+                except Exception:
+                    pass
+                return {"underlying": name, "spot": 0.0, "chg": 0.0, "step": step, "lot": lot, "atr": 1.0, "live": False}
+            with ThreadPoolExecutor(max_workers=6) as ex_u:
+                for item in ex_u.map(_fetch_us_opt, us_opt_syms):
+                    if item["spot"] > 0:
+                        out_us.append(item)
+            self._send_json({"ok": True, "source": "YAHOO_US_LIVE", "underlyings": out_us}, status=200)
+            return
         if parsed.path == "/api/options/nse":
             opt_syms = [
                 ("NIFTY", "^NSEI", 50, 75),
@@ -4825,6 +4939,58 @@ def _cs_dma_post_signed(path, body_obj, epoch_seconds=False):
         return 500, {"ok": False, "error": str(e)}
 
 
+def _get_cs_options_creds():
+    """v153 Dedicated CoinSwitch Options Account resolver.
+    Prefers COINSWITCH_OPTIONS_API_KEY / COINSWITCH_OPTIONS_API_SECRET for 100% separate account isolation;
+    falls back to COINSWITCH_API_KEY / COINSWITCH_API_SECRET if dedicated options keys are not yet set in Render."""
+    ok_key = os.environ.get("COINSWITCH_OPTIONS_API_KEY", "").strip()
+    ok_sec = (os.environ.get("COINSWITCH_OPTIONS_API_SECRET") or os.environ.get("COINSWITCH_OPTIONS_SECRET_KEY") or "").strip()
+    if ok_key and ok_sec:
+        return ok_key, ok_sec, True
+    fb_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    fb_sec = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+    return fb_key, fb_sec, False
+
+
+def _cs_opt_dma_get(path):
+    """v153 Signed CoinSwitch PRO DMA GET using dedicated Options account credentials."""
+    api_key, api_secret, _ = _get_cs_options_creds()
+    if not api_key or not api_secret:
+        return 400, {"error": "CoinSwitch Options API keys not configured"}
+    epoch = str(int(time.time() * 1000))
+    sig = _coinswitch_sign("GET", path, epoch, api_secret, "")
+    return _http_json(
+        f"https://dma.coinswitch.co{path}",
+        method="GET",
+        headers={
+            "X-AUTH-SIGNATURE": sig,
+            "X-AUTH-APIKEY": api_key,
+            "X-AUTH-EPOCH": epoch,
+            "Accept": "application/json",
+        },
+        timeout=10,
+    )
+
+
+def _cs_opt_dma_post_signed(path, body_obj, epoch_seconds=False):
+    """v153 Signed CoinSwitch PRO DMA POST using dedicated Options account credentials."""
+    api_key, api_secret, _ = _get_cs_options_creds()
+    if not api_key or not api_secret:
+        return 400, {"ok": False, "error": "CoinSwitch Options API keys not configured on Render"}
+    epoch = str(int(time.time())) if epoch_seconds else str(int(time.time() * 1000))
+    sig = _coinswitch_sign("POST", path, epoch, api_secret, "")
+    hdrs = {
+        "Content-Type": "application/json",
+        "X-AUTH-SIGNATURE": sig,
+        "X-AUTH-APIKEY": api_key,
+        "X-AUTH-EPOCH": epoch,
+    }
+    try:
+        return _http_json(f"https://dma.coinswitch.co{path}", method="POST", headers=hdrs, payload=body_obj, timeout=15)
+    except Exception as e:
+        return 500, {"ok": False, "error": str(e)}
+
+
 def _cs_dma_funds_transfer(direction="IN", amount=100.0, currency="INR"):
     """v150 CoinSwitch PRO Options Auto-Whitelist & Balance Transfer (POST /dma/api/v1/funds/transfer).
     Supports INR (required for Indian CoinSwitch accounts) and USDT; auto-adapts currency field name if needed."""
@@ -4849,7 +5015,7 @@ def _cs_dma_funds_transfer(direction="IN", amount=100.0, currency="INR"):
         "amount": amt_val,
         "quote_asset": curr_up,
     }
-    code, res = _cs_dma_post_signed("/dma/api/v1/funds/transfer", used_body, epoch_seconds=True)
+    code, res = _cs_opt_dma_post_signed("/dma/api/v1/funds/transfer", used_body, epoch_seconds=True)
     ok = (code == 200) and isinstance(res, dict) and (not res.get("error")) and (int(res.get("retCode", 0)) == 0 if "retCode" in res else True)
     return code, {
         "ok": ok,
@@ -4865,7 +5031,7 @@ def _cs_dma_funds_transfer(direction="IN", amount=100.0, currency="INR"):
 
 def _cs_dma_upgrade_uta():
     """v150 Upgrades CoinSwitch DMA account to Unified Trading Account (required for v5 Options)."""
-    code, res = _cs_dma_post_signed("/v5/account/upgrade-to-uta", {}, epoch_seconds=False)
+    code, res = _cs_opt_dma_post_signed("/v5/account/upgrade-to-uta", {}, epoch_seconds=False)
     ok = (code == 200) and isinstance(res, dict) and int(res.get("retCode", -1)) == 0
     return code, {"ok": ok, "http_status": code, "raw": res}
 
@@ -4874,7 +5040,7 @@ def _cs_dma_options_status():
     """v150 Checks live CoinSwitch DMA UTA status, UNIFIED wallet balance, BTC/ETH/SOL live option contracts, and Coin Greeks."""
     out = {"ok": True, "uta_status": "UNKNOWN", "margin_mode": "", "wallet_equity": 0.0, "available_balance": 0.0, "contracts": {}, "greeks": []}
     try:
-        c_i, r_i = _cs_dma_get("/v5/account/info")
+        c_i, r_i = _cs_opt_dma_get("/v5/account/info")
         if c_i == 200 and isinstance(r_i, dict) and int(r_i.get("retCode", -1)) == 0:
             res_i = r_i.get("result") or {}
             u_st = int(res_i.get("unifiedMarginStatus") or 0)
@@ -4883,7 +5049,7 @@ def _cs_dma_options_status():
     except Exception:
         pass
     try:
-        c_w, r_w = _cs_dma_get("/v5/account/wallet-balance?accountType=UNIFIED")
+        c_w, r_w = _cs_opt_dma_get("/v5/account/wallet-balance?accountType=UNIFIED")
         if c_w == 200 and isinstance(r_w, dict) and int(r_w.get("retCode", -1)) == 0:
             lst = ((r_w.get("result") or {}).get("list") or [])
             if lst:
@@ -4893,7 +5059,7 @@ def _cs_dma_options_status():
         pass
     for base_c in ("BTC", "ETH", "SOL"):
         try:
-            c_o, r_o = _cs_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={base_c}&limit=1000")
+            c_o, r_o = _cs_opt_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={base_c}&limit=1000")
             if c_o == 200 and isinstance(r_o, dict) and int(r_o.get("retCode", -1)) == 0:
                 out["contracts"][base_c] = len((r_o.get("result") or {}).get("list") or [])
             else:
@@ -4901,7 +5067,7 @@ def _cs_dma_options_status():
         except Exception:
             out["contracts"][base_c] = 0
     try:
-        c_g, r_g = _cs_dma_get("/v5/asset/coin-greeks")
+        c_g, r_g = _cs_opt_dma_get("/v5/asset/coin-greeks")
         if c_g == 200 and isinstance(r_g, dict) and int(r_g.get("retCode", -1)) == 0:
             out["greeks"] = ((r_g.get("result") or {}).get("list") or [])[:5]
     except Exception:
@@ -4987,8 +5153,8 @@ def _cs_dma_options_chain(expiry_type="WEEKLY", strike_offset=0, force=False):
     min_expiry_ms = now_ms + 6 * 3600 * 1000  # <6h Pre-Expiry / Theta Guard
 
     def _fetch_coin_chain(bc):
-        c_i, r_i = _cs_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={bc}&limit=1000")
-        c_t, r_t = _cs_dma_get(f"/v5/market/tickers?category=option&baseCoin={bc}")
+        c_i, r_i = _cs_opt_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={bc}&limit=1000")
+        c_t, r_t = _cs_opt_dma_get(f"/v5/market/tickers?category=option&baseCoin={bc}")
         inst_list = ((r_i.get("result") or {}).get("list") or []) if (c_i == 200 and isinstance(r_i, dict)) else []
         tick_list = ((r_t.get("result") or {}).get("list") or []) if (c_t == 200 and isinstance(r_t, dict)) else []
         tick_map = {str(t.get("symbol", "")).upper(): t for t in tick_list}
@@ -5114,7 +5280,7 @@ def _cs_dma_close_option(symbol, pct=100.0, reason="MANUAL"):
     if not sym_u:
         return 400, {"ok": False, "error": "Option symbol required."}
 
-    cp, rp = _cs_dma_get(f"/v5/position/list?category=option&symbol={urllib.parse.quote(sym_u)}")
+    cp, rp = _cs_opt_dma_get(f"/v5/position/list?category=option&symbol={urllib.parse.quote(sym_u)}")
     pos_list = ((rp.get("result") or {}).get("list") or []) if (cp == 200 and isinstance(rp, dict)) else []
     open_p = next((p for p in pos_list if float(p.get("size") or 0) > 0), None)
     if not open_p:
@@ -5144,7 +5310,7 @@ def _cs_dma_close_option(symbol, pct=100.0, reason="MANUAL"):
     if close_q < min_q:
         close_q = round(live_sz, q_dec)
 
-    tc, tr = _cs_dma_get(f"/v5/market/tickers?category=option&symbol={urllib.parse.quote(sym_u)}")
+    tc, tr = _cs_opt_dma_get(f"/v5/market/tickers?category=option&symbol={urllib.parse.quote(sym_u)}")
     t_item = (((tr.get("result") or {}).get("list") or [{}])[0]) if (tc == 200 and isinstance(tr, dict)) else {}
     bid_px = float(t_item.get("bid1Price") or 0.0)
     ask_px = float(t_item.get("ask1Price") or 0.0)
@@ -5168,7 +5334,7 @@ def _cs_dma_close_option(symbol, pct=100.0, reason="MANUAL"):
         "reduceOnly": True,
         "orderLinkId": f"dtoptx-{int(time.time() * 1000)}",
     }
-    oc, ores = _cs_dma_post_signed("/v5/order/create", body, epoch_seconds=False)
+    oc, ores = _cs_opt_dma_post_signed("/v5/order/create", body, epoch_seconds=False)
     ok = (oc == 200) and isinstance(ores, dict) and int(ores.get("retCode", -1)) == 0
     if ok:
         if pct_clamped >= 99.0 or close_q >= live_sz - 1e-6:
@@ -5191,9 +5357,9 @@ def _cs_dma_close_option(symbol, pct=100.0, reason="MANUAL"):
 
 def _cs_dma_options_exit_guard_tick():
     """v151 Desk-managed Options Exit Engine: enforces TP1 (30%), TP2 (40%), SL/Trail, and <6h Pre-Expiry Theta Guard."""
-    if not (os.environ.get("COINSWITCH_API_KEY") and (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY"))):
+    if not all(_get_cs_options_creds()[:2]):
         return
-    cp, rp = _cs_dma_get("/v5/position/list?category=option")
+    cp, rp = _cs_opt_dma_get("/v5/position/list?category=option")
     if cp != 200 or not isinstance(rp, dict) or int(rp.get("retCode", -1)) != 0:
         return
     pos_list = [p for p in ((rp.get("result") or {}).get("list") or []) if float(p.get("size") or 0) > 0]
@@ -5219,7 +5385,7 @@ def _cs_dma_options_exit_guard_tick():
             dlv_ms = 0
             try:
                 bc = sym_u.split("-")[0]
-                ic, ir = _cs_dma_get(f"/v5/market/instruments-info?category=option&symbol={urllib.parse.quote(sym_u)}")
+                ic, ir = _cs_opt_dma_get(f"/v5/market/instruments-info?category=option&symbol={urllib.parse.quote(sym_u)}")
                 ilist = ((ir.get("result") or {}).get("list") or []) if (ic == 200 and isinstance(ir, dict)) else []
                 if ilist:
                     dlv_ms = int(ilist[0].get("deliveryTime") or 0)
@@ -6275,15 +6441,16 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
     seen_ex = set()
     total_rows = 0
 
-    # A. Fetch 100% real closed-pnl in 7-day windows
-    c_end = e_ms_all
-    for _ in range(16):
+    # A. Fetch 100% real closed-pnl in 7-day windows across BOTH Futures (linear) & Options (option)
+    for _cat_cp in ("linear", "option"):
+      c_end = e_ms_all
+      for _ in range(16):
         if c_end <= s_ms_all:
             break
         c_start = max(s_ms_all, c_end - seven_d_ms + 1000)
         cursor = ""
-        for _pg in range(10):
-            p = f"/v5/position/closed-pnl?category=linear&limit=100&startTime={c_start}&endTime={c_end}"
+        for _pg in range(25):
+            p = f"/v5/position/closed-pnl?category={_cat_cp}&limit=100&startTime={c_start}&endTime={c_end}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
             code, res = _cs_dma_get(p)
@@ -6319,15 +6486,16 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
             cursor = nxt
         c_end = c_start - 1
 
-    # B. Fetch 100% real execution fees in 7-day windows (bucketed by exact same 11:59 PM IST rule!)
-    c_end = e_ms_all
-    for _ in range(16):
+    # B. Fetch 100% real execution fees in 7-day windows across BOTH Futures (linear) & Options (option)
+    for _cat_ex in ("linear", "option"):
+      c_end = e_ms_all
+      for _ in range(16):
         if c_end <= s_ms_all:
             break
         c_start = max(s_ms_all, c_end - seven_d_ms + 1000)
         cursor = ""
-        for _pg in range(10):
-            p = f"/v5/execution/list?category=linear&limit=100&startTime={c_start}&endTime={c_end}"
+        for _pg in range(25):
+            p = f"/v5/execution/list?category={_cat_ex}&limit=100&startTime={c_start}&endTime={c_end}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
             code, res = _cs_dma_get(p)

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v152)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v153)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v152</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v153</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -1940,9 +1940,40 @@
             <h2 class="font-serif-display text-2xl font-semibold">NSE Options (CE/PE) &amp; Crypto Options Chain</h2>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <button id="btnOptTabNse" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1E1B4B] text-white">NSE Options (₹ · CE/PE)</button>
             <button id="btnOptTabCrypto" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F3EEFF] text-[#4C4570]">Crypto Options ($ · Call/Put)</button>
+            <button id="btnOptTabNse" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1E1B4B] text-white">NSE Options (₹ · CE/PE)</button>
+            <button id="btnOptTabUs" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F3EEFF] text-[#4C4570]">US Stock Options ($ · Calls/Puts)</button>
             <button id="btnRefreshOptions" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium border border-[#DDD4FA] bg-white hover:bg-[#F3EEFF]">Refresh Live</button>
+          </div>
+        </div>
+
+        <!-- v153 3-COLUMN ISOLATED OPTIONS MARKETS HUB (ZERO CROSS-MARKET SYNC) -->
+        <div id="optThreeColHub" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono-num">
+          <div id="optColCardCrypto" onclick="window._switchOptionsMarket('CRYPTO')" class="cursor-pointer rounded-xl border-2 border-[#DDD4FA] bg-[#FCFBFD] p-3.5 space-y-2 hover:border-[#7C3AED] transition">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-bold text-sm text-[#1E1B4B]">₿ Crypto Options ($)</span>
+              <span id="optColBadgeCrypto" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EDE9FE] text-[#6D28D9]">COINSWITCH OPT</span>
+            </div>
+            <div id="optColAcctCrypto" class="text-[10px] text-[#635B85]">Separate Account: COINSWITCH_OPTIONS_API_KEY</div>
+            <div id="optColMetaCrypto" class="text-[11px] text-[#1E1B4B] font-semibold">Budget $20 · SL 35% · WEEKLY · Auto: OFF</div>
+          </div>
+
+          <div id="optColCardNse" onclick="window._switchOptionsMarket('NSE')" class="cursor-pointer rounded-xl border-2 border-[#6D28D9] bg-[#F5F3FF] p-3.5 space-y-2 hover:border-[#7C3AED] transition">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-bold text-sm text-[#1E1B4B]">🇮🇳 NSE Options (₹)</span>
+              <span id="optColBadgeNse" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]">DHAN / ZERODHA</span>
+            </div>
+            <div id="optColAcctNse" class="text-[10px] text-[#635B85]">Separate Account: DHAN_CLIENT_ID / ZERODHA</div>
+            <div id="optColMetaNse" class="text-[11px] text-[#1E1B4B] font-semibold">Budget ₹5000 · SL 25% · WEEKLY · Auto: OFF</div>
+          </div>
+
+          <div id="optColCardUs" onclick="window._switchOptionsMarket('US')" class="cursor-pointer rounded-xl border-2 border-[#DDD4FA] bg-[#FCFBFD] p-3.5 space-y-2 hover:border-[#7C3AED] transition">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-bold text-sm text-[#1E1B4B]">🇺🇸 US Stock Options ($)</span>
+              <span id="optColBadgeUs" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#DBEAFE] text-[#1D4ED8]">ALPACA US OPT</span>
+            </div>
+            <div id="optColAcctUs" class="text-[10px] text-[#635B85]">Separate Account: ALPACA_OPTIONS_API_KEY</div>
+            <div id="optColMetaUs" class="text-[11px] text-[#1E1B4B] font-semibold">Budget $100 · SL 30% · WEEKLY · Auto: OFF</div>
           </div>
         </div>
 
@@ -1969,8 +2000,8 @@
 
       <!-- DEDICATED COINSWITCH PRO OPTIONS WALLET & OPTIONS BROKER HUB -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <!-- 1. Live CoinSwitch PRO Options Wallet -->
-        <div class="card p-4 space-y-3 border-2 border-[#6D28D9]/30 bg-[#FCFBFD]">
+        <!-- 1. Live CoinSwitch PRO Options Wallet (CRYPTO ONLY) -->
+        <div id="optPanelCryptoWallet" class="card p-4 space-y-3 border-2 border-[#6D28D9]/30 bg-[#FCFBFD]">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="text-sm font-bold text-[#1E1B4B]">Live CoinSwitch PRO Options Wallet</h3>
@@ -2000,8 +2031,8 @@
           </div>
         </div>
 
-        <!-- 1B. CoinSwitch PRO DMA Options Whitelist & Balance Transfer (v150) -->
-        <div class="card p-4 space-y-3 border-2 border-[#7C3AED]/30 bg-gradient-to-br from-[#FAF5FF] to-white">
+        <!-- 1B. CoinSwitch PRO DMA Options Whitelist & Balance Transfer (CRYPTO ONLY) -->
+        <div id="optPanelCryptoTransfer" class="card p-4 space-y-3 border-2 border-[#7C3AED]/30 bg-gradient-to-br from-[#FAF5FF] to-white">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="text-sm font-bold text-[#1E1B4B]">🔓 CoinSwitch PRO DMA Options — Whitelist &amp; Funds Transfer</h3>
@@ -2031,6 +2062,36 @@
           </div>
         </div>
 
+        <!-- 1C. Dedicated NSE India Options Account Card (NSE ONLY) -->
+        <div id="optPanelNseAccount" class="hidden card p-4 space-y-3 border-2 border-[#15803D]/30 bg-[#F0FDF4]/40">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-[#1E1B4B]">🇮🇳 Dedicated NSE India Options Account (₹)</h3>
+              <p class="text-[11px] text-[#635B85]">100% isolated from Crypto &amp; US Options. Routes exclusively to your Dhan or Zerodha NSE F&amp;O account.</p>
+            </div>
+            <span id="optNseAcctBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]">NSE ISOLATED</span>
+          </div>
+          <div class="text-[11px] font-mono-num text-[#4C4570] bg-white border border-[#BBF7D0] rounded-lg p-3 space-y-1">
+            <div><b>Env Keys (Render):</b> <code>DHAN_CLIENT_ID</code> + <code>DHAN_ACCESS_TOKEN</code> (or <code>ZERODHA_API_KEY</code>)</div>
+            <div><b>Settings Isolation:</b> Budget (₹), SL%, Strike, Expiry &amp; Auto-Exec stay strictly inside NSE Options and never sync with Crypto or US.</div>
+          </div>
+        </div>
+
+        <!-- 1D. Dedicated US Stock Options Account Card (US ONLY) -->
+        <div id="optPanelUsAccount" class="hidden card p-4 space-y-3 border-2 border-[#1D4ED8]/30 bg-[#EFF6FF]/50">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-[#1E1B4B]">🇺🇸 Dedicated US Stock Options Account ($)</h3>
+              <p class="text-[11px] text-[#635B85]">100% isolated from Crypto &amp; NSE Options. Routes exclusively to your separate Alpaca US Options account.</p>
+            </div>
+            <span id="optUsAcctBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DBEAFE] text-[#1D4ED8]">US ISOLATED</span>
+          </div>
+          <div class="text-[11px] font-mono-num text-[#4C4570] bg-white border border-[#BFDBFE] rounded-lg p-3 space-y-1">
+            <div><b>Env Keys (Render):</b> <code>ALPACA_OPTIONS_API_KEY</code> + <code>ALPACA_OPTIONS_API_SECRET</code> (separate from US Cash stocks)</div>
+            <div><b>Settings Isolation:</b> Premium ($), SL%, Strike, Expiry &amp; Auto-Exec stay strictly inside US Stock Options and never sync with Crypto or NSE.</div>
+          </div>
+        </div>
+
         <!-- 2. Dedicated Options Broker Settings & Execution Ticket -->
         <div class="card p-4 space-y-3 border-2 border-[#1E1B4B]/15 bg-[#FCFBFD]">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2048,10 +2109,11 @@
                 <option value="coinswitch_options" selected>CoinSwitch PRO Options Wallet</option>
                 <option value="dhan">Dhan (NSE Options CE/PE)</option>
                 <option value="zerodha">Zerodha Kite (NSE CE/PE)</option>
+                <option value="alpaca_options">Alpaca US Options (Separate Account)</option>
               </select>
             </label>
             <label class="space-y-1">
-              <span class="text-[10px] text-[#635B85]">Premium / Trade ($)</span>
+              <span id="optTradeBudgetLabel" class="text-[10px] text-[#635B85]">Premium / Trade ($)</span>
               <input id="optTradeUsd" type="number" min="5" step="5" value="20" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1.5" />
             </label>
             <label class="space-y-1">
@@ -8615,7 +8677,58 @@
       const expiry = (document.getElementById('optExpiryType') || {}).value || 'WEEKLY';
       const expMult = expiry === 'MONTHLY' ? 1.65 : 1.0;
 
-      if (optionsMarketTab === 'NSE') {
+      if (optionsMarketTab === 'US') {
+        const anyUsLive = liveUsOptionsSpot.some(x => x.live);
+        if (statusEl) statusEl.textContent = anyUsLive ? 'US Stock Options · Live Yahoo Spot (SPY/QQQ/NVDA/AAPL/TSLA/MSFT)' : 'US Stock Options · Syncing Live Spot...';
+        const srcUs = liveUsOptionsSpot.length ? liveUsOptionsSpot : [
+          { underlying: 'SPY', spot: 590, chg: 0.4, step: 1, lot: 100, atr: 4.5, live: false },
+          { underlying: 'QQQ', spot: 515, chg: 0.6, step: 1, lot: 100, atr: 5.0, live: false },
+          { underlying: 'NVDA', spot: 138, chg: 1.5, step: 2.5, lot: 100, atr: 4.2, live: false },
+          { underlying: 'AAPL', spot: 245, chg: 0.3, step: 2.5, lot: 100, atr: 3.1, live: false },
+          { underlying: 'TSLA', spot: 390, chg: -1.1, step: 5, lot: 100, atr: 14.0, live: false },
+          { underlying: 'MSFT', spot: 445, chg: 0.5, step: 5, lot: 100, atr: 5.5, live: false },
+        ];
+        const usSlP = Math.max(10, parseFloat((document.getElementById('optSlPct') || {}).value || '30')) / 100;
+        grid.innerHTML = srcUs.map(u => {
+          const isBull = u.chg >= 0;
+          const atm = Number((Math.round(u.spot / u.step) * u.step).toFixed(u.step < 1 ? 2 : 1));
+          const cStrike = Number((atm + offset * u.step).toFixed(u.step < 1 ? 2 : 1));
+          const pStrike = Number((atm - offset * u.step).toFixed(u.step < 1 ? 2 : 1));
+          const basePrem = Math.max(0.8, u.atr * 0.62) * expMult;
+          const cPrem = Number(Math.max(0.35, basePrem * (offset < 0 ? 1.45 : offset === 0 ? 1.0 : offset === 1 ? 0.65 : 0.42)).toFixed(2));
+          const pPrem = Number(Math.max(0.35, basePrem * (offset < 0 ? 1.42 : offset === 0 ? 0.98 : offset === 1 ? 0.62 : 0.40)).toFixed(2));
+          const delta = offset < 0 ? '0.68' : offset === 0 ? '0.50' : offset === 1 ? '0.34' : '0.22';
+          const cSym = `${u.underlying}-${cStrike}-C`;
+          const pSym = `${u.underlying}-${pStrike}-P`;
+          return `
+            <div class="rounded-xl border-2 border-[#1D4ED8]/20 bg-[#FCFBFD] p-4 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono-num font-bold text-sm text-[#1E1B4B]">🇺🇸 ${u.underlying} OPTIONS</span>
+                    <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1D4ED8] font-bold">100 sh/contract · ${expiry}</span>
+                  </div>
+                  <div class="font-mono-num text-xs ${isBull ? 'text-[#15803D]' : 'text-[#DC2626]'} font-semibold">Spot $${u.spot.toLocaleString()} (${u.chg >= 0 ? '+' : ''}${u.chg}%)</div>
+                </div>
+                <span class="text-[10px] font-mono-num font-bold px-2 py-1 rounded-full ${isBull ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${isBull ? 'BIAS: BUY CALL' : 'BIAS: BUY PUT'}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2.5 text-xs font-mono-num">
+                <div class="p-2.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="font-bold text-[#15803D]">CALL · $${cStrike}</span><span class="text-[10px] text-[#4C4570]">Δ ${delta}</span></div>
+                  <div class="text-sm font-bold text-[#1E1B4B]">$${cPrem}</div>
+                  <div class="text-[10px] text-[#4C4570]">SL $${(cPrem*(1-usSlP)).toFixed(2)} · TP1 $${(cPrem*1.5).toFixed(2)}</div>
+                  <button data-opt-sym="${cSym}" data-opt-type="CALL" data-opt-prem="${cPrem}" data-opt-lot="1" data-opt-nse="0" data-opt-mkt="US" type="button" class="opt-trade-btn w-full py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-[11px] font-bold">Buy ${cStrike} Call →</button>
+                </div>
+                <div class="p-2.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] space-y-1.5">
+                  <div class="flex items-center justify-between"><span class="font-bold text-[#DC2626]">PUT · $${pStrike}</span><span class="text-[10px] text-[#4C4570]">Δ -${delta}</span></div>
+                  <div class="text-sm font-bold text-[#1E1B4B]">$${pPrem}</div>
+                  <div class="text-[10px] text-[#4C4570]">SL $${(pPrem*(1-usSlP)).toFixed(2)} · TP1 $${(pPrem*1.5).toFixed(2)}</div>
+                  <button data-opt-sym="${pSym}" data-opt-type="PUT" data-opt-prem="${pPrem}" data-opt-lot="1" data-opt-nse="0" data-opt-mkt="US" type="button" class="opt-trade-btn w-full py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold">Buy ${pStrike} Put →</button>
+                </div>
+              </div>
+            </div>`;
+        }).join('');
+      } else if (optionsMarketTab === 'NSE') {
         const anyLive = liveNseOptionsSpot.some(x => x.live);
         if (statusEl) statusEl.textContent = anyLive ? 'NSE Live Yahoo Spot · CE / PE Ready' : 'NSE Options Preview (Live on Render)';
         grid.innerHTML = liveNseOptionsSpot.map(u => {
@@ -8765,31 +8878,187 @@
       });
     }
 
-    document.getElementById('btnOptTabNse').addEventListener('click', () => {
-      optionsMarketTab = 'NSE';
-      document.getElementById('btnOptTabNse').className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1E1B4B] text-white';
-      document.getElementById('btnOptTabCrypto').className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F3EEFF] text-[#4C4570]';
+    // v153: 100% ISOLATED PER-MARKET OPTIONS SETTINGS (ZERO CROSS-MARKET SYNC)
+    let liveUsOptionsSpot = [];
+    const OPT_ISO_STORAGE_KEY = 'opt_isolated_settings_v153';
+    const OPT_DEFAULT_ISOLATED = {
+      CRYPTO: { broker: 'coinswitch_options', budget: 20, slPct: 35, strikeOffset: '0', expiryType: 'WEEKLY', autoExec: false, sym: 'BTC-CALL-ATM', prem: 0 },
+      NSE:    { broker: 'dhan',               budget: 5000, slPct: 25, strikeOffset: '0', expiryType: 'WEEKLY', autoExec: false, sym: 'NIFTY-ATM-CE', prem: 0 },
+      US:     { broker: 'alpaca_options',     budget: 100,  slPct: 30, strikeOffset: '0', expiryType: 'WEEKLY', autoExec: false, sym: 'SPY-ATM-C',    prem: 0 }
+    };
+    let OPT_ISOLATED_SETTINGS = (() => {
+      try {
+        const raw = JSON.parse(localStorage.getItem(OPT_ISO_STORAGE_KEY) || '{}');
+        return {
+          CRYPTO: { ...OPT_DEFAULT_ISOLATED.CRYPTO, ...(raw.CRYPTO || {}) },
+          NSE:    { ...OPT_DEFAULT_ISOLATED.NSE,    ...(raw.NSE || {}) },
+          US:     { ...OPT_DEFAULT_ISOLATED.US,     ...(raw.US || {}) }
+        };
+      } catch (_) {
+        return JSON.parse(JSON.stringify(OPT_DEFAULT_ISOLATED));
+      }
+    })();
+
+    function _saveOptIsolatedSettings() {
+      try { localStorage.setItem(OPT_ISO_STORAGE_KEY, JSON.stringify(OPT_ISOLATED_SETTINGS)); } catch (_) {}
+      _renderOptThreeColSummary();
+    }
+
+    function _renderOptThreeColSummary() {
+      const mC = OPT_ISOLATED_SETTINGS.CRYPTO;
+      const mN = OPT_ISOLATED_SETTINGS.NSE;
+      const mU = OPT_ISOLATED_SETTINGS.US;
+      const elC = document.getElementById('optColMetaCrypto');
+      const elN = document.getElementById('optColMetaNse');
+      const elU = document.getElementById('optColMetaUs');
+      if (elC) elC.textContent = `Budget $${mC.budget} · SL ${mC.slPct}% · ${mC.expiryType} · Auto: ${mC.autoExec ? 'ON' : 'OFF'}`;
+      if (elN) elN.textContent = `Budget ₹${mN.budget} · SL ${mN.slPct}% · ${mN.expiryType} · Auto: ${mN.autoExec ? 'ON' : 'OFF'}`;
+      if (elU) elU.textContent = `Budget $${mU.budget} · SL ${mU.slPct}% · ${mU.expiryType} · Auto: ${mU.autoExec ? 'ON' : 'OFF'}`;
+      const cC = document.getElementById('optColCardCrypto');
+      const cN = document.getElementById('optColCardNse');
+      const cU = document.getElementById('optColCardUs');
+      const activeCls = 'cursor-pointer rounded-xl border-2 border-[#6D28D9] bg-[#F5F3FF] p-3.5 space-y-2 shadow-sm transition';
+      const idleCls   = 'cursor-pointer rounded-xl border-2 border-[#DDD4FA] bg-[#FCFBFD] p-3.5 space-y-2 hover:border-[#7C3AED] transition';
+      if (cC) cC.className = optionsMarketTab === 'CRYPTO' ? activeCls : idleCls;
+      if (cN) cN.className = optionsMarketTab === 'NSE'    ? activeCls : idleCls;
+      if (cU) cU.className = optionsMarketTab === 'US'     ? activeCls : idleCls;
+    }
+
+    async function fetchLiveUsOptionsSpot() {
+      try {
+        const r = await fetch('/api/options/us');
+        const d = await r.json();
+        if (r.ok && d.ok && Array.isArray(d.underlyings)) {
+          liveUsOptionsSpot = d.underlyings;
+          if (optionsMarketTab === 'US') renderOptionsChain();
+        }
+      } catch (_) {}
+    }
+
+    async function fetchOptionsAccountsStatus() {
+      try {
+        const r = await fetch('/api/options/accounts');
+        const d = await r.json();
+        if (!r.ok || !d.ok || !d.accounts) return;
+        const aC = d.accounts.CRYPTO_OPT;
+        const aN = d.accounts.NSE_OPT;
+        const aU = d.accounts.US_OPT;
+        const bC = document.getElementById('optColBadgeCrypto');
+        const tC = document.getElementById('optColAcctCrypto');
+        if (aC && bC) {
+          bC.textContent = aC.dedicated ? 'DEDICATED ACCOUNT' : (aC.connected ? 'SHARED UTA' : 'NOT SET');
+          bC.className = `text-[10px] font-bold px-2 py-0.5 rounded-full ${aC.dedicated ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEF3C7] text-[#92400E]'}`;
+        }
+        if (aC && tC) tC.textContent = aC.dedicated ? '100% Separate Account Active (COINSWITCH_OPTIONS_API_KEY)' : 'Add COINSWITCH_OPTIONS_API_KEY in Render for Separate Account';
+        const bN = document.getElementById('optColBadgeNse');
+        if (aN && bN) {
+          bN.textContent = aN.connected ? 'CONNECTED' : 'DHAN / ZERODHA';
+          bN.className = `text-[10px] font-bold px-2 py-0.5 rounded-full ${aN.connected ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#F3EEFF] text-[#6D28D9]'}`;
+        }
+        const bU = document.getElementById('optColBadgeUs');
+        const tU = document.getElementById('optColAcctUs');
+        if (aU && bU) {
+          bU.textContent = aU.dedicated ? 'DEDICATED ACCOUNT' : (aU.connected ? 'ALPACA CONNECTED' : 'ALPACA US OPT');
+          bU.className = `text-[10px] font-bold px-2 py-0.5 rounded-full ${aU.connected ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#DBEAFE] text-[#1D4ED8]'}`;
+        }
+        if (aU && tU) tU.textContent = aU.dedicated ? '100% Separate US Options Account Active' : 'Set ALPACA_OPTIONS_API_KEY in Render for Separate Account';
+      } catch (_) {}
+    }
+
+    function _applyIsolatedMarketUi(mkt) {
+      const cfg = OPT_ISOLATED_SETTINGS[mkt] || OPT_DEFAULT_ISOLATED.CRYPTO;
+      // Show ONLY the active market's Account Panel(s)
+      const pCw = document.getElementById('optPanelCryptoWallet');
+      const pCx = document.getElementById('optPanelCryptoTransfer');
+      const pNa = document.getElementById('optPanelNseAccount');
+      const pUa = document.getElementById('optPanelUsAccount');
+      if (pCw) pCw.classList.toggle('hidden', mkt !== 'CRYPTO');
+      if (pCx) pCx.classList.toggle('hidden', mkt !== 'CRYPTO');
+      if (pNa) pNa.classList.toggle('hidden', mkt !== 'NSE');
+      if (pUa) pUa.classList.toggle('hidden', mkt !== 'US');
+
+      // Load ONLY this market's isolated settings into inputs (zero cross-market bleed)
+      const brSel = document.getElementById('optBrokerRoute');
+      const trInp = document.getElementById('optTradeUsd');
+      const slInp = document.getElementById('optSlPct');
+      const stSel = document.getElementById('optStrikeOffset');
+      const exSel = document.getElementById('optExpiryType');
+      const lbBdg = document.getElementById('optTradeBudgetLabel');
+      const exBtn = document.getElementById('btnExecOptionOrder');
+
+      if (brSel) {
+        // Restrict broker choices cleanly per market
+        Array.from(brSel.options).forEach(o => {
+          if (mkt === 'CRYPTO') o.hidden = (o.value !== 'coinswitch_options');
+          else if (mkt === 'NSE') o.hidden = (o.value !== 'dhan' && o.value !== 'zerodha');
+          else o.hidden = (o.value !== 'alpaca_options');
+        });
+        brSel.value = cfg.broker;
+      }
+      if (trInp) trInp.value = cfg.budget;
+      if (slInp) slInp.value = cfg.slPct;
+      if (stSel) stSel.value = cfg.strikeOffset;
+      if (exSel) exSel.value = cfg.expiryType;
+      if (lbBdg) lbBdg.textContent = mkt === 'NSE' ? 'Premium / Trade (₹)' : 'Premium / Trade ($)';
+      if (exBtn) {
+        exBtn.textContent = mkt === 'CRYPTO' ? 'Execute on CoinSwitch Options Account'
+          : (mkt === 'NSE' ? 'Execute on NSE Dhan/Zerodha Account' : 'Execute on Alpaca US Options Account');
+      }
+      _renderOptThreeColSummary();
+    }
+
+    window._switchOptionsMarket = function(mkt) {
+      const m = (mkt === 'CRYPTO' || mkt === 'US') ? mkt : 'NSE';
+      optionsMarketTab = m;
+      const onCls  = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1E1B4B] text-white';
+      const offCls = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F3EEFF] text-[#4C4570]';
+      const bC = document.getElementById('btnOptTabCrypto');
+      const bN = document.getElementById('btnOptTabNse');
+      const bU = document.getElementById('btnOptTabUs');
+      if (bC) bC.className = m === 'CRYPTO' ? onCls : offCls;
+      if (bN) bN.className = m === 'NSE'    ? onCls : offCls;
+      if (bU) bU.className = m === 'US'     ? onCls : offCls;
+      _applyIsolatedMarketUi(m);
       renderOptionsChain();
+      if (m === 'CRYPTO') fetchLiveCoinSwitchOptionsChain(false);
+      else if (m === 'US') fetchLiveUsOptionsSpot();
+      else fetchLiveNseOptionsSpot();
+    };
+
+    document.getElementById('btnOptTabNse').addEventListener('click', () => window._switchOptionsMarket('NSE'));
+    document.getElementById('btnOptTabCrypto').addEventListener('click', () => window._switchOptionsMarket('CRYPTO'));
+    const _btnUsTab = document.getElementById('btnOptTabUs');
+    if (_btnUsTab) _btnUsTab.addEventListener('click', () => window._switchOptionsMarket('US'));
+
+    // Persist setting edits STRICTLY inside the currently active Options Market only
+    ['optBrokerRoute', 'optTradeUsd', 'optSlPct', 'optStrikeOffset', 'optExpiryType'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        const cfg = OPT_ISOLATED_SETTINGS[optionsMarketTab];
+        if (!cfg) return;
+        if (id === 'optBrokerRoute') cfg.broker = el.value;
+        if (id === 'optTradeUsd') cfg.budget = Math.max(5, parseFloat(el.value || '20'));
+        if (id === 'optSlPct') cfg.slPct = Math.max(10, Math.min(80, parseFloat(el.value || '35')));
+        if (id === 'optStrikeOffset') cfg.strikeOffset = el.value;
+        if (id === 'optExpiryType') cfg.expiryType = el.value;
+        _saveOptIsolatedSettings();
+        if (id === 'optStrikeOffset' || id === 'optExpiryType') {
+          renderOptionsChain();
+          if (optionsMarketTab === 'CRYPTO') fetchLiveCoinSwitchOptionsChain(true);
+        }
+      });
     });
-    document.getElementById('btnOptTabCrypto').addEventListener('click', () => {
-      optionsMarketTab = 'CRYPTO';
-      document.getElementById('btnOptTabCrypto').className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1E1B4B] text-white';
-      document.getElementById('btnOptTabNse').className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F3EEFF] text-[#4C4570]';
-      renderOptionsChain();
-      fetchLiveCoinSwitchOptionsChain(false);
-    });
-    document.getElementById('optStrikeOffset').addEventListener('change', () => {
-      renderOptionsChain();
-      if (optionsMarketTab === 'CRYPTO') fetchLiveCoinSwitchOptionsChain(true);
-    });
-    document.getElementById('optExpiryType').addEventListener('change', () => {
-      renderOptionsChain();
-      if (optionsMarketTab === 'CRYPTO') fetchLiveCoinSwitchOptionsChain(true);
-    });
+
     document.getElementById('btnRefreshOptions').addEventListener('click', () => {
+      fetchOptionsAccountsStatus();
       if (optionsMarketTab === 'NSE') fetchLiveNseOptionsSpot();
+      else if (optionsMarketTab === 'US') fetchLiveUsOptionsSpot();
       else { fetchLiveCoinSwitchOptionsChain(true); fetchCoinSwitchOptionsWallet(); }
     });
+    _applyIsolatedMarketUi(optionsMarketTab);
+    fetchOptionsAccountsStatus();
+    fetchLiveUsOptionsSpot();
     seedOptionSignals();
     fetchLiveNseOptionsSpot();
     syncUsStockPerpsLive();
@@ -10297,10 +10566,12 @@
     (function() {
       function _todayIstYmd() {
         try {
+          // Exact 11:59 PM IST trading-day rollover (+60s shift matches server _ist_trading_day_ymd 1:1)
+          const shifted = new Date(Date.now() + 60000);
           const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
-          return fmt.format(new Date());
+          return fmt.format(shifted);
         } catch (_) {
-          return new Date().toISOString().slice(0, 10);
+          return new Date(Date.now() + 19860000).toISOString().slice(0, 10);
         }
       }
       function _fmtSigned(v) {
@@ -10313,10 +10584,14 @@
         const drw = document.getElementById('csPnlCornerDrawer');
         const bd = document.getElementById('csPnlDrawerBackdrop');
         const toEl = document.getElementById('csPnlToDate');
-        if (toEl && !toEl.value) toEl.value = _todayIstYmd();
+        const todayIst = _todayIstYmd();
+        if (toEl && (!toEl.value || toEl.dataset.autoToday !== 'manual')) {
+          toEl.value = todayIst;
+          toEl.dataset.autoToday = 'auto';
+        }
         if (bd) bd.classList.remove('hidden');
         if (drw) drw.classList.remove('hidden');
-        window.loadCsPnlDrawer(false);
+        window.loadCsPnlDrawer(true);
       };
 
       window.closeCsPnlDrawer = function() {
