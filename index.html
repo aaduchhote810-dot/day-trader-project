@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v147)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v148)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v147</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v148</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -7231,6 +7231,9 @@
           const hasTrades = (b.trades || 0) > 0;
           const wr = Number(b.win_rate || 0);
           const pnl = Number(b.net_pnl || 0);
+          const pf = Number(b.profit_factor || 0);
+          const pfTxt = !hasTrades ? 'PF —' : (pf >= 99 ? 'PF ∞' : `PF ${pf.toFixed(2)}x`);
+          const pfCls = !hasTrades ? 'text-[#635B85] bg-[#F3F0FF]' : (pf >= 1.5 ? 'text-[#15803D] bg-[#DCFCE7]' : (pf >= 1.15 ? 'text-[#6D28D9] bg-[#EDE9FE]' : 'text-[#DC2626] bg-[#FEE2E2]'));
           const wrCls = !hasTrades ? 'text-[#635B85]' : (wr >= 55 ? 'text-[#15803D]' : (wr >= 45 ? 'text-[#6D28D9]' : 'text-[#DC2626]'));
           const pnlCls = pnl >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]';
           const cardCls = isActive
@@ -7247,7 +7250,10 @@
                 <span class="font-bold text-xs text-[#1E1B4B]">${b.tf}${isBest ? ' ★' : ''}</span>
                 ${badgeHtml}
               </div>
-              <div class="text-base font-bold ${wrCls} mt-0.5">${hasTrades ? `${wr.toFixed(1)}%` : '—%'}</div>
+              <div class="flex items-baseline justify-between gap-1 mt-0.5">
+                <span class="text-base font-bold ${wrCls}">${hasTrades ? `${wr.toFixed(1)}%` : '—%'}</span>
+                <span class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded ${pfCls}">${pfTxt}</span>
+              </div>
               <div class="text-[10px] text-[#4C4570]">${b.wins}W / ${b.losses}L · ${b.trades} tr</div>
               <div class="text-[10px] font-bold ${isSignalOnly ? 'text-[#4338CA]' : pnlCls}">${isSignalOnly ? 'HTF Align Filter' : (hasTrades ? fmtS(pnl) : '$0.00')}</div>
             </div>
@@ -7733,8 +7739,9 @@
       setV('prefTp2QtyPct', cfg.tp2QtyPct);
       setV('prefTrailMode', cfg.trailMode);
       setV('prefCloudTf', cfg.cloudTf);
-      setV('prefPnlStartDate', cfg.pnlStartDate);
-      if (cfg.pnlStartDate) { DAILY_PNL_START_DATE = String(cfg.pnlStartDate); }
+      const _effPnlStart = (cfg.pnlStartDate && String(cfg.pnlStartDate) >= '2026-12-07') ? String(cfg.pnlStartDate) : '2026-12-07';
+      setV('prefPnlStartDate', _effPnlStart);
+      DAILY_PNL_START_DATE = _effPnlStart;
       const _runLbl = document.getElementById('lblRunnerQtyPct');
       if (_runLbl) {
         const _r = Math.max(0, 100 - Number(cfg.tp1QtyPct || 30) - Number(cfg.tp2QtyPct || 40));
