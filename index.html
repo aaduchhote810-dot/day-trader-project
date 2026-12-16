@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v146)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v147)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v146</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v147</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -465,7 +465,7 @@
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">P&amp;L From:</span>
-          <input id="prefPnlStartDate" type="date" value="2026-11-05" class="font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
+          <input id="prefPnlStartDate" type="date" value="2026-12-07" class="font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
         </label>
       </div>
 
@@ -7166,7 +7166,7 @@
       if (elFee) elFee.textContent = `-$${Math.abs(Number(s.total_fees || 0)).toFixed(2)}`;
       const elRng = document.getElementById('intel2dRangeBadge');
       if (elRng && d.from_ist && d.to_ist) {
-        elRng.textContent = `Full History (${d.from_ist} → ${d.to_ist} IST) · CoinSwitch PRO HFT`;
+        elRng.textContent = `Real Accuracy (${d.from_ist} → ${d.to_ist} IST) · 100% Live CoinSwitch PRO`;
       }
 
       // Render Per-Timeframe Win % Breakdown (5m / 15m / 30m / 1h / 2h)
@@ -7548,7 +7548,7 @@
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
         stPeriod: 10, stMult: 2.9, tp1QtyPct: 30, tp2QtyPct: 40,
-        trailMode: 'MODE3_ST_RUNNER', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
+        trailMode: 'MODE3_ST_RUNNER', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-12-07',
         budget: m === 'NSE'
           ? { capital: 500000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
           : (m === 'US' ? { capital: 25000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
@@ -7656,7 +7656,7 @@
         cloudTf: (document.getElementById('prefCloudTf') || {}).value || 'TOP3_AUTO',
         htfAlign4h1d: Boolean(filters.htfAlign4h1d),
         coin3LossCooldown24h: Boolean(filters.coin3LossCooldown24h),
-        pnlStartDate: (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-05',
+        pnlStartDate: (document.getElementById('prefPnlStartDate') || {}).value || '2026-12-07',
         budget: {
           capital: numVal('cfgCapital', 30),
           riskPct: numVal('cfgRiskPct', 10),
@@ -8068,7 +8068,7 @@
           // Auto-re-sync saved CoinSwitch HFT CSV with Render so CSV + Live HFT Balance stay 100% merged from 05 Nov 2026
           const savedCsv = localStorage.getItem('dt_v43_hft_csv');
           if (savedCsv && savedCsv.trim().length > 20) {
-            const stDt = (document.getElementById('prefPnlStartDate') || {}).value || '2026-11-05';
+            const stDt = (document.getElementById('prefPnlStartDate') || {}).value || '2026-12-07';
             await fetch('/api/brokers/coinswitch/import-csv', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
