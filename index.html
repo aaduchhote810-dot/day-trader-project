@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v141)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v143)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v141</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v143</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -162,6 +162,9 @@
           <span>🛡️ Security</span>
           <span id="secPendingBadge" class="hidden px-1.5 py-0.2 rounded-full bg-[#DC2626] text-white text-[10px] font-bold animate-pulse">0</span>
         </button>
+        <a id="btnOpenDeskTelegram" href="https://t.me" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[#38BDF8] bg-[#E0F2FE] text-[#0369A1] hover:bg-[#BAE6FD] transition-colors" title="Open Direct Synced Telegram Bot (Live Alerts, /positions, /pnl, /approve)">
+          <span>✈️ Telegram</span>
+        </a>
         <button id="btnOpenCsPnlCorner" type="button" onclick="openCsPnlDrawer()" class="inline-flex items-center gap-1.5 text-xs font-mono-num font-bold px-2.5 py-1.5 rounded-lg border border-[#86EFAC] bg-[#ECFDF5] text-[#15803D] hover:bg-[#DCFCE7] transition-colors shadow-xs" title="CoinSwitch PRO Real P&amp;L Ledger (Date Filter + Live Today + CSV Download)">
           <span class="w-2 h-2 rounded-full bg-[#15803D] animate-pulse"></span>
           <span>📊 CoinSwitch P&amp;L</span>
@@ -9638,14 +9641,40 @@
         <b>Desk is currently UNLOCKED!</b> Add <code>DESK_ACCESS_KEY</code> (your secret password) in <b>Render → Environment</b> and save. Once set, nobody can open this URL or any API without your key and permission.
       </div>
 
-      <div class="p-3 rounded-xl bg-[#FAF8FF] border border-[#DDD4FA] space-y-2">
+      <div class="p-3 rounded-xl bg-[#FAF8FF] border border-[#DDD4FA] space-y-2.5">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-[#1E1B4B]">2FA OTP Delivery Channels (Password + 6-Digit OTP)</span>
+          <span class="text-xs font-bold text-[#1E1B4B]">2FA Channels (Telegram OTP + Google Authenticator)</span>
           <button id="btnSecTestOtp" type="button" class="text-[11px] font-semibold px-2.5 py-1 rounded bg-[#1E1B4B] text-white hover:bg-[#342F2B]">Send Test OTP</button>
         </div>
         <div class="grid grid-cols-2 gap-2 text-[11px] font-mono-num">
+          <div id="sec2faTgStatus" class="p-2 rounded-lg bg-white border border-[#DDD4FA] text-[#635B85]">✈️ Telegram 2FA: Checking...</div>
+          <div id="sec2faTotpStatus" class="p-2 rounded-lg bg-white border border-[#DDD4FA] text-[#635B85]">🔐 Google Auth: Checking...</div>
           <div id="sec2faEmailStatus" class="p-2 rounded-lg bg-white border border-[#DDD4FA] text-[#635B85]">Email OTP: Checking...</div>
           <div id="sec2faSmsStatus" class="p-2 rounded-lg bg-white border border-[#DDD4FA] text-[#635B85]">SMS OTP: Checking...</div>
+        </div>
+        <div class="pt-2 border-t border-[#DDD4FA] space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold text-[#1E1B4B]">🔐 Google Authenticator (6-Digit TOTP)</span>
+            <div class="flex items-center gap-1.5">
+              <button id="btnSecSetupTotp" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded bg-[#6D28D9] text-white hover:bg-[#5B21B6]">Setup Authenticator</button>
+              <button id="btnSecDisableTotp" type="button" class="hidden text-[11px] font-bold px-2 py-1 rounded bg-[#FEE2E2] text-[#DC2626] hover:bg-[#FECACA]">Disable</button>
+            </div>
+          </div>
+          <div id="secTotpSetupBox" class="hidden p-2.5 rounded-lg bg-white border border-[#DDD4FA] space-y-2">
+            <div class="flex items-center gap-3">
+              <img id="secTotpQrImg" src="" alt="Google Authenticator QR" class="w-28 h-28 rounded-lg border border-[#DDD4FA] bg-white p-1" />
+              <div class="text-[11px] space-y-1 flex-1">
+                <div class="font-bold text-[#1E1B4B]">Scan QR in Google Authenticator</div>
+                <div class="text-[#635B85]">Or enter Secret Key manually:</div>
+                <div id="secTotpSecretVal" class="font-mono-num font-bold text-[#6D28D9] bg-[#F5F3FF] px-2 py-1 rounded break-all select-all">---</div>
+                <div class="text-[10px] text-[#635B85]">Save as <code>DESK_TOTP_SECRET</code> in Render Environment to keep permanently across restarts.</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="secTotpVerifyCode" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit code from app" class="flex-1 text-xs font-mono-num px-2.5 py-1.5 rounded-lg border border-[#DDD4FA]" />
+              <button id="btnSecConfirmTotp" type="button" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-[#15803D] text-white hover:bg-[#166534]">✓ Activate</button>
+            </div>
+          </div>
         </div>
         <div class="flex items-center justify-between pt-2 border-t border-[#DDD4FA]">
           <div id="secFpStatus" class="text-[11px] font-mono-num text-[#4C4570]">Fingerprint / Face ID: Not registered</div>
@@ -9708,6 +9737,26 @@
         if (chkReqApp && typeof d.require_approval === 'boolean') {
           chkReqApp.checked = d.require_approval;
         }
+        const tgSt = document.getElementById('sec2faTgStatus');
+        const totpSt = document.getElementById('sec2faTotpStatus');
+        const btnDisTotp = document.getElementById('btnSecDisableTotp');
+        const btnTopTg = document.getElementById('btnOpenDeskTelegram');
+        if (tgSt) {
+          const u = d.twofa_telegram_username ? '@' + d.twofa_telegram_username : 'Bot Ready';
+          tgSt.textContent = d.twofa_telegram_enabled ? `✈️ Telegram 2FA: ON (${u})` : '✈️ Telegram 2FA: Not Set';
+          tgSt.className = d.twofa_telegram_enabled ? 'p-2 rounded-lg bg-[#DCFCE7] border border-[#86EFAC] text-[#15803D] font-bold' : 'p-2 rounded-lg bg-white border border-[#DDD4FA] text-[#635B85]';
+        }
+        if (btnTopTg && d.twofa_telegram_bot_url) {
+          btnTopTg.href = d.twofa_telegram_bot_url;
+          if (d.twofa_telegram_username) {
+            btnTopTg.title = `Open @${d.twofa_telegram_username} on Telegram (Live Alerts & Commands)`;
+          }
+        }
+        if (totpSt) {
+          totpSt.textContent = d.twofa_totp_enabled ? '🔐 Google Auth: ACTIVE' : '🔐 Google Auth: Not Set';
+          totpSt.className = d.twofa_totp_enabled ? 'p-2 rounded-lg bg-[#DCFCE7] border border-[#86EFAC] text-[#15803D] font-bold' : 'p-2 rounded-lg bg-white border border-[#DDD4FA] text-[#635B85]';
+        }
+        if (btnDisTotp) btnDisTotp.classList.toggle('hidden', !d.twofa_totp_enabled);
         const eSt = document.getElementById('sec2faEmailStatus');
         const sSt = document.getElementById('sec2faSmsStatus');
         if (eSt) {
@@ -9826,6 +9875,72 @@
         });
         pollSec();
       });
+
+      const btnSetupTotp = document.getElementById('btnSecSetupTotp');
+      const btnConfirmTotp = document.getElementById('btnSecConfirmTotp');
+      const btnDisableTotp = document.getElementById('btnSecDisableTotp');
+      const totpBox = document.getElementById('secTotpSetupBox');
+      if (btnSetupTotp && totpBox) {
+        btnSetupTotp.addEventListener('click', async () => {
+          try {
+            const r = await fetch('/api/auth/totp/setup', { method: 'POST' });
+            const j = await r.json();
+            if (j && j.ok) {
+              const img = document.getElementById('secTotpQrImg');
+              const secVal = document.getElementById('secTotpSecretVal');
+              if (img) img.src = j.qr_url;
+              if (secVal) secVal.textContent = j.secret;
+              totpBox.classList.remove('hidden');
+            }
+          } catch (_) {}
+        });
+      }
+      if (btnConfirmTotp) {
+        btnConfirmTotp.addEventListener('click', async () => {
+          const inp = document.getElementById('secTotpVerifyCode');
+          const code = (inp ? inp.value : '').trim();
+          if (code.length !== 6) {
+            if (typeof showToast === 'function') showToast('Enter the 6-digit code from Google Authenticator.', 'error');
+            return;
+          }
+          try {
+            const r = await fetch('/api/auth/totp/enable', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ code })
+            });
+            const j = await r.json();
+            if (j && j.ok) {
+              if (totpBox) totpBox.classList.add('hidden');
+              if (inp) inp.value = '';
+              if (typeof showToast === 'function') showToast('✓ Google Authenticator enabled!', 'success');
+              pollSec();
+            } else {
+              if (typeof showToast === 'function') showToast((j && j.error) || 'Invalid code', 'error');
+            }
+          } catch (_) {}
+        });
+      }
+      if (btnDisableTotp) {
+        btnDisableTotp.addEventListener('click', async () => {
+          try {
+            await fetch('/api/auth/totp/disable', { method: 'POST' });
+            if (typeof showToast === 'function') showToast('Google Authenticator disabled.', 'warn');
+            pollSec();
+          } catch (_) {}
+        });
+      }
+      // Auto-populate top Telegram button URL on Desk load
+      fetch('/api/telegram/info', { cache: 'no-store' })
+        .then(r => r.json())
+        .then(j => {
+          const btnTopTg = document.getElementById('btnOpenDeskTelegram');
+          if (btnTopTg && j && j.ok && j.bot_url) {
+            btnTopTg.href = j.bot_url;
+            if (j.username) btnTopTg.title = `Open @${j.username} on Telegram (Live Alerts & Commands)`;
+          }
+        })
+        .catch(() => {});
 
       const btnTestOtp = document.getElementById('btnSecTestOtp');
       if (btnTestOtp) {

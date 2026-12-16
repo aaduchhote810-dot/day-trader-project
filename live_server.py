@@ -1603,6 +1603,518 @@ def get_coinswitch_options_wallet():
 import secrets as _auth_secrets
 from http import cookies as _http_cookies
 
+
+# ==============================================================================
+# v142 DIRECT TELEGRAM BOT ENGINE & GOOGLE AUTHENTICATOR (TOTP RFC 6238)
+# ==============================================================================
+import base64
+import struct as _totp_struct
+
+DESK_TG_BOT_TOKEN = os.environ.get(
+    "TELEGRAM_BOT_TOKEN",
+    "8860142764:AAHh7neqsTfSZG2euVREqEJejgRbhLIml84",
+).strip()
+DESK_TG_ADMIN_CHAT_ID = str(os.environ.get("TELEGRAM_CHAT_ID", "1004558108")).strip() or "1004558108"
+DESK_PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", "https://day-trader-sg.onrender.com").rstrip("/")
+
+_TG_BOT_INFO = {
+    "username": os.environ.get("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@"),
+    "first_name": "Adarsh Vibranium Bot",
+    "webhook_ok": False,
+    "webhook_url": "",
+}
+
+
+def _tg_api_call(method, payload=None, timeout=10):
+    if not DESK_TG_BOT_TOKEN:
+        return False, {"error": "TELEGRAM_BOT_TOKEN not configured"}
+    url = f"https://api.telegram.org/bot{DESK_TG_BOT_TOKEN}/{method}"
+    try:
+        data = json.dumps(payload or {}).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=data,
+            headers={"Content-Type": "application/json", "User-Agent": "VibraniumDesk/142"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            obj = json.loads(raw) if raw.strip() else {}
+            return bool(obj.get("ok")), obj
+    except Exception as e:
+        return False, {"error": str(e)}
+
+
+def send_desk_telegram(text, chat_id=None, parse_mode="HTML", async_send=True):
+    """Send a Telegram message directly from Adarsh Vibranium Desk (non-blocking by default)."""
+    cid = str(chat_id or DESK_TG_ADMIN_CHAT_ID or "").strip()
+    if not (DESK_TG_BOT_TOKEN and cid and text):
+        return False, "Telegram not configured"
+
+    def _do_send():
+        ok, res = _tg_api_call(
+            "sendMessage",
+            {
+                "chat_id": cid,
+                "text": str(text)[:4000],
+                "parse_mode": parse_mode,
+                "disable_web_page_preview": True,
+            },
+            timeout=10,
+        )
+        if not ok and parse_mode:
+            ok, res = _tg_api_call(
+                "sendMessage",
+                {"chat_id": cid, "text": str(text)[:4000], "disable_web_page_preview": True},
+                timeout=10,
+            )
+        return ok, res
+
+    if async_send:
+        threading.Thread(target=_do_send, name="desk-tg-send", daemon=True).start()
+        return True, f"Telegram ({cid[-4:] if len(cid) >= 4 else cid})"
+    ok, res = _do_send()
+    if ok:
+        masked = ("*" * max(3, len(cid) - 4)) + cid[-4:] if len(cid) >= 4 else cid
+        return True, f"Telegram ({masked})"
+    return False, str((res or {}).get("description") or (res or {}).get("error") or "Telegram send failed")
+
+
+def _init_desk_telegram_bot():
+    """Startup daemon: fetch bot @username via getMe and auto-register Render webhook /telegram."""
+    time.sleep(2.0)
+    if not DESK_TG_BOT_TOKEN:
+        return
+    try:
+        ok, res = _tg_api_call("getMe", {}, timeout=10)
+        if ok and isinstance(res.get("result"), dict):
+            _TG_BOT_INFO["username"] = str(res["result"].get("username") or "").strip().lstrip("@")
+            _TG_BOT_INFO["first_name"] = str(res["result"].get("first_name") or "Adarsh Vibranium Bot").strip()
+    except Exception:
+        pass
+    try:
+        if DESK_PUBLIC_URL.startswith("https://"):
+            wh_url = f"{DESK_PUBLIC_URL}/telegram"
+            ok_w, _ = _tg_api_call(
+                "setWebhook",
+                {"url": wh_url, "allowed_updates": ["message"]},
+                timeout=10,
+            )
+            _TG_BOT_INFO["webhook_ok"] = bool(ok_w)
+            _TG_BOT_INFO["webhook_url"] = wh_url
+    except Exception:
+        pass
+
+
+def _desk_tg_bot_url():
+    u = (_TG_BOT_INFO.get("username") or "").strip().lstrip("@")
+    return f"https://t.me/{u}" if u else "https://t.me"
+
+
+def _totp_generate_secret(nbytes=20):
+    return base64.b32encode(_auth_secrets.token_bytes(nbytes)).decode("ascii").rstrip("=")
+
+
+def _totp_code(secret_b32, for_time=None, step=30, digits=6):
+    s = re.sub(r"[^A-Z2-7]", "", str(secret_b32 or "").upper())
+    if not s:
+        return ""
+    pad = "=" * ((8 - len(s) % 8) % 8)
+    key = base64.b32decode(s + pad, casefold=True)
+    counter = int((time.time() if for_time is None else float(for_time)) // step)
+    msg = _totp_struct.pack(">Q", counter)
+    digest = hmac.new(key, msg, hashlib.sha1).digest()
+    off = digest[-1] & 0x0F
+    code_int = (_totp_struct.unpack(">I", digest[off : off + 4])[0] & 0x7FFFFFFF) % (10 ** digits)
+    return str(code_int).zfill(digits)
+
+
+def _totp_verify(secret_b32, code_in, window=1, step=30):
+    c = re.sub(r"\D", "", str(code_in or ""))
+    if len(c) != 6 or not secret_b32:
+        return False
+    now = time.time()
+    for delta in range(-window, window + 1):
+        try:
+            exp = _totp_code(secret_b32, for_time=now + delta * step, step=step)
+            if exp and hmac.compare_digest(c, exp):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _totp_otpauth_uri(secret_b32, account="Owner", issuer="AdarshVibraniumDesk"):
+    lbl = urllib.parse.quote(f"{issuer}:{account}")
+    iss = urllib.parse.quote(issuer)
+    return f"otpauth://totp/{lbl}?secret={secret_b32}&issuer={iss}&algorithm=SHA1&digits=6&period=30"
+
+
+def _handle_desk_telegram_webhook(update):
+    """Handles incoming Telegram Bot commands directly inside Adarsh Vibranium Desk."""
+    if not isinstance(update, dict):
+        return {"ok": True}
+    msg = update.get("message") or update.get("edited_message") or {}
+    if not isinstance(msg, dict):
+        return {"ok": True}
+    chat = msg.get("chat") or {}
+    chat_id = str(chat.get("id") or "").strip()
+    text = str(msg.get("text") or "").strip()
+    if not (chat_id and text):
+        return {"ok": True}
+    is_admin = (chat_id == DESK_TG_ADMIN_CHAT_ID)
+    parts = text.split()
+    cmd = parts[0].split("@")[0].lower()
+
+    if cmd in ("/start", "/myid"):
+        role_lbl = "👑 Owner (Admin)" if is_admin else "👤 Guest / Investor"
+        send_desk_telegram(
+            f"🛡️ <b>Adarsh Vibranium Desk v143</b>\n"
+            f"Role: <b>{role_lbl}</b>\n"
+            f"Your Telegram ID: <code>{chat_id}</code>\n\n"
+            f"Use this Telegram ID to register or receive 2FA OTPs on the Desk.\n"
+            f"Desk URL: {DESK_PUBLIC_URL}\n"
+            f"Send /help to see live commands.",
+            chat_id=chat_id,
+            async_send=True,
+        )
+        return {"ok": True}
+
+    if cmd == "/help":
+        if is_admin:
+            send_desk_telegram(
+                "🤖 <b>Adarsh Vibranium Desk — Owner Commands</b>\n\n"
+                "📊 <b>CoinSwitch PRO Live</b>\n"
+                "• /positions — Live open positions &amp; UPL\n"
+                "• /balance — Live CoinSwitch PRO wallet balance\n"
+                "• /today — Today's live P&amp;L (gross, fees, net)\n"
+                "• /pnl — Full cumulative P&amp;L (05 Nov → Today)\n\n"
+                "⚡ <b>Live Execution Controls</b>\n"
+                "• /close <code>SYM</code> — Market close a position\n"
+                "• /closeall — Market close ALL open positions\n"
+                "• /setsl <code>SYM PRICE</code> — Update live SL\n"
+                "• /pause — Pause 24/7 Cloud Autopilot\n"
+                "• /resume — Resume 24/7 Cloud Autopilot\n\n"
+                "⚙️ <b>Live Desk Settings Sync</b>\n"
+                "• /status — Full Desk, Autopilot &amp; TP/R:R status\n"
+                "• /tp <code>30 30</code> — Set TP1% &amp; TP2% live on Desk\n"
+                "• /rr <code>1.0 2.2 3.5</code> — Set TP1/TP2/TP3 R:R live\n"
+                "• /maxopen <code>N</code> — Set Max Open Positions live\n\n"
+                "🛡️ <b>Desk Security Approvals</b>\n"
+                "• /approve <code>CODE</code> — Approve pending device\n"
+                "• /deny <code>CODE</code> — Deny pending device\n"
+                "• /pending — List pending device requests",
+                chat_id=chat_id,
+                async_send=True,
+            )
+        else:
+            send_desk_telegram(
+                f"🛡️ <b>Adarsh Vibranium Desk</b>\n"
+                f"Your Telegram ID: <code>{chat_id}</code>\n"
+                f"Enter this ID on the Desk Register/Login screen to request Owner Approval &amp; receive 2FA OTPs.",
+                chat_id=chat_id,
+                async_send=True,
+            )
+        return {"ok": True}
+
+    if not is_admin:
+        send_desk_telegram(
+            f"⛔ Owner-only command. Your Telegram ID is <code>{chat_id}</code>.",
+            chat_id=chat_id,
+            async_send=True,
+        )
+        return {"ok": True}
+
+    def _run_admin_cmd():
+        try:
+            if cmd == "/positions":
+                _st_w, w = get_coinswitch_wallet()
+                pos_list = (w.get("positions") or []) if isinstance(w, dict) else []
+                if not pos_list:
+                    send_desk_telegram("📭 <b>No open CoinSwitch PRO positions right now.</b>", chat_id=chat_id, async_send=False)
+                    return
+                lines = [f"📈 <b>Open CoinSwitch PRO Positions ({len(pos_list)})</b>"]
+                tot_upl = 0.0
+                for p in pos_list:
+                    sym = p.get("symbol", "")
+                    sd = str(p.get("side", "")).upper()
+                    ent = float(p.get("entry_price") or p.get("entry") or 0)
+                    mk = float(p.get("mark_price") or p.get("mark") or 0)
+                    upl = float(p.get("unrealized_pnl") or p.get("upl") or 0)
+                    sl = float(p.get("stop_loss") or p.get("sl") or 0)
+                    tot_upl += upl
+                    em = "🟢" if upl >= 0 else "🔴"
+                    lines.append(f"{em} <b>{sym}</b> ({sd}) · Entry <code>{ent:.5g}</code> · Mark <code>{mk:.5g}</code> · SL <code>{sl:.5g}</code> · UPL <b>{upl:+.2f}$</b>")
+                lines.append(f"\nTotal Unrealized: <b>{tot_upl:+.2f} USDT</b>")
+                send_desk_telegram("\n".join(lines), chat_id=chat_id, async_send=False)
+                return
+
+            if cmd == "/balance":
+                _st_w, w = get_coinswitch_wallet()
+                eq = float(w.get("total_equity") or w.get("equity") or w.get("balance") or 0) if isinstance(w, dict) else 0.0
+                avail = float(w.get("available_balance") or w.get("available") or 0) if isinstance(w, dict) else 0.0
+                upl = float(w.get("unrealized_pnl") or 0) if isinstance(w, dict) else 0.0
+                pos_n = len((w.get("positions") or [])) if isinstance(w, dict) else 0
+                send_desk_telegram(
+                    f"💰 <b>CoinSwitch PRO HFT Balance</b>\n"
+                    f"Total Equity: <b>${eq:,.2f} USDT</b>\n"
+                    f"Available: <b>${avail:,.2f} USDT</b>\n"
+                    f"Unrealized P&amp;L: <b>{upl:+.2f} USDT</b>\n"
+                    f"Open Positions: <b>{pos_n}</b> · Autopilot: <b>{'ACTIVE' if CLOUD_AUTOPILOT.get('enabled') else 'PAUSED'}</b>",
+                    chat_id=chat_id,
+                    async_send=False,
+                )
+                return
+
+            if cmd in ("/today", "/pnl"):
+                _st_r, rep = get_coinswitch_daily_pnl(start_date="2026-11-05", force=False)
+                days = (rep.get("days") or []) if isinstance(rep, dict) else []
+                tots = (rep.get("totals") or rep.get("all_time_totals") or {}) if isinstance(rep, dict) else {}
+                if cmd == "/today":
+                    td = next((d for d in days if d.get("is_today")), days[-1] if days else None)
+                    if not td:
+                        send_desk_telegram("📊 No CoinSwitch PRO data available yet.", chat_id=chat_id, async_send=False)
+                        return
+                    tr_n = int(td.get("trades") or 0)
+                    w_n = int(td.get("wins") or 0)
+                    l_n = int(td.get("losses") or 0)
+                    wr = (w_n / tr_n * 100.0) if tr_n > 0 else 0.0
+                    send_desk_telegram(
+                        f"📅 <b>CoinSwitch PRO Today ({td.get('date')})</b>\n"
+                        f"Net P&amp;L: <b>{float(td.get('realized_net',0)):+.4f} USDT</b>\n"
+                        f"Gross P&amp;L: <b>{float(td.get('booked',0)):+.4f} USDT</b>\n"
+                        f"Fees: <b>-${float(td.get('fees',0)):.4f} USDT</b>\n"
+                        f"Live Unrealized: <b>{float(td.get('unrealized',0)):+.2f} USDT</b>\n"
+                        f"Trades: <b>{tr_n}</b> ({w_n}W / {l_n}L · {wr:.1f}% WR)",
+                        chat_id=chat_id,
+                        async_send=False,
+                    )
+                    return
+                last3 = days[-3:] if len(days) >= 3 else days
+                l3_txt = "\n".join(
+                    f"• <b>{d['date']}</b>: Net <b>{float(d.get('realized_net',0)):+.2f}$</b> (Gross {float(d.get('booked',0)):+.2f}$ · Fee {float(d.get('fees',0)):.2f}$ · {d.get('trades',0)} trades)"
+                    for d in last3
+                )
+                tr_all = int(tots.get("trades") or sum(int(d.get("trades") or 0) for d in days))
+                w_all = int(tots.get("wins") or sum(int(d.get("wins") or 0) for d in days))
+                l_all = int(tots.get("losses") or sum(int(d.get("losses") or 0) for d in days))
+                wr_all = (w_all / tr_all * 100.0) if tr_all > 0 else 0.0
+                net_all = float(tots.get("realized_net") if tots.get("realized_net") is not None else sum(float(d.get("realized_net") or 0) for d in days))
+                gross_all = float(tots.get("booked") if tots.get("booked") is not None else sum(float(d.get("booked") or 0) for d in days))
+                fee_all = float(tots.get("fees") if tots.get("fees") is not None else sum(float(d.get("fees") or 0) for d in days))
+                send_desk_telegram(
+                    f"📊 <b>CoinSwitch PRO Real P&amp;L (05 Nov → Today)</b>\n"
+                    f"Net P&amp;L: <b>{net_all:+.2f} USDT</b>\n"
+                    f"Gross P&amp;L: <b>{gross_all:+.2f} USDT</b>\n"
+                    f"Total Fees: <b>-${fee_all:.2f} USDT</b>\n"
+                    f"Trades: <b>{tr_all}</b> ({w_all}W / {l_all}L · {wr_all:.1f}% WR)\n\n"
+                    f"<b>Last 3 Days:</b>\n{l3_txt}",
+                    chat_id=chat_id,
+                    async_send=False,
+                )
+                return
+
+            if cmd == "/close" and len(parts) >= 2:
+                sym = parts[1].upper().strip()
+                if not sym.endswith("USDT"):
+                    sym += "USDT"
+                _st_w, w = get_coinswitch_wallet()
+                pos_list = (w.get("positions") or []) if isinstance(w, dict) else []
+                target = next((p for p in pos_list if str(p.get("symbol", "")).upper() == sym), None)
+                if not target:
+                    send_desk_telegram(f"⚠️ No open position found for <b>{sym}</b>.", chat_id=chat_id, async_send=False)
+                    return
+                ok_c, msg_c = _cs_close_position_market(sym, side=target.get("side", "BUY"), qty=float(target.get("size") or target.get("qty") or 0))
+                if ok_c:
+                    _cs_sweep_closed_symbol_orders(sym)
+                    _CS_LIVE_TICK_CACHE["ts"] = 0.0
+                    _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                    _CS_RECENT_TRADES_CACHE["ts"] = 0.0
+                send_desk_telegram(
+                    f"{'✅' if ok_c else '❌'} <b>Close {sym}</b>: {msg_c}",
+                    chat_id=chat_id,
+                    async_send=False,
+                )
+                return
+
+            if cmd == "/closeall":
+                _st_w, w = get_coinswitch_wallet()
+                pos_list = (w.get("positions") or []) if isinstance(w, dict) else []
+                if not pos_list:
+                    send_desk_telegram("📭 No open positions to close.", chat_id=chat_id, async_send=False)
+                    return
+                res_lines = []
+                for p in pos_list:
+                    sym = str(p.get("symbol", "")).upper()
+                    ok_c, msg_c = _cs_close_position_market(sym, side=p.get("side", "BUY"), qty=float(p.get("size") or p.get("qty") or 0))
+                    if ok_c:
+                        _cs_sweep_closed_symbol_orders(sym)
+                    res_lines.append(f"{'✅' if ok_c else '❌'} {sym}: {msg_c}")
+                _CS_LIVE_TICK_CACHE["ts"] = 0.0
+                _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                _CS_RECENT_TRADES_CACHE["ts"] = 0.0
+                send_desk_telegram("⚡ <b>Close All Executed</b>\n" + "\n".join(res_lines), chat_id=chat_id, async_send=False)
+                return
+
+            if cmd == "/setsl" and len(parts) >= 3:
+                sym = parts[1].upper().strip()
+                if not sym.endswith("USDT"):
+                    sym += "USDT"
+                try:
+                    new_sl = float(parts[2])
+                except Exception:
+                    send_desk_telegram("⚠️ Usage: <code>/setsl BTCUSDT 95000</code>", chat_id=chat_id, async_send=False)
+                    return
+                tr = CLOUD_AUTOPILOT.setdefault("tracked_positions", {}).setdefault(sym, {})
+                tr["sl"] = new_sl
+                tr["manual_sl"] = True
+                sync_all_open_positions_live_sl_now()
+                send_desk_telegram(f"🛡️ <b>Live SL Updated</b> for <b>{sym}</b> → <code>{new_sl}</code>", chat_id=chat_id, async_send=False)
+                return
+
+            if cmd == "/status":
+                _ud_s = get_user_defaults()
+                _st_w, w = get_coinswitch_wallet()
+                pos_n = len((w.get("positions") or [])) if isinstance(w, dict) else 0
+                eq = float(w.get("total_equity") or w.get("equity") or w.get("balance") or 0) if isinstance(w, dict) else 0.0
+                tp1p = float(_ud_s.get("tp1QtyPct") or 30.0)
+                tp2p = float(_ud_s.get("tp2QtyPct") or 40.0)
+                runp = max(0.0, 100.0 - tp1p - tp2p)
+                send_desk_telegram(
+                    f"⚡ <b>Adarsh Vibranium Desk v143 — Live Status</b>\n"
+                    f"Autopilot: <b>{'ACTIVE 24/7' if CLOUD_AUTOPILOT.get('enabled') else 'PAUSED'}</b>\n"
+                    f"Open Positions: <b>{pos_n} / {CLOUD_AUTOPILOT.get('max_open', 6)}</b>\n"
+                    f"CoinSwitch Equity: <b>${eq:,.2f} USDT</b>\n"
+                    f"TP Split: <b>TP1 {tp1p:.0f}% · TP2 {tp2p:.0f}% · Runner {runp:.0f}%</b>\n"
+                    f"R:R Targets: <b>{_ud_s.get('tp1R', 1.0)}R / {_ud_s.get('tp2R', 2.2)}R / {_ud_s.get('tp3R', 3.5)}R</b>\n"
+                    f"Double-Execution Guard: <b>LOCKED ON</b>",
+                    chat_id=chat_id,
+                    async_send=False,
+                )
+                return
+
+            if cmd == "/tp" and len(parts) >= 3:
+                try:
+                    p1 = max(5.0, min(80.0, float(parts[1])))
+                    p2 = max(5.0, min(80.0, float(parts[2])))
+                    if p1 + p2 > 95.0:
+                        send_desk_telegram("⚠️ TP1% + TP2% must be ≤ 95% so at least 5% stays for Runner.", chat_id=chat_id, async_send=False)
+                        return
+                    cur_d = get_user_defaults()
+                    cur_d["tp1QtyPct"] = p1
+                    cur_d["tp2QtyPct"] = p2
+                    save_user_defaults(cur_d)
+                    _CS_LIVE_TICK_CACHE["ts"] = 0.0
+                    send_desk_telegram(
+                        f"✅ <b>Desk TP Split Synced Live</b>\nTP1: <b>{p1:.0f}%</b> · TP2: <b>{p2:.0f}%</b> · Supertrend Runner: <b>{100.0 - p1 - p2:.0f}%</b>",
+                        chat_id=chat_id,
+                        async_send=False,
+                    )
+                except Exception:
+                    send_desk_telegram("⚠️ Usage: <code>/tp 30 30</code> or <code>/tp 30 40</code>", chat_id=chat_id, async_send=False)
+                return
+
+            if cmd == "/rr" and len(parts) >= 4:
+                try:
+                    r1, r2, r3 = float(parts[1]), float(parts[2]), float(parts[3])
+                    if not (0.5 <= r1 < r2 < r3 <= 15.0):
+                        send_desk_telegram("⚠️ Ensure 0.5 ≤ TP1R < TP2R < TP3R ≤ 15.", chat_id=chat_id, async_send=False)
+                        return
+                    cur_d = get_user_defaults()
+                    cur_d["tp1R"], cur_d["tp2R"], cur_d["tp3R"] = r1, r2, r3
+                    save_user_defaults(cur_d)
+                    send_desk_telegram(f"✅ <b>Desk R:R Synced Live</b> → <b>{r1}R / {r2}R / {r3}R</b>", chat_id=chat_id, async_send=False)
+                except Exception:
+                    send_desk_telegram("⚠️ Usage: <code>/rr 1.0 2.2 3.5</code>", chat_id=chat_id, async_send=False)
+                return
+
+            if cmd == "/maxopen" and len(parts) >= 2:
+                try:
+                    mo = max(1, min(30, int(parts[1])))
+                    CLOUD_AUTOPILOT["max_open"] = mo
+                    send_desk_telegram(f"✅ <b>Max Open Positions Synced Live</b> → <b>{mo}</b>", chat_id=chat_id, async_send=False)
+                except Exception:
+                    send_desk_telegram("⚠️ Usage: <code>/maxopen 6</code>", chat_id=chat_id, async_send=False)
+                return
+
+            if cmd == "/pause":
+                CLOUD_AUTOPILOT["enabled"] = False
+                CLOUD_AUTOPILOT["last_status"] = "Paused via Telegram Owner Command"
+                send_desk_telegram("⏸️ <b>24/7 Cloud Autopilot PAUSED (Synced to Desk).</b> Existing SL/TP guards remain active.", chat_id=chat_id, async_send=False)
+                return
+
+            if cmd == "/resume":
+                CLOUD_AUTOPILOT["enabled"] = True
+                CLOUD_AUTOPILOT["last_status"] = "Active 24/7 on Render Cloud"
+                send_desk_telegram("▶️ <b>24/7 Cloud Autopilot RESUMED (Synced to Desk).</b>", chat_id=chat_id, async_send=False)
+                return
+
+            if cmd == "/pending":
+                with _AUTH_LOCK:
+                    pends = list(_AUTH_STATE["pending_requests"].values())
+                if not pends:
+                    send_desk_telegram("✅ No pending Desk access requests.", chat_id=chat_id, async_send=False)
+                    return
+                lines = ["🛡️ <b>Pending Desk Access Requests</b>"]
+                for r in pends:
+                    lines.append(f"• <b>{r.get('code')}</b> — {r.get('label')} (IP {r.get('ip')})\n  <code>/approve {r.get('code')}</code>  |  <code>/deny {r.get('code')}</code>")
+                send_desk_telegram("\n".join(lines), chat_id=chat_id, async_send=False)
+                return
+
+            if cmd in ("/approve", "/deny") and len(parts) >= 2:
+                target_tok = parts[1].strip().upper()
+                matched_id = ""
+                matched_req = None
+                notify_tg = ""
+                with _AUTH_LOCK:
+                    for did, r in list(_AUTH_STATE["pending_requests"].items()):
+                        if did.upper().startswith(target_tok) or str(r.get("code", "")).upper() == target_tok:
+                            matched_id = did
+                            matched_req = _AUTH_STATE["pending_requests"].pop(did, None)
+                            break
+                    if matched_id and matched_req:
+                        notify_tg = str(matched_req.get("telegram_id") or "").strip()
+                        if cmd == "/approve":
+                            for _u in _AUTH_STATE["users"].values():
+                                if _u.get("dev_id") == matched_id:
+                                    _u["approved"] = True
+                                    if not notify_tg:
+                                        notify_tg = str(_u.get("telegram_id") or "").strip()
+                            _AUTH_STATE["trusted_devices"][matched_id] = {
+                                "id": matched_id,
+                                "label": matched_req.get("label", "Approved Device"),
+                                "role": "approved",
+                                "ip": matched_req.get("ip", ""),
+                                "telegram_id": notify_tg,
+                                "approved_at_ist": _auth_now_ist(),
+                                "last_seen_ist": _auth_now_ist(),
+                            }
+                        else:
+                            _AUTH_STATE["denied_devices"][matched_id] = time.time()
+                if not matched_req:
+                    send_desk_telegram(f"⚠️ No pending request matching <code>{target_tok}</code>. Send /pending to view active requests.", chat_id=chat_id, async_send=False)
+                    return
+                verb = "APPROVED ✅" if cmd == "/approve" else "DENIED ❌"
+                send_desk_telegram(
+                    f"🛡️ <b>Desk Access {verb}</b>\nCode: <code>{matched_req.get('code')}</code>\nDevice: {matched_req.get('label')}",
+                    chat_id=chat_id,
+                    async_send=False,
+                )
+                if notify_tg and notify_tg != chat_id and notify_tg.lstrip("-").isdigit():
+                    send_desk_telegram(
+                        f"🛡️ Your Adarsh Vibranium Desk access request (<code>{matched_req.get('code')}</code>) has been <b>{verb}</b> by the Owner.",
+                        chat_id=notify_tg,
+                        async_send=False,
+                    )
+                return
+
+            send_desk_telegram("❓ Unknown command. Send /help for available Desk commands.", chat_id=chat_id, async_send=False)
+        except Exception as exc:
+            send_desk_telegram(f"⚠️ Command error: {str(exc)[:300]}", chat_id=chat_id, async_send=False)
+
+    threading.Thread(target=_run_admin_cmd, name="desk-tg-cmd", daemon=True).start()
+    return {"ok": True}
+
 _AUTH_LOCK = threading.Lock()
 _AUTH_SIGNING_SECRET = os.environ.get("DESK_SESSION_SECRET", "").strip() or (
     hashlib.sha256((os.environ.get("DESK_ACCESS_KEY", "") + "|dtp-v95-salt").encode("utf-8")).hexdigest()
@@ -1622,6 +2134,8 @@ _AUTH_STATE = {
     "users": {},             # normalized_contact -> {name, contact, pw_hash, dev_id, approved, created_at_ist}
     "password_override_hash": "",  # salted sha256 if owner reset password via OTP
     "reset_challenges": {},  # challenge_id -> {otp_hash, exp, attempts, last_sent_ts}
+    "totp_secret": re.sub(r"[^A-Z2-7]", "", os.environ.get("DESK_TOTP_SECRET", "").upper()),
+    "totp_pending_secret": "",
 }
 
 def _auth_hash_pw(pw):
@@ -1714,8 +2228,15 @@ def _auth_sms_cfg():
         "webhook_url": wh_url,
     }
 
+def _auth_tg_2fa_enabled():
+    return bool(DESK_TG_BOT_TOKEN and DESK_TG_ADMIN_CHAT_ID)
+
+def _auth_totp_enabled():
+    with _AUTH_LOCK:
+        return bool(_AUTH_STATE.get("totp_secret"))
+
 def _auth_2fa_enabled():
-    return _auth_email_cfg()["enabled"] or _auth_sms_cfg()["enabled"]
+    return _auth_tg_2fa_enabled() or _auth_totp_enabled() or _auth_email_cfg()["enabled"] or _auth_sms_cfg()["enabled"]
 
 def _mask_email(addr):
     if not addr or "@" not in addr:
@@ -1835,9 +2356,28 @@ def _send_otp_sms(otp_code, ip, ua_lbl):
         return False, f"SMS error: {e}"
     return False, "No SMS provider"
 
-def _dispatch_2fa_otp(otp_code, ip, ua_lbl):
+def _dispatch_2fa_otp(otp_code, ip, ua_lbl, target_tg_id=None):
     sent_channels = []
     errors = []
+    if _auth_tg_2fa_enabled():
+        tg_target = str(target_tg_id or DESK_TG_ADMIN_CHAT_ID).strip()
+        if not tg_target.lstrip("-").isdigit():
+            tg_target = DESK_TG_ADMIN_CHAT_ID
+        ok_t, info_t = send_desk_telegram(
+            f"🔐 <b>Adarsh Vibranium Desk 2FA OTP</b>\n"
+            f"Code: <code>{otp_code}</code>\n"
+            f"Valid: 5 minutes\n"
+            f"Device: {ua_lbl}\n"
+            f"IP: {ip}\n"
+            f"Time: {_auth_now_ist()}\n\n"
+            f"⚠️ Do NOT share this code with anyone.",
+            chat_id=tg_target,
+            async_send=False,
+        )
+        if ok_t:
+            sent_channels.append(info_t)
+        else:
+            errors.append(info_t)
     if _auth_email_cfg()["enabled"]:
         ok_e, info_e = _send_otp_email(otp_code, ip, ua_lbl)
         if ok_e:
@@ -1850,6 +2390,8 @@ def _dispatch_2fa_otp(otp_code, ip, ua_lbl):
             sent_channels.append(f"SMS ({info_s})")
         else:
             errors.append(info_s)
+    if not sent_channels and _auth_totp_enabled():
+        sent_channels.append("Google Authenticator (TOTP)")
     return sent_channels, errors
 
 def _hash_otp(challenge_id, otp_code):
@@ -2018,7 +2560,7 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
   <div class="card">
     <div class="badge">🛡️ Adarsh Vibranium Desk · Private Access</div>
     <h1>Owner Permission Required</h1>
-    <p>Protected at the server level. Sign in with WhatsApp 2FA OTP — unauthorized users &amp; devices are blocked without owner approval.</p>
+    <p>Protected at the server level. Sign in with <b>Telegram 2FA OTP</b> or <b>Google Authenticator</b> — new devices require Owner Approval (via Desk or Telegram <code>/approve</code>).</p>
 
     <div id="authTabs" class="tabs {('hidden' if esc_code else '')}">
       <button id="tabSignIn" class="tab-btn active" type="button">Sign In</button>
@@ -2035,7 +2577,7 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
         <label for="recoveryPin">Owner Recovery PIN (Optional)</label>
         <input id="recoveryPin" type="password" placeholder="Enter DESK_RECOVERY_PIN to override device lock" />
       </div>
-      <button id="btnUnlock" class="btn-primary" type="button">Sign In &amp; Send WhatsApp / Email OTP</button>
+      <button id="btnUnlock" class="btn-primary" type="button">Sign In &amp; Send Telegram 2FA OTP</button>
       <button id="btnFingerprintUnlock" class="btn-secondary hidden" type="button" style="background:#14532D;border-color:#22C55E;color:#DCFCE7;margin-top:8px;">👆 Unlock with Fingerprint / Face ID</button>
       <button id="btnToggleRec" class="btn-secondary" type="button" style="font-size:12px;padding:8px;">Owner Recovery PIN Override</button>
     </div>
@@ -2043,8 +2585,8 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
     <div id="registerBox" class="hidden">
       <label for="regName">Full Name</label>
       <input id="regName" type="text" placeholder="Enter your full name" />
-      <label for="regContact">Email or Mobile Number</label>
-      <input id="regContact" type="text" placeholder="e.g. name@gmail.com or 9876543210" />
+      <label for="regContact">Telegram Chat ID (send /myid to our Bot) or Email</label>
+      <input id="regContact" type="text" placeholder="e.g. 1004558108 (Telegram ID) or email" />
       <label for="regPassword">Create Password (min 6 chars)</label>
       <input id="regPassword" type="password" autocomplete="new-password" placeholder="Create a strong password" />
       <button id="btnRegister" class="btn-primary" type="button">Request Access (Needs Owner Approval)</button>
@@ -2052,8 +2594,8 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
 
     <div id="forgotBox" class="hidden">
       <div id="forgotStep1">
-        <p style="font-size:12px;margin-bottom:10px;">A 6-digit Reset OTP will be sent to the owner's registered WhatsApp &amp; Email.</p>
-        <button id="btnSendResetOtp" class="btn-primary" type="button">Send Reset OTP to WhatsApp / Email</button>
+        <p style="font-size:12px;margin-bottom:10px;">A 6-digit Reset OTP will be sent to the Owner's Telegram Bot.</p>
+        <button id="btnSendResetOtp" class="btn-primary" type="button">Send Reset OTP to Owner Telegram</button>
       </div>
       <div id="forgotStep2" class="hidden" style="margin-top:10px;">
         <label for="resetOtpInp">6-Digit Reset OTP</label>
@@ -2065,8 +2607,8 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
     </div>
 
     <div id="otpBox" class="hidden">
-      <label for="otpInput">Step 2 · Enter 6-Digit 2FA OTP</label>
-      <div id="otpSentInfo" style="font-size:12px;color:#86EFAC;margin-bottom:10px;">OTP sent to your registered WhatsApp / Email.</div>
+      <label for="otpInput">Step 2 · Telegram 2FA OTP or Google Authenticator</label>
+      <div id="otpSentInfo" style="font-size:12px;color:#86EFAC;margin-bottom:10px;">Enter the 6-digit code from Telegram Bot or Google Authenticator.</div>
       <input id="otpInput" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Enter 6-digit OTP" style="letter-spacing:0.25em;text-align:center;font-size:20px;font-weight:700;" />
       <button id="btnVerifyOtp" class="btn-primary" type="button">Verify OTP &amp; Open Desk</button>
       <button id="btnResendOtp" class="btn-secondary" type="button" style="font-size:12px;padding:8px;">↻ Resend OTP</button>
@@ -2078,7 +2620,7 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
         <div id="reqCodeDisplay" class="code-val">{esc_code or '------'}</div>
         <div id="reqDeviceDisplay" style="font-size:11px;color:#8A81A8;margin-top:4px;">{esc_lbl or 'New Device'}</div>
       </div>
-      <p style="margin-bottom:8px;text-align:center;">Ask the owner to click <b>Approve</b> in their active Adarsh Vibranium Desk under <b>🛡️ Security</b>. This page unlocks automatically once approved.</p>
+      <p style="margin-bottom:8px;text-align:center;">An approval alert was sent to the Owner's Telegram. Ask the owner to click <b>Approve</b> in <b>🛡️ Security</b> or reply <code>/approve</code> on Telegram. This page unlocks automatically.</p>
     </div>
 
     <div id="statusMsg" class="msg {('err' if device_denied else ('wait' if esc_code else ''))}">{('Access denied by owner.' if device_denied else ('Waiting for owner approval...' if esc_code else ''))}</div>
@@ -2778,6 +3320,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                         "twofa_sms_enabled": _auth_sms_cfg()["enabled"],
                         "twofa_sms_provider": _auth_sms_cfg()["provider"],
                         "twofa_sms_masked": _mask_phone(_auth_sms_cfg()["phone"]),
+                        "twofa_telegram_enabled": _auth_tg_2fa_enabled(),
+                        "twofa_telegram_bot_url": _desk_tg_bot_url(),
+                        "twofa_telegram_username": _TG_BOT_INFO.get("username", ""),
+                        "twofa_totp_enabled": bool(_AUTH_STATE.get("totp_secret")),
                         "fingerprint_count": len(_AUTH_STATE["webauthn_creds"]),
                         "pending_requests": list(_AUTH_STATE["pending_requests"].values()),
                         "trusted_devices": list(_AUTH_STATE["trusted_devices"].values()),
@@ -3109,6 +3655,20 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "bars": [{"o": b["open"], "h": b["high"], "l": b["low"], "c": b["close"], "v": b.get("volume", 1), "t": b.get("dt", "")} for b in bars]
             })
             return
+        if parsed.path == "/api/telegram/info":
+            cid = DESK_TG_ADMIN_CHAT_ID
+            masked_cid = ("*" * max(3, len(cid) - 4)) + cid[-4:] if len(cid) >= 4 else cid
+            self._send_json({
+                "ok": True,
+                "enabled": bool(DESK_TG_BOT_TOKEN),
+                "username": _TG_BOT_INFO.get("username", ""),
+                "first_name": _TG_BOT_INFO.get("first_name", "Adarsh Vibranium Bot"),
+                "bot_url": _desk_tg_bot_url(),
+                "admin_chat_id_masked": masked_cid,
+                "webhook_ok": bool(_TG_BOT_INFO.get("webhook_ok")),
+                "webhook_url": _TG_BOT_INFO.get("webhook_url", ""),
+            })
+            return
         if parsed.path == "/api/autopilot/status":
             self._send_json({
                 "ok": True,
@@ -3134,6 +3694,30 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
+        # v142 Direct Telegram Bot Webhook (public so Telegram servers can deliver commands)
+        if parsed.path in ("/telegram", "/api/telegram/webhook"):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                upd = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                upd = {}
+            res = _handle_desk_telegram_webhook(upd)
+            self._send_json(res, status=200)
+            return
+
+        # v142 TradingView Webhook permanently removed (Desk executes directly on CoinSwitch PRO)
+        if parsed.path == "/api/webhook/tv":
+            self._send_json(
+                {
+                    "ok": False,
+                    "removed": True,
+                    "message": "TradingView webhook permanently removed — Adarsh Vibranium Desk executes directly on CoinSwitch PRO.",
+                },
+                status=410,
+            )
+            return
+
         # v95 Auth Login endpoint (public, rate-limited)
         if parsed.path == "/api/auth/login":
             ip = _auth_client_ip(self)
@@ -3172,7 +3756,15 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             if _auth_2fa_enabled():
                 otp_code = f"{_auth_secrets.randbelow(900000) + 100000}"
                 ch_id = _auth_secrets.token_hex(16)
-                sent_ch, errs = _dispatch_2fa_otp(otp_code, ip, ua_lbl)
+                _target_tg = ""
+                if contact:
+                    with _AUTH_LOCK:
+                        _u_rec = _AUTH_STATE["users"].get(contact.lower())
+                        if _u_rec:
+                            _target_tg = str(_u_rec.get("telegram_id") or "").strip()
+                        elif contact.lstrip("-").isdigit():
+                            _target_tg = contact
+                sent_ch, errs = _dispatch_2fa_otp(otp_code, ip, ua_lbl, target_tg_id=_target_tg or None)
                 if not sent_ch:
                     self._send_json({"ok": False, "error": "Failed to send 2FA OTP (" + "; ".join(errs) + "). Check Render SMTP/SMS env vars."}, status=500)
                     return
@@ -3228,6 +3820,15 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                     "requested_at_ist": now_ist,
                     "ts": time.time(),
                 }
+            send_desk_telegram(
+                f"🛡️ <b>New Device Needs Owner Approval</b>\n"
+                f"Code: <code>{req_code}</code>\n"
+                f"Device: {ua_lbl}\n"
+                f"IP: {ip}\n"
+                f"Time: {now_ist}\n\n"
+                f"Reply: <code>/approve {req_code}</code> or <code>/deny {req_code}</code>",
+                async_send=True,
+            )
             self._send_json(
                 {"ok": True, "authenticated": False, "pending": True, "code": req_code, "device_label": ua_lbl},
                 extra_cookies=[_auth_cookie_header("dtp_device", dev_id, max_age=86400 * 180, is_https=is_https)]
@@ -3261,9 +3862,12 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                     self._send_json({"ok": False, "error": "Too many wrong OTP attempts. Please sign in again."}, status=429)
                     return
                 ch["attempts"] += 1
-                if not hmac.compare_digest(_hash_otp(ch_id, otp_in), ch["otp_hash"]):
+                _otp_ok = hmac.compare_digest(_hash_otp(ch_id, otp_in), ch["otp_hash"])
+                if not _otp_ok and _AUTH_STATE.get("totp_secret"):
+                    _otp_ok = _totp_verify(_AUTH_STATE["totp_secret"], otp_in)
+                if not _otp_ok:
                     rem = max(0, 5 - ch["attempts"])
-                    self._send_json({"ok": False, "error": f"Wrong OTP. {rem} attempts left."}, status=403)
+                    self._send_json({"ok": False, "error": f"Wrong OTP / Authenticator code. {rem} attempts left."}, status=403)
                     return
                 # OTP verified!
                 _AUTH_STATE["otp_challenges"].pop(ch_id, None)
@@ -3305,6 +3909,15 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                     "requested_at_ist": now_ist,
                     "ts": time.time(),
                 }
+            send_desk_telegram(
+                f"🛡️ <b>New Device Needs Owner Approval</b>\n"
+                f"Code: <code>{req_code}</code>\n"
+                f"Device: {ua_lbl}\n"
+                f"IP: {ip}\n"
+                f"Time: {now_ist}\n\n"
+                f"Reply: <code>/approve {req_code}</code> or <code>/deny {req_code}</code>",
+                async_send=True,
+            )
             self._send_json(
                 {"ok": True, "authenticated": False, "pending": True, "code": req_code, "device_label": ua_lbl},
                 extra_cookies=[_auth_cookie_header("dtp_device", dev_id, max_age=86400 * 180, is_https=is_https)]
@@ -3410,13 +4023,6 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             )
             return
 
-        # v95 Server-Side Gate on ALL other POST routes (including TradingView webhook only if key matches or authenticated)
-        _chk_post = _auth_check_request(self)
-        if not _chk_post.get("ok"):
-            self._send_json({"ok": False, "error": "Desk Locked — Owner Permission Required"}, status=401)
-            return
-
-        # v95 Authenticated Security Management Endpoints
         # v117 Register (Strictly Owner-Gated: creates PENDING request + alerts owner on WhatsApp/Email)
         if parsed.path == "/api/auth/register":
             ip = _auth_client_ip(self)
@@ -3449,6 +4055,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 _AUTH_STATE["users"][c_norm] = {
                     "name": name,
                     "contact": contact,
+                    "telegram_id": (contact if contact.lstrip("-").isdigit() else str(payload.get("telegram_id") or "").strip()),
                     "pw_hash": _auth_hash_pw(pw),
                     "dev_id": dev_id,
                     "approved": False,
@@ -3458,16 +4065,22 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                     "id": dev_id,
                     "code": req_code,
                     "label": f"{name} ({contact}) · {ua_lbl}",
+                    "telegram_id": (contact if contact.lstrip("-").isdigit() else str(payload.get("telegram_id") or "").strip()),
                     "ip": ip,
                     "key_verified": False,
                     "requested_at_ist": now_ist,
                     "ts": time.time(),
                 }
-            try:
-                if _auth_2fa_enabled():
-                    _dispatch_2fa_otp(f"ACCESS-REQ {req_code} ({name})", ip, f"{contact} · {ua_lbl}")
-            except Exception:
-                pass
+            send_desk_telegram(
+                f"🛡️ <b>New User Registration — Admin Approval Needed</b>\n"
+                f"Name: <b>{name}</b>\n"
+                f"Telegram / Contact: <code>{contact}</code>\n"
+                f"Device: {ua_lbl}\n"
+                f"IP: {ip}\n"
+                f"Code: <code>{req_code}</code>\n\n"
+                f"Reply: <code>/approve {req_code}</code> or <code>/deny {req_code}</code>",
+                async_send=True,
+            )
             self._send_json(
                 {"ok": True, "pending": True, "code": req_code, "device_label": f"{name} ({contact})"},
                 extra_cookies=[_auth_cookie_header("dtp_device", dev_id, max_age=86400 * 180, is_https=is_https)]
@@ -3548,6 +4161,14 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json({"ok": True, "message": "Password updated! Please sign in with your new password."})
             return
 
+
+        # v95 Server-Side Gate on ALL other POST routes (including TradingView webhook only if key matches or authenticated)
+        _chk_post = _auth_check_request(self)
+        if not _chk_post.get("ok"):
+            self._send_json({"ok": False, "error": "Desk Locked — Owner Permission Required"}, status=401)
+            return
+
+        # v95 Authenticated Security Management Endpoints
         if parsed.path == "/api/auth/logout":
             is_https = _auth_is_https(self)
             self._send_json(
@@ -3616,6 +4237,57 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 }
                 cnt = len(_AUTH_STATE["webauthn_creds"])
             self._send_json({"ok": True, "fingerprint_count": cnt})
+            return
+
+        if parsed.path == "/api/auth/totp/setup":
+            with _AUTH_LOCK:
+                sec = _AUTH_STATE.get("totp_secret") or _AUTH_STATE.get("totp_pending_secret") or _totp_generate_secret()
+                _AUTH_STATE["totp_pending_secret"] = sec
+                already = bool(_AUTH_STATE.get("totp_secret"))
+            uri = _totp_otpauth_uri(sec)
+            qr_url = "https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=" + urllib.parse.quote(uri, safe="")
+            self._send_json({
+                "ok": True,
+                "enabled": already,
+                "secret": sec,
+                "otpauth_uri": uri,
+                "qr_url": qr_url,
+            })
+            return
+
+        if parsed.path == "/api/auth/totp/enable":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                payload = {}
+            code_in = str(payload.get("code") or "").strip()
+            with _AUTH_LOCK:
+                cand = _AUTH_STATE.get("totp_pending_secret") or _AUTH_STATE.get("totp_secret") or ""
+                if not cand:
+                    self._send_json({"ok": False, "error": "Click Setup Authenticator first."}, status=400)
+                    return
+                if not _totp_verify(cand, code_in):
+                    self._send_json({"ok": False, "error": "Invalid 6-digit Google Authenticator code. Check phone time & retry."}, status=403)
+                    return
+                _AUTH_STATE["totp_secret"] = cand
+                _AUTH_STATE["totp_pending_secret"] = ""
+            send_desk_telegram("🔐 <b>Google Authenticator (TOTP) ENABLED</b> on Adarsh Vibranium Desk.", async_send=True)
+            self._send_json({
+                "ok": True,
+                "enabled": True,
+                "secret": cand,
+                "message": "Google Authenticator enabled! Save DESK_TOTP_SECRET in Render Environment so it persists across restarts.",
+            })
+            return
+
+        if parsed.path == "/api/auth/totp/disable":
+            with _AUTH_LOCK:
+                _AUTH_STATE["totp_secret"] = ""
+                _AUTH_STATE["totp_pending_secret"] = ""
+            send_desk_telegram("⚠️ <b>Google Authenticator (TOTP) DISABLED</b> on Adarsh Vibranium Desk.", async_send=True)
+            self._send_json({"ok": True, "enabled": False})
             return
 
         if parsed.path in ("/api/auth/approve", "/api/auth/deny", "/api/auth/revoke-device", "/api/auth/revoke-all", "/api/auth/toggle-approval"):
@@ -3701,17 +4373,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             st, res = import_coinswitch_hft_csv(payload.get("csv_text", ""), start_date=payload.get("start_date", "2026-11-05"))
             self._send_json(res, status=st)
             return
-        if parsed.path == "/api/webhook/tv":
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-                raw = self.rfile.read(length).decode("utf-8", errors="replace")
-                payload = json.loads(raw) if raw.strip() else {}
-            except Exception:
-                self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
-                return
-            status, result = handle_tv_webhook(payload)
-            self._send_json(result, status=status)
-            return
+
         if parsed.path == "/api/brokers/order":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -5624,6 +6286,17 @@ def _ap_record_event(kind, symbol, side, title, reason, extra=None):
     # Keep strictly Last 24 Hours (cap 500 to bound memory)
     ev_list[:] = [e for e in ev_list if int(e.get("ts") or now_ts) >= cutoff_24h][:500]
     CLOUD_AUTOPILOT["recent_events"] = ev_list[:40]
+    # v142 Direct Telegram Push for EVERY Trade Execution, TP1/TP2/TP3, Supertrend Trail & SL Hit
+    k_up = str(kind or "").upper()
+    if k_up in ("EXEC", "OPEN", "TP", "SL", "CLOSE"):
+        em = "🚀" if k_up in ("EXEC", "OPEN") else ("🎯" if k_up == "TP" else "🛑")
+        send_desk_telegram(
+            f"{em} <b>{title}</b>\n"
+            f"Pair: <b>{symbol}</b> ({side})\n"
+            f"{reason}\n"
+            f"🕒 {ist_now}",
+            async_send=True,
+        )
 
 
 _MULTI_EXCH_UNI_CACHE = {"ts": 0.0, "payload": None}
@@ -8004,10 +8677,46 @@ def hft_cancel_and_verify_terminal(symbol, order_id, max_wait_sec=2.0):
     return False, "still_open"
 
 
+_SL_GUARD_LOCK = threading.Lock()
+_TP_EXEC_COOLDOWN = {}  # "SYM:STAGE" -> epoch ts (prevents ANY double-execution across concurrent ticks)
+
+
+def _cs_fetch_live_uncached_pos_qty(sym_u):
+    """v143: Queries LIVE uncached CoinSwitch PRO position size right before any TP fallback to guarantee zero double-close."""
+    api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
+    api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
+    if not (api_key and api_secret):
+        return None
+    try:
+        p_path = f"/v5/position/list?category=linear&symbol={urllib.parse.quote(sym_u)}"
+        ep = str(int(time.time() * 1000))
+        sig = _coinswitch_sign("GET", p_path, ep, api_secret)
+        code, res = _http_json(
+            f"https://dma.coinswitch.co{p_path}",
+            method="GET",
+            headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep},
+            timeout=5,
+        )
+        if code == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+            plist = (res.get("result") or {}).get("list") or []
+            tot_sz = 0.0
+            for item in plist:
+                if str(item.get("symbol") or "").upper() == sym_u:
+                    tot_sz += abs(float(item.get("size") or 0.0))
+            return tot_sz
+    except Exception:
+        pass
+    return None
+
+
 def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_pct=30.0, tp2_pct=40.0):
-    """v109 Runner-Protection Lock: Enforces hard target_remaining_qty floor so TP1 (30%) and TP2 (40%)
-    can NEVER double-close the protected 30% Supertrend runner."""
+    """v143 Zero Double-Execution + Runner-Protection Lock:
+    1) Per-symbol + per-stage 60s execution lock prevents concurrent ticks from ever double-closing TP1/TP2.
+    2) Queries LIVE uncached CoinSwitch PRO position size inside symbol lock before placing ANY market fallback!
+    3) Enforces hard runner_floor so TP1 and TP2 can NEVER breach the protected Supertrend runner.
+    """
     sym_u = str(symbol).upper().strip()
+    stg_u = str(stage or "").upper().strip()
     cur_q = max(0.0, float(current_qty or 0.0))
     ini_q = max(cur_q, float(init_qty or 0.0))
     if ini_q <= 0 or cur_q <= 0:
@@ -8015,22 +8724,34 @@ def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_p
     f1 = max(0.05, min(0.80, float(tp1_pct or 30.0) / 100.0))
     f2 = max(0.05, min(0.80, float(tp2_pct or 40.0) / 100.0))
     runner_floor = max(0.05, 1.0 - f1 - f2)
-    if str(stage).upper() == "TP1":
+    if stg_u == "TP1":
         target_remaining_qty = ini_q * (1.0 - f1)
-    elif str(stage).upper() == "TP2":
+    elif stg_u == "TP2":
         target_remaining_qty = ini_q * runner_floor
     else:
         return True, 0.0, "runner_protected"
-    # If exchange already filled the resting Limit TP order, cur_q <= target_remaining_qty (+2% tolerance)
-    if cur_q <= (target_remaining_qty * 1.02):
+    if cur_q <= (target_remaining_qty * 1.03):
         return True, 0.0, "already_filled_or_protected"
-    excess_to_close = max(0.0, cur_q - target_remaining_qty)
-    spec = _hft_get_symbol_spec(sym_u)
-    q_str = round_qty_to_step(excess_to_close, qty_step=spec.get("qtyStep"))
-    q_num = float(q_str or 0.0)
-    if q_num <= 0.0 or (cur_q - q_num) < (ini_q * runner_floor * 0.95):
-        return True, 0.0, "runner_floor_locked"
+    cd_key = f"{sym_u}:{stg_u}"
     with get_symbol_lock(sym_u):
+        now_t = time.time()
+        if (now_t - float(_TP_EXEC_COOLDOWN.get(cd_key, 0.0))) < 60.0:
+            return True, 0.0, "cooldown_protected_no_double_exec"
+        # Re-verify LIVE uncached position size from CoinSwitch PRO before touching market fallback!
+        live_q = _cs_fetch_live_uncached_pos_qty(sym_u)
+        if live_q is not None:
+            cur_q = float(live_q)
+            if cur_q <= 0.0 or cur_q <= (target_remaining_qty * 1.03):
+                _TP_EXEC_COOLDOWN[cd_key] = now_t
+                return True, 0.0, "already_filled_live_no_double_exec"
+        excess_to_close = max(0.0, cur_q - target_remaining_qty)
+        spec = _hft_get_symbol_spec(sym_u)
+        q_str = round_qty_to_step(excess_to_close, qty_step=spec.get("qtyStep"))
+        q_num = float(q_str or 0.0)
+        if q_num <= 0.0 or (cur_q - q_num) < (ini_q * runner_floor * 0.95):
+            _TP_EXEC_COOLDOWN[cd_key] = now_t
+            return True, 0.0, "runner_floor_locked"
+        _TP_EXEC_COOLDOWN[cd_key] = now_t
         # Cancel any resting reduceOnly Limit orders first and verify terminal before Market fallback
         api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
         api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
@@ -8375,10 +9096,15 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 return _ok_nt, ("placed:NATIVE_TP" if _ok_nt else "native_tp_failed")
             return False, "single_lot_no_tp"
         if tp1_hit:
-            rem_f2 = min(0.85, f2 / max(0.20, 1.0 - f1))
-            raw_q2 = max(_eff_step, sz_f * rem_f2) if sz_f >= (_eff_step * 2.0) else (sz_f * rem_f2)
-            raw_q2 = min(raw_q2, max(_eff_step, sz_f - _eff_step))
-            q2_s = _fmt_q(raw_q2)
+            # v143 Exact Runner-Safe TP2 Qty: strictly respects runner_floor = (1 - f1 - f2)
+            _tr_ref = CLOUD_AUTOPILOT.get("tracked_positions", {}).get(sym_u) or {}
+            _ini_ref = max(sz_f, float(_tr_ref.get("init_qty") or sz_f))
+            _runner_keep = max(_eff_step, _ini_ref * max(0.05, 1.0 - f1 - f2))
+            _max_bookable_tp2 = max(0.0, sz_f - _runner_keep)
+            raw_q2 = min(_ini_ref * f2, _max_bookable_tp2)
+            if raw_q2 < _eff_step and _max_bookable_tp2 >= _eff_step:
+                raw_q2 = _eff_step
+            q2_s = _fmt_q(raw_q2) if raw_q2 >= _eff_step else ""
             _stage_orders = [("TP2", float(tp2 or 0), q2_s)]
         else:
             raw_q1 = max(_eff_step, sz_f * f1) if sz_f >= (_eff_step * 2.0) else (sz_f * f1)
@@ -8419,7 +9145,7 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 )
                 ok_tp = tc in (200, 201) and isinstance(tr, dict) and int(tr.get("retCode", -1)) == 0
                 if ok_tp:
-                    placed.append(f"{lbl}@{_cs_fmt_sl_price(tp_px)}")
+                    placed.append(f"{lbl}@{_cs_fmt_sl_price(tp_px, symbol=sym_u)}")
                     break
                 err_txt = str((tr or {}).get("retMsg") if isinstance(tr, dict) else tr).lower()
                 if "position idx" not in err_txt and "positionidx" not in err_txt:
@@ -8432,6 +9158,15 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
 
 
 def _manage_open_coinswitch_trailing_sl(live_pos):
+    if not _SL_GUARD_LOCK.acquire(blocking=False):
+        return []
+    try:
+        return _manage_open_coinswitch_trailing_sl_impl(live_pos)
+    finally:
+        _SL_GUARD_LOCK.release()
+
+
+def _manage_open_coinswitch_trailing_sl_impl(live_pos):
     """v71 24/7 100% Desk <-> CoinSwitch PRO Live Sync Manager:
     - Reads live Desk defaults (tp1R, tp2R, tp3R, tp1QtyPct, tp2QtyPct, trailMode, stPeriod, stMult, maxLossPct) on every 5s tick!
     - Auto-attaches missing TP1/TP2 reduceOnly Limit orders on CoinSwitch PRO the moment a Post-Only Maker Limit entry fills!
@@ -8553,6 +9288,15 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
         if ex_sl > 0:
             tr["current_sl"] = ex_sl
         tp1, tp2, tp3 = float(tr["tp1"]), float(tr["tp2"]), float(tr["tp3"])
+        # v143 Exact SL Guarantee: If live exchange position has NO stopLoss set (0.00), attach exact tick-precision SL immediately!
+        if ex_sl <= 0 and float(tr.get("init_sl") or 0) > 0:
+            _want_sl = float(tr["init_sl"])
+            _sl_valid = (is_buy and _want_sl < mark) or ((not is_buy) and _want_sl > mark)
+            if _sl_valid:
+                _ok_isl, _ = _cs_set_trading_stop(sym, _want_sl, side=side, clear_tp=False, trigger_by="LastPrice")
+                if _ok_isl:
+                    ex_sl = _want_sl
+                    tr["current_sl"] = _want_sl
 
         # v125 Staged 1-Order TP Limit Sync: Places ONLY TP1 before TP1 hits, then ONLY TP2 after TP1 hits (50% fewer CoinSwitch limit orders!)
         _tp_stage_key = "tp2_order_synced" if tr.get("tp1_hit") else "tp1_order_synced"
@@ -8750,15 +9494,15 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
                     updates_made.append({"symbol": sym, "action": "SL -> TP1", "new_sl": round(safe_sl, 6), "ok": True})
                     _ap_record_event(
                         "TP", sym, side,
-                        f"TP2 HIT · {sym} Live SL Updated → TP1 (${_cs_fmt_sl_price(safe_sl)})",
-                        f"CoinSwitch PRO live SL shifted to TP1 (${_cs_fmt_sl_price(safe_sl)}) · Est {_tp2_pct:.0f}% profit +${est_p2:.2f}",
+                        f"TP2 HIT · {sym} Live SL Updated → TP1 (${_cs_fmt_sl_price(safe_sl, symbol=sym)})",
+                        f"CoinSwitch PRO live SL shifted to TP1 (${_cs_fmt_sl_price(safe_sl, symbol=sym)}) · Est {_tp2_pct:.0f}% profit +${est_p2:.2f}",
                     )
                 else:
                     updates_made.append({"symbol": sym, "action": "SL -> TP1 FAILED", "error": err_sl, "ok": False})
                     _ap_record_event(
                         "SL", sym, side,
                         f"SL UPDATE RETRY · {sym} → TP1",
-                        f"CoinSwitch PRO rejected SL ${_cs_fmt_sl_price(safe_sl)}: {err_sl} (will retry next cycle)",
+                        f"CoinSwitch PRO rejected SL ${_cs_fmt_sl_price(safe_sl, symbol=sym)}: {err_sl} (will retry next cycle)",
                     )
             else:
                 tr["sl_shifted_tp1"] = True
@@ -8779,8 +9523,8 @@ def _manage_open_coinswitch_trailing_sl(live_pos):
                     updates_made.append({"symbol": sym, "action": "SL -> TP2 + Supertrend", "new_sl": round(safe_sl2, 6), "ok": True})
                     _ap_record_event(
                         "TP", sym, side,
-                        f"TP3 HIT · {sym} Live SL Updated → TP2 (${_cs_fmt_sl_price(safe_sl2)}) · Supertrend ON",
-                        f"CoinSwitch PRO live SL moved to TP2 (${_cs_fmt_sl_price(safe_sl2)}) · {_run_pct:.0f}% runner OPEN trailing Supertrend ({_st_p}, {_st_m})",
+                        f"TP3 HIT · {sym} Live SL Updated → TP2 (${_cs_fmt_sl_price(safe_sl2, symbol=sym)}) · Supertrend ON",
+                        f"CoinSwitch PRO live SL moved to TP2 (${_cs_fmt_sl_price(safe_sl2, symbol=sym)}) · {_run_pct:.0f}% runner OPEN trailing Supertrend ({_st_p}, {_st_m})",
                     )
                 else:
                     updates_made.append({"symbol": sym, "action": "SL -> TP2 FAILED", "error": err_sl, "ok": False})
@@ -10053,6 +10797,8 @@ def _gsheet_live_sync_loop():
 
 
 def start_cloud_autopilot_thread():
+    t_tg = threading.Thread(target=_init_desk_telegram_bot, name="desk-telegram-init", daemon=True)
+    t_tg.start()
     t_sl = threading.Thread(target=_fast_sl_guard_loop, name="coinswitch-sl-guard-2s", daemon=True)
     t_sl.start()
     t = threading.Thread(target=_cloud_autopilot_loop, name="cloud-autopilot-24x7", daemon=True)
