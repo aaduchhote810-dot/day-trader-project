@@ -1769,7 +1769,7 @@ def _handle_desk_telegram_webhook(update):
     if cmd in ("/start", "/myid"):
         role_lbl = "👑 Owner (Admin)" if is_admin else "👤 Guest / Investor"
         send_desk_telegram(
-            f"🛡️ <b>Adarsh Vibranium Desk v143</b>\n"
+            f"🛡️ <b>Adarsh Vibranium Desk v144</b>\n"
             f"Role: <b>{role_lbl}</b>\n"
             f"Your Telegram ID: <code>{chat_id}</code>\n\n"
             f"Use this Telegram ID to register or receive 2FA OTPs on the Desk.\n"
@@ -1867,7 +1867,7 @@ def _handle_desk_telegram_webhook(update):
                 return
 
             if cmd in ("/today", "/pnl"):
-                _st_r, rep = get_coinswitch_daily_pnl(start_date="2026-11-05", force=False)
+                _st_r, rep = get_coinswitch_daily_pnl(start_date="2026-11-05", force=True)
                 days = (rep.get("days") or []) if isinstance(rep, dict) else []
                 tots = (rep.get("totals") or rep.get("all_time_totals") or {}) if isinstance(rep, dict) else {}
                 if cmd == "/today":
@@ -1880,7 +1880,7 @@ def _handle_desk_telegram_webhook(update):
                     l_n = int(td.get("losses") or 0)
                     wr = (w_n / tr_n * 100.0) if tr_n > 0 else 0.0
                     send_desk_telegram(
-                        f"📅 <b>CoinSwitch PRO Today ({td.get('date')})</b>\n"
+                        f"📅 <b>CoinSwitch PRO Today ({td.get('date')})</b>\nWindow: <i>Prev Day 11:59 PM IST → Now (Live Sync)</i>\n"
                         f"Net P&amp;L: <b>{float(td.get('realized_net',0)):+.4f} USDT</b>\n"
                         f"Gross P&amp;L: <b>{float(td.get('booked',0)):+.4f} USDT</b>\n"
                         f"Fees: <b>-${float(td.get('fees',0)):.4f} USDT</b>\n"
@@ -1981,7 +1981,7 @@ def _handle_desk_telegram_webhook(update):
                 tp2p = float(_ud_s.get("tp2QtyPct") or 40.0)
                 runp = max(0.0, 100.0 - tp1p - tp2p)
                 send_desk_telegram(
-                    f"⚡ <b>Adarsh Vibranium Desk v143 — Live Status</b>\n"
+                    f"⚡ <b>Adarsh Vibranium Desk v144 — Live Status</b>\n"
                     f"Autopilot: <b>{'ACTIVE 24/7' if CLOUD_AUTOPILOT.get('enabled') else 'PAUSED'}</b>\n"
                     f"Open Positions: <b>{pos_n} / {CLOUD_AUTOPILOT.get('max_open', 6)}</b>\n"
                     f"CoinSwitch Equity: <b>${eq:,.2f} USDT</b>\n"
@@ -5467,15 +5467,23 @@ def get_4way_pool_sync_status(force=False, push=False):
     }
 
 
+def _ist_trading_day_ymd(ts_ms=None):
+    """v144: Trading day rolls over at 11:59 PM (23:59:00) IST.
+    Any trade from 23:59:00 IST onward belongs to the NEXT calendar date (so 'Today' = Prev Day 23:59 IST -> Now).
+    """
+    dt = datetime.now(IST_TZ) if ts_ms is None else datetime.fromtimestamp(float(ts_ms) / 1000.0, tz=IST_TZ)
+    shifted = dt + timedelta(minutes=1)  # 23:59:00 -> 00:00:00 next day
+    return shifted.strftime("%Y-%m-%d")
+
+
 def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False):
-    """v138: 100% Direct CoinSwitch PRO HFT Daily P&L (Zero Google Sheets!).
+    """v144: 100% Direct CoinSwitch PRO HFT Daily P&L (Zero Google Sheets!).
     - 2026-11-05 -> 2026-12-14 (40 closed days): Locked 1:1 to verified CoinSwitch PRO CSV history.
-    - 2026-12-15 (Today) & all future dates: Live-synced directly from CoinSwitch PRO HFT API + live unrealized P&L.
+    - 2026-12-15 & Today (starting 11:59 PM IST previous day -> Now): Auto-synced directly from CoinSwitch PRO HFT API + live unrealized P&L.
     Supports From Date (`start_date`) and To Date (`end_date`) filtering + CSV export.
     """
     now = time.time()
-    today_dt = datetime.now(IST_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
-    today_ymd = today_dt.strftime("%Y-%m-%d")
+    today_ymd = _ist_trading_day_ymd(None)
 
     try:
         req_start = datetime.strptime(str(start_date or "2026-11-05")[:10], "%Y-%m-%d").strftime("%Y-%m-%d")
@@ -5496,11 +5504,12 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
     if req_end < req_start:
         req_end = req_start
 
-    # Pull fresh live CoinSwitch PRO trades/fees (merged cleanly after cutoff_ms)
-    if not force:
-        recent_payload = _CS_RECENT_TRADES_CACHE.get("payload") or {}
+    # v144 Auto-Sync Live CoinSwitch PRO trades whenever force=True OR cache is empty/stale (>30s)
+    _cache_age = now - float(_CS_RECENT_TRADES_CACHE.get("ts") or 0.0)
+    if force or (not _CS_RECENT_TRADES_CACHE.get("payload")) or _cache_age > 30.0:
+        _, recent_payload = get_coinswitch_recent_trades(days=0, force=bool(force))
     else:
-        _, recent_payload = get_coinswitch_recent_trades(days=0, force=True)
+        recent_payload = _CS_RECENT_TRADES_CACHE.get("payload") or {}
     live_trades_list = (recent_payload.get("trades") or []) if isinstance(recent_payload, dict) else []
 
     # v139 Instant Direct Mode: zero redundant historical chunk calls — live post-cutoff trades
@@ -5514,7 +5523,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
         tms = int(t.get("ts_ms") or 0)
         if tms <= _CS_PARTIAL_CUTOFF_MS:
             continue
-        dk = datetime.fromtimestamp(tms / 1000.0, tz=IST_TZ).strftime("%Y-%m-%d")
+        dk = _ist_trading_day_ymd(tms)
         rec = live_post_cutoff.setdefault(dk, {"net": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0})
         np = float(t.get("net_pnl") or 0.0)
         fp = abs(float(t.get("fee") or 0.0))
@@ -9196,9 +9205,16 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
         if sym and float(p.get("size", 0) or 0) > 0:
             live_map[sym] = p
 
-    # 1. Detect closed positions -> v78 Instant Post-Close Order Sweeper + log exact Profit/Loss Booked
+    # 1. Detect closed positions -> v144 Ghost-Order Guard (NEVER report fake Loss Booked for unfilled Maker Limit orders!)
     for sym in list(tracked.keys()):
         if sym not in live_map:
+            tr_peek = tracked.get(sym) or {}
+            if not tr_peek.get("seen_live", False):
+                # Order was placed as Post-Only Maker Limit and has NOT filled on CoinSwitch PRO yet.
+                # Wait up to 120s for fill; if still unfilled, silently drop with ZERO fake Loss Booked alert!
+                if (time.time() - float(tr_peek.get("placed_ts") or 0.0)) >= 120.0:
+                    tracked.pop(sym, None)
+                continue
             tr = tracked.pop(sym)
             _sw_ok, _sw_cnt = _cs_sweep_closed_symbol_orders(sym)
             _CS_LIVE_TICK_CACHE["ts"] = 0.0
@@ -9283,6 +9299,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             }
 
         tr = tracked[sym]
+        tr["seen_live"] = True
         tr.setdefault("opened_ts", time.time())
         tr["last_upl"] = upl
         if ex_sl > 0:
@@ -9376,17 +9393,21 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     strict_sl = (mark * 0.992) if is_buy else (mark * 1.008)
                 sl_too_wide = (ex_sl <= 0) or (is_buy and ex_sl < strict_sl * 0.9985) or ((not is_buy) and ex_sl > strict_sl * 1.0015)
                 sl_valid_side = (is_buy and strict_sl < mark * 0.999) or ((not is_buy) and strict_sl > mark * 1.001)
-                if sl_too_wide and sl_valid_side:
+                _new_sl_str = _cs_fmt_sl_price(strict_sl, symbol=sym)
+                _cur_sl_str = _cs_fmt_sl_price(ex_sl, symbol=sym) if ex_sl > 0 else ""
+                if sl_too_wide and sl_valid_side and (_new_sl_str != _cur_sl_str):
                     ok_ts, err_ts = _cs_set_trading_stop(sym, strict_sl, side=side, clear_tp=False, trigger_by="LastPrice")
                     if ok_ts:
                         tr["current_sl"] = strict_sl
                         ex_sl = strict_sl
                         updates_made.append({"symbol": sym, "action": f"SL -> Strict {max_loss_cap:.0f}% Cap", "new_sl": round(strict_sl, 6), "ok": True})
-                        _ap_record_event(
-                            "SL", sym, side,
-                            f"LIVE SL TIGHTENED · {sym} → ${_cs_fmt_sl_price(strict_sl)}",
-                            f"Auto-updated on CoinSwitch PRO to strictly cap loss at {max_loss_cap:.0f}% ({pos_lev:.0f}x · SL {max_sl_dist*100:.2f}%)",
-                        )
+                        if tr.get("last_sl_alert_str") != _new_sl_str:
+                            tr["last_sl_alert_str"] = _new_sl_str
+                            _ap_record_event(
+                                "SL", sym, side,
+                                f"LIVE SL TIGHTENED · {sym} → ${_new_sl_str}",
+                                f"Auto-updated on CoinSwitch PRO to strictly cap loss at {max_loss_cap:.0f}% ({pos_lev:.0f}x · SL {max_sl_dist*100:.2f}%)",
+                            )
         except Exception:
             pass
 
@@ -10721,6 +10742,8 @@ def _run_cloud_autopilot_once():
                 "tp1_hit": False,
                 "tp2_hit": False,
                 "tp3_hit": False,
+                "seen_live": False,
+                "placed_ts": time.time(),
                 "last_upl": 0.0,
             }
             _fsrc = setup.get("flow_source") or "Multi-Exch"
