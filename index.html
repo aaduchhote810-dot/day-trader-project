@@ -8596,6 +8596,13 @@
           liveCoinSwitchOptionsChain = d.chains;
           liveCoinSwitchOptionsChainTs = Date.now();
           if (optionsMarketTab === 'CRYPTO') renderOptionsChain();
+          if (optTicketState && (!optTicketState.premium || optTicketState.symbol === 'BTC-CALL-ATM')) {
+            const firstCh = d.chains.find(x => x.call && (x.call.ask > 0 || x.call.mark > 0)) || d.chains[0];
+            if (firstCh && firstCh.call) {
+              const p0 = firstCh.call.ask > 0 ? firstCh.call.ask : firstCh.call.mark;
+              if (p0 > 0) loadOptionIntoDedicatedTicket(firstCh.call.symbol, 'BUY CALL', p0, p0 * 0.65, p0 * 1.5, p0 * 2.5, false);
+            }
+          }
         }
       } catch (_) {}
     }

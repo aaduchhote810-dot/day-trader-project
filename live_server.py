@@ -364,6 +364,8 @@ def get_brokers_status():
             },
             "coinswitch_options": {
                 "label": "CoinSwitch PRO Options Wallet",
+                "market": "CRYPTO",
+                "connected": cs_ok,
                 "configured": cs_ok,
                 "mode": "OPTIONS LIVE",
                 "env_vars": ["COINSWITCH_API_KEY", "COINSWITCH_API_SECRET"],
@@ -659,7 +661,7 @@ def execute_broker_order(payload):
                     break
             want_type = "Put" if ("-P" in raw_opt or "PUT" in raw_opt or "PE" in raw_opt) else "Call"
 
-            ic, ir = _cs_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={base_coin}&limit=100")
+            ic, ir = _cs_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={base_coin}&limit=1000")
             live_list = ((ir.get("result") or {}).get("list") or []) if (ic == 200 and isinstance(ir, dict)) else []
             active_opts = [
                 x for x in live_list
@@ -4808,7 +4810,7 @@ def _cs_dma_options_status():
         pass
     for base_c in ("BTC", "ETH", "SOL"):
         try:
-            c_o, r_o = _cs_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={base_c}&limit=100")
+            c_o, r_o = _cs_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={base_c}&limit=1000")
             if c_o == 200 and isinstance(r_o, dict) and int(r_o.get("retCode", -1)) == 0:
                 out["contracts"][base_c] = len((r_o.get("result") or {}).get("list") or [])
             else:
@@ -4902,7 +4904,7 @@ def _cs_dma_options_chain(expiry_type="WEEKLY", strike_offset=0, force=False):
     min_expiry_ms = now_ms + 6 * 3600 * 1000  # <6h Pre-Expiry / Theta Guard
 
     def _fetch_coin_chain(bc):
-        c_i, r_i = _cs_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={bc}&limit=100")
+        c_i, r_i = _cs_dma_get(f"/v5/market/instruments-info?category=option&baseCoin={bc}&limit=1000")
         c_t, r_t = _cs_dma_get(f"/v5/market/tickers?category=option&baseCoin={bc}")
         inst_list = ((r_i.get("result") or {}).get("list") or []) if (c_i == 200 and isinstance(r_i, dict)) else []
         tick_list = ((r_t.get("result") or {}).get("list") or []) if (c_t == 200 and isinstance(r_t, dict)) else []
