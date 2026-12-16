@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v149)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v150)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v149</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v150</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -1997,6 +1997,30 @@
           </div>
           <div id="optOpenPositionsList" class="text-[11px] font-mono-num text-[#635B85] bg-[#FAF8FF] rounded-lg p-2.5">
             No open CoinSwitch Option positions right now.
+          </div>
+        </div>
+
+        <!-- 1B. CoinSwitch PRO DMA Options Whitelist & Balance Transfer (v150) -->
+        <div class="card p-4 space-y-3 border-2 border-[#7C3AED]/30 bg-gradient-to-br from-[#FAF5FF] to-white">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-[#1E1B4B]">🔓 CoinSwitch PRO DMA Options — Whitelist &amp; Funds Transfer</h3>
+              <p class="text-[11px] text-[#635B85]">Per CoinSwitch Support: invoking <code>/dma/api/v1/funds/transfer</code> (even $1 IN) automatically whitelists your account for live Crypto Options.</p>
+            </div>
+            <span id="csOptUtaBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EDE9FE] text-[#6D28D9] border border-[#C4B5FD]">UTA: Click Check</span>
+          </div>
+          <div class="flex flex-wrap items-end gap-2 text-xs font-mono-num">
+            <label class="space-y-1">
+              <span class="text-[10px] text-[#635B85] block">Transfer Amount (USDT)</span>
+              <input id="csOptTransferAmt" type="number" min="1" step="1" value="1" class="w-28 bg-white border border-[#C4B5FD] rounded-lg px-2.5 py-1.5 font-bold text-[#1E1B4B]" />
+            </label>
+            <button id="btnCsOptTransferIn" type="button" onclick="window._csOptTransfer('IN')" class="px-3 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white font-bold text-xs shadow-sm cursor-pointer">🔓 Transfer IN &amp; Whitelist</button>
+            <button id="btnCsOptTransferOut" type="button" onclick="window._csOptTransfer('OUT')" class="px-3 py-1.5 rounded-lg bg-[#6D28D9] hover:bg-[#5B21B6] text-white font-bold text-xs shadow-sm cursor-pointer">↩️ Transfer OUT</button>
+            <button id="btnCsOptCheckStatus" type="button" onclick="window._csOptCheckStatus()" class="px-3 py-1.5 rounded-lg bg-white hover:bg-[#F3EEFF] text-[#4C1D95] border border-[#C4B5FD] font-bold text-xs cursor-pointer">🔄 Check UTA &amp; Live Options</button>
+            <button id="btnCsOptUpgradeUta" type="button" onclick="window._csOptUpgradeUta()" class="px-3 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#92400E] border border-[#FCD34D] font-bold text-xs cursor-pointer">⚡ Upgrade UTA</button>
+          </div>
+          <div id="csOptTransferLog" class="text-[11px] font-mono-num text-[#4C4570] bg-white border border-[#E9D5FF] rounded-lg px-3 py-2">
+            Ready — click <b>Transfer IN &amp; Whitelist</b> with $1 to unlock CoinSwitch PRO Options, then click <b>Check UTA &amp; Live Options</b>.
           </div>
         </div>
 
@@ -10329,6 +10353,64 @@
           </tr>`;
         }).join('');
       }
+
+      window._csOptCheckStatus = async function() {
+        const logEl = document.getElementById('csOptTransferLog');
+        const badgeEl = document.getElementById('csOptUtaBadge');
+        if (logEl) logEl.textContent = 'Checking CoinSwitch PRO UTA status, Unified balance & live BTC/ETH/SOL Options...';
+        try {
+          const r = await fetch('/api/coinswitch/options/status');
+          const d = await r.json();
+          if (badgeEl) {
+            const isUta = String(d.uta_status || '') === 'UTA_ACTIVE';
+            badgeEl.textContent = isUta ? `UTA ACTIVE · Avail $${Number(d.available_balance || 0).toFixed(2)}` : `${d.uta_status || 'CHECK'} · Avail $${Number(d.available_balance || 0).toFixed(2)}`;
+            badgeEl.className = `text-[10px] font-mono-num font-bold px-2.5 py-0.5 rounded-full border ${isUta ? 'bg-[#DCFCE7] text-[#15803D] border-[#86EFAC]' : 'bg-[#FEF3C7] text-[#92400E] border-[#FCD34D]'}`;
+          }
+          const c = d.contracts || {};
+          if (logEl) {
+            logEl.innerHTML = `<b>Status:</b> ${d.uta_status || 'OK'} · <b>Equity:</b> $${Number(d.wallet_equity || 0).toFixed(2)} · <b>Available:</b> $${Number(d.available_balance || 0).toFixed(2)} · <b>Live Contracts:</b> BTC (${c.BTC || 0}), ETH (${c.ETH || 0}), SOL (${c.SOL || 0})`;
+          }
+        } catch (err) {
+          if (logEl) logEl.textContent = 'Status check error: ' + err.message;
+        }
+      };
+
+      window._csOptTransfer = async function(direction) {
+        const amtEl = document.getElementById('csOptTransferAmt');
+        const logEl = document.getElementById('csOptTransferLog');
+        const amt = Number(amtEl && amtEl.value ? amtEl.value : 1);
+        if (!amt || amt <= 0) { if (logEl) logEl.textContent = 'Enter a valid transfer amount > 0.'; return; }
+        if (logEl) logEl.textContent = `Sending CoinSwitch PRO ${direction} transfer of $${amt} via /dma/api/v1/funds/transfer...`;
+        try {
+          const r = await fetch('/api/coinswitch/funds/transfer', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ direction, amount: amt }),
+          });
+          const d = await r.json();
+          if (d.ok) {
+            if (logEl) logEl.innerHTML = `<span class="text-[#15803D] font-bold">✅ Transfer ${direction} ($${amt}) succeeded!</span> ${direction === 'IN' ? 'CoinSwitch PRO Options auto-whitelisting triggered.' : ''} Txn: <code>${d.client_txn_id || ''}</code>`;
+            window._csOptCheckStatus();
+          } else {
+            if (logEl) logEl.innerHTML = `<span class="text-[#DC2626] font-bold">⚠️ CoinSwitch Response (HTTP ${d.http_status || r.status}):</span> <code>${JSON.stringify(d.raw || d.error || d)}</code>`;
+          }
+        } catch (err) {
+          if (logEl) logEl.textContent = 'Transfer request failed: ' + err.message;
+        }
+      };
+
+      window._csOptUpgradeUta = async function() {
+        const logEl = document.getElementById('csOptTransferLog');
+        if (logEl) logEl.textContent = 'Sending Unified Trading Account upgrade request to CoinSwitch PRO...';
+        try {
+          const r = await fetch('/api/coinswitch/options/upgrade_uta', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+          const d = await r.json();
+          if (logEl) logEl.innerHTML = d.ok ? '<span class="text-[#15803D] font-bold">✅ UTA Upgrade Confirmed!</span>' : `<span>UTA Response: <code>${JSON.stringify(d.raw || d)}</code></span>`;
+          window._csOptCheckStatus();
+        } catch (err) {
+          if (logEl) logEl.textContent = 'UTA upgrade error: ' + err.message;
+        }
+      };
 
       window.loadCsPnlDrawer = async function(force = false) {
         const fromEl = document.getElementById('csPnlFromDate');
