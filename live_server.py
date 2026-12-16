@@ -4655,7 +4655,10 @@ def _cs_dma_post_signed(path, body_obj, epoch_seconds=False):
         "X-AUTH-APIKEY": api_key,
         "X-AUTH-EPOCH": epoch,
     }
-    return _http_json(f"https://dma.coinswitch.co{path}", method="POST", headers=hdrs, body=body_obj, timeout=15)
+    try:
+        return _http_json(f"https://dma.coinswitch.co{path}", method="POST", headers=hdrs, payload=body_obj, timeout=15)
+    except Exception as e:
+        return 500, {"ok": False, "error": str(e)}
 
 
 def _cs_dma_funds_transfer(direction="IN", amount=1.0):
