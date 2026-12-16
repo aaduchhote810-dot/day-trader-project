@@ -1634,7 +1634,7 @@ def _tg_api_call(method, payload=None, timeout=6):
             resp = HFT_HTTP_SESSION.post(
                 url,
                 json=(payload or {}),
-                headers={"User-Agent": "VibraniumDesk/145"},
+                headers={"User-Agent": "VibraniumDesk/146"},
                 timeout=timeout,
             )
             obj = resp.json() if resp.text.strip() else {}
@@ -1643,7 +1643,7 @@ def _tg_api_call(method, payload=None, timeout=6):
         req = urllib.request.Request(
             url,
             data=data,
-            headers={"Content-Type": "application/json", "User-Agent": "VibraniumDesk/145"},
+            headers={"Content-Type": "application/json", "User-Agent": "VibraniumDesk/146"},
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -1778,7 +1778,7 @@ def _handle_desk_telegram_webhook(update):
     if cmd in ("/start", "/myid"):
         role_lbl = "👑 Owner (Admin)" if is_admin else "👤 Guest / Investor"
         send_desk_telegram(
-            f"🛡️ <b>Adarsh Vibranium Desk v145</b>\n"
+            f"🛡️ <b>Adarsh Vibranium Desk v146</b>\n"
             f"Role: <b>{role_lbl}</b>\n"
             f"Your Telegram ID: <code>{chat_id}</code>\n\n"
             f"Use this Telegram ID to register or receive 2FA OTPs on the Desk.\n"
@@ -2052,7 +2052,7 @@ def _handle_desk_telegram_webhook(update):
                 tp2p = float(_ud_s.get("tp2QtyPct") or 40.0)
                 runp = max(0.0, 100.0 - tp1p - tp2p)
                 send_desk_telegram(
-                    f"⚡ <b>Adarsh Vibranium Desk v145 — Live Status</b>\n"
+                    f"⚡ <b>Adarsh Vibranium Desk v146 — Live Status</b>\n"
                     f"Autopilot: <b>{'ACTIVE 24/7' if CLOUD_AUTOPILOT.get('enabled') else 'PAUSED'}</b>\n"
                     f"Open Positions: <b>{pos_n} / {CLOUD_AUTOPILOT.get('max_open', 6)}</b>\n"
                     f"CoinSwitch Equity: <b>${eq:,.2f} USDT</b>\n"
@@ -2562,6 +2562,8 @@ def _auth_record_failure(ip):
 
 def _auth_cookie_header(name, value, max_age=86400 * 14, is_https=True):
     sec = "; Secure" if is_https else ""
+    if name == "dtp_session" and int(max_age or 0) > 0:
+        return f"{name}={value}; Path=/; HttpOnly; SameSite=Lax{sec}"
     return f"{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{sec}"
 
 def _auth_is_https(handler):
@@ -6388,10 +6390,19 @@ def _ap_record_event(kind, symbol, side, title, reason, extra=None):
     # Keep strictly Last 24 Hours (cap 500 to bound memory)
     ev_list[:] = [e for e in ev_list if int(e.get("ts") or now_ts) >= cutoff_24h][:500]
     CLOUD_AUTOPILOT["recent_events"] = ev_list[:40]
-    # v142 Direct Telegram Push for EVERY Trade Execution, TP1/TP2/TP3, Supertrend Trail & SL Hit
+    # v146 Clean, Noise-Free Telegram Push:
+    # Sends ONLY: Trade Execution, TP1/TP2/TP3 Hit (with booked profit), Profitable Supertrend Trail SL, and SL/Close!
+    # Blocks noisy internal sync events (LIVE SL TIGHTENED, STAGED TP SYNCED, DUPLICATE TP CLEANED, SL UPDATE RETRY).
     k_up = str(kind or "").upper()
-    if k_up in ("EXEC", "OPEN", "TP", "SL", "CLOSE"):
-        em = "🚀" if k_up in ("EXEC", "OPEN") else ("🎯" if k_up == "TP" else "🛑")
+    t_up = str(title or "").upper()
+    _blocked_tg = (
+        "LIVE SL TIGHTENED",
+        "STAGED TP SYNCED",
+        "DUPLICATE TP CLEANED",
+        "SL UPDATE RETRY",
+    )
+    if k_up in ("EXEC", "OPEN", "TP", "SL", "CLOSE") and not any(b in t_up for b in _blocked_tg):
+        em = "🚀" if k_up in ("EXEC", "OPEN") else ("📈" if "SUPERTREND SL UPDATED" in t_up else ("🎯" if k_up == "TP" else "🛑"))
         send_desk_telegram(
             f"{em} <b>{title}</b>\n"
             f"Pair: <b>{symbol}</b> ({side})\n"
@@ -9408,7 +9419,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             if _risk_fill > 0:
                 _sgn = 1.0 if is_buy else -1.0
                 tr["entry"] = entry
-                tr["init_qty"] = max(float(sz or 0.0), float(tr.get("init_qty") or 0.0)) if not _first_seen_live else float(sz or 0.0)
+                tr["init_qty"] = float(sz or 0.0) if (_first_seen_live or float(tr.get("init_qty") or 0.0) <= 0.0 or ((not tr.get("tp1_booked")) and float(tr.get("init_qty") or 0.0) > float(sz or 0.0) * 1.15)) else float(tr.get("init_qty") or sz)
                 tr["init_sl"] = _eff_sl_fill
                 tr["tp1"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp1_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp1_r))
                 tr["tp2"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp2_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp2_r))
@@ -9553,32 +9564,44 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
 
         # v109 Stage 1: TP1 Hit -> Mode 3 keeps SL untouched so normal pullbacks don't stop you out early,
         # while enforcing Runner-Protection Lock on the 30% TP1 partial exit!
+        # v146 Strict Exchange-Confirmed TP1 Gate:
+        # Must book 30% on CoinSwitch PRO FIRST; only AFTER exchange confirms fill do we set tp1_hit=True,
+        # display TP1 ✓ on the Desk, and send the Telegram TP1 HIT alert!
+        if (not tr.get("tp1_booked")) and float(tr.get("init_qty") or 0.0) <= 0.0:
+            tr["init_qty"] = float(sz or 0.0)
         tp1_reached = tr["tp1_hit"] or ((is_buy and mark >= tp1) or ((not is_buy) and mark <= tp1))
         if tp1_reached:
-            first_tp1 = not tr["tp1_hit"]
-            tr["tp1_hit"] = True
-            if (not tr.get("tp1_booked")) and bool((_ud.get("filters") or {}).get("runnerProtectLock", True)):
+            _tp1_confirmed = bool(tr.get("tp1_booked"))
+            _q_b1 = 0.0
+            if not _tp1_confirmed:
                 try:
                     _ok_b1, _q_b1, _msg_b1 = execute_or_confirm_tp_fill(sym, side, "TP1", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct)
-                    if _ok_b1:
+                    if _ok_b1 and str(_msg_b1) not in ("no_qty", "cooldown_protected_no_double_exec"):
                         tr["tp1_booked"] = True
+                        _tp1_confirmed = True
                         if _q_b1 > 0:
                             sz = max(0.0, sz - _q_b1)
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             _CS_DAILY_PNL_CACHE["ts"] = 0.0
-                            _trigger_gsheet_async_sync(f"tp1_booked_{sym}")
+                            _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                 except Exception:
-                    pass
-            if _trail_mode == "MODE3_ST_RUNNER":
+                    _tp1_confirmed = False
+            if _tp1_confirmed:
+                first_tp1 = not tr["tp1_hit"]
+                tr["tp1_hit"] = True
+            else:
+                first_tp1 = False
+            if _tp1_confirmed and _trail_mode == "MODE3_ST_RUNNER":
                 if first_tp1:
-                    est_p1 = abs(tp1 - entry) * (tr["init_qty"] * (_tp1_pct / 100.0))
-                    updates_made.append({"symbol": sym, "action": "TP1 30% Booked (Mode 3 Keep SL)", "new_sl": round(float(ex_sl or tr.get("current_sl") or 0), 6), "ok": True})
+                    _booked_q1 = _q_b1 if _q_b1 > 0 else (tr["init_qty"] * (_tp1_pct / 100.0))
+                    est_p1 = abs(mark - entry) * _booked_q1
+                    updates_made.append({"symbol": sym, "action": f"TP1 {_tp1_pct:.0f}% Booked (Mode 3 Keep SL)", "new_sl": round(float(ex_sl or tr.get("current_sl") or 0), 6), "ok": True})
                     _ap_record_event(
                         "TP", sym, side,
                         f"TP1 HIT · {sym} {_tp1_pct:.0f}% Booked +${est_p1:.2f} · SL Held (Mode 3)",
-                        f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Mode 3 keeps SL untouched until TP2 so pullbacks don't stop out the runner!",
+                        f"{_tp1_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (Qty {_booked_q1:g}) · Mode 3 keeps SL untouched until TP2!",
                     )
-            else:
+            elif _tp1_confirmed:
                 be_pad = abs(tp1 - entry) * 0.10
                 be_sl = (entry + be_pad) if is_buy else (entry - be_pad)
                 if not _is_sl_already_at_or_better(ex_sl, be_sl):
@@ -9601,24 +9624,33 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     tr["sl_shifted_be"] = True
 
         # Stage 2: TP2 Hit (Desk tp2R) -> Shift live SL on CoinSwitch PRO to TP1 (retries until exchange confirms!)
+        # v146 Strict Exchange-Confirmed TP2 Gate:
+        # Must book 40% on CoinSwitch PRO FIRST; only AFTER exchange confirms fill do we set tp2_hit=True,
+        # shift live SL -> TP1, show TP2 ✓ on Desk, and send Telegram TP2 HIT!
         tp2_reached = tr["tp2_hit"] or ((is_buy and mark >= tp2) or ((not is_buy) and mark <= tp2))
         if tp2_reached:
-            first_tp2 = not tr["tp2_hit"]
-            tr["tp1_hit"] = True
-            tr["tp2_hit"] = True
-            if (not tr.get("tp2_booked")) and bool((_ud.get("filters") or {}).get("runnerProtectLock", True)):
+            _tp2_confirmed = bool(tr.get("tp2_booked"))
+            _q_b2 = 0.0
+            if not _tp2_confirmed:
                 try:
                     _ok_b2, _q_b2, _msg_b2 = execute_or_confirm_tp_fill(sym, side, "TP2", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct)
-                    if _ok_b2:
+                    if _ok_b2 and str(_msg_b2) not in ("no_qty", "cooldown_protected_no_double_exec"):
                         tr["tp2_booked"] = True
+                        _tp2_confirmed = True
                         if _q_b2 > 0:
                             sz = max(0.0, sz - _q_b2)
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             _CS_DAILY_PNL_CACHE["ts"] = 0.0
-                            _trigger_gsheet_async_sync(f"tp2_booked_{sym}")
+                            _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                 except Exception:
-                    pass
-            if not _is_sl_already_at_or_better(ex_sl, tp1):
+                    _tp2_confirmed = False
+            if _tp2_confirmed:
+                first_tp2 = not tr["tp2_hit"]
+                tr["tp1_hit"] = True
+                tr["tp2_hit"] = True
+            else:
+                first_tp2 = False
+            if _tp2_confirmed and (not _is_sl_already_at_or_better(ex_sl, tp1)):
                 safe_sl = min(tp1, mark * 0.997) if is_buy else max(tp1, mark * 1.003)
                 ok_sl, err_sl = _cs_set_trading_stop(sym, safe_sl, side=side, clear_tp=False, trigger_by="LastPrice")
                 if ok_sl:
@@ -9629,8 +9661,8 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     updates_made.append({"symbol": sym, "action": "SL -> TP1", "new_sl": round(safe_sl, 6), "ok": True})
                     _ap_record_event(
                         "TP", sym, side,
-                        f"TP2 HIT · {sym} Live SL Updated → TP1 (${_cs_fmt_sl_price(safe_sl, symbol=sym)})",
-                        f"CoinSwitch PRO live SL shifted to TP1 (${_cs_fmt_sl_price(safe_sl, symbol=sym)}) · Est {_tp2_pct:.0f}% profit +${est_p2:.2f}",
+                        f"TP2 HIT · {sym} {_tp2_pct:.0f}% Booked +${est_p2:.2f} · Live SL → TP1",
+                        f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp2, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL shifted to TP1 (${_cs_fmt_sl_price(safe_sl, symbol=sym)}) · Remaining {_run_pct:.0f}% now trailing Supertrend ({_st_p},{_st_m})!",
                     )
                 else:
                     updates_made.append({"symbol": sym, "action": "SL -> TP1 FAILED", "error": err_sl, "ok": False})
@@ -9718,11 +9750,12 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ex_sl = target_st_sl
                     _CS_LIVE_TICK_CACHE["ts"] = 0.0
                     updates_made.append({"symbol": sym, "action": f"{st_reason} SL", "new_sl": round(target_st_sl, 6), "ok": True})
-                    _ap_record_event(
-                        "TP", sym, side,
-                        f"SUPERTREND SL UPDATED · {sym} → ${_cs_fmt_sl_price(target_st_sl, symbol=sym)}",
-                        f"Live CoinSwitch PRO SL trailed by {st_reason} · Mark ${_cs_fmt_sl_price(mark, symbol=sym)} · UPL {'+' if upl >= 0 else '-'}${abs(upl):.2f}",
-                    )
+                    if upl > 0:
+                        _ap_record_event(
+                            "TP", sym, side,
+                            f"SUPERTREND SL UPDATED · {sym} → ${_cs_fmt_sl_price(target_st_sl, symbol=sym)}",
+                            f"In Profit (+${upl:.2f}) · Live CoinSwitch PRO SL trailed by {st_reason} · Mark ${_cs_fmt_sl_price(mark, symbol=sym)}",
+                        )
                 else:
                     updates_made.append({"symbol": sym, "action": "Supertrend SL RETRY", "error": err_st, "ok": False})
     # v79 Fast Orphan Margin Sweeper (runs every 15s on live 5s tick to release frozen margin immediately)
@@ -10145,6 +10178,23 @@ def get_coinswitch_recent_trades(days=0, force=False):
     _SYMBOL_ACC_STATS.clear()
     _SYMBOL_ACC_STATS.update(_sym_map)
 
+    # v146 Merge same-symbol, same-side partial sub-fills within 5s into 1 clean Recently Executed row
+    _merged_trades = []
+    for _tr_item in trades:
+        if (
+            _merged_trades
+            and _merged_trades[-1].get("symbol") == _tr_item.get("symbol")
+            and _merged_trades[-1].get("side") == _tr_item.get("side")
+            and abs(int(_merged_trades[-1].get("ts_ms") or 0) - int(_tr_item.get("ts_ms") or 0)) <= 5000
+        ):
+            _prev = _merged_trades[-1]
+            _prev["qty"] = round(float(_prev.get("qty") or 0.0) + float(_tr_item.get("qty") or 0.0), 6)
+            _prev["pnl"] = round(float(_prev.get("pnl") or 0.0) + float(_tr_item.get("pnl") or 0.0), 4)
+            _prev["fee"] = round(float(_prev.get("fee") or 0.0) + float(_tr_item.get("fee") or 0.0), 4)
+            _prev["net_pnl"] = round(float(_prev.get("net_pnl") or 0.0) + float(_tr_item.get("net_pnl") or 0.0), 4)
+        else:
+            _merged_trades.append(_tr_item)
+    trades = _merged_trades
     payload = {
         "tf_stats": tf_stats,
         "symbol_stats": _sym_map,
@@ -10848,7 +10898,7 @@ def _run_cloud_autopilot_once():
                 "side": side,
                 "tf": _exec_tf,
                 "entry": setup["entry"],
-                "init_qty": (tier_margin * 10.0) / max(1e-8, setup["entry"]),
+                "init_qty": 0.0,  # v146: locked to exact live CoinSwitch PRO filled qty on first live tick
                 "init_sl": setup["sl"],
                 "current_sl": setup["sl"],
                 "tp1": setup["tp1"],
