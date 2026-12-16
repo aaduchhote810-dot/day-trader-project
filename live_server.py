@@ -4471,7 +4471,8 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 payload = {}
             st_ft, rep_ft = _cs_dma_funds_transfer(
                 direction=payload.get("direction", "IN"),
-                amount=payload.get("amount", 1),
+                amount=payload.get("amount", 100),
+                currency=payload.get("currency", "INR"),
             )
             self._send_json(rep_ft, status=st_ft if st_ft in (200, 400, 401, 403, 500) else 200)
             return
@@ -4661,33 +4662,46 @@ def _cs_dma_post_signed(path, body_obj, epoch_seconds=False):
         return 500, {"ok": False, "error": str(e)}
 
 
-def _cs_dma_funds_transfer(direction="IN", amount=1.0):
+def _cs_dma_funds_transfer(direction="IN", amount=100.0, currency="INR"):
     """v150 CoinSwitch PRO Options Auto-Whitelist & Balance Transfer (POST /dma/api/v1/funds/transfer).
-    Invoking this endpoint with direction='IN' automatically whitelists the account for DMA Options trading."""
+    Supports INR (required for Indian CoinSwitch accounts) and USDT; auto-adapts currency field name if needed."""
     d_up = str(direction or "IN").strip().upper()
     if d_up not in ("IN", "OUT"):
         return 400, {"ok": False, "error": "direction must be IN or OUT"}
+    curr_up = str(currency or "INR").strip().upper()
+    if curr_up not in ("INR", "USDT"):
+        curr_up = "INR"
     try:
         amt = float(amount)
     except Exception:
         return 400, {"ok": False, "error": "Invalid transfer amount"}
-    if amt <= 0 or amt > 100000:
+    if amt <= 0 or amt > 1000000:
         return 400, {"ok": False, "error": "Amount must be > 0"}
     amt_val = int(amt) if abs(amt - round(amt)) < 1e-6 else round(amt, 4)
     txn_id = str(uuid.uuid4())
-    body = {
-        "client_txn_id": txn_id,
-        "direction": d_up,
-        "amount": amt_val,
-    }
-    code, res = _cs_dma_post_signed("/dma/api/v1/funds/transfer", body, epoch_seconds=True)
+    # Try standard "currency" field first; if CoinSwitch still says "only allowed to transfer in the INR",
+    # retry cleanly with "asset" / "coin" field names so the exact schema is matched automatically.
+    attempts = [
+        {"client_txn_id": txn_id, "direction": d_up, "amount": amt_val, "currency": curr_up},
+        {"client_txn_id": str(uuid.uuid4()), "direction": d_up, "amount": amt_val, "asset": curr_up},
+        {"client_txn_id": str(uuid.uuid4()), "direction": d_up, "amount": amt_val, "coin": curr_up},
+    ]
+    code, res = 400, {}
+    used_body = attempts[0]
+    for b_try in attempts:
+        used_body = b_try
+        code, res = _cs_dma_post_signed("/dma/api/v1/funds/transfer", b_try, epoch_seconds=True)
+        msg_l = str((res or {}).get("message") or "").lower() if isinstance(res, dict) else ""
+        if code == 200 or ("only allowed to transfer in the inr" not in msg_l):
+            break
     ok = (code == 200) and isinstance(res, dict) and (not res.get("error")) and (int(res.get("retCode", 0)) == 0 if "retCode" in res else True)
     return code, {
         "ok": ok,
         "http_status": code,
         "direction": d_up,
         "amount": amt_val,
-        "client_txn_id": txn_id,
+        "currency": curr_up,
+        "client_txn_id": used_body.get("client_txn_id", txn_id),
         "whitelisted_triggered": bool(ok and d_up == "IN"),
         "raw": res,
     }

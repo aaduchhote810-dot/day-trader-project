@@ -2011,8 +2011,15 @@
           </div>
           <div class="flex flex-wrap items-end gap-2 text-xs font-mono-num">
             <label class="space-y-1">
-              <span class="text-[10px] text-[#635B85] block">Transfer Amount (USDT)</span>
-              <input id="csOptTransferAmt" type="number" min="1" step="1" value="1" class="w-28 bg-white border border-[#C4B5FD] rounded-lg px-2.5 py-1.5 font-bold text-[#1E1B4B]" />
+              <span class="text-[10px] text-[#635B85] block">Amount</span>
+              <input id="csOptTransferAmt" type="number" min="1" step="1" value="100" class="w-24 bg-white border border-[#C4B5FD] rounded-lg px-2.5 py-1.5 font-bold text-[#1E1B4B]" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[10px] text-[#635B85] block">Currency</span>
+              <select id="csOptTransferCurr" class="bg-white border border-[#C4B5FD] rounded-lg px-2 py-1.5 font-bold text-[#1E1B4B]">
+                <option value="INR" selected>INR (₹)</option>
+                <option value="USDT">USDT ($)</option>
+              </select>
             </label>
             <button id="btnCsOptTransferIn" type="button" onclick="window._csOptTransfer('IN')" class="px-3 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white font-bold text-xs shadow-sm cursor-pointer">🔓 Transfer IN &amp; Whitelist</button>
             <button id="btnCsOptTransferOut" type="button" onclick="window._csOptTransfer('OUT')" class="px-3 py-1.5 rounded-lg bg-[#6D28D9] hover:bg-[#5B21B6] text-white font-bold text-xs shadow-sm cursor-pointer">↩️ Transfer OUT</button>
@@ -10378,14 +10385,16 @@
       window._csOptTransfer = async function(direction) {
         const amtEl = document.getElementById('csOptTransferAmt');
         const logEl = document.getElementById('csOptTransferLog');
-        const amt = Number(amtEl && amtEl.value ? amtEl.value : 1);
+        const currEl = document.getElementById('csOptTransferCurr');
+        const curr = (currEl && currEl.value) ? currEl.value : 'INR';
+        const amt = Number(amtEl && amtEl.value ? amtEl.value : 100);
         if (!amt || amt <= 0) { if (logEl) logEl.textContent = 'Enter a valid transfer amount > 0.'; return; }
-        if (logEl) logEl.textContent = `Sending CoinSwitch PRO ${direction} transfer of $${amt} via /dma/api/v1/funds/transfer...`;
+        if (logEl) logEl.textContent = `Sending CoinSwitch PRO ${direction} transfer of ${curr === 'INR' ? '₹' : '$'}${amt} (${curr}) via /dma/api/v1/funds/transfer...`;
         try {
           const r = await fetch('/api/coinswitch/funds/transfer', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ direction, amount: amt }),
+            body: JSON.stringify({ direction, amount: amt, currency: curr }),
           });
           const d = await r.json();
           if (d.ok) {
