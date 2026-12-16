@@ -1778,7 +1778,7 @@ def _handle_desk_telegram_webhook(update):
     if cmd in ("/start", "/myid"):
         role_lbl = "👑 Owner (Admin)" if is_admin else "👤 Guest / Investor"
         send_desk_telegram(
-            f"🛡️ <b>Adarsh Vibranium Desk v148</b>\n"
+            f"🛡️ <b>Adarsh Vibranium Desk v149</b>\n"
             f"Role: <b>{role_lbl}</b>\n"
             f"Your Telegram ID: <code>{chat_id}</code>\n\n"
             f"Use this Telegram ID to register or receive 2FA OTPs on the Desk.\n"
@@ -2052,7 +2052,7 @@ def _handle_desk_telegram_webhook(update):
                 tp2p = float(_ud_s.get("tp2QtyPct") or 40.0)
                 runp = max(0.0, 100.0 - tp1p - tp2p)
                 send_desk_telegram(
-                    f"⚡ <b>Adarsh Vibranium Desk v148 — Live Status</b>\n"
+                    f"⚡ <b>Adarsh Vibranium Desk v149 — Live Status</b>\n"
                     f"Autopilot: <b>{'ACTIVE 24/7' if CLOUD_AUTOPILOT.get('enabled') else 'PAUSED'}</b>\n"
                     f"Open Positions: <b>{pos_n} / {CLOUD_AUTOPILOT.get('max_open', 6)}</b>\n"
                     f"CoinSwitch Equity: <b>${eq:,.2f} USDT</b>\n"
@@ -4608,11 +4608,13 @@ def _cs_dma_get(path):
 
 
 def _ms_to_ist_date(ts_val):
+    """v149: Universal 11:59 PM IST trading-day bucket (Prev Day 23:59:00 IST -> Day 23:58:59 IST)."""
     try:
         v = float(ts_val)
         if v > 1e12:
             v = v / 1000.0
-        return datetime.fromtimestamp(v, tz=IST_TZ).strftime("%Y-%m-%d")
+        dt = datetime.fromtimestamp(v, tz=IST_TZ) + timedelta(minutes=1)
+        return dt.strftime("%Y-%m-%d")
     except Exception:
         return None
 
@@ -5559,6 +5561,118 @@ def _ist_trading_day_ymd(ts_ms=None):
     return shifted.strftime("%Y-%m-%d")
 
 
+_CS_LIVE_DAILY_ROLLUP_CACHE = {"ts": 0.0, "by_date": {}, "rows": 0, "_bg": False}
+
+def _fetch_live_daily_rollup_from_dec15(force=False):
+    """v149 Exact 11:59 PM -> 11:59 PM IST CoinSwitch PRO Live Daily Sync (15 Dec 2026 -> Today -> All Upcoming Dates):
+    Queries CoinSwitch PRO /v5/position/closed-pnl AND /v5/execution/list from 2026-12-14 23:59:00 IST -> Now
+    in 7-day chunks, bucketing every closed trade and every real execution fee into its exact 11:59 PM IST trading day!
+    Zero partial-day static hacks, zero double fee deduction (Gross = Net + Exact Exec Fees)."""
+    now_t = time.time()
+    if (not force) and _CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") and (now_t - float(_CS_LIVE_DAILY_ROLLUP_CACHE.get("ts") or 0.0)) < 25.0:
+        return _CS_LIVE_DAILY_ROLLUP_CACHE["by_date"], int(_CS_LIVE_DAILY_ROLLUP_CACHE.get("rows") or 0)
+
+    # Start strictly at 2026-12-14 23:59:00 IST (exact opening second of trading day 15 Dec 2026!)
+    start_dt = datetime(2026, 12, 14, 23, 59, 0, tzinfo=IST_TZ)
+    now_dt = datetime.now(IST_TZ)
+    s_ms_all = int(start_dt.timestamp() * 1000)
+    e_ms_all = int(now_dt.timestamp() * 1000)
+    seven_d_ms = 7 * 86400 * 1000
+
+    by_date = {}
+    seen_cp = set()
+    seen_ex = set()
+    total_rows = 0
+
+    # A. Fetch 100% real closed-pnl in 7-day windows
+    c_end = e_ms_all
+    for _ in range(16):
+        if c_end <= s_ms_all:
+            break
+        c_start = max(s_ms_all, c_end - seven_d_ms + 1000)
+        cursor = ""
+        for _pg in range(10):
+            p = f"/v5/position/closed-pnl?category=linear&limit=100&startTime={c_start}&endTime={c_end}"
+            if cursor:
+                p += f"&cursor={urllib.parse.quote(cursor)}"
+            code, res = _cs_dma_get(p)
+            if code != 200 or not isinstance(res, dict) or int(res.get("retCode", -1)) != 0:
+                break
+            r_obj = res.get("result") or {}
+            rows = r_obj.get("list") or []
+            if not rows:
+                break
+            for r in rows:
+                ts_ms = int(float(r.get("updatedTime") or r.get("createdTime") or 0))
+                if ts_ms < s_ms_all:
+                    continue
+                tid = f"{r.get('orderId') or ts_ms}-{r.get('symbol')}-{r.get('closedPnl')}-{ts_ms}"
+                if tid in seen_cp:
+                    continue
+                seen_cp.add(tid)
+                dk = _ist_trading_day_ymd(ts_ms)
+                if dk < "2026-12-15":
+                    continue
+                rec = by_date.setdefault(dk, {"net": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0})
+                cpnl = float(r.get("closedPnl") or 0.0)
+                rec["net"] += cpnl
+                rec["trades"] += 1
+                if cpnl > 0:
+                    rec["wins"] += 1
+                elif cpnl < 0:
+                    rec["losses"] += 1
+                total_rows += 1
+            nxt = str(r_obj.get("nextPageCursor") or "").strip()
+            if not nxt or nxt == cursor:
+                break
+            cursor = nxt
+        c_end = c_start - 1
+
+    # B. Fetch 100% real execution fees in 7-day windows (bucketed by exact same 11:59 PM IST rule!)
+    c_end = e_ms_all
+    for _ in range(16):
+        if c_end <= s_ms_all:
+            break
+        c_start = max(s_ms_all, c_end - seven_d_ms + 1000)
+        cursor = ""
+        for _pg in range(10):
+            p = f"/v5/execution/list?category=linear&limit=100&startTime={c_start}&endTime={c_end}"
+            if cursor:
+                p += f"&cursor={urllib.parse.quote(cursor)}"
+            code, res = _cs_dma_get(p)
+            if code != 200 or not isinstance(res, dict) or int(res.get("retCode", -1)) != 0:
+                break
+            r_obj = res.get("result") or {}
+            rows = r_obj.get("list") or []
+            if not rows:
+                break
+            for r in rows:
+                ts_ms = int(float(r.get("execTime") or 0))
+                if ts_ms < s_ms_all:
+                    continue
+                ex_id = str(r.get("execId") or f"{r.get('orderId')}-{ts_ms}-{r.get('execQty')}")
+                if ex_id in seen_ex:
+                    continue
+                seen_ex.add(ex_id)
+                dk = _ist_trading_day_ymd(ts_ms)
+                if dk < "2026-12-15":
+                    continue
+                rec = by_date.setdefault(dk, {"net": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0})
+                rec["fees"] += abs(float(r.get("execFee") or 0.0))
+                rec["fills"] += 1
+            nxt = str(r_obj.get("nextPageCursor") or "").strip()
+            if not nxt or nxt == cursor:
+                break
+            cursor = nxt
+        c_end = c_start - 1
+
+    if by_date:
+        _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = time.time()
+        _CS_LIVE_DAILY_ROLLUP_CACHE["by_date"] = by_date
+        _CS_LIVE_DAILY_ROLLUP_CACHE["rows"] = total_rows
+    return (_CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") or by_date), total_rows
+
+
 def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False):
     """v144: 100% Direct CoinSwitch PRO HFT Daily P&L (Zero Google Sheets!).
     - 2026-11-05 -> 2026-12-14 (40 closed days): Locked 1:1 to verified CoinSwitch PRO CSV history.
@@ -5587,49 +5701,25 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
     if req_end < req_start:
         req_end = req_start
 
-    # v145 Ultra-Fast Non-Blocking Auto-Sync:
+    # v149 Exact 11:59 PM -> 11:59 PM IST CoinSwitch PRO Live Daily Rollup (15 Dec 2026 -> Today -> All Upcoming Dates):
     # - force=True (Telegram /live, /today, /pnl or Desk Sync button) -> immediate live fetch
-    # - force=False & cache warm (>25s old) -> instant ~1.5ms return + async background refresh!
-    _cache_age = now - float(_CS_RECENT_TRADES_CACHE.get("ts") or 0.0)
-    if force or (not _CS_RECENT_TRADES_CACHE.get("payload")):
-        _, recent_payload = get_coinswitch_recent_trades(days=0, force=bool(force))
+    # - force=False & cache warm (>25s old) -> instant return + async background refresh!
+    _rollup_age = now - float(_CS_LIVE_DAILY_ROLLUP_CACHE.get("ts") or 0.0)
+    if force or (not _CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date")):
+        live_by_date, rows_cnt = _fetch_live_daily_rollup_from_dec15(force=True)
     else:
-        recent_payload = _CS_RECENT_TRADES_CACHE.get("payload") or {}
-        if _cache_age > 25.0 and not _CS_RECENT_TRADES_CACHE.get("_bg_refreshing"):
-            _CS_RECENT_TRADES_CACHE["_bg_refreshing"] = True
-            def _bg_ref_rt():
+        live_by_date = _CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") or {}
+        rows_cnt = int(_CS_LIVE_DAILY_ROLLUP_CACHE.get("rows") or 0)
+        if _rollup_age > 25.0 and not _CS_LIVE_DAILY_ROLLUP_CACHE.get("_bg"):
+            _CS_LIVE_DAILY_ROLLUP_CACHE["_bg"] = True
+            def _bg_ref_daily():
                 try:
-                    get_coinswitch_recent_trades(days=0, force=True)
+                    _fetch_live_daily_rollup_from_dec15(force=True)
                 except Exception:
                     pass
                 finally:
-                    _CS_RECENT_TRADES_CACHE["_bg_refreshing"] = False
-            threading.Thread(target=_bg_ref_rt, name="cs-rt-bg-refresh", daemon=True).start()
-    live_trades_list = (recent_payload.get("trades") or recent_payload.get("trades_2d") or []) if isinstance(recent_payload, dict) else []
-
-    # v139 Instant Direct Mode: zero redundant historical chunk calls — live post-cutoff trades
-    # come directly from the fast 1-call CoinSwitch PRO recent-trades cache!
-    api_by_date = {}
-    rows_cnt = len(live_trades_list)
-
-    # Aggregate live closed trades strictly AFTER _CS_PARTIAL_CUTOFF_MS (15 Dec 2026 18:42 IST)
-    live_post_cutoff = {}
-    for t in live_trades_list:
-        tms = int(t.get("ts_ms") or 0)
-        if tms <= _CS_PARTIAL_CUTOFF_MS:
-            continue
-        dk = _ist_trading_day_ymd(tms)
-        rec = live_post_cutoff.setdefault(dk, {"net": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0})
-        np = float(t.get("net_pnl") or 0.0)
-        fp = abs(float(t.get("fee") or 0.0))
-        rec["net"] += np
-        rec["fees"] += fp
-        rec["trades"] += 1
-        rec["fills"] += 2
-        if np > 0:
-            rec["wins"] += 1
-        elif np < 0:
-            rec["losses"] += 1
+                    _CS_LIVE_DAILY_ROLLUP_CACHE["_bg"] = False
+            threading.Thread(target=_bg_ref_daily, name="cs-daily-bg-refresh", daemon=True).start()
 
     # Fetch live unrealized P&L right now from CoinSwitch PRO HFT
     _, tick = get_coinswitch_live_pnl_tick()
@@ -5658,39 +5748,17 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
             l_c = int(a["losses"])
             fl_c = int(a["fills"])
             src_tag = "AUDITED"
-        elif ymd in _CS_PARTIAL_DAY_BASELINE:
-            p0 = _CS_PARTIAL_DAY_BASELINE[ymd]
-            lp = live_post_cutoff.get(ymd) or {"net": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0}
-            api_r = api_by_date.get(ymd) or {}
-            # Use max(partial_base + post_cutoff_delta, api_r) safely while enforcing gross - fee == net
-            n_v = round(float(p0["net"]) + float(lp["net"]), 4)
-            f_v = round(max(float(p0["fees"]) + float(lp["fees"]), float(api_r.get("fees") or 0.0)), 4)
-            b_v = round(n_v + f_v, 4)
-            tr_c = int(p0["trades"]) + int(lp["trades"])
-            w_c = int(p0["wins"]) + int(lp["wins"])
-            l_c = int(p0["losses"]) + int(lp["losses"])
-            fl_c = max(int(p0["fills"]) + int(lp["fills"]), int(api_r.get("trades") or 0))
-            src_tag = "LIVE" if is_today else "SYNCED"
         else:
-            lp = live_post_cutoff.get(ymd) or {"net": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0}
-            api_r = api_by_date.get(ymd) or {}
-            if lp["trades"] > 0:
-                n_v = round(float(lp["net"]), 4)
-                f_v = round(max(float(lp["fees"]), float(api_r.get("fees") or 0.0)), 4)
-                b_v = round(n_v + f_v, 4)
-                tr_c = int(lp["trades"])
-                w_c = int(lp["wins"])
-                l_c = int(lp["losses"])
-                fl_c = max(int(lp["fills"]), int(api_r.get("trades") or 0))
-            else:
-                n_v = round(float(api_r.get("net") or 0.0), 4)
-                f_v = round(float(api_r.get("fees") or 0.0), 4)
-                b_v = round(n_v + f_v, 4)
-                tr_c = int(api_r.get("trades") or 0)
-                w_c = 0
-                l_c = 0
-                fl_c = tr_c
-            src_tag = "LIVE"
+            # v149: 15 Dec 2026 -> Today -> All Upcoming Future Dates (100% live CoinSwitch PRO 11:59 PM -> 11:59 PM IST!)
+            lp = live_by_date.get(ymd) or {"net": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0}
+            n_v = round(float(lp.get("net") or 0.0), 4)
+            f_v = round(abs(float(lp.get("fees") or 0.0)), 4)
+            b_v = round(n_v + f_v, 4)
+            tr_c = int(lp.get("trades") or 0)
+            w_c = int(lp.get("wins") or 0)
+            l_c = int(lp.get("losses") or 0)
+            fl_c = int(lp.get("fills") or (tr_c * 2))
+            src_tag = "LIVE" if is_today else "SYNCED"
 
         all_cum_realized = round(all_cum_realized + n_v, 4)
         all_booked = round(all_booked + b_v, 4)
@@ -6392,7 +6460,7 @@ def _ap_record_event(kind, symbol, side, title, reason, extra=None):
     # Keep strictly Last 24 Hours (cap 500 to bound memory)
     ev_list[:] = [e for e in ev_list if int(e.get("ts") or now_ts) >= cutoff_24h][:500]
     CLOUD_AUTOPILOT["recent_events"] = ev_list[:40]
-    # v148 Clean, Noise-Free Telegram Push:
+    # v149 Clean, Noise-Free Telegram Push:
     # Sends ONLY: Trade Execution, TP1/TP2/TP3 Hit (with booked profit), Profitable Supertrend Trail SL, and SL/Close!
     # Blocks noisy internal sync events (LIVE SL TIGHTENED, STAGED TP SYNCED, DUPLICATE TP CLEANED, SL UPDATE RETRY).
     k_up = str(kind or "").upper()
@@ -8795,8 +8863,8 @@ def hft_cancel_and_verify_terminal(symbol, order_id, max_wait_sec=2.0):
 
 _SL_GUARD_LOCK = threading.Lock()
 _TP_EXEC_COOLDOWN = {}
-_TP_NOTIFIED_POS_KEYS = set()   # v148: Guarantees at most 1 Telegram alert per (sym, side, entry, TP1/TP2/TP3)
-_TP_BOOKED_POS_KEYS = set()     # v148: Guarantees at most 1 CoinSwitch booking per (sym, side, entry, TP1/TP2)
+_TP_NOTIFIED_POS_KEYS = set()   # v149: Guarantees at most 1 Telegram alert per (sym, side, entry, TP1/TP2/TP3)
+_TP_BOOKED_POS_KEYS = set()     # v149: Guarantees at most 1 CoinSwitch booking per (sym, side, entry, TP1/TP2)
 
 _TP_STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tp_booked_state.json")
 _TP_PERSIST_CACHE = {}
@@ -8845,7 +8913,7 @@ def _get_persisted_tp_state(sym, side, entry):
     return _TP_PERSIST_CACHE.get(key) or {}
 
 def _cs_inspect_adopted_position_history(sym_u, side, live_sz, live_margin, entry, ex_sl, tp1, tp2):
-    """v148 Exchange-Truth Adoption Guard:
+    """v149 Exchange-Truth Adoption Guard:
     When adopting an open CoinSwitch PRO position (e.g., after a Render deploy/restart),
     reconstructs true original opened quantity & already-booked TP1/TP2 stages from:
       1) Persistent tp_booked_state.json
@@ -8921,7 +8989,7 @@ def _cs_inspect_adopted_position_history(sym_u, side, live_sz, live_margin, entr
 _load_tp_booked_state()
 
 def _cs_recent_close_exec_qty(sym_u, close_side, lookback_sec=120):
-    """v148 Zero Double-Booking Guard: Sums actual CoinSwitch PRO closing fills for sym_u in last lookback_sec."""
+    """v149 Zero Double-Booking Guard: Sums actual CoinSwitch PRO closing fills for sym_u in last lookback_sec."""
     try:
         now_ms = int(time.time() * 1000)
         start_ms = now_ms - int(lookback_sec * 1000)
@@ -9011,7 +9079,7 @@ def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_p
         if q_num <= 0.0 or (cur_q - q_num) < (ini_q * runner_floor * 0.95):
             _TP_EXEC_COOLDOWN[cd_key] = now_t
             return True, 0.0, "runner_floor_locked"
-        # v148 Zero Double-Booking Check 1: Check CoinSwitch PRO recent 120s closing executions FIRST!
+        # v149 Zero Double-Booking Check 1: Check CoinSwitch PRO recent 120s closing executions FIRST!
         _is_buy_tp = str(side or "BUY").upper() in ("BUY", "LONG")
         _close_side_tp = "Sell" if _is_buy_tp else "Buy"
         _stage_target_q = ini_q * (f1 if stg_u == "TP1" else f2)
@@ -9046,7 +9114,7 @@ def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_p
                                 return True, _stage_target_q, "resting_tp_filled"
                             if not ok_t:
                                 return False, 0.0, "cancel_not_terminal"
-        # v148 Zero Double-Booking Check 2: Re-fetch LIVE uncached position size AFTER cancelling resting limit orders!
+        # v149 Zero Double-Booking Check 2: Re-fetch LIVE uncached position size AFTER cancelling resting limit orders!
         # Prevents partial limit fill + full market fallback from double-booking!
         if _cancelled_any:
             time.sleep(0.45)
@@ -9757,7 +9825,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
 
         # v109 Stage 1: TP1 Hit -> Mode 3 keeps SL untouched so normal pullbacks don't stop you out early,
         # while enforcing Runner-Protection Lock on the 30% TP1 partial exit!
-        # v148 Strict Exchange-Confirmed TP1 Gate:
+        # v149 Strict Exchange-Confirmed TP1 Gate:
         # Must book 30% on CoinSwitch PRO FIRST; only AFTER exchange confirms fill do we set tp1_hit=True,
         # display TP1 ✓ on the Desk, and send the Telegram TP1 HIT alert!
         if (not tr.get("tp1_booked")) and float(tr.get("init_qty") or 0.0) <= 0.0:
@@ -9774,7 +9842,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             _tp1_confirmed = bool(tr.get("tp1_booked")) or (_k_tp1_book in _TP_BOOKED_POS_KEYS)
             _q_b1 = 0.0
             if not _tp1_confirmed:
-                # v148 3-Second Maker-Limit Grace Window: If a resting reduceOnly Limit TP1 order exists,
+                # v149 3-Second Maker-Limit Grace Window: If a resting reduceOnly Limit TP1 order exists,
                 # give CoinSwitch PRO 3s to fill it at 0.02% Maker fee before invoking Market fallback!
                 _now_tp1 = time.time()
                 if tr.get("tp1_order_synced") and not tr.get("tp1_touch_ts"):
@@ -10062,7 +10130,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
     if days and days > 0:
         start_dt = now_dt - timedelta(days=days)
     else:
-        # v148 Real Desk Accuracy Start Date: 2026-12-07 (100% real CoinSwitch PRO closed trades, zero static CSV mismatch!)
+        # v149 Real Desk Accuracy Start Date: 2026-12-07 (100% real CoinSwitch PRO closed trades, zero static CSV mismatch!)
         start_str = str(get_user_defaults().get("pnlStartDate") or "2026-12-07").strip()
         if start_str < "2026-12-07":
             start_str = "2026-12-07"
@@ -10316,7 +10384,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
     best_tf_obj = max(active_tfs, key=lambda x: (x["win_rate"], x["net_pnl"], x["trades"])) if active_tfs else None
 
     _cutoff_ms = int(_CSV_VERIFIED_BASELINE["cutoff_ms"])
-    # v148: Always compute Overall Accuracy & Timeframe Accuracy from the EXACT SAME real CoinSwitch PRO closed trades (07 Dec -> Live)!
+    # v149: Always compute Overall Accuracy & Timeframe Accuracy from the EXACT SAME real CoinSwitch PRO closed trades (07 Dec -> Live)!
     _use_csv_base = False
     if _use_csv_base:
         _new_trades = [t for t in trades if int(t.get("ts_ms") or 0) > _cutoff_ms]
@@ -10420,7 +10488,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
     _SYMBOL_ACC_STATS.clear()
     _SYMBOL_ACC_STATS.update(_sym_map)
 
-    # v148 Merge same-symbol, same-side partial sub-fills within 5s into 1 clean Recently Executed row
+    # v149 Merge same-symbol, same-side partial sub-fills within 5s into 1 clean Recently Executed row
     _merged_trades = []
     for _tr_item in trades:
         if (
@@ -11140,7 +11208,7 @@ def _run_cloud_autopilot_once():
                 "side": side,
                 "tf": _exec_tf,
                 "entry": setup["entry"],
-                "init_qty": 0.0,  # v148: locked to exact live CoinSwitch PRO filled qty on first live tick
+                "init_qty": 0.0,  # v149: locked to exact live CoinSwitch PRO filled qty on first live tick
                 "init_sl": setup["sl"],
                 "current_sl": setup["sl"],
                 "tp1": setup["tp1"],
