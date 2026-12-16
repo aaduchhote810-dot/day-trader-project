@@ -1625,16 +1625,25 @@ _TG_BOT_INFO = {
 }
 
 
-def _tg_api_call(method, payload=None, timeout=10):
+def _tg_api_call(method, payload=None, timeout=6):
     if not DESK_TG_BOT_TOKEN:
         return False, {"error": "TELEGRAM_BOT_TOKEN not configured"}
     url = f"https://api.telegram.org/bot{DESK_TG_BOT_TOKEN}/{method}"
     try:
+        if HFT_HTTP_SESSION is not None:
+            resp = HFT_HTTP_SESSION.post(
+                url,
+                json=(payload or {}),
+                headers={"User-Agent": "VibraniumDesk/145"},
+                timeout=timeout,
+            )
+            obj = resp.json() if resp.text.strip() else {}
+            return bool(obj.get("ok")), obj
         data = json.dumps(payload or {}).encode("utf-8")
         req = urllib.request.Request(
             url,
             data=data,
-            headers={"Content-Type": "application/json", "User-Agent": "VibraniumDesk/142"},
+            headers={"Content-Type": "application/json", "User-Agent": "VibraniumDesk/145"},
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -1682,7 +1691,7 @@ def send_desk_telegram(text, chat_id=None, parse_mode="HTML", async_send=True):
 
 def _init_desk_telegram_bot():
     """Startup daemon: fetch bot @username via getMe and auto-register Render webhook /telegram."""
-    time.sleep(2.0)
+    time.sleep(0.5)
     if not DESK_TG_BOT_TOKEN:
         return
     try:
@@ -1769,7 +1778,7 @@ def _handle_desk_telegram_webhook(update):
     if cmd in ("/start", "/myid"):
         role_lbl = "👑 Owner (Admin)" if is_admin else "👤 Guest / Investor"
         send_desk_telegram(
-            f"🛡️ <b>Adarsh Vibranium Desk v144</b>\n"
+            f"🛡️ <b>Adarsh Vibranium Desk v145</b>\n"
             f"Role: <b>{role_lbl}</b>\n"
             f"Your Telegram ID: <code>{chat_id}</code>\n\n"
             f"Use this Telegram ID to register or receive 2FA OTPs on the Desk.\n"
@@ -1785,6 +1794,7 @@ def _handle_desk_telegram_webhook(update):
             send_desk_telegram(
                 "🤖 <b>Adarsh Vibranium Desk — Owner Commands</b>\n\n"
                 "📊 <b>CoinSwitch PRO Live</b>\n"
+                "• /live — Complete live CoinSwitch PRO P&amp;L (realized + fees + open UPL)\n"
                 "• /positions — Live open positions &amp; UPL\n"
                 "• /balance — Live CoinSwitch PRO wallet balance\n"
                 "• /today — Today's live P&amp;L (gross, fees, net)\n"
@@ -1827,6 +1837,67 @@ def _handle_desk_telegram_webhook(update):
 
     def _run_admin_cmd():
         try:
+            if cmd == "/live":
+                with ThreadPoolExecutor(max_workers=2) as _ex_live:
+                    _f_rep = _ex_live.submit(get_coinswitch_daily_pnl, "2026-11-05", None, True)
+                    _f_wal = _ex_live.submit(get_coinswitch_wallet)
+                    _st_r, rep = _f_rep.result()
+                    _st_w, w = _f_wal.result()
+                days = (rep.get("days") or []) if isinstance(rep, dict) else []
+                tots = (rep.get("totals") or rep.get("all_time_totals") or {}) if isinstance(rep, dict) else {}
+                td = next((d for d in days if d.get("is_today")), days[-1] if days else {})
+                pos_list = (w.get("positions") or []) if isinstance(w, dict) else []
+                eq = float((w or {}).get("total_equity") or (w or {}).get("hft_equity") or (w or {}).get("equity") or (w or {}).get("balance") or 0.0)
+                avail = float((w or {}).get("available_balance") or (w or {}).get("available") or 0.0)
+                live_upl = sum(float(p.get("unrealized_pnl") or p.get("pnl") or p.get("upl") or 0.0) for p in pos_list)
+                if not pos_list and isinstance(rep, dict):
+                    live_upl = float(rep.get("live_unrealized_pnl") or 0.0)
+
+                td_gross = float(td.get("booked") or 0.0)
+                td_fees = abs(float(td.get("fees") or 0.0))
+                td_realized = float(td.get("realized_net") or 0.0)
+                td_overall = td_realized + live_upl
+                td_tr = int(td.get("trades") or 0)
+                td_w = int(td.get("wins") or 0)
+                td_l = int(td.get("losses") or 0)
+                td_wr = (td_w / td_tr * 100.0) if td_tr > 0 else 0.0
+
+                all_realized = float(tots.get("realized_net") if tots.get("realized_net") is not None else sum(float(d.get("realized_net") or 0.0) for d in days))
+                all_overall = all_realized + live_upl
+
+                if pos_list:
+                    pos_lines = []
+                    for p in pos_list:
+                        sym = p.get("symbol", "")
+                        sd = str(p.get("side", "")).upper()
+                        ent = float(p.get("entry_price") or p.get("entry") or 0)
+                        mk = float(p.get("mark_price") or p.get("mark") or 0)
+                        sl = float(p.get("stop_loss") or p.get("stopLoss") or p.get("sl") or 0)
+                        upl = float(p.get("unrealized_pnl") or p.get("pnl") or p.get("upl") or 0)
+                        em = "🟢" if upl >= 0 else "🔴"
+                        pos_lines.append(f"{em} <b>{sym}</b> ({sd}) · Entry <code>{ent:.5g}</code> · Live <code>{mk:.5g}</code> · SL <code>{sl:.5g}</code> · <b>{upl:+.2f}$</b>")
+                    pos_block = "\n".join(pos_lines)
+                else:
+                    pos_block = "📭 No open positions right now."
+
+                em_td = "🟢" if td_overall >= 0 else "🔴"
+                send_desk_telegram(
+                    f"⚡ <b>CoinSwitch PRO LIVE P&amp;L ({td.get('date', _ist_trading_day_ymd())})</b>\n"
+                    f"<i>Synced Live · Prev Day 11:59 PM IST → Now</i>\n\n"
+                    f"{em_td} <b>Today Overall Live P&amp;L: {td_overall:+.4f} USDT</b>\n"
+                    f"• Realized Net (after fees): <b>{td_realized:+.4f} USDT</b>\n"
+                    f"• Booked Gross: <b>{td_gross:+.4f} USDT</b> · Fees: <b>-${td_fees:.4f}</b>\n"
+                    f"• Live Open Unrealized: <b>{live_upl:+.4f} USDT</b>\n"
+                    f"• Today Trades: <b>{td_tr}</b> ({td_w}W / {td_l}L · {td_wr:.1f}% WR)\n\n"
+                    f"📈 <b>Open Positions ({len(pos_list)})</b>\n{pos_block}\n\n"
+                    f"💰 <b>Wallet &amp; Cumulative (05 Nov → Now)</b>\n"
+                    f"• Equity: <b>${eq:,.2f}</b> · Avail: <b>${avail:,.2f}</b>\n"
+                    f"• All-Time Live Overall P&amp;L: <b>{all_overall:+.2f} USDT</b>",
+                    chat_id=chat_id,
+                    async_send=False,
+                )
+                return
+
             if cmd == "/positions":
                 _st_w, w = get_coinswitch_wallet()
                 pos_list = (w.get("positions") or []) if isinstance(w, dict) else []
@@ -1981,7 +2052,7 @@ def _handle_desk_telegram_webhook(update):
                 tp2p = float(_ud_s.get("tp2QtyPct") or 40.0)
                 runp = max(0.0, 100.0 - tp1p - tp2p)
                 send_desk_telegram(
-                    f"⚡ <b>Adarsh Vibranium Desk v144 — Live Status</b>\n"
+                    f"⚡ <b>Adarsh Vibranium Desk v145 — Live Status</b>\n"
                     f"Autopilot: <b>{'ACTIVE 24/7' if CLOUD_AUTOPILOT.get('enabled') else 'PAUSED'}</b>\n"
                     f"Open Positions: <b>{pos_n} / {CLOUD_AUTOPILOT.get('max_open', 6)}</b>\n"
                     f"CoinSwitch Equity: <b>${eq:,.2f} USDT</b>\n"
@@ -2129,7 +2200,7 @@ _AUTH_STATE = {
     "denied_devices": {},    # device_id -> ts
     "failed_ips": {},        # ip -> [timestamps]
     "otp_challenges": {},    # challenge_id -> {otp_hash, dev_id, ip, ua_lbl, rec_ok, exp, attempts, last_sent_ts}
-    "webauthn_creds": {},    # cred_id_b64url -> {id, dev_id, label, created_at_ist}
+    "webauthn_creds": (json.loads(os.environ.get("DESK_WEBAUTHN_CREDS", "{}") or "{}") if os.environ.get("DESK_WEBAUTHN_CREDS", "").strip().startswith("{") else {}),  # cred_id_b64url -> {id, dev_id, label, created_at_ist}
     "webauthn_challenges": {},  # challenge_b64url -> {type, dev_id, exp}
     "users": {},             # normalized_contact -> {name, contact, pw_hash, dev_id, approved, created_at_ist}
     "password_override_hash": "",  # salted sha256 if owner reset password via OTP
@@ -2857,11 +2928,20 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
     }}
     async function checkFingerprintAvailable() {{
       if (!window.PublicKeyCredential || !fpBtn) return;
+      // v145: Always show Fingerprint / Face ID button on biometric-capable phones/devices!
+      fpBtn.classList.remove('hidden');
       try {{
         const r = await fetch('/api/auth/webauthn/login-options', {{ method: 'POST' }});
         const d = await r.json();
         if (d && d.ok && Array.isArray(d.allowCredentials) && d.allowCredentials.length > 0) {{
-          fpBtn.classList.remove('hidden');
+          fpBtn.textContent = '👆 Unlock with Fingerprint / Face ID (Ready)';
+          // Auto-trigger biometric prompt immediately on mobile when opening the app!
+          const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+          if (isMobile && pendingBox.classList.contains('hidden')) {{
+            setTimeout(() => doFingerprintUnlock(), 350);
+          }}
+        }} else {{
+          fpBtn.textContent = '👆 Fingerprint / Face ID (Register inside 🛡️ Security)';
         }}
       }} catch (_) {{}}
     }}
@@ -3325,6 +3405,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                         "twofa_telegram_username": _TG_BOT_INFO.get("username", ""),
                         "twofa_totp_enabled": bool(_AUTH_STATE.get("totp_secret")),
                         "fingerprint_count": len(_AUTH_STATE["webauthn_creds"]),
+                        "webauthn_creds_json": json.dumps(_AUTH_STATE["webauthn_creds"]) if _AUTH_STATE["webauthn_creds"] else "",
                         "pending_requests": list(_AUTH_STATE["pending_requests"].values()),
                         "trusted_devices": list(_AUTH_STATE["trusted_devices"].values()),
                     })
@@ -5504,13 +5585,25 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
     if req_end < req_start:
         req_end = req_start
 
-    # v144 Auto-Sync Live CoinSwitch PRO trades whenever force=True OR cache is empty/stale (>30s)
+    # v145 Ultra-Fast Non-Blocking Auto-Sync:
+    # - force=True (Telegram /live, /today, /pnl or Desk Sync button) -> immediate live fetch
+    # - force=False & cache warm (>25s old) -> instant ~1.5ms return + async background refresh!
     _cache_age = now - float(_CS_RECENT_TRADES_CACHE.get("ts") or 0.0)
-    if force or (not _CS_RECENT_TRADES_CACHE.get("payload")) or _cache_age > 30.0:
+    if force or (not _CS_RECENT_TRADES_CACHE.get("payload")):
         _, recent_payload = get_coinswitch_recent_trades(days=0, force=bool(force))
     else:
         recent_payload = _CS_RECENT_TRADES_CACHE.get("payload") or {}
-    live_trades_list = (recent_payload.get("trades") or []) if isinstance(recent_payload, dict) else []
+        if _cache_age > 25.0 and not _CS_RECENT_TRADES_CACHE.get("_bg_refreshing"):
+            _CS_RECENT_TRADES_CACHE["_bg_refreshing"] = True
+            def _bg_ref_rt():
+                try:
+                    get_coinswitch_recent_trades(days=0, force=True)
+                except Exception:
+                    pass
+                finally:
+                    _CS_RECENT_TRADES_CACHE["_bg_refreshing"] = False
+            threading.Thread(target=_bg_ref_rt, name="cs-rt-bg-refresh", daemon=True).start()
+    live_trades_list = (recent_payload.get("trades") or recent_payload.get("trades_2d") or []) if isinstance(recent_payload, dict) else []
 
     # v139 Instant Direct Mode: zero redundant historical chunk calls — live post-cutoff trades
     # come directly from the fast 1-call CoinSwitch PRO recent-trades cache!
@@ -5575,7 +5668,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
             w_c = int(p0["wins"]) + int(lp["wins"])
             l_c = int(p0["losses"]) + int(lp["losses"])
             fl_c = max(int(p0["fills"]) + int(lp["fills"]), int(api_r.get("trades") or 0))
-            src_tag = "LIVE"
+            src_tag = "LIVE" if is_today else "SYNCED"
         else:
             lp = live_post_cutoff.get(ymd) or {"net": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0}
             api_r = api_by_date.get(ymd) or {}
@@ -8687,7 +8780,8 @@ def hft_cancel_and_verify_terminal(symbol, order_id, max_wait_sec=2.0):
 
 
 _SL_GUARD_LOCK = threading.Lock()
-_TP_EXEC_COOLDOWN = {}  # "SYM:STAGE" -> epoch ts (prevents ANY double-execution across concurrent ticks)
+_TP_EXEC_COOLDOWN = {}
+_SL_TIGHTEN_ALERT_CACHE = {}  # sym -> (sl_float, ts)  # "SYM:STAGE" -> epoch ts (prevents ANY double-execution across concurrent ticks)
 
 
 def _cs_fetch_live_uncached_pos_qty(sym_u):
@@ -9299,11 +9393,27 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             }
 
         tr = tracked[sym]
+        _first_seen_live = not bool(tr.get("seen_live"))
         tr["seen_live"] = True
         tr.setdefault("opened_ts", time.time())
         tr["last_upl"] = upl
         if ex_sl > 0:
             tr["current_sl"] = ex_sl
+        # v145 Exact 1:1 Desk <-> CoinSwitch PRO Price Sync:
+        # Once filled live on CoinSwitch PRO, snap entry, init_qty, SL, TP1, TP2, TP3 to the EXACT
+        # filled avgEntryPrice + live SL using the Desk's exact R-multipliers so CoinSwitch == Desk 100%!
+        if (_first_seen_live or not tr.get("tp_synced_to_fill")) and entry > 0 and (not tr.get("tp1_hit")):
+            _eff_sl_fill = ex_sl if ex_sl > 0 else float(tr.get("init_sl") or 0)
+            _risk_fill = abs(entry - _eff_sl_fill) if _eff_sl_fill > 0 else 0.0
+            if _risk_fill > 0:
+                _sgn = 1.0 if is_buy else -1.0
+                tr["entry"] = entry
+                tr["init_qty"] = max(float(sz or 0.0), float(tr.get("init_qty") or 0.0)) if not _first_seen_live else float(sz or 0.0)
+                tr["init_sl"] = _eff_sl_fill
+                tr["tp1"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp1_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp1_r))
+                tr["tp2"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp2_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp2_r))
+                tr["tp3"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp3_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp3_r))
+                tr["tp_synced_to_fill"] = True
         tp1, tp2, tp3 = float(tr["tp1"]), float(tr["tp2"]), float(tr["tp3"])
         # v143 Exact SL Guarantee: If live exchange position has NO stopLoss set (0.00), attach exact tick-precision SL immediately!
         if ex_sl <= 0 and float(tr.get("init_sl") or 0) > 0:
@@ -9394,15 +9504,19 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 sl_too_wide = (ex_sl <= 0) or (is_buy and ex_sl < strict_sl * 0.9985) or ((not is_buy) and ex_sl > strict_sl * 1.0015)
                 sl_valid_side = (is_buy and strict_sl < mark * 0.999) or ((not is_buy) and strict_sl > mark * 1.001)
                 _new_sl_str = _cs_fmt_sl_price(strict_sl, symbol=sym)
-                _cur_sl_str = _cs_fmt_sl_price(ex_sl, symbol=sym) if ex_sl > 0 else ""
-                if sl_too_wide and sl_valid_side and (_new_sl_str != _cur_sl_str):
+                _new_sl_f = float(_new_sl_str or 0.0)
+                _cur_sl_f = float(ex_sl or 0.0)
+                _sl_actually_changed = (_cur_sl_f <= 0.0) or (abs(_new_sl_f - _cur_sl_f) > max(1e-7, _cur_sl_f * 0.0002))
+                if sl_too_wide and sl_valid_side and _sl_actually_changed:
                     ok_ts, err_ts = _cs_set_trading_stop(sym, strict_sl, side=side, clear_tp=False, trigger_by="LastPrice")
                     if ok_ts:
-                        tr["current_sl"] = strict_sl
-                        ex_sl = strict_sl
-                        updates_made.append({"symbol": sym, "action": f"SL -> Strict {max_loss_cap:.0f}% Cap", "new_sl": round(strict_sl, 6), "ok": True})
-                        if tr.get("last_sl_alert_str") != _new_sl_str:
-                            tr["last_sl_alert_str"] = _new_sl_str
+                        tr["current_sl"] = _new_sl_f
+                        ex_sl = _new_sl_f
+                        updates_made.append({"symbol": sym, "action": f"SL -> Strict {max_loss_cap:.0f}% Cap", "new_sl": round(_new_sl_f, 6), "ok": True})
+                        _prev_al = _SL_TIGHTEN_ALERT_CACHE.get(sym)
+                        _now_al = time.time()
+                        if (not _prev_al) or abs(_prev_al[0] - _new_sl_f) > max(1e-7, _new_sl_f * 0.0002) or (_now_al - _prev_al[1]) >= 1800.0:
+                            _SL_TIGHTEN_ALERT_CACHE[sym] = (_new_sl_f, _now_al)
                             _ap_record_event(
                                 "SL", sym, side,
                                 f"LIVE SL TIGHTENED · {sym} → ${_new_sl_str}",
@@ -10054,6 +10168,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
             "net_pnl": tot_net,
             "total_fees": tot_fees,
         },
+        "trades": trades,
         "trades_2d": trades[:120],
         "autopilot_events": [e for e in (CLOUD_AUTOPILOT.get("events") or CLOUD_AUTOPILOT.get("recent_events") or []) if int(e.get("ts") or (int(time.time()) - 86400)) >= (int(time.time()) - 86400)][:300],
     }
@@ -10793,7 +10908,7 @@ def _fast_sl_guard_loop():
                 sync_all_open_positions_live_sl_now()
         except Exception:
             pass
-        time.sleep(2)
+        time.sleep(1.5)
 
 
 def _cloud_autopilot_loop():
@@ -10819,7 +10934,20 @@ def _gsheet_live_sync_loop():
         time.sleep(20)
 
 
+def _prewarm_coinswitch_caches():
+    time.sleep(0.4)
+    if os.environ.get("COINSWITCH_API_KEY"):
+        try:
+            with ThreadPoolExecutor(max_workers=2) as _ex_pw:
+                _ex_pw.submit(get_coinswitch_live_pnl_tick)
+                _ex_pw.submit(get_coinswitch_recent_trades, 0, True)
+        except Exception:
+            pass
+
+
 def start_cloud_autopilot_thread():
+    t_pw = threading.Thread(target=_prewarm_coinswitch_caches, name="cs-prewarm", daemon=True)
+    t_pw.start()
     t_tg = threading.Thread(target=_init_desk_telegram_bot, name="desk-telegram-init", daemon=True)
     t_tg.start()
     t_sl = threading.Thread(target=_fast_sl_guard_loop, name="coinswitch-sl-guard-2s", daemon=True)
