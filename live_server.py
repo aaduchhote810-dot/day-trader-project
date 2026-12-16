@@ -404,6 +404,20 @@ def _format_exchange_qty(qty, price):
     return f"{snapped:.{dec}f}".rstrip("0").rstrip(".")
 
 
+_HFT_ENTRY_GUARD_META_LOCK = threading.Lock()
+_HFT_SYMBOL_LOCKS = {}
+_HFT_RECENT_ENTRY_TS = {}
+
+
+def _get_hft_symbol_lock(sym):
+    with _HFT_ENTRY_GUARD_META_LOCK:
+        lk = _HFT_SYMBOL_LOCKS.get(sym)
+        if lk is None:
+            lk = threading.Lock()
+            _HFT_SYMBOL_LOCKS[sym] = lk
+        return lk
+
+
 def execute_broker_order(payload):
     if str(payload.get("confirm", "")).strip().upper() != "YES":
         return 400, {"ok": False, "error": "Human confirmation 'YES' is required."}
@@ -814,8 +828,32 @@ def execute_broker_order(payload):
                 if v >= 0.01: return f"{v:.5f}"
                 return f"{v:.7f}"
 
-            # Step 0: LIVE EXCHANGE DUPLICATE GUARD — Never open the same coin twice on CoinSwitch PRO!
+            # Step 0 (v152): STRICT 3-LAYER $30 MARGIN & ANTI-DOUBLE-ENTRY GUARD
+            # Layer 1: Atomic in-process per-symbol lock + 90s cooldown (blocks Browser + Cloud Autopilot race)
+            _sym_lk = _get_hft_symbol_lock(hft_sym)
             if payload.get("prevent_duplicate", True):
+                if not _sym_lk.acquire(blocking=False):
+                    return 409, {
+                        "ok": False,
+                        "duplicate": True,
+                        "broker": "coinswitch_hft",
+                        "error": f"{hft_sym} entry already in progress. Duplicate order blocked ($30 margin guard).",
+                    }
+            else:
+                _sym_lk = None
+
+            try:
+              if payload.get("prevent_duplicate", True):
+                _now_ent = time.time()
+                _last_ent = float(_HFT_RECENT_ENTRY_TS.get(hft_sym) or 0.0)
+                if (_now_ent - _last_ent) < 90.0:
+                    return 409, {
+                        "ok": False,
+                        "duplicate": True,
+                        "broker": "coinswitch_hft",
+                        "error": f"{hft_sym} already submitted {int(_now_ent - _last_ent)}s ago (<90s cooldown). Duplicate blocked.",
+                    }
+                # Layer 2: Check live filled position on CoinSwitch PRO
                 ep_d = str(int(time.time() * 1000))
                 p_chk = f"/v5/position/list?category=linear&symbol={urllib.parse.quote(hft_sym)}"
                 sig_d = _coinswitch_sign("GET", p_chk, ep_d, api_secret)
@@ -838,366 +876,411 @@ def execute_broker_order(payload):
                                 "broker": "coinswitch_hft",
                                 "error": f"{hft_sym} is ALREADY OPEN on CoinSwitch PRO (size {pos_item.get('size')}). Duplicate order blocked.",
                             }
-
-            # Step A: Auto-detect exact MAX leverage on CoinSwitch HFT (signed instruments-info + tier probe)
-            def cs_get_hft(path):
-                ep = str(int(time.time() * 1000))
-                sig = _coinswitch_sign("GET", path, ep, api_secret)
-                return _http_json(
-                    f"https://dma.coinswitch.co{path}",
+                # Layer 3: Check resting unfilled entry orders (/v5/order/realtime) so two Maker-Limit $30 orders NEVER stack into $60!
+                ep_o = str(int(time.time() * 1000))
+                o_chk = f"/v5/order/realtime?category=linear&symbol={urllib.parse.quote(hft_sym)}"
+                sig_o = _coinswitch_sign("GET", o_chk, ep_o, api_secret)
+                oc_d, or_d = _http_json(
+                    f"https://dma.coinswitch.co{o_chk}",
                     method="GET",
                     headers={
                         "Content-Type": "application/json",
-                        "X-AUTH-SIGNATURE": sig,
+                        "X-AUTH-SIGNATURE": sig_o,
                         "X-AUTH-APIKEY": api_key,
-                        "X-AUTH-EPOCH": ep,
+                        "X-AUTH-EPOCH": ep_o,
                     },
                 )
-
-            # Fetch CoinSwitch HFT exact instrument rules (maxLeverage + lotSizeFilter qtyStep/minOrderQty)
-            detected_max = None
-            hft_qty_step = None
-            hft_min_qty = None
-            hft_min_notional = 5.0
-            for inst_path in (
-                f"/v5/market/instruments-info?category=linear&symbol={urllib.parse.quote(hft_sym)}",
-                f"/v5/market/instruments-info?category=linear",
-            ):
-                ic, ir = cs_get_hft(inst_path)
-                if ic == 200 and isinstance(ir, dict):
-                    lst = (ir.get("result") or {}).get("list") or []
-                    match = next((x for x in lst if str(x.get("symbol", "")).upper() == hft_sym), lst[0] if (len(lst) == 1) else None)
-                    if match:
-                        mx = (match.get("leverageFilter") or {}).get("maxLeverage") or match.get("maxLeverage")
-                        if mx:
-                            try:
-                                detected_max = max(1, min(200, int(float(mx))))
-                            except Exception:
-                                pass
-                        lf = match.get("lotSizeFilter") or {}
-                        try:
-                            if lf.get("qtyStep"):
-                                hft_qty_step = float(lf.get("qtyStep"))
-                            if lf.get("minOrderQty"):
-                                hft_min_qty = float(lf.get("minOrderQty"))
-                            if lf.get("minNotionalValue"):
-                                hft_min_notional = max(5.0, float(lf.get("minNotionalValue")))
-                        except Exception:
-                            pass
-                        pf = match.get("priceFilter") or {}
-                        try:
-                            hft_tick_size = float(pf.get("tickSize") or 0)
-                        except Exception:
-                            hft_tick_size = 0.0
-                        break
-
-            # v63/v68 PRE-ORDER LIVE COINSWITCH TICKER, BID/ASK & TICK-PRECISION GUARD
-            cs_bid1_now = 0.0
-            cs_ask1_now = 0.0
-            cs_lp_now = 0.0
-            try:
-                tc_live, tr_live = cs_get_hft(f"/v5/market/tickers?category=linear&symbol={urllib.parse.quote(hft_sym)}")
-                if tc_live == 200 and isinstance(tr_live, dict) and int(tr_live.get("retCode", -1)) == 0:
-                    t_list = (tr_live.get("result") or {}).get("list") or []
-                    t_live = t_list[0] if t_list else None
-                    if t_live:
-                        cs_lp_now = float(t_live.get("lastPrice") or 0)
-                        cs_mp_now = float(t_live.get("markPrice") or 0)
-                        cs_bid1_now = float(t_live.get("bid1Price") or 0)
-                        cs_ask1_now = float(t_live.get("ask1Price") or 0)
-                        if cs_lp_now <= 0 or cs_mp_now <= 0:
-                            return 400, {
+                if oc_d == 200 and isinstance(or_d, dict) and int(or_d.get("retCode", -1)) == 0:
+                    for ord_item in ((or_d.get("result") or {}).get("list") or []):
+                        if str(ord_item.get("symbol", "")).upper() != hft_sym:
+                            continue
+                        is_ro = str(ord_item.get("reduceOnly", False)).lower() == "true" or bool(ord_item.get("reduceOnly") is True)
+                        st_o = str(ord_item.get("orderStatus", "")).lower()
+                        if (not is_ro) and st_o in ("new", "partiallyfilled", "untriggered", "active", "created"):
+                            return 409, {
                                 "ok": False,
+                                "duplicate": True,
                                 "broker": "coinswitch_hft",
-                                "error": f"{hft_sym} blocked: CoinSwitch PRO live ticker is inactive (Last Price {cs_lp_now}, Mark {cs_mp_now}) — NaN guard.",
+                                "error": f"{hft_sym} already has an open entry order on CoinSwitch PRO (orderId {ord_item.get('orderId')}). Duplicate blocked.",
                             }
-                        if price > 0 and abs(cs_lp_now - price) / price > 0.04:
-                            return 400, {
-                                "ok": False,
-                                "broker": "coinswitch_hft",
-                                "error": f"{hft_sym} blocked: CoinSwitch price (${cs_lp_now}) diverges >4% from signal price (${price}).",
-                            }
-                        if locals().get("hft_tick_size", 0.0) > 0 and stop_loss > 0:
-                            ts_v = float(locals()["hft_tick_size"])
-                            if (ts_v / cs_lp_now) > 0.004 or round(stop_loss / ts_v) == round(cs_lp_now / ts_v):
-                                return 400, {
-                                    "ok": False,
-                                    "broker": "coinswitch_hft",
-                                    "error": f"{hft_sym} blocked: coarse tickSize ({ts_v}) collapses SL onto Entry.",
-                                }
-            except Exception:
-                pass
 
-            # v33: Compute exact leverage for Max Loss % (default 15% of fixed margin), capped at CoinSwitch's max allowed leverage
-            max_loss_pct = float(payload.get("max_loss_pct") or 0)
-            target_risk_lev = None
-            if max_loss_pct > 0 and price > 0 and stop_loss > 0:
-                sl_pct = abs(price - stop_loss) / price
-                if sl_pct > 0.0001:
-                    # Loss at SL = Margin * Leverage * sl_pct <= Margin * (max_loss_pct / 100)
-                    # => Leverage <= (max_loss_pct / 100) / sl_pct
-                    target_risk_lev = max(1, min(12, int(math.floor((max_loss_pct / 100.0) / sl_pct))))
+              # Step A: Auto-detect exact MAX leverage on CoinSwitch HFT (signed instruments-info + tier probe)
+              def cs_get_hft(path):
+                  ep = str(int(time.time() * 1000))
+                  sig = _coinswitch_sign("GET", path, ep, api_secret)
+                  return _http_json(
+                      f"https://dma.coinswitch.co{path}",
+                      method="GET",
+                      headers={
+                          "Content-Type": "application/json",
+                          "X-AUTH-SIGNATURE": sig,
+                          "X-AUTH-APIKEY": api_key,
+                          "X-AUTH-EPOCH": ep,
+                      },
+                  )
 
-            if target_risk_lev is not None:
-                # Cap ideal risk-based leverage at CoinSwitch's max allowed leverage for this coin
-                desired_lev = min(target_risk_lev, detected_max) if detected_max else target_risk_lev
-                # Build descending candidate list starting at desired_lev so if CoinSwitch allows less, we snap to max possible <= desired_lev
-                probe_cands = [desired_lev]
-                for step_l in (100, 75, 50, 40, 30, 25, 20, 15, 12, 10, 8, 5, 3, 2, 1):
-                    if step_l < desired_lev and step_l not in probe_cands:
-                        probe_cands.append(step_l)
-                leverage = 1
-                for cand_lev in probe_cands:
-                    lc, lr = cs_post("/v5/position/set-leverage", {
-                        "category": "linear",
-                        "symbol": hft_sym,
-                        "buyLeverage": str(cand_lev),
-                        "sellLeverage": str(cand_lev),
-                    }, base_url="https://dma.coinswitch.co")
-                    ret_code = int((lr or {}).get("retCode", -1)) if isinstance(lr, dict) else -1
-                    if lc == 200 and ret_code in (0, 110043):
-                        leverage = cand_lev
-                        break
-            elif use_max_lev:
-                if detected_max:
-                    leverage = detected_max
-                    cs_post("/v5/position/set-leverage", {
-                        "category": "linear",
-                        "symbol": hft_sym,
-                        "buyLeverage": str(leverage),
-                        "sellLeverage": str(leverage),
-                    }, base_url="https://dma.coinswitch.co")
-                else:
-                    major_coins = {"BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"}
-                    tiers = [125, 100, 75, 50, 25, 20, 10] if hft_sym == "BTCUSDT" else ([100, 75, 50, 25, 20, 10] if hft_sym in major_coins else [75, 50, 25, 20, 10])
-                    leverage = 20
-                    for cand_lev in tiers:
-                        lc, lr = cs_post("/v5/position/set-leverage", {
-                            "category": "linear",
-                            "symbol": hft_sym,
-                            "buyLeverage": str(cand_lev),
-                            "sellLeverage": str(cand_lev),
-                        }, base_url="https://dma.coinswitch.co")
-                        ret_code = int((lr or {}).get("retCode", -1)) if isinstance(lr, dict) else -1
-                        if lc == 200 and ret_code in (0, 110043):
-                            leverage = cand_lev
-                            break
-            else:
-                cs_post("/v5/position/set-leverage", {
-                    "category": "linear",
-                    "symbol": hft_sym,
-                    "buyLeverage": str(leverage),
-                    "sellLeverage": str(leverage),
-                }, base_url="https://dma.coinswitch.co")
+              # Fetch CoinSwitch HFT exact instrument rules (maxLeverage + lotSizeFilter qtyStep/minOrderQty)
+              detected_max = None
+              hft_qty_step = None
+              hft_min_qty = None
+              hft_min_notional = 5.0
+              for inst_path in (
+                  f"/v5/market/instruments-info?category=linear&symbol={urllib.parse.quote(hft_sym)}",
+                  f"/v5/market/instruments-info?category=linear",
+              ):
+                  ic, ir = cs_get_hft(inst_path)
+                  if ic == 200 and isinstance(ir, dict):
+                      lst = (ir.get("result") or {}).get("list") or []
+                      match = next((x for x in lst if str(x.get("symbol", "")).upper() == hft_sym), lst[0] if (len(lst) == 1) else None)
+                      if match:
+                          mx = (match.get("leverageFilter") or {}).get("maxLeverage") or match.get("maxLeverage")
+                          if mx:
+                              try:
+                                  detected_max = max(1, min(200, int(float(mx))))
+                              except Exception:
+                                  pass
+                          lf = match.get("lotSizeFilter") or {}
+                          try:
+                              if lf.get("qtyStep"):
+                                  hft_qty_step = float(lf.get("qtyStep"))
+                              if lf.get("minOrderQty"):
+                                  hft_min_qty = float(lf.get("minOrderQty"))
+                              if lf.get("minNotionalValue"):
+                                  hft_min_notional = max(5.0, float(lf.get("minNotionalValue")))
+                          except Exception:
+                              pass
+                          pf = match.get("priceFilter") or {}
+                          try:
+                              hft_tick_size = float(pf.get("tickSize") or 0)
+                          except Exception:
+                              hft_tick_size = 0.0
+                          break
 
-            # Helper: snap any quantity cleanly to CoinSwitch HFT's exact lotSizeFilter qtyStep & minOrderQty
-            known_steps = {
-                "BTCUSDT": (0.001, 0.001),
-                "ETHUSDT": (0.01, 0.01),
-                "BNBUSDT": (0.01, 0.01),
-                "SOLUSDT": (0.1, 0.1),
-                "XRPUSDT": (1.0, 1.0),
-                "DOGEUSDT": (1.0, 1.0),
-            }
-            if not hft_qty_step or hft_qty_step <= 0:
-                if hft_sym in known_steps:
-                    hft_qty_step, fallback_min = known_steps[hft_sym]
-                    hft_min_qty = hft_min_qty or fallback_min
-                elif price >= 5000:
-                    hft_qty_step, hft_min_qty = 0.001, (hft_min_qty or 0.001)
-                elif price >= 200:
-                    hft_qty_step, hft_min_qty = 0.01, (hft_min_qty or 0.01)
-                elif price >= 10:
-                    hft_qty_step, hft_min_qty = 0.1, (hft_min_qty or 0.1)
-                else:
-                    hft_qty_step, hft_min_qty = 1.0, (hft_min_qty or 1.0)
-            if not hft_min_qty or hft_min_qty <= 0:
-                hft_min_qty = hft_qty_step
+              # v63/v68 PRE-ORDER LIVE COINSWITCH TICKER, BID/ASK & TICK-PRECISION GUARD
+              cs_bid1_now = 0.0
+              cs_ask1_now = 0.0
+              cs_lp_now = 0.0
+              try:
+                  tc_live, tr_live = cs_get_hft(f"/v5/market/tickers?category=linear&symbol={urllib.parse.quote(hft_sym)}")
+                  if tc_live == 200 and isinstance(tr_live, dict) and int(tr_live.get("retCode", -1)) == 0:
+                      t_list = (tr_live.get("result") or {}).get("list") or []
+                      t_live = t_list[0] if t_list else None
+                      if t_live:
+                          cs_lp_now = float(t_live.get("lastPrice") or 0)
+                          cs_mp_now = float(t_live.get("markPrice") or 0)
+                          cs_bid1_now = float(t_live.get("bid1Price") or 0)
+                          cs_ask1_now = float(t_live.get("ask1Price") or 0)
+                          if cs_lp_now <= 0 or cs_mp_now <= 0:
+                              return 400, {
+                                  "ok": False,
+                                  "broker": "coinswitch_hft",
+                                  "error": f"{hft_sym} blocked: CoinSwitch PRO live ticker is inactive (Last Price {cs_lp_now}, Mark {cs_mp_now}) — NaN guard.",
+                              }
+                          if price > 0 and abs(cs_lp_now - price) / price > 0.04:
+                              return 400, {
+                                  "ok": False,
+                                  "broker": "coinswitch_hft",
+                                  "error": f"{hft_sym} blocked: CoinSwitch price (${cs_lp_now}) diverges >4% from signal price (${price}).",
+                              }
+                          if locals().get("hft_tick_size", 0.0) > 0 and stop_loss > 0:
+                              ts_v = float(locals()["hft_tick_size"])
+                              if (ts_v / cs_lp_now) > 0.004 or round(stop_loss / ts_v) == round(cs_lp_now / ts_v):
+                                  return 400, {
+                                      "ok": False,
+                                      "broker": "coinswitch_hft",
+                                      "error": f"{hft_sym} blocked: coarse tickSize ({ts_v}) collapses SL onto Entry.",
+                                  }
+              except Exception:
+                  pass
 
-            def _snap_hft_qty(raw_q, step_val, min_q, enforce_min=True):
-                step_val = max(1e-8, float(step_val))
-                step_str = f"{step_val:.8f}".rstrip("0").rstrip(".")
-                dec = len(step_str.split(".")[1]) if "." in step_str else 0
-                snapped = math.floor((float(raw_q) + 1e-12) / step_val) * step_val
-                if enforce_min and snapped < min_q:
-                    snapped = min_q
-                if enforce_min and price > 0 and (snapped * price) < hft_min_notional:
-                    needed = math.ceil((hft_min_notional / price) / step_val) * step_val
-                    snapped = max(snapped, needed)
-                return str(int(round(snapped))) if dec == 0 else f"{snapped:.{dec}f}"
+              # v33: Compute exact leverage for Max Loss % (default 15% of fixed margin), capped at CoinSwitch's max allowed leverage
+              max_loss_pct = float(payload.get("max_loss_pct") or 0)
+              target_risk_lev = None
+              if max_loss_pct > 0 and price > 0 and stop_loss > 0:
+                  sl_pct = abs(price - stop_loss) / price
+                  if sl_pct > 0.0001:
+                      # Loss at SL = Margin * Leverage * sl_pct <= Margin * (max_loss_pct / 100)
+                      # => Leverage <= (max_loss_pct / 100) / sl_pct
+                      target_risk_lev = max(1, min(12, int(math.floor((max_loss_pct / 100.0) / sl_pct))))
 
-            # Step B: If fixed_margin_usd is supplied, size exact qty = (fixed_margin_usd * real_leverage) / price
-            fixed_margin_usd = float(payload.get("fixed_margin_usd") or 0)
-            if fixed_margin_usd > 0 and price > 0:
-                qty = (fixed_margin_usd * max(1, int(leverage))) / price
+              if target_risk_lev is not None:
+                  # Cap ideal risk-based leverage at CoinSwitch's max allowed leverage for this coin
+                  desired_lev = min(target_risk_lev, detected_max) if detected_max else target_risk_lev
+                  # Build descending candidate list starting at desired_lev so if CoinSwitch allows less, we snap to max possible <= desired_lev
+                  probe_cands = [desired_lev]
+                  for step_l in (100, 75, 50, 40, 30, 25, 20, 15, 12, 10, 8, 5, 3, 2, 1):
+                      if step_l < desired_lev and step_l not in probe_cands:
+                          probe_cands.append(step_l)
+                  leverage = 1
+                  for cand_lev in probe_cands:
+                      lc, lr = cs_post("/v5/position/set-leverage", {
+                          "category": "linear",
+                          "symbol": hft_sym,
+                          "buyLeverage": str(cand_lev),
+                          "sellLeverage": str(cand_lev),
+                      }, base_url="https://dma.coinswitch.co")
+                      ret_code = int((lr or {}).get("retCode", -1)) if isinstance(lr, dict) else -1
+                      if lc == 200 and ret_code in (0, 110043):
+                          leverage = cand_lev
+                          break
+              elif use_max_lev:
+                  if detected_max:
+                      leverage = detected_max
+                      cs_post("/v5/position/set-leverage", {
+                          "category": "linear",
+                          "symbol": hft_sym,
+                          "buyLeverage": str(leverage),
+                          "sellLeverage": str(leverage),
+                      }, base_url="https://dma.coinswitch.co")
+                  else:
+                      major_coins = {"BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"}
+                      tiers = [125, 100, 75, 50, 25, 20, 10] if hft_sym == "BTCUSDT" else ([100, 75, 50, 25, 20, 10] if hft_sym in major_coins else [75, 50, 25, 20, 10])
+                      leverage = 20
+                      for cand_lev in tiers:
+                          lc, lr = cs_post("/v5/position/set-leverage", {
+                              "category": "linear",
+                              "symbol": hft_sym,
+                              "buyLeverage": str(cand_lev),
+                              "sellLeverage": str(cand_lev),
+                          }, base_url="https://dma.coinswitch.co")
+                          ret_code = int((lr or {}).get("retCode", -1)) if isinstance(lr, dict) else -1
+                          if lc == 200 and ret_code in (0, 110043):
+                              leverage = cand_lev
+                              break
+              else:
+                  cs_post("/v5/position/set-leverage", {
+                      "category": "linear",
+                      "symbol": hft_sym,
+                      "buyLeverage": str(leverage),
+                      "sellLeverage": str(leverage),
+                  }, base_url="https://dma.coinswitch.co")
 
-            # Place Entry Order with native Stop Loss attached (with auto-step fallback if exchange still says Qty invalid)
-            entry_qty_str = _snap_hft_qty(qty, hft_qty_step, hft_min_qty, enforce_min=True)
-            entry_qty_num = float(entry_qty_str)
-            ts_base = int(time.time() * 1000)
+              # Helper: snap any quantity cleanly to CoinSwitch HFT's exact lotSizeFilter qtyStep & minOrderQty
+              known_steps = {
+                  "BTCUSDT": (0.001, 0.001),
+                  "ETHUSDT": (0.01, 0.01),
+                  "BNBUSDT": (0.01, 0.01),
+                  "SOLUSDT": (0.1, 0.1),
+                  "XRPUSDT": (1.0, 1.0),
+                  "DOGEUSDT": (1.0, 1.0),
+              }
+              if not hft_qty_step or hft_qty_step <= 0:
+                  if hft_sym in known_steps:
+                      hft_qty_step, fallback_min = known_steps[hft_sym]
+                      hft_min_qty = hft_min_qty or fallback_min
+                  elif price >= 5000:
+                      hft_qty_step, hft_min_qty = 0.001, (hft_min_qty or 0.001)
+                  elif price >= 200:
+                      hft_qty_step, hft_min_qty = 0.01, (hft_min_qty or 0.01)
+                  elif price >= 10:
+                      hft_qty_step, hft_min_qty = 0.1, (hft_min_qty or 0.1)
+                  else:
+                      hft_qty_step, hft_min_qty = 1.0, (hft_min_qty or 1.0)
+              if not hft_min_qty or hft_min_qty <= 0:
+                  hft_min_qty = hft_qty_step
 
-            is_maker_post = str(order_type or "").upper() in ("MAKER_POST_ONLY", "POST_ONLY", "POSTONLY")
-            maker_px = 0.0
-            if is_maker_post:
-                ref_px = cs_lp_now if cs_lp_now > 0 else price
-                _early_pb = _is_early_entry_active()
-                if side == "BUY":
-                    base_bid = cs_bid1_now if cs_bid1_now > 0 else (ref_px * 0.9999)
-                    maker_px = min(base_bid, ref_px * 0.9990) if _early_pb else base_bid
-                else:
-                    base_ask = cs_ask1_now if cs_ask1_now > 0 else (ref_px * 1.0001)
-                    maker_px = max(base_ask, ref_px * 1.0010) if _early_pb else base_ask
-                ts_snap = float(locals().get("hft_tick_size") or 0)
-                if ts_snap > 0 and maker_px > 0:
-                    maker_px = round(math.floor(maker_px / ts_snap) * ts_snap if side == "BUY" else math.ceil(maker_px / ts_snap) * ts_snap, 8)
+              def _snap_hft_qty(raw_q, step_val, min_q, enforce_min=True):
+                  step_val = max(1e-8, float(step_val))
+                  step_str = f"{step_val:.8f}".rstrip("0").rstrip(".")
+                  dec = len(step_str.split(".")[1]) if "." in step_str else 0
+                  snapped = math.floor((float(raw_q) + 1e-12) / step_val) * step_val
+                  if enforce_min and snapped < min_q:
+                      snapped = min_q
+                  if enforce_min and price > 0 and (snapped * price) < hft_min_notional:
+                      needed = math.ceil((hft_min_notional / price) / step_val) * step_val
+                      snapped = max(snapped, needed)
+                  return str(int(round(snapped))) if dec == 0 else f"{snapped:.{dec}f}"
 
-            def _build_hft_entry(q_str, suffix="", force_tif=None, override_px=None, force_market=False, include_sl=True, pos_idx=0):
-                use_limit = (not force_market) and ((order_type == "LIMIT") or is_maker_post)
-                px_use = override_px if override_px is not None else (maker_px if is_maker_post else price)
-                tif_use = force_tif or ("PostOnly" if is_maker_post else "GTC")
-                # Validate SL side against entry/reference price so CoinSwitch never rejects an entry order due to tight SL tick
-                _ref_check = px_use if (use_limit and px_use > 0) else (cs_lp_now if cs_lp_now > 0 else price)
-                _sl_ok = bool(include_sl and auto_tpsl and stop_loss > 0 and _ref_check > 0 and (
-                    (side == "BUY" and stop_loss < _ref_check * 0.999) or (side == "SELL" and stop_loss > _ref_check * 1.001)
-                ))
-                return {
-                    "category": "linear",
-                    "symbol": hft_sym,
-                    "side": "Buy" if side == "BUY" else "Sell",
-                    "orderType": "Limit" if (use_limit and px_use > 0) else "Market",
-                    "qty": q_str,
-                    "positionIdx": pos_idx,
-                    "orderLinkId": f"dtp-{ts_base}{suffix}",
-                    **({"price": _fmt_px(px_use), "timeInForce": tif_use} if (use_limit and px_use > 0) else {}),
-                    **({"stopLoss": _fmt_px(stop_loss), "slTriggerBy": "LastPrice", "tpslMode": "Full"} if _sl_ok else {}),
-                    # v42/v68: Omit hard takeProfit at TP3 so final runner stays OPEN after TP3 for live Supertrend trailing SL
-                }
+              # Step B (v152): Read REAL active leverage from CoinSwitch PRO before sizing so margin NEVER exceeds fixed_margin_usd ($30)!
+              fixed_margin_usd = float(payload.get("fixed_margin_usd") or 0)
+              if fixed_margin_usd > 0 and price > 0:
+                  real_lev_used = max(1, int(leverage))
+                  try:
+                      pc_l, pr_l = cs_get_hft(f"/v5/position/list?category=linear&symbol={urllib.parse.quote(hft_sym)}")
+                      if pc_l == 200 and isinstance(pr_l, dict) and int(pr_l.get("retCode", -1)) == 0:
+                          for _pi in ((pr_l.get("result") or {}).get("list") or []):
+                              if str(_pi.get("symbol", "")).upper() == hft_sym:
+                                  _ex_lev = float(_pi.get("leverage") or 0)
+                                  if _ex_lev >= 1.0:
+                                      real_lev_used = min(real_lev_used, int(round(_ex_lev)))
+                                      leverage = real_lev_used
+                                  break
+                  except Exception:
+                      pass
+                  ref_sizing_px = cs_lp_now if cs_lp_now > 0 else price
+                  qty = (fixed_margin_usd * max(1, int(real_lev_used))) / ref_sizing_px
 
-            def _is_hft_ok(c, r):
-                return c in (200, 201) and isinstance(r, dict) and int(r.get("retCode", -1)) == 0
+              # Place Entry Order with native Stop Loss attached (with auto-step fallback if exchange still says Qty invalid)
+              entry_qty_str = _snap_hft_qty(qty, hft_qty_step, hft_min_qty, enforce_min=True)
+              entry_qty_num = float(entry_qty_str)
+              _HFT_RECENT_ENTRY_TS[hft_sym] = time.time()
+              ts_base = int(time.time() * 1000)
 
-            _used_pos_idx = 0
-            _sl_deferred = False
-            hft_body = _build_hft_entry(entry_qty_str, pos_idx=_used_pos_idx)
-            code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
+              is_maker_post = str(order_type or "").upper() in ("MAKER_POST_ONLY", "POST_ONLY", "POSTONLY")
+              maker_px = 0.0
+              if is_maker_post:
+                  ref_px = cs_lp_now if cs_lp_now > 0 else price
+                  _early_pb = _is_early_entry_active()
+                  if side == "BUY":
+                      base_bid = cs_bid1_now if cs_bid1_now > 0 else (ref_px * 0.9999)
+                      maker_px = min(base_bid, ref_px * 0.9990) if _early_pb else base_bid
+                  else:
+                      base_ask = cs_ask1_now if cs_ask1_now > 0 else (ref_px * 1.0001)
+                      maker_px = max(base_ask, ref_px * 1.0010) if _early_pb else base_ask
+                  ts_snap = float(locals().get("hft_tick_size") or 0)
+                  if ts_snap > 0 and maker_px > 0:
+                      maker_px = round(math.floor(maker_px / ts_snap) * ts_snap if side == "BUY" else math.ceil(maker_px / ts_snap) * ts_snap, 8)
 
-            # v134 Hedge-mode positionIdx auto-retry (0 -> 1 for BUY / 2 for SELL)
-            if not _is_hft_ok(code, res):
-                err_idx = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
-                if "position idx" in err_idx or "positionidx" in err_idx:
-                    _used_pos_idx = 1 if side == "BUY" else 2
-                    code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-idx", pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+              def _build_hft_entry(q_str, suffix="", force_tif=None, override_px=None, force_market=False, include_sl=True, pos_idx=0):
+                  use_limit = (not force_market) and ((order_type == "LIMIT") or is_maker_post)
+                  px_use = override_px if override_px is not None else (maker_px if is_maker_post else price)
+                  tif_use = force_tif or ("PostOnly" if is_maker_post else "GTC")
+                  # Validate SL side against entry/reference price so CoinSwitch never rejects an entry order due to tight SL tick
+                  _ref_check = px_use if (use_limit and px_use > 0) else (cs_lp_now if cs_lp_now > 0 else price)
+                  _sl_ok = bool(include_sl and auto_tpsl and stop_loss > 0 and _ref_check > 0 and (
+                      (side == "BUY" and stop_loss < _ref_check * 0.999) or (side == "SELL" and stop_loss > _ref_check * 1.001)
+                  ))
+                  return {
+                      "category": "linear",
+                      "symbol": hft_sym,
+                      "side": "Buy" if side == "BUY" else "Sell",
+                      "orderType": "Limit" if (use_limit and px_use > 0) else "Market",
+                      "qty": q_str,
+                      "positionIdx": pos_idx,
+                      "orderLinkId": f"dtp-{ts_base}{suffix}",
+                      **({"price": _fmt_px(px_use), "timeInForce": tif_use} if (use_limit and px_use > 0) else {}),
+                      **({"stopLoss": _fmt_px(stop_loss), "slTriggerBy": "LastPrice", "tpslMode": "Full"} if _sl_ok else {}),
+                      # v42/v68: Omit hard takeProfit at TP3 so final runner stays OPEN after TP3 for live Supertrend trailing SL
+                  }
 
-            # v68 Post-Only smart retry (1 tick passive -> GTC Limit fallback so we capture Maker fees without dropping valid A+ trades)
-            if is_maker_post and not _is_hft_ok(code, res):
-                err_po = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
-                if "post" in err_po or "maker" in err_po or "cross" in err_po or "price" in err_po:
-                    pad_px = maker_px * (0.9997 if side == "BUY" else 1.0003)
-                    code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-po2", force_tif="PostOnly", override_px=pad_px, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
-                if not _is_hft_ok(code, res):
-                    code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-gtc", force_tif="GTC", override_px=maker_px, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+              def _is_hft_ok(c, r):
+                  return c in (200, 201) and isinstance(r, dict) and int(r.get("retCode", -1)) == 0
 
-            # v134 Permanent Fix: Auto-retry coarser qtyStep (0.01 -> 0.1 -> 1 -> 10 -> 100 -> 1000) for meme/low-price coins
-            retry_steps = [s for s in (0.01, 0.1, 1.0, 10.0, 100.0, 1000.0) if s > hft_qty_step]
-            r_idx = 0
-            while not _is_hft_ok(code, res) and r_idx < len(retry_steps):
-                err_txt = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
-                if "qty" not in err_txt and "lot" not in err_txt and "quantity" not in err_txt and "min" not in err_txt:
-                    break
-                hft_qty_step = retry_steps[r_idx]
-                hft_min_qty = max(hft_min_qty, hft_qty_step)
-                entry_qty_str = _snap_hft_qty(qty, hft_qty_step, hft_min_qty, enforce_min=True)
-                entry_qty_num = float(entry_qty_str)
-                hft_body = _build_hft_entry(entry_qty_str, suffix=f"-r{r_idx+1}", pos_idx=_used_pos_idx)
-                code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
-                r_idx += 1
+              _used_pos_idx = 0
+              _sl_deferred = False
+              hft_body = _build_hft_entry(entry_qty_str, pos_idx=_used_pos_idx)
+              code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
 
-            # v134 Permanent Fix: If CoinSwitch rejected entry specifically due to inline stopLoss/trigger/price band, retry cleanly without inline SL (2s SL guard + immediate trading-stop attaches SL right after fill!)
-            if not _is_hft_ok(code, res):
-                err_sl = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
-                if any(k in err_sl for k in ("stop", "sl", "trigger", "tpsl", "base_price", "price")):
-                    _sl_deferred = True
-                    code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-nosl", force_tif="GTC", include_sl=False, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
-                    if not _is_hft_ok(code, res):
-                        code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-mkt", force_market=True, include_sl=False, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+              # v134 Hedge-mode positionIdx auto-retry (0 -> 1 for BUY / 2 for SELL)
+              if not _is_hft_ok(code, res):
+                  err_idx = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
+                  if "position idx" in err_idx or "positionidx" in err_idx:
+                      _used_pos_idx = 1 if side == "BUY" else 2
+                      code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-idx", pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
 
-            if _is_hft_ok(code, res):
-                r_obj = res.get("result", {}) or {}
-                exit_side = "Sell" if side == "BUY" else "Buy"
-                # If SL was deferred during entry retry, immediately push live SL via /v5/position/trading-stop
-                if _sl_deferred and auto_tpsl and stop_loss > 0:
-                    try:
-                        _cs_set_trading_stop(hft_sym, stop_loss, side=side, clear_tp=False, trigger_by="LastPrice")
-                    except Exception:
-                        pass
-                bracket_summary = {"sl": "ATTACHED" if (auto_tpsl and stop_loss > 0) else "OFF", "tps": []}
+              # v68 Post-Only smart retry (1 tick passive -> GTC Limit fallback so we capture Maker fees without dropping valid A+ trades)
+              if is_maker_post and not _is_hft_ok(code, res):
+                  err_po = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
+                  if "post" in err_po or "maker" in err_po or "cross" in err_po or "price" in err_po:
+                      pad_px = maker_px * (0.9997 if side == "BUY" else 1.0003)
+                      code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-po2", force_tif="PostOnly", override_px=pad_px, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+                  if not _is_hft_ok(code, res):
+                      code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-gtc", force_tif="GTC", override_px=maker_px, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
 
-                # Step C (v134): Place automatic Reduce-Only Take-Profit Limit orders with small-qty clamping (e.g. 0.002 BTC -> 0.001 TP1 + 0.001 Runner)
-                if auto_tpsl:
-                    _ud_tp = get_user_defaults()
-                    _tp1_frac = max(0.05, min(0.80, float(_ud_tp.get("tp1QtyPct") or 30.0) / 100.0))
-                    _tp2_frac = max(0.05, min(0.80, float(_ud_tp.get("tp2QtyPct") or 40.0) / 100.0))
-                    if _tp1_frac + _tp2_frac > 0.95:
-                        _tp2_frac = max(0.05, 0.95 - _tp1_frac)
-                    _eff_step_e = max(float(hft_qty_step or 0.0), float(hft_min_qty or 0.0), 1e-8)
-                    q1_str = _snap_hft_qty(entry_qty_num * _tp1_frac, hft_qty_step, hft_min_qty, enforce_min=False)
-                    q2_str = _snap_hft_qty(entry_qty_num * _tp2_frac, hft_qty_step, hft_min_qty, enforce_min=False)
-                    q1 = float(q1_str)
-                    q2 = float(q2_str)
-                    # Small-qty clamp (e.g. BTCUSDT 0.002 with step 0.001): ensure at least 1 lot at TP1 while preserving >= 1 lot runner
-                    if q1 <= 0 and entry_qty_num >= (_eff_step_e * 1.95):
-                        q1 = _eff_step_e
-                    if q1 + q2 >= entry_qty_num and entry_qty_num >= (_eff_step_e * 1.95):
-                        q2 = max(0.0, round(entry_qty_num - q1 - _eff_step_e, 8))
-                    q3 = max(0.0, round(entry_qty_num - q1 - q2, 8))
-                    # Guard against sum exceeding entry_qty_num on small integer qtys
-                    if q1 + q2 + q3 > entry_qty_num:
-                        q1 = entry_qty_num
-                        q2 = 0.0
-                        q3 = 0.0
+              # v134 Permanent Fix: Auto-retry coarser qtyStep (0.01 -> 0.1 -> 1 -> 10 -> 100 -> 1000) for meme/low-price coins
+              retry_steps = [s for s in (0.01, 0.1, 1.0, 10.0, 100.0, 1000.0) if s > hft_qty_step]
+              r_idx = 0
+              while not _is_hft_ok(code, res) and r_idx < len(retry_steps):
+                  err_txt = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
+                  if "qty" not in err_txt and "lot" not in err_txt and "quantity" not in err_txt and "min" not in err_txt:
+                      break
+                  hft_qty_step = retry_steps[r_idx]
+                  hft_min_qty = max(hft_min_qty, hft_qty_step)
+                  entry_qty_str = _snap_hft_qty(qty, hft_qty_step, hft_min_qty, enforce_min=True)
+                  entry_qty_num = float(entry_qty_str)
+                  hft_body = _build_hft_entry(entry_qty_str, suffix=f"-r{r_idx+1}", pos_idx=_used_pos_idx)
+                  code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
+                  r_idx += 1
 
-                    # Native position takeProfit handles the final 30% runner (TP3),
-                    # while TP1 (30%) and TP2 (40%) book partial profits via reduceOnly Limit orders.
-                    # v136 Staged 1-Order TP on Entry: place ONLY TP1 at entry (leaving runner protected);
-                    # TP2 is automatically placed by the 2s guard once TP1 fills — zero duplicate Limit TP orders!
-                    tp_legs = [
-                        ("TP1", take_profit, q1),
-                    ]
-                    for idx_tp, (lbl, tp_px, tp_q) in enumerate(tp_legs):
-                        if tp_px > 0 and tp_q > 0:
-                            tp_body = {
-                                "category": "linear",
-                                "symbol": hft_sym,
-                                "side": exit_side,
-                                "orderType": "Limit",
-                                "qty": _snap_hft_qty(tp_q, hft_qty_step, hft_min_qty, enforce_min=False),
-                                "price": _fmt_px(tp_px),
-                                "timeInForce": "GTC",
-                                "reduceOnly": True,
-                                "orderLinkId": f"dtp-{ts_base}-{lbl.lower()}-{idx_tp}",
-                            }
-                            tc, tr = cs_post("/v5/order/create", tp_body, base_url="https://dma.coinswitch.co")
-                            ok_tp = tc in (200, 201) and isinstance(tr, dict) and int(tr.get("retCode", -1)) == 0
-                            bracket_summary["tps"].append({
-                                "leg": lbl,
-                                "ok": ok_tp,
-                                "price": _fmt_px(tp_px),
-                                "qty": _snap_hft_qty(tp_q, hft_qty_step, hft_min_qty, enforce_min=False),
-                                "order_id": str((tr.get("result") or {}).get("orderId", "")) if ok_tp else "",
-                                "err": "" if ok_tp else str(tr.get("retMsg") if isinstance(tr, dict) else tr),
-                            })
+              # v134 Permanent Fix: If CoinSwitch rejected entry specifically due to inline stopLoss/trigger/price band, retry cleanly without inline SL (2s SL guard + immediate trading-stop attaches SL right after fill!)
+              if not _is_hft_ok(code, res):
+                  err_sl = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
+                  if any(k in err_sl for k in ("stop", "sl", "trigger", "tpsl", "base_price", "price")):
+                      _sl_deferred = True
+                      code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-nosl", force_tif="GTC", include_sl=False, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+                      if not _is_hft_ok(code, res):
+                          code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-mkt", force_market=True, include_sl=False, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
 
-                return 200, {
-                    "ok": True,
-                    "broker": "coinswitch_hft",
-                    "mode": f"HFT LIVE ({leverage}x · {int(round(max_loss_pct))}% MaxLoss)" if max_loss_pct > 0 else f"HFT LIVE ({leverage}x)",
-                    "order_id": str(r_obj.get("orderId") or r_obj.get("orderLinkId") or ""),
-                    "status": "SUBMITTED",
-                    "bracket": bracket_summary,
-                    "raw": res,
-                }
-            err_msg = (res.get("retMsg") or res.get("message") or str(res)) if isinstance(res, dict) else str(res)
-            return 400, {"ok": False, "broker": "coinswitch_hft", "error": err_msg, "raw": res}
+              if _is_hft_ok(code, res):
+                  r_obj = res.get("result", {}) or {}
+                  exit_side = "Sell" if side == "BUY" else "Buy"
+                  # If SL was deferred during entry retry, immediately push live SL via /v5/position/trading-stop
+                  if _sl_deferred and auto_tpsl and stop_loss > 0:
+                      try:
+                          _cs_set_trading_stop(hft_sym, stop_loss, side=side, clear_tp=False, trigger_by="LastPrice")
+                      except Exception:
+                          pass
+                  bracket_summary = {"sl": "ATTACHED" if (auto_tpsl and stop_loss > 0) else "OFF", "tps": []}
+
+                  # Step C (v134): Place automatic Reduce-Only Take-Profit Limit orders with small-qty clamping (e.g. 0.002 BTC -> 0.001 TP1 + 0.001 Runner)
+                  if auto_tpsl:
+                      _ud_tp = get_user_defaults()
+                      _tp1_frac = max(0.05, min(0.80, float(_ud_tp.get("tp1QtyPct") or 30.0) / 100.0))
+                      _tp2_frac = max(0.05, min(0.80, float(_ud_tp.get("tp2QtyPct") or 40.0) / 100.0))
+                      if _tp1_frac + _tp2_frac > 0.95:
+                          _tp2_frac = max(0.05, 0.95 - _tp1_frac)
+                      _eff_step_e = max(float(hft_qty_step or 0.0), float(hft_min_qty or 0.0), 1e-8)
+                      q1_str = _snap_hft_qty(entry_qty_num * _tp1_frac, hft_qty_step, hft_min_qty, enforce_min=False)
+                      q2_str = _snap_hft_qty(entry_qty_num * _tp2_frac, hft_qty_step, hft_min_qty, enforce_min=False)
+                      q1 = float(q1_str)
+                      q2 = float(q2_str)
+                      # Small-qty clamp (e.g. BTCUSDT 0.002 with step 0.001): ensure at least 1 lot at TP1 while preserving >= 1 lot runner
+                      if q1 <= 0 and entry_qty_num >= (_eff_step_e * 1.95):
+                          q1 = _eff_step_e
+                      if q1 + q2 >= entry_qty_num and entry_qty_num >= (_eff_step_e * 1.95):
+                          q2 = max(0.0, round(entry_qty_num - q1 - _eff_step_e, 8))
+                      q3 = max(0.0, round(entry_qty_num - q1 - q2, 8))
+                      # Guard against sum exceeding entry_qty_num on small integer qtys
+                      if q1 + q2 + q3 > entry_qty_num:
+                          q1 = entry_qty_num
+                          q2 = 0.0
+                          q3 = 0.0
+
+                      # Native position takeProfit handles the final 30% runner (TP3),
+                      # while TP1 (30%) and TP2 (40%) book partial profits via reduceOnly Limit orders.
+                      # v136 Staged 1-Order TP on Entry: place ONLY TP1 at entry (leaving runner protected);
+                      # TP2 is automatically placed by the 2s guard once TP1 fills — zero duplicate Limit TP orders!
+                      tp_legs = [
+                          ("TP1", take_profit, q1),
+                      ]
+                      for idx_tp, (lbl, tp_px, tp_q) in enumerate(tp_legs):
+                          if tp_px > 0 and tp_q > 0:
+                              tp_body = {
+                                  "category": "linear",
+                                  "symbol": hft_sym,
+                                  "side": exit_side,
+                                  "orderType": "Limit",
+                                  "qty": _snap_hft_qty(tp_q, hft_qty_step, hft_min_qty, enforce_min=False),
+                                  "price": _fmt_px(tp_px),
+                                  "timeInForce": "GTC",
+                                  "reduceOnly": True,
+                                  "orderLinkId": f"dtp-{ts_base}-{lbl.lower()}-{idx_tp}",
+                              }
+                              tc, tr = cs_post("/v5/order/create", tp_body, base_url="https://dma.coinswitch.co")
+                              ok_tp = tc in (200, 201) and isinstance(tr, dict) and int(tr.get("retCode", -1)) == 0
+                              bracket_summary["tps"].append({
+                                  "leg": lbl,
+                                  "ok": ok_tp,
+                                  "price": _fmt_px(tp_px),
+                                  "qty": _snap_hft_qty(tp_q, hft_qty_step, hft_min_qty, enforce_min=False),
+                                  "order_id": str((tr.get("result") or {}).get("orderId", "")) if ok_tp else "",
+                                  "err": "" if ok_tp else str(tr.get("retMsg") if isinstance(tr, dict) else tr),
+                              })
+
+                  return 200, {
+                      "ok": True,
+                      "broker": "coinswitch_hft",
+                      "mode": f"HFT LIVE ({leverage}x · {int(round(max_loss_pct))}% MaxLoss)" if max_loss_pct > 0 else f"HFT LIVE ({leverage}x)",
+                      "order_id": str(r_obj.get("orderId") or r_obj.get("orderLinkId") or ""),
+                      "status": "SUBMITTED",
+                      "bracket": bracket_summary,
+                      "raw": res,
+                  }
+              err_msg = (res.get("retMsg") or res.get("message") or str(res)) if isinstance(res, dict) else str(res)
+              return 400, {"ok": False, "broker": "coinswitch_hft", "error": err_msg, "raw": res}
+            finally:
+                if _sym_lk is not None:
+                    _sym_lk.release()
 
         if broker == "coinswitch_futures":
             fut_sym = symbol.replace(".P", "").replace("/", "").upper()
