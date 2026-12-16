@@ -4679,21 +4679,14 @@ def _cs_dma_funds_transfer(direction="IN", amount=100.0, currency="INR"):
         return 400, {"ok": False, "error": "Amount must be > 0"}
     amt_val = int(amt) if abs(amt - round(amt)) < 1e-6 else round(amt, 4)
     txn_id = str(uuid.uuid4())
-    # Try standard "currency" field first; if CoinSwitch still says "only allowed to transfer in the INR",
-    # retry cleanly with "asset" / "coin" field names so the exact schema is matched automatically.
-    attempts = [
-        {"client_txn_id": txn_id, "direction": d_up, "amount": amt_val, "currency": curr_up},
-        {"client_txn_id": str(uuid.uuid4()), "direction": d_up, "amount": amt_val, "asset": curr_up},
-        {"client_txn_id": str(uuid.uuid4()), "direction": d_up, "amount": amt_val, "coin": curr_up},
-    ]
-    code, res = 400, {}
-    used_body = attempts[0]
-    for b_try in attempts:
-        used_body = b_try
-        code, res = _cs_dma_post_signed("/dma/api/v1/funds/transfer", b_try, epoch_seconds=True)
-        msg_l = str((res or {}).get("message") or "").lower() if isinstance(res, dict) else ""
-        if code == 200 or ("only allowed to transfer in the inr" not in msg_l):
-            break
+    # Official CoinSwitch HFT Transfer Funds schema uses "quote_asset" ("INR" or "USDT"; defaults to USDT if omitted).
+    used_body = {
+        "client_txn_id": txn_id,
+        "direction": d_up,
+        "amount": amt_val,
+        "quote_asset": curr_up,
+    }
+    code, res = _cs_dma_post_signed("/dma/api/v1/funds/transfer", used_body, epoch_seconds=True)
     ok = (code == 200) and isinstance(res, dict) and (not res.get("error")) and (int(res.get("retCode", 0)) == 0 if "retCode" in res else True)
     return code, {
         "ok": ok,
