@@ -7399,7 +7399,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v137"
+DESK_CONFIG_VERSION = "v162"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -7416,7 +7416,7 @@ DEFAULT_USER_SETTINGS = {
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 20, "tp2QtyPct": 20, "tp3QtyPct": 20, "tp4QtyPct": 20, "tp5QtyPct": 10,
-    "trailMode": "MODE3_ST_RUNNER", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
+    "trailMode": "FIVE_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
         "marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
@@ -10545,7 +10545,7 @@ def _cs_fetch_live_uncached_pos_qty(sym_u):
 
 
 def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_pct=20.0, tp2_pct=20.0, tp3_pct=20.0, tp4_pct=20.0, tp5_pct=10.0):
-    """v161 Strict 5-TP Zero Double-Execution + Runner-Protection Lock:
+    """v162 Strict 5-TP Zero Double-Execution + Runner-Protection Lock:
     Supports TP1, TP2, TP3, TP4, TP5 partial fills on CoinSwitch PRO while always protecting the final runner.
     """
     sym_u = str(symbol).upper().strip()
@@ -11255,7 +11255,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ex_sl = _want_sl
                     tr["current_sl"] = _want_sl
 
-        # v161 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
+        # v162 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
         _tp_stage_key = (
             "tp5_order_synced" if tr.get("tp4_hit") else (
                 "tp4_order_synced" if tr.get("tp3_hit") else (
@@ -11550,7 +11550,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL locked at TP1 · Remaining {_run_pct:.0f}% now trailing Supertrend ({_st_p},{_st_m})!",
                     )
 
-        # v161 Strict CoinSwitch-Confirmed Staircase:
+        # v162 Strict CoinSwitch-Confirmed Staircase:
         # TP3 filled -> SL shifts to TP2 | TP4 filled -> SL shifts to TP3 | TP5 filled -> SL shifts to TP4 + ST Runner
         _five_tp_on = bool((_ud.get("filters") or {}).get("fiveTpStaircaseSl", True))
         _staircase_specs = [
@@ -11634,7 +11634,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_stg_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${_est_p:.2f}) · Live CoinSwitch SL locked at {_prev_lbl}!",
                     )
 
-        # Stage 3b (v161): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
+        # Stage 3b (v162): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
         _u_flts_st = (get_user_defaults() or {}).get("filters") or {}
         _fast_profit_sl_on = bool(_u_flts_st.get("fastContinuousProfitSl", True))
         _mtf_st_flip_on = bool(_u_flts_st.get("mtfSupertrendFlipTrail", True))
@@ -11667,7 +11667,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             updates_made.append({"symbol": sym, "action": _fast_lbl, "new_sl": round(_safe_fast, 6), "ok": True})
 
-        # Stage 4 (v161): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
+        # Stage 4 (v162): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
         # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
         _st_stage_active = (
             tr["tp2_hit"]

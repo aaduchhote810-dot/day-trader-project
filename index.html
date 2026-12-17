@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v161)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v162)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v161</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v162</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -2424,8 +2424,11 @@
       prefTp3R: 2.8,
       prefTp4R: 4.0,
       prefTp5R: 5.5,
-      prefTp1QtyPct: 40,
-      prefTp2QtyPct: 35,
+      prefTp1QtyPct: 20,
+      prefTp2QtyPct: 20,
+      prefTp3QtyPct: 20,
+      prefTp4QtyPct: 20,
+      prefTp5QtyPct: 10,
       exitManualOverrideSym: null,
       prefMinRR: 1.5,
       prefMinRvol: 1.35,
@@ -3022,7 +3025,7 @@
       try { localStorage.setItem('dt_v54_tp_latch', JSON.stringify(state.tpHitLatch || {})); } catch (_) {}
     }
     function _computeLiveTpState(p) {
-      // v161 STRICT CoinSwitch-Confirmed Gate:
+      // v162 STRICT CoinSwitch-Confirmed Gate:
       // NEVER mark TP1..TP5 or SL HIT from mark-price touch, localStorage latch, or closed prior trades!
       // ONLY show TP ✓ BOOKED when CoinSwitch PRO backend confirms the actual partial TP fill (tpN_hit && tpN_booked).
       const _strictGate = !(state && state.filters && state.filters.strictCsTpConfirmGate === false);
@@ -4039,7 +4042,7 @@
         initQty = qty;
         leverage = entry > 0 && margin > 0 ? Math.max(1, Math.round((qty * entry) / margin)) : 10;
         var tp4Hit = false, tp5Hit = false;
-        // v161: Non-live chart preview never fakes BOOKED status from old closed orders
+        // v162: Non-live chart preview never fakes BOOKED status from old closed orders
         tp1Hit = false; tp2Hit = false; tp3Hit = false; slHit = false;
       }
 
@@ -4047,7 +4050,12 @@
       const sign = isBuy ? 1 : -1;
       const riskUnit = Math.max(1e-9, Math.abs(entry - (Math.abs(entry - initSl) > 1e-9 ? initSl : sl)));
       const curSlDelta = sign * (sl - entry);
-      const p1_5 = 20, p2_5 = 20, p3_5 = 20, p4_5 = 20, p5_5 = 10, pRun_5 = 10;
+      const p1_5 = Math.max(5, Math.min(50, Number(parseFloat((document.getElementById('prefTp1QtyPct') || {}).value) || state.prefTp1QtyPct || 20)));
+      const p2_5 = Math.max(5, Math.min(50, Number(parseFloat((document.getElementById('prefTp2QtyPct') || {}).value) || state.prefTp2QtyPct || 20)));
+      const p3_5 = Math.max(5, Math.min(50, Number(parseFloat((document.getElementById('prefTp3QtyPct') || {}).value) || state.prefTp3QtyPct || 20)));
+      const p4_5 = Math.max(5, Math.min(50, Number(parseFloat((document.getElementById('prefTp4QtyPct') || {}).value) || state.prefTp4QtyPct || 20)));
+      const p5_5 = Math.max(5, Math.min(50, Number(parseFloat((document.getElementById('prefTp5QtyPct') || {}).value) || state.prefTp5QtyPct || 10)));
+      const pRun_5 = Math.max(0, 100 - (p1_5 + p2_5 + p3_5 + p4_5 + p5_5));
       const tp4Px = (typeof tp4 === 'number' && tp4 > 0) ? tp4 : (entry + sign * riskUnit * r4);
       const tp5Px = (typeof tp5 === 'number' && tp5 > 0) ? tp5 : (entry + sign * riskUnit * r5);
       const tp1Delta = Math.max(0, sign * (tp1 - entry));
@@ -7677,7 +7685,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v137';
+    const DT_CONFIG_VERSION = 'v162';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -7692,15 +7700,15 @@
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
           feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true,
         },
-        tp1R: 1.0, tp2R: 2.2, tp3R: 3.5, minRR: 1.5, minRvol: 1.35,
+        tp1R: 1.0, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0, tp5R: 5.5, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
         minAdx: 19, minGrade: 'A+',
         maxSlPct: m === 'CRYPTO' ? 2.5 : (m === 'NSE' ? 1.8 : 1.6),
         slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
-        stPeriod: 10, stMult: 2.9, tp1QtyPct: 30, tp2QtyPct: 40,
-        trailMode: 'MODE3_ST_RUNNER', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
+        stPeriod: 10, stMult: 2.9, tp1QtyPct: 20, tp2QtyPct: 20, tp3QtyPct: 20, tp4QtyPct: 20, tp5QtyPct: 10,
+        trailMode: 'FIVE_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
         budget: m === 'NSE'
           ? { capital: 500000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
           : (m === 'US' ? { capital: 25000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
@@ -7804,9 +7812,12 @@
         liqSweepValidBars: numVal('prefLiqSweepValidBars', 5),
         stPeriod: numVal('prefStPeriod', 10),
         stMult: numVal('prefStMult', 2.9),
-        tp1QtyPct: numVal('prefTp1QtyPct', 30),
-        tp2QtyPct: numVal('prefTp2QtyPct', 40),
-        trailMode: (document.getElementById('prefTrailMode') || {}).value || 'MODE3_ST_RUNNER',
+        tp1QtyPct: numVal('prefTp1QtyPct', 20),
+        tp2QtyPct: numVal('prefTp2QtyPct', 20),
+        tp3QtyPct: numVal('prefTp3QtyPct', 20),
+        tp4QtyPct: numVal('prefTp4QtyPct', 20),
+        tp5QtyPct: numVal('prefTp5QtyPct', 10),
+        trailMode: (document.getElementById('prefTrailMode') || {}).value || 'FIVE_TP_STAIRCASE',
         cloudTf: (document.getElementById('prefCloudTf') || {}).value || 'TOP3_AUTO',
         htfAlign4h1d: Boolean(filters.htfAlign4h1d),
         coin3LossCooldown24h: Boolean(filters.coin3LossCooldown24h),
@@ -7885,16 +7896,24 @@
       setV('prefLiqSweepValidBars', cfg.liqSweepValidBars !== undefined ? cfg.liqSweepValidBars : 5);
       setV('prefStPeriod', cfg.stPeriod);
       setV('prefStMult', cfg.stMult);
-      setV('prefTp1QtyPct', cfg.tp1QtyPct);
-      setV('prefTp2QtyPct', cfg.tp2QtyPct);
-      setV('prefTrailMode', cfg.trailMode);
+      setV('prefTp1QtyPct', cfg.tp1QtyPct !== undefined ? cfg.tp1QtyPct : 20);
+      setV('prefTp2QtyPct', cfg.tp2QtyPct !== undefined ? cfg.tp2QtyPct : 20);
+      setV('prefTp3QtyPct', cfg.tp3QtyPct !== undefined ? cfg.tp3QtyPct : 20);
+      setV('prefTp4QtyPct', cfg.tp4QtyPct !== undefined ? cfg.tp4QtyPct : 20);
+      setV('prefTp5QtyPct', cfg.tp5QtyPct !== undefined ? cfg.tp5QtyPct : 10);
+      setV('prefTrailMode', cfg.trailMode || 'FIVE_TP_STAIRCASE');
       setV('prefCloudTf', cfg.cloudTf);
       const _effPnlStart = (cfg.pnlStartDate && String(cfg.pnlStartDate) >= '2026-11-05') ? String(cfg.pnlStartDate) : '2026-11-05';
       setV('prefPnlStartDate', _effPnlStart);
       DAILY_PNL_START_DATE = _effPnlStart;
       const _runLbl = document.getElementById('lblRunnerQtyPct');
       if (_runLbl) {
-        const _r = Math.max(0, 100 - Number(cfg.tp1QtyPct || 30) - Number(cfg.tp2QtyPct || 40));
+        const _r = Math.max(0, 100
+          - Number(cfg.tp1QtyPct !== undefined ? cfg.tp1QtyPct : 20)
+          - Number(cfg.tp2QtyPct !== undefined ? cfg.tp2QtyPct : 20)
+          - Number(cfg.tp3QtyPct !== undefined ? cfg.tp3QtyPct : 20)
+          - Number(cfg.tp4QtyPct !== undefined ? cfg.tp4QtyPct : 20)
+          - Number(cfg.tp5QtyPct !== undefined ? cfg.tp5QtyPct : 10));
         _runLbl.textContent = `(Run ${_r}%)`;
       }
       if (cfg.minAdx !== undefined) { state.prefMinAdx = Number(cfg.minAdx); const _l = document.getElementById('lblMinAdxVal'); if (_l) _l.textContent = String(cfg.minAdx); }
@@ -7907,6 +7926,9 @@
       if (cfg.tp5R !== undefined && Number.isFinite(Number(cfg.tp5R))) state.prefTp5R = Math.max(state.prefTp4R + 0.2, Number(cfg.tp5R));
       if (cfg.tp1QtyPct !== undefined && Number.isFinite(Number(cfg.tp1QtyPct))) state.prefTp1QtyPct = Number(cfg.tp1QtyPct);
       if (cfg.tp2QtyPct !== undefined && Number.isFinite(Number(cfg.tp2QtyPct))) state.prefTp2QtyPct = Number(cfg.tp2QtyPct);
+      if (cfg.tp3QtyPct !== undefined && Number.isFinite(Number(cfg.tp3QtyPct))) state.prefTp3QtyPct = Number(cfg.tp3QtyPct);
+      if (cfg.tp4QtyPct !== undefined && Number.isFinite(Number(cfg.tp4QtyPct))) state.prefTp4QtyPct = Number(cfg.tp4QtyPct);
+      if (cfg.tp5QtyPct !== undefined && Number.isFinite(Number(cfg.tp5QtyPct))) state.prefTp5QtyPct = Number(cfg.tp5QtyPct);
       if (state.prefs) {
         if (cfg.tp1R !== undefined) state.prefs.tp1R = Number(cfg.tp1R);
         if (cfg.tp2R !== undefined) state.prefs.tp2R = Number(cfg.tp2R);
@@ -8091,14 +8113,19 @@
         if (el) el.addEventListener('input', () => syncBrokerAndBudget(id));
       });
 
-      // Live Runner % indicator when TP1% or TP2% changes
-      ['prefTp1QtyPct', 'prefTp2QtyPct'].forEach(id => {
+      // Live Runner % indicator & Exit Plan sync when ANY of TP1%..TP5% changes
+      ['prefTp1QtyPct', 'prefTp2QtyPct', 'prefTp3QtyPct', 'prefTp4QtyPct', 'prefTp5QtyPct'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.addEventListener('input', () => {
-          const p1 = parseFloat((document.getElementById('prefTp1QtyPct') || {}).value || '30');
-          const p2 = parseFloat((document.getElementById('prefTp2QtyPct') || {}).value || '40');
+          const p1 = parseFloat((document.getElementById('prefTp1QtyPct') || {}).value || '20');
+          const p2 = parseFloat((document.getElementById('prefTp2QtyPct') || {}).value || '20');
+          const p3 = parseFloat((document.getElementById('prefTp3QtyPct') || {}).value || '20');
+          const p4 = parseFloat((document.getElementById('prefTp4QtyPct') || {}).value || '20');
+          const p5 = parseFloat((document.getElementById('prefTp5QtyPct') || {}).value || '10');
+          state.prefTp1QtyPct = p1; state.prefTp2QtyPct = p2; state.prefTp3QtyPct = p3; state.prefTp4QtyPct = p4; state.prefTp5QtyPct = p5;
           const lbl = document.getElementById('lblRunnerQtyPct');
-          if (lbl) lbl.textContent = `(Run ${Math.max(0, Math.round(100 - p1 - p2))}%)`;
+          if (lbl) lbl.textContent = `(Run ${Math.max(0, Math.round(100 - p1 - p2 - p3 - p4 - p5))}%)`;
+          if (typeof syncExitInputs === 'function') syncExitInputs();
         });
       });
 
@@ -8128,7 +8155,7 @@
       const _AUTO_SAVE_IDS = [
         'prefTp1R', 'prefTp2R', 'prefTp3R', 'prefTp4R', 'prefTp5R', 'prefMinRR', 'prefMinRvol', 'prefMinSlPct', 'prefMinAdx',
         'prefMinGrade', 'prefMaxSlPct', 'prefSlSwing', 'prefSlAtrMult', 'prefMinTp1MovePct', 'prefMinBlendedRR',
-        'prefObScanBars', 'prefLiqSweepValidBars', 'prefStPeriod', 'prefStMult', 'prefTp1QtyPct', 'prefTp2QtyPct',
+        'prefObScanBars', 'prefLiqSweepValidBars', 'prefStPeriod', 'prefStMult', 'prefTp1QtyPct', 'prefTp2QtyPct', 'prefTp3QtyPct', 'prefTp4QtyPct', 'prefTp5QtyPct',
         'prefTrailMode', 'prefCloudTf', 'prefPnlStartDate', 'timeframeSelect', 'signalDirFilter',
         'cfgCapital', 'cfgRiskPct', 'cfgMaxPosPct', 'cfgBufferPct',
         'autoTradeUsd', 'autoMaxLossPct', 'autoMaxOpen', 'autoMinVolM', 'autoEntryOrderType',
@@ -9812,7 +9839,7 @@
 
     document.getElementById('btnResetPrefs').addEventListener('click', () => {
       state.timeframe = 'AUTO';
-      state.prefTp1R = 1.0; state.prefTp2R = 2.2; state.prefTp3R = 3.5; state.prefTp1QtyPct = 40; state.prefTp2QtyPct = 35;
+      state.prefTp1R = 1.0; state.prefTp2R = 1.8; state.prefTp3R = 2.8; state.prefTp4R = 4.0; state.prefTp5R = 5.5; state.prefTp1QtyPct = 20; state.prefTp2QtyPct = 20; state.prefTp3QtyPct = 20; state.prefTp4QtyPct = 20; state.prefTp5QtyPct = 10;
       state.prefMinRR = 1.5; state.prefMinRvol = 1.5; state.prefMinSlPct = 0.45; state.prefMinAdx = 20;
       state.filters = { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true };
       saveUserPrefs();
