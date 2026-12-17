@@ -1426,9 +1426,19 @@ def get_binance_account_and_orders(symbol="BTCUSDT"):
 
 
 
-def get_coinswitch_wallet():
+_CS_WALLET_CACHE = {"ts": 0.0, "status": 200, "payload": None, "cooldown_until": 0.0}
+_CS_LAST_GOOD_HFT = {"ts": 0.0, "hft_equity": 0.0, "hft_wallet_balance": 0.0, "options_wallet_bal": 0.0, "hft_unrealized_pnl": 0.0, "holdings": [], "positions": []}
+
+
+def get_coinswitch_wallet(force=False):
+    now_ts = time.time()
+    if not force and _CS_WALLET_CACHE["payload"] is not None:
+        ttl = 15.0 if now_ts < _CS_WALLET_CACHE.get("cooldown_until", 0.0) else 5.0
+        if (now_ts - _CS_WALLET_CACHE["ts"]) < ttl:
+            return _CS_WALLET_CACHE["status"], _CS_WALLET_CACHE["payload"]
+
     api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
-    api_secret = os.environ.get("COINSWITCH_API_SECRET", "").strip()
+    api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
     if not api_key or not api_secret:
         return 400, {"ok": False, "error": "CoinSwitch PRO keys not set in Render Environment Variables."}
     try:
@@ -1456,19 +1466,25 @@ def get_coinswitch_wallet():
             },
         )
 
-    holdings = []
+    hft_holdings = []
+    spot_holdings = []
     hft_positions = []
-    hft_option_positions = []
     hft_unrealized_pnl = 0.0
     hft_equity = 0.0
     hft_wallet_balance = 0.0
     options_wallet_bal = 0.0
+    hft_ok = False
+    hit_rate_limit = False
     errors = []
+    hft_errors = []
 
     # 1. Try HFT Unified Wallet Balance (Futures + Options shared margin on dma.coinswitch.co)
     for hft_path in ("/v5/account/wallet-balance?accountType=UNIFIED", "/v5/account/wallet-balance"):
         c_hft, r_hft = cs_get(hft_path, base_url="https://dma.coinswitch.co")
+        if c_hft == 429:
+            hit_rate_limit = True
         if c_hft == 200 and isinstance(r_hft, dict) and int(r_hft.get("retCode", -1)) == 0:
+            hft_ok = True
             res_obj = r_hft.get("result", {}) or {}
             acct_list = res_obj.get("list", []) if isinstance(res_obj, dict) else []
             for acct in acct_list:
@@ -1483,88 +1499,125 @@ def get_coinswitch_wallet():
                 elif tot_eq > 0 and tot_wb > 0:
                     hft_unrealized_pnl = round(tot_eq - tot_wb, 6)
                 if tot_eq > 0 or avail > 0:
-                    holdings.append({"asset": "HFT EQUITY", "free": tot_eq, "locked": max(0.0, tot_eq - avail), "inr_value": 0, "tag": "HFT"})
+                    hft_holdings.append({"asset": "HFT EQUITY", "free": tot_eq, "locked": max(0.0, tot_eq - avail), "inr_value": 0, "tag": "HFT"})
                 for coin in acct.get("coin", []) or []:
                     bal = float(coin.get("walletBalance", 0) or coin.get("availableToWithdraw", 0) or 0)
                     if bal > 0:
-                        holdings.append({"asset": f"HFT {str(coin.get('coin','')).upper()}", "free": bal, "locked": 0.0, "inr_value": 0, "tag": "HFT"})
+                        hft_holdings.append({"asset": f"HFT {str(coin.get('coin','')).upper()}", "free": bal, "locked": 0.0, "inr_value": 0, "tag": "HFT"})
                         if str(coin.get("coin", "")).upper() == "USDT":
                             options_wallet_bal = avail if avail > 0 else bal
             break
-        elif c_hft != 200:
-            errors.append(f"HFT wallet: {r_hft.get('retMsg') or r_hft.get('message') or r_hft.get('raw') or c_hft}")
+        else:
+            err_msg = (
+                f"HTTP {c_hft} / retCode={r_hft.get('retCode')} {r_hft.get('retMsg') or r_hft.get('message') or r_hft.get('raw') or ''}"
+                if isinstance(r_hft, dict) else f"HTTP {c_hft}"
+            ).strip()
+            hft_errors.append(f"HFT wallet: {err_msg}")
+            errors.append(f"HFT wallet: {err_msg}")
+            if hit_rate_limit:
+                break
 
-    # 1b. Try dedicated CoinSwitch PRO Options Wallet (if separate from Unified HFT)
-    c_optw, r_optw = cs_get("/v5/account/wallet-balance?accountType=OPTION", base_url="https://dma.coinswitch.co")
-    if c_optw == 200 and isinstance(r_optw, dict) and int(r_optw.get("retCode", -1)) == 0:
-        olst = (r_optw.get("result") or {}).get("list") or []
-        for oa in olst:
-            oeq = float(oa.get("totalEquity", 0) or oa.get("totalAvailableBalance", 0) or 0)
-            if oeq > 0:
-                options_wallet_bal = oeq
+    # 1b. Try dedicated CoinSwitch PRO Options Wallet (only if not rate-limited)
+    if not hit_rate_limit:
+        c_optw, r_optw = cs_get("/v5/account/wallet-balance?accountType=OPTION", base_url="https://dma.coinswitch.co")
+        if c_optw == 429:
+            hit_rate_limit = True
+        elif c_optw == 200 and isinstance(r_optw, dict) and int(r_optw.get("retCode", -1)) == 0:
+            olst = (r_optw.get("result") or {}).get("list") or []
+            for oa in olst:
+                oeq = float(oa.get("totalEquity", 0) or oa.get("totalAvailableBalance", 0) or 0)
+                if oeq > 0:
+                    options_wallet_bal = oeq
     if options_wallet_bal > 0:
-        holdings.append({"asset": "OPTIONS MARGIN", "free": options_wallet_bal, "locked": 0.0, "inr_value": 0, "tag": "OPTIONS"})
+        hft_holdings.append({"asset": "OPTIONS MARGIN", "free": options_wallet_bal, "locked": 0.0, "inr_value": 0, "tag": "OPTIONS"})
 
-    # 2. Fetch EVERY HFT Open Linear Futures Position (settleCoin=USDT&limit=200 + cursor pagination + fallback)
+    # 2. Fetch EVERY HFT Open Linear Futures Position (skip if already rate-limited)
     sum_pos_upl = 0.0
     seen_pos_keys = set()
-    for base_pos_path in (
-        "/v5/position/list?category=linear&settleCoin=USDT&limit=200",
-        "/v5/position/list?category=linear&limit=200",
-    ):
-        cursor = ""
-        got_any_page = False
-        for _ in range(5):
-            q_path = f"{base_pos_path}&cursor={urllib.parse.quote(cursor)}" if cursor else base_pos_path
-            c_pos, r_pos = cs_get(q_path, base_url="https://dma.coinswitch.co")
-            if not (c_pos == 200 and isinstance(r_pos, dict) and int(r_pos.get("retCode", -1)) == 0):
+    pos_ok = False
+    if not hit_rate_limit:
+        for base_pos_path in (
+            "/v5/position/list?category=linear&settleCoin=USDT&limit=200",
+            "/v5/position/list?category=linear&limit=200",
+        ):
+            cursor = ""
+            got_any_page = False
+            for _ in range(5):
+                q_path = f"{base_pos_path}&cursor={urllib.parse.quote(cursor)}" if cursor else base_pos_path
+                c_pos, r_pos = cs_get(q_path, base_url="https://dma.coinswitch.co")
+                if c_pos == 429:
+                    hit_rate_limit = True
+                    break
+                if not (c_pos == 200 and isinstance(r_pos, dict) and int(r_pos.get("retCode", -1)) == 0):
+                    break
+                got_any_page = True
+                pos_ok = True
+                res_p = r_pos.get("result", {}) or {}
+                for p in res_p.get("list", []) or []:
+                    sz = float(p.get("size", 0) or 0)
+                    if sz > 0:
+                        sym_p = str(p.get("symbol", "")).upper()
+                        side_p = str(p.get("side", "")).upper()
+                        pk = f"{sym_p}:{side_p}"
+                        if pk in seen_pos_keys:
+                            continue
+                        seen_pos_keys.add(pk)
+                        upl_val = float(p.get("unrealisedPnl", 0) or 0)
+                        sum_pos_upl += upl_val
+                        pos_val = float(p.get("positionValue", 0) or 0)
+                        lev_num = float(p.get("leverage", 1) or 1)
+                        pos_im = float(p.get("positionIM", 0) or 0)
+                        if pos_im <= 0 and pos_val > 0 and lev_num > 0:
+                            pos_im = pos_val / lev_num
+                        _tr_w = (CLOUD_AUTOPILOT.get("tracked_positions") or {}).get(sym_p) or {}
+                        _cr_w, _up_w, _ist_w = _resolve_live_pos_timestamps(sym_p, p, _tr_w)
+                        hft_positions.append({
+                            "symbol": sym_p,
+                            "side": side_p,
+                            "size": sz,
+                            "entry": float(p.get("avgPrice", 0) or 0),
+                            "mark": float(p.get("markPrice", 0) or p.get("avgPrice", 0) or 0),
+                            "leverage": p.get("leverage", ""),
+                            "pnl": round(upl_val, 4),
+                            "margin": round(pos_im, 2),
+                            "takeProfit": float(p.get("takeProfit", 0) or 0),
+                            "stopLoss": float(p.get("stopLoss", 0) or 0),
+                            "liqPrice": float(p.get("liqPrice", 0) or 0),
+                            "positionValue": round(pos_val, 2),
+                            "created_ms": _cr_w,
+                            "updated_ms": _up_w,
+                            "opened_at_ist": _ist_w,
+                            "entry_time_ist": _ist_w,
+                            "time_ist": _ist_w,
+                        })
+                cursor = str(res_p.get("nextPageCursor") or "").strip()
+                if not cursor:
+                    break
+            if hit_rate_limit or (got_any_page and hft_positions):
                 break
-            got_any_page = True
-            res_p = r_pos.get("result", {}) or {}
-            for p in res_p.get("list", []) or []:
-                sz = float(p.get("size", 0) or 0)
-                if sz > 0:
-                    sym_p = str(p.get("symbol", "")).upper()
-                    side_p = str(p.get("side", "")).upper()
-                    pk = f"{sym_p}:{side_p}"
-                    if pk in seen_pos_keys:
-                        continue
-                    seen_pos_keys.add(pk)
-                    upl_val = float(p.get("unrealisedPnl", 0) or 0)
-                    sum_pos_upl += upl_val
-                    pos_val = float(p.get("positionValue", 0) or 0)
-                    lev_num = float(p.get("leverage", 1) or 1)
-                    pos_im = float(p.get("positionIM", 0) or 0)
-                    if pos_im <= 0 and pos_val > 0 and lev_num > 0:
-                        pos_im = pos_val / lev_num
-                    _tr_w = (CLOUD_AUTOPILOT.get("tracked_positions") or {}).get(sym_p) or {}
-                    _cr_w, _up_w, _ist_w = _resolve_live_pos_timestamps(sym_p, p, _tr_w)
-                    hft_positions.append({
-                        "symbol": sym_p,
-                        "side": side_p,
-                        "size": sz,
-                        "entry": float(p.get("avgPrice", 0) or 0),
-                        "mark": float(p.get("markPrice", 0) or p.get("avgPrice", 0) or 0),
-                        "leverage": p.get("leverage", ""),
-                        "pnl": round(upl_val, 4),
-                        "margin": round(pos_im, 2),
-                        "takeProfit": float(p.get("takeProfit", 0) or 0),
-                        "stopLoss": float(p.get("stopLoss", 0) or 0),
-                        "liqPrice": float(p.get("liqPrice", 0) or 0),
-                        "positionValue": round(pos_val, 2),
-                        "created_ms": _cr_w,
-                        "updated_ms": _up_w,
-                        "opened_at_ist": _ist_w,
-                        "entry_time_ist": _ist_w,
-                        "time_ist": _ist_w,
-                    })
-            cursor = str(res_p.get("nextPageCursor") or "").strip()
-            if not cursor:
-                break
-        if got_any_page and hft_positions:
-            break
     if hft_positions and hft_unrealized_pnl == 0.0:
         hft_unrealized_pnl = round(sum_pos_upl, 6)
+
+    # Save last known good HFT snapshot OR preserve it on transient HFT API failure
+    hft_stale = False
+    if hft_ok and (hft_equity > 0 or hft_wallet_balance > 0):
+        _CS_LAST_GOOD_HFT["ts"] = now_ts
+        _CS_LAST_GOOD_HFT["hft_equity"] = hft_equity
+        _CS_LAST_GOOD_HFT["hft_wallet_balance"] = hft_wallet_balance
+        _CS_LAST_GOOD_HFT["options_wallet_bal"] = options_wallet_bal
+        _CS_LAST_GOOD_HFT["hft_unrealized_pnl"] = round(sum_pos_upl, 4) if hft_positions else round(hft_unrealized_pnl, 4)
+        _CS_LAST_GOOD_HFT["holdings"] = list(hft_holdings)
+        if pos_ok:
+            _CS_LAST_GOOD_HFT["positions"] = list(hft_positions)
+    elif not hft_ok and _CS_LAST_GOOD_HFT.get("hft_equity", 0.0) > 0:
+        hft_stale = True
+        hft_equity = _CS_LAST_GOOD_HFT["hft_equity"]
+        hft_wallet_balance = _CS_LAST_GOOD_HFT["hft_wallet_balance"]
+        options_wallet_bal = _CS_LAST_GOOD_HFT["options_wallet_bal"]
+        hft_unrealized_pnl = _CS_LAST_GOOD_HFT["hft_unrealized_pnl"]
+        hft_holdings = list(_CS_LAST_GOOD_HFT["holdings"])
+        if not pos_ok:
+            hft_positions = list(_CS_LAST_GOOD_HFT["positions"])
 
     # 3. Also fetch Spot Portfolio (coinswitch.co)
     c_sp, r_sp = cs_get("/trade/api/v2/user/portfolio", base_url="https://coinswitch.co")
@@ -1573,7 +1626,7 @@ def get_coinswitch_wallet():
             main_b = float(item.get("main_balance", 0) or 0)
             blk_b = float(item.get("blocked_balance_order", 0) or 0)
             if main_b + blk_b > 0:
-                holdings.append({
+                spot_holdings.append({
                     "asset": str(item.get("currency", "")).upper(),
                     "free": main_b,
                     "locked": blk_b,
@@ -1581,15 +1634,26 @@ def get_coinswitch_wallet():
                     "tag": "SPOT",
                 })
     elif c_sp != 200:
-        errors.append(f"Spot wallet: {r_sp.get('message') or r_sp.get('raw') or c_sp}")
+        errors.append(f"Spot wallet: {r_sp.get('message') or r_sp.get('raw') or c_sp}" if isinstance(r_sp, dict) else f"Spot wallet: HTTP {c_sp}")
 
+    holdings = hft_holdings + spot_holdings
     if not holdings and not hft_positions and errors:
-        return 400, {"ok": False, "error": " | ".join(errors)}
+        res_err = {"ok": False, "error": " | ".join(errors), "hft_error": " | ".join(hft_errors)}
+        if hit_rate_limit:
+            _CS_WALLET_CACHE["cooldown_until"] = now_ts + 15.0
+        _CS_WALLET_CACHE["ts"] = now_ts
+        _CS_WALLET_CACHE["status"] = 400
+        _CS_WALLET_CACHE["payload"] = res_err
+        return 400, res_err
 
-    final_upl = round(sum_pos_upl, 4) if hft_positions else round(hft_unrealized_pnl, 4)
-    return 200, {
+    final_upl = round(sum_pos_upl, 4) if (hft_positions and pos_ok) else round(hft_unrealized_pnl, 4)
+    mode_lbl = "HFT + SPOT LIVE" if hft_ok else ("HFT CACHED · RETRYING" if hft_stale else "SPOT ONLY · HFT ERROR")
+    payload = {
         "ok": True,
-        "mode": "HFT + SPOT LIVE",
+        "mode": mode_lbl,
+        "hft_ok": hft_ok,
+        "hft_stale": hft_stale,
+        "hft_error": (" | ".join(hft_errors) if not hft_ok else ""),
         "holdings": holdings[:24],
         "positions": hft_positions,
         "hft_unrealized_pnl": final_upl,
@@ -1597,7 +1661,12 @@ def get_coinswitch_wallet():
         "hft_wallet_balance": round(hft_wallet_balance, 4),
         "options_wallet_bal": round(options_wallet_bal, 4),
     }
-
+    _CS_WALLET_CACHE["ts"] = now_ts
+    _CS_WALLET_CACHE["status"] = 200
+    _CS_WALLET_CACHE["payload"] = payload
+    if hit_rate_limit:
+        _CS_WALLET_CACHE["cooldown_until"] = now_ts + 15.0
+    return 200, payload
 
 
 TV_WEBHOOK_LOG = []
@@ -2880,7 +2949,7 @@ def _auth_verify_token(token):
             return None
         dev = _AUTH_STATE["trusted_devices"].get(device_id)
         if not dev:
-            # v177 Persistent Active-Window Session:
+            # v179 Persistent Active-Window Session:
             # Token passed full HMAC-SHA256 + expiry + epoch verification and is NOT revoked/denied.
             # Auto-restore into RAM so Render restarts/redeploys NEVER kick out an open Desk window!
             # (dtp_session remains a browser session-only cookie, so closing & reopening the Desk still requires Sign In.)
@@ -3946,7 +4015,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json(rep_p, status=st_p)
             return
         if parsed.path == "/api/gsheet/sync_now":
-            st_s, rep_s = push_coinswitch_to_google_sheet_v17(force=True, start_date="2026-11-05")
+            st_s, rep_s = push_coinswitch_to_google_sheet_v17(force=True, start_date="2026-12-15")
             self._send_json(rep_s, status=st_s)
             return
         if parsed.path == "/api/sync/3way":
@@ -5308,7 +5377,7 @@ def _cs_dma_options_status():
 # ==============================================================================
 
 # ==============================================================================
-# v177 ISOLATED 3-MARKET OPTIONS DEFAULTS (CRYPTO / NSE / US — ZERO CROSS-SYNC)
+# v179 ISOLATED 3-MARKET OPTIONS DEFAULTS (CRYPTO / NSE / US — ZERO CROSS-SYNC)
 # ==============================================================================
 _OPT_DEFAULTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "options_defaults.json")
 _OPT_DEFAULTS_LOCK = threading.Lock()
@@ -5802,7 +5871,7 @@ def _ms_to_ist_date(ts_val):
 def get_coinswitch_live_pnl_tick():
     """Ultra-fast 1-second endpoint for live CoinSwitch PRO HFT open positions & overall unrealized P&L."""
     now = time.time()
-    if _CS_LIVE_TICK_CACHE["payload"] is not None and (now - _CS_LIVE_TICK_CACHE["ts"]) < 0.85:
+    if _CS_LIVE_TICK_CACHE["payload"] is not None and (now - _CS_LIVE_TICK_CACHE["ts"]) < 4.5:
         return 200, _CS_LIVE_TICK_CACHE["payload"]
 
     api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
@@ -5813,13 +5882,20 @@ def get_coinswitch_live_pnl_tick():
     positions = []
     seen_pos = set()
     cursor = ""
+    got_valid_tick = False
     for _ in range(5):
         q_path = "/v5/position/list?category=linear&settleCoin=USDT&limit=200"
         if cursor:
             q_path += f"&cursor={urllib.parse.quote(cursor)}"
         c_pos, r_pos = _cs_dma_get(q_path)
         if c_pos != 200 or not isinstance(r_pos, dict) or r_pos.get("retCode") != 0:
+            if not got_valid_tick and _CS_LIVE_TICK_CACHE["payload"] is not None:
+                cached_p = dict(_CS_LIVE_TICK_CACHE["payload"])
+                cached_p["stale"] = True
+                _CS_LIVE_TICK_CACHE["ts"] = now
+                return 200, cached_p
             break
+        got_valid_tick = True
         res_obj = r_pos.get("result") or {}
         plist = res_obj.get("list") or []
         _open_syms_page = {str(x.get("symbol") or "").upper() for x in plist if float(x.get("size") or 0) > 0}
@@ -6002,11 +6078,11 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
     if start_dt > now_dt:
         start_dt = now_dt - timedelta(days=30)
 
-    # Build 7-day chunks (Bybit/CoinSwitch v5 endpoints cap single query range to 7 days)
+    # Build 1-day chunks so high-frequency days (150+ trades) NEVER hit page limits or drop trades
     chunks = []
     cur = start_dt
     while cur < now_dt:
-        nxt = min(cur + timedelta(days=7), now_dt)
+        nxt = min(cur + timedelta(days=1), now_dt)
         chunks.append((int(cur.timestamp() * 1000), int(nxt.timestamp() * 1000)))
         cur = nxt
 
@@ -6032,8 +6108,8 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
         if not tx_supported:
             break
         cursor = ""
-        for _ in range(8):
-            p = f"/v5/account/transaction-log?accountType=UNIFIED&category=linear&limit=50&startTime={s_ms}&endTime={e_ms}"
+        for _ in range(25):
+            p = f"/v5/account/transaction-log?accountType=UNIFIED&limit=50&startTime={s_ms}&endTime={e_ms}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
             code, res = _cs_dma_get(p)
@@ -6092,7 +6168,7 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
     # 2. Primary for CoinSwitch DMA gateways: /v5/position/closed-pnl + /v5/execution/list (exact fees + maker/taker + slices)
     for s_ms, e_ms in chunks:
         cursor = ""
-        for _ in range(8):
+        for _ in range(25):
             p = f"/v5/position/closed-pnl?category=linear&limit=100&startTime={s_ms}&endTime={e_ms}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
@@ -6135,7 +6211,7 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
     # Pull /v5/execution/list to get EXACT CoinSwitch PRO trading fees, maker/taker counts & funding per date
     for s_ms, e_ms in chunks:
         cursor = ""
-        for _ in range(8):
+        for _ in range(25):
             p = f"/v5/execution/list?category=linear&limit=100&startTime={s_ms}&endTime={e_ms}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
@@ -6246,7 +6322,7 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
 
 
 # === v72 LIVE GOOGLE SHEET <-> COINSWITCH PRO <-> RENDER 4-WAY AUDIT SYNC ===
-DEFAULT_GOOGLE_SHEET_ID = "1wzV0e1qk3xRqEaxxO6Ffzqw_7bYGR2dO2WcS8mJrxjM"  # v177: Hardcoded Desk Google Sheet (aaduchhote810@gmail.com)
+DEFAULT_GOOGLE_SHEET_ID = "1wzV0e1qk3xRqEaxxO6Ffzqw_7bYGR2dO2WcS8mJrxjM"  # v179: Hardcoded Desk Google Sheet (aaduchhote810@gmail.com)
 DEFAULT_GOOGLE_SHEET_GID = "587687475"
 DEFAULT_GOOGLE_SHEET_URL = f"https://docs.google.com/spreadsheets/d/{DEFAULT_GOOGLE_SHEET_ID}/edit?gid={DEFAULT_GOOGLE_SHEET_GID}#gid={DEFAULT_GOOGLE_SHEET_GID}"
 
@@ -6466,7 +6542,7 @@ def _save_desk_sheet_webhook_url(url_str):
 
 
 def _trigger_gsheet_async_sync(reason="activity"):
-    """v177: Automatically pushes live CoinSwitch PRO trades & daily P&L to Desk's own Google Sheet."""
+    """v179: Automatically pushes live CoinSwitch PRO trades & daily P&L to Desk's own Google Sheet."""
     if not _get_gsheet_webhook_url():
         return
     with _GSHEET_ASYNC_LOCK:
@@ -6490,8 +6566,8 @@ def _trigger_gsheet_async_sync(reason="activity"):
     threading.Thread(target=_bg_push, daemon=True).start()
 
 
-DEFAULT_GSHEET_WEBHOOK_URL = ""  # v177: Clean Desk-only Render — set via GOOGLE_SHEET_WEBHOOK_URL env or Telegram /setsheet
-DEFAULT_BRIDGE_BOT_URL = ""      # v177: Clean Desk-only Render — no dependency on external Render bot
+DEFAULT_GSHEET_WEBHOOK_URL = ""  # v179: Clean Desk-only Render — set via GOOGLE_SHEET_WEBHOOK_URL env or Telegram /setsheet
+DEFAULT_BRIDGE_BOT_URL = ""      # v179: Clean Desk-only Render — no dependency on external Render bot
 
 
 def _get_gsheet_webhook_url():
@@ -6660,7 +6736,7 @@ def _parse_v17_webhook_sync(daily_log_resp, inv_resp, sheet_id=DEFAULT_GOOGLE_SH
     }
 
 
-def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-05"):
+def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-12-15"):
     """v130: Pushes exact live CoinSwitch PRO fees, maker/taker counts, closed Net P&L, intraday trade_slices,
     and live HFT wallet/equity/open uPnL directly to Apps Script V17.4 doPost(action='sync_days_batch').
     Guarantees CoinSwitch PRO <-> Desk <-> Google Sheet exact 3-way sync with zero double-deduction.
@@ -6684,18 +6760,21 @@ def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-05"):
         return 200, {"ok": bool(_GSHEET_PUSH_STATE.get("ok")), "busy": True, "state": dict(_GSHEET_PUSH_STATE)}
 
     try:
+        _, w_snap = get_coinswitch_wallet()
         _, tick = get_coinswitch_live_pnl_tick()
-        cs_ok = isinstance(tick, dict) and bool(tick.get("ok"))
+        w_ok = isinstance(w_snap, dict) and bool(w_snap.get("ok"))
+        cs_ok = w_ok or (isinstance(tick, dict) and bool(tick.get("ok")))
         if not cs_ok:
-            return 200, {"ok": False, "webhook_configured": True, "error": "CoinSwitch live tick unavailable; skipping push."}
+            return 200, {"ok": False, "webhook_configured": True, "error": "CoinSwitch live wallet/tick unavailable; skipping push."}
 
-        wallet_bal = round(float(tick.get("wallet_balance") or tick.get("wallet_equity") or 0.0), 4)
-        live_eq = round(float(tick.get("wallet_equity") or wallet_bal), 4)
-        open_upnl = round(float(tick.get("overall_unrealized_pnl") or 0.0), 4)
-        open_cnt = int(tick.get("open_count") or len(tick.get("positions") or []))
+        live_eq = round(float((w_snap or {}).get("hft_equity") or 0.0), 4) if w_ok else 0.0
+        wallet_bal = round(float((w_snap or {}).get("hft_wallet_balance") or live_eq), 4) if w_ok else 0.0
+        open_upnl = round(float((tick or {}).get("overall_unrealized_pnl") if isinstance(tick, dict) and tick.get("ok") else (w_snap or {}).get("hft_unrealized_pnl") or 0.0), 4)
+        open_cnt = int((tick or {}).get("open_count") if isinstance(tick, dict) and tick.get("ok") else len((w_snap or {}).get("positions") or []))
 
-        # Fetch fresh live CoinSwitch PRO history for all live dates (>= 2026-11-29; V17.4 locks AUDITED_CSV_DAYS)
-        api_by_date, src_used, _ = _fetch_coinswitch_hft_history_by_date(start_date=start_date)
+        # Only fetch unlocked live dates (>= 2026-12-15); Nov 5 - Dec 14 are permanently locked in Apps Script AUDITED_CSV_DAYS
+        live_start = start_date if (start_date and start_date >= "2026-12-15") else "2026-12-15"
+        api_by_date, src_used, _ = _fetch_coinswitch_hft_history_by_date(start_date=live_start)
         days_payload = []
         for ymd in sorted(api_by_date.keys()):
             if ymd < start_date:
@@ -6723,7 +6802,7 @@ def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-05"):
             "open_positions_count": open_cnt,
             "days": days_payload,
         }
-        code, resp = _http_json(webhook_url, method="POST", payload=body, timeout=20)
+        code, resp = _http_json(webhook_url, method="POST", payload=body, timeout=45)
         ok_push = (code == 200 and isinstance(resp, dict) and str(resp.get("status") or "").lower() in ("ok", "success"))
         _GSHEET_PUSH_STATE["last_push_ts"] = time.time()
         _GSHEET_PUSH_STATE["last_push_ist"] = datetime.now(IST_TZ).strftime("%d %b %I:%M:%S %p IST")
@@ -6883,7 +6962,7 @@ def _ist_trading_day_ymd(ts_ms=None):
 _CS_LIVE_DAILY_ROLLUP_CACHE = {"ts": 0.0, "by_date": {}, "rows": 0, "earliest_date": "", "window_days": 7, "_bg": False}
 
 def _fetch_live_daily_rollup_from_dec15(force=False):
-    """v177 Max-Window CoinSwitch PRO HFT Live Daily Sync (Full Last 7 Days + Auto-Walkback to Max Allowed Limit back to 05 Nov 2026):
+    """v179 Max-Window CoinSwitch PRO HFT Live Daily Sync (Full Last 7 Days + Auto-Walkback to Max Allowed Limit back to 05 Nov 2026):
     Walks backwards in 7-day chunks across:
       1) /v5/account/transaction-log (CoinSwitch PRO HFT Transactions area - exact cashFlow, fees, funding/settlements)
       2) /v5/position/closed-pnl (Futures + Options - exact trades, wins/losses, profit/loss booked)
@@ -7091,7 +7170,7 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 empty_ex_chunks = 0
             c_end = c_start - 1
 
-    # C. v177: CoinSwitch PRO HFT Transactions (/v5/account/transaction-log) is the 100% AUTHORITATIVE Single Source of Truth!
+    # C. v179: CoinSwitch PRO HFT Transactions (/v5/account/transaction-log) is the 100% AUTHORITATIVE Single Source of Truth!
     # Every metric (Net Realized, Gross = Net + Fees, Fees, Funding, Profit Booked, Loss Booked) matches CoinSwitch Transactions 1:1.
     for dk, trec in tx_by_date.items():
         rec = by_date.setdefault(
@@ -7233,7 +7312,7 @@ def run_desk_3way_sync(force=True, push=True):
 
 
 def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _skip_sheet_fetch=False):
-    """v177: Exact 1:1 CoinSwitch PRO Transactions-Synced Daily P&L (Default = CoinSwitch Live 7-Day Window).
+    """v179: Exact 1:1 CoinSwitch PRO Transactions-Synced Daily P&L (Default = CoinSwitch Live 7-Day Window).
     - Single source of truth: CoinSwitch PRO HFT /v5/account/transaction-log (Transactions tab).
     - Exact algebraic identity on every day and total:
         Realized Net = Sum(change) = Profit Booked - Loss Booked
@@ -7318,7 +7397,7 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
         has_live_cs = bool(lp and (int(lp.get("trades") or 0) > 0 or abs(float(lp.get("net") or 0.0)) > 1e-6 or abs(float(lp.get("fees") or 0.0)) > 1e-6))
         sp_wl = (int(sp.get("wins") or 0) + int(sp.get("losses") or 0)) if sp else 0
         lp_wl = (int(lp.get("wins") or 0) + int(lp.get("losses") or 0)) if lp else 0
-        # v177: Google Sheet is the SINGLE SOURCE OF TRUTH for exact 1:1 Desk <-> Sheet sync!
+        # v179: Google Sheet is the SINGLE SOURCE OF TRUTH for exact 1:1 Desk <-> Sheet sync!
         # Only override today's Sheet row if live CoinSwitch has strictly MORE trades than the Sheet.
         use_sheet_truth = bool(sp) and ((not is_today) or (not has_live_cs) or (sp_wl >= lp_wl and (sp_wl > 0 or abs(float(sp.get("net") or 0.0)) > 1e-6)))
         if use_sheet_truth:
@@ -7607,7 +7686,7 @@ def get_coinswitch_app_activity(start_date=None, end_date=None, force=False):
         e_ms = int(time.time() * 1000)
         s_ms = e_ms - 7 * 86400 * 1000
 
-    # v177: Sync full last 7 days & walk back up to 90 days (max allowed by CoinSwitch PRO HFT API)
+    # v179: Sync full last 7 days & walk back up to 90 days (max allowed by CoinSwitch PRO HFT API)
     if (e_ms - s_ms) > 90 * 86400 * 1000:
         s_ms = e_ms - 90 * 86400 * 1000
 
@@ -7731,7 +7810,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
     - mode='summary': Compact 1-section daily P&L ledger CSV.
     """
     import io
-    # v177: Always push latest CoinSwitch PRO HFT transactions to hardcoded Google Sheet & sync before CSV export
+    # v179: Always push latest CoinSwitch PRO HFT transactions to hardcoded Google Sheet & sync before CSV export
     try:
         run_desk_3way_sync(force=True, push=True)
     except Exception:
@@ -7868,7 +7947,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v177"
+DESK_CONFIG_VERSION = "v179"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -8114,7 +8193,7 @@ def _compute_best_positive_tf(tf_stats):
 
 
 def _compute_top2_from_tf_stats(tf_stats):
-    """v177 PURE HIGHEST-ACCURACY TOP-2 (>=80% WIN RATE — NO PROFIT FACTOR GATE):
+    """v179 PURE HIGHEST-ACCURACY TOP-2 (>=80% WIN RATE — NO PROFIT FACTOR GATE):
     Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d).
     Executes on the Top-2 highest-accuracy timeframes with win_rate >= 80.0% regardless of Profit Factor.
     Cascades Top-2 -> Best-1 (>=80%), or auto-pauses if zero timeframes meet >=80% once closed trades exist."""
@@ -8144,7 +8223,7 @@ def _compute_top2_from_tf_stats(tf_stats):
 
 
 def _compute_top3_from_tf_stats(tf_stats):
-    """v177 PURE HIGHEST-ACCURACY >=80% CASCADE (Top-3 -> Top-2 -> Best-1 — NO PROFIT FACTOR GATE):
+    """v179 PURE HIGHEST-ACCURACY >=80% CASCADE (Top-3 -> Top-2 -> Best-1 — NO PROFIT FACTOR GATE):
     Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d).
     - Picks Top-3 highest-accuracy timeframes with win_rate >= 80.0% regardless of Profit Factor.
     - Ranks strictly by Highest Win Rate % first (then trade count & net P&L).
@@ -8830,7 +8909,7 @@ def _ap_wallet_margin_tier(wallet_usd):
         base_bal = max(100.0, float(ae.get("compoundBaseBal") or 1000.0))
         step_bal = max(50.0, float(ae.get("compoundStepBal") or 100.0))
         step_usd = max(1.0, float(ae.get("compoundStepUsd") or 5.0))
-        # v177 auto-upgrade: migrate legacy ($500 step / +$10 / $30-35 base) to $40 @ $1000+, +$5 per +$100
+        # v179 auto-upgrade: migrate legacy ($500 step / +$10 / $30-35 base) to $40 @ $1000+, +$5 per +$100
         if abs(base_bal - 1000.0) < 1e-6 and abs(step_bal - 500.0) < 1e-6 and abs(step_usd - 10.0) < 1e-6:
             step_bal = 100.0
             step_usd = 5.0
@@ -11000,7 +11079,7 @@ def _cs_fetch_live_uncached_pos_qty(sym_u):
 
 
 def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_pct=30.0, tp2_pct=20.0, tp3_pct=20.0, tp4_pct=0.0):
-    """v177 Strict 4-TP Staircase Zero Double-Execution + 30% Supertrend Runner Lock:
+    """v179 Strict 4-TP Staircase Zero Double-Execution + 30% Supertrend Runner Lock:
     TP1 (30%) -> TP2 (20%) -> TP3 (20%) -> TP4 (0% book, SL->TP3 + 30% Supertrend(10,2.9) Runner). No TP5."""
     sym_u = str(symbol).upper().strip()
     stg_u = str(stage or "").upper().strip()
@@ -11371,7 +11450,7 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 except Exception:
                     pass
             existing_tp = kept
-        # v177 Immediate CoinSwitch PRO 5-TP Price Sync:
+        # v179 Immediate CoinSwitch PRO 5-TP Price Sync:
         # If an existing resting reduceOnly TP order differs by >0.35% from the active 5-TP target price
         # (e.g. an old 2.2R TP2 when the live 5-TP target is now 1.8R), cancel the stale order so the exact new 5-TP limit places immediately!
         _want_active_tp = (
@@ -11467,7 +11546,7 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
         _runner_keep = max(_eff_step, _ini_ref * max(0.05, 1.0 - (f1 + f2 + f3 + f4)))
         _max_bookable = max(0.0, sz_f - _runner_keep)
         if tp4_hit or (tp3_hit and f4 <= 1e-6):
-            # v177: After TP3 (20%) fills, TP4 books 0% — remaining 30% stays open for SL->TP3 + Supertrend(10,2.9) Runner!
+            # v179: After TP3 (20%) fills, TP4 books 0% — remaining 30% stays open for SL->TP3 + Supertrend(10,2.9) Runner!
             _stage_orders = []
         elif tp3_hit:
             _rq = min(_ini_ref * f4, _max_bookable)
@@ -11730,7 +11809,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ex_sl = _want_sl
                     tr["current_sl"] = _want_sl
 
-        # v177 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
+        # v179 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
         _tp_stage_key = (
             "tp4_order_synced" if tr.get("tp3_hit") else (
                 "tp3_order_synced" if tr.get("tp2_hit") else (
@@ -12025,7 +12104,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL locked at TP1 · Remaining {_run_pct:.0f}% now trailing Supertrend ({_st_p},{_st_m})!",
                     )
 
-        # v177 Strict 4-TP Staircase (NO TP5):
+        # v179 Strict 4-TP Staircase (NO TP5):
         # TP1 (30% book, Keep Initial SL) -> TP2 (20% book, SL->TP1) -> TP3 (20% book, SL->TP2) -> TP4 (0% book, SL->TP3 + 30% Supertrend(10,2.9) Runner!)
         _four_tp_on = bool((_ud.get("filters") or {}).get("fiveTpStaircaseSl", True))
         _staircase_specs = [
@@ -12109,7 +12188,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_stg_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${_est_p:.2f}) · Live CoinSwitch SL locked at {_prev_lbl}!",
                     )
 
-        # Stage 3b (v177): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
+        # Stage 3b (v179): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
         _u_flts_st = (get_user_defaults() or {}).get("filters") or {}
         _fast_profit_sl_on = bool(_u_flts_st.get("fastContinuousProfitSl", True))
         _mtf_st_flip_on = bool(_u_flts_st.get("mtfSupertrendFlipTrail", True))
@@ -12142,7 +12221,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             updates_made.append({"symbol": sym, "action": _fast_lbl, "new_sl": round(_safe_fast, 6), "ok": True})
 
-        # Stage 4 (v177): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
+        # Stage 4 (v179): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
         # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
         _st_stage_active = (
             tr["tp2_hit"]
@@ -12297,7 +12376,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
     if days and days > 0:
         start_dt = now_dt - timedelta(days=days)
     else:
-        # v177 Max CoinSwitch PRO HFT Sync Window: Walk back from Today to pnlStartDate (default 2026-11-05)
+        # v179 Max CoinSwitch PRO HFT Sync Window: Walk back from Today to pnlStartDate (default 2026-11-05)
         # in 7-day chunks (auto-stopping at CoinSwitch PRO HFT's maximum allowed retention limit, guaranteed full last 7 days+)
         # so Timeframe Accuracy (1m-1d) & TOP-3 -> 2 -> 1 (>=80%) match the exact synced CoinSwitch PRO HFT ledger 1:1!
         start_str = str(get_user_defaults().get("pnlStartDate") or "2026-11-05").strip()
@@ -13235,8 +13314,8 @@ def _run_cloud_autopilot_once():
 
     # 1. Sync live CoinSwitch HFT wallet & open positions + FULL CoinSwitch listed universe
     wc, wd = get_coinswitch_wallet()
-    if wc != 200 or not isinstance(wd, dict) or not wd.get("ok"):
-        CLOUD_AUTOPILOT["last_status"] = "CoinSwitch wallet sync retry on next cycle"
+    if wc != 200 or not isinstance(wd, dict) or not wd.get("ok") or wd.get("hft_stale") or (not wd.get("hft_ok", True)):
+        CLOUD_AUTOPILOT["last_status"] = f"Paused entry (CoinSwitch HFT API retry): {wd.get('hft_error') or 'sync retry'}" if isinstance(wd, dict) else "CoinSwitch wallet sync retry on next cycle"
         return
 
     cs_listed = _ap_get_coinswitch_listed_symbols()
@@ -13509,7 +13588,7 @@ def start_cloud_autopilot_thread():
 
 
 def _start_4way_autosync_daemon():
-    """v177 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
+    """v179 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
     def _loop():
         time.sleep(25)
         while True:
