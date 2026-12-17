@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v172)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v173)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v172</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v173</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -1986,7 +1986,7 @@
         </div>
 
 
-        <!-- v172 10 WHOLE SEPARATED OPTIONS SECTIONS BAR (ALL OPEN & ISOLATED PER MARKET) -->
+        <!-- v173 10 WHOLE SEPARATED OPTIONS SECTIONS BAR (ALL OPEN & ISOLATED PER MARKET) -->
         <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num bg-[#F5F3FF] border border-[#DDD4FA] rounded-xl p-2">
           <span id="optActiveMktPill" class="px-2 py-0.5 rounded-md bg-[#6D28D9] text-white font-bold">ACTIVE: NSE OPTIONS (₹)</span>
           <a href="#optSec01" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">01 Market Hub</a>
@@ -3176,7 +3176,7 @@
       try { localStorage.setItem('dt_v54_tp_latch', JSON.stringify(state.tpHitLatch || {})); } catch (_) {}
     }
     function _computeLiveTpState(p) {
-      // v172 STRICT CoinSwitch-Confirmed Gate:
+      // v173 STRICT CoinSwitch-Confirmed Gate:
       // NEVER mark TP1..TP5 or SL HIT from mark-price touch, localStorage latch, or closed prior trades!
       // ONLY show TP ✓ BOOKED when CoinSwitch PRO backend confirms the actual partial TP fill (tpN_hit && tpN_booked).
       const _strictGate = !(state && state.filters && state.filters.strictCsTpConfirmGate === false);
@@ -4192,7 +4192,7 @@
         initQty = qty;
         leverage = entry > 0 && margin > 0 ? Math.max(1, Math.round((qty * entry) / margin)) : 10;
         var tp4Hit = false, tp5Hit = false;
-        // v172: Non-live chart preview never fakes BOOKED status from old closed orders
+        // v173: Non-live chart preview never fakes BOOKED status from old closed orders
         tp1Hit = false; tp2Hit = false; tp3Hit = false; slHit = false;
       }
 
@@ -7877,7 +7877,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v172';
+    const DT_CONFIG_VERSION = 'v173';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -9336,7 +9336,7 @@
       else { fetchLiveCoinSwitchOptionsChain(true); fetchCoinSwitchOptionsWallet(); }
     });
 
-    // v172 10-Section Separated Options Desk Engine (Per-Market Isolated R:R + 10 Check/Uncheck Filters + Server Sync)
+    // v173 10-Section Separated Options Desk Engine (Per-Market Isolated R:R + 10 Check/Uncheck Filters + Server Sync)
     (function initOptions10SectionIsolatedV171() {
       const OPT_FLT_KEYS = ['fourTpStaircase', 'expiry6hGuard', 'ivCrushGuard', 'deltaSweetSpot', 'spreadLiqGate', 'stAlign', 'obVwapConfirm', 'volOiSurge', 'dailyBreaker', 'strictBrokerTpGate'];
       const _mktCur = (m) => (m === 'NSE' ? '₹' : '$');
@@ -10729,10 +10729,10 @@
       }
 
 
-    // v172 Strict Close-Window Re-Auth Guard:
+    // v173 Strict Close-Window Re-Auth Guard:
     // - Keeps Desk unlocked 24/7 while this window stays open (even across F5 refresh or Render restarts).
     // - When you CLOSE the Desk window / PWA app and reopen it, browser wipes sessionStorage -> immediately prompts Telegram 2FA / Security!
-    (async function _v172EnforceWindowCloseAuth() {
+    (async function _v173EnforceWindowCloseAuth() {
       try {
         if (sessionStorage.getItem('dtp_window_alive') === '1') return;
         const r = await fetch('/api/auth/status', { cache: 'no-store' });
@@ -11263,7 +11263,7 @@
         const upl = Number(data.live_unrealized_pnl || 0);
         const todayRow = days.find(d => d.is_today) || null;
 
-        // v172: Sync left sidebar KPIs & heatmap with exact same CoinSwitch Transactions dataset
+        // v173: Sync left sidebar KPIs & heatmap with exact same CoinSwitch Transactions dataset
         if (typeof state !== 'undefined') {
           state.dailyPnlData = data;
           if (typeof updateDailyPnlKpiStrip === 'function') updateDailyPnlKpiStrip();

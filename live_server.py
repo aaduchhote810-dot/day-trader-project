@@ -2037,8 +2037,9 @@ def _handle_desk_telegram_webhook(update):
                 "• /balance — Live CoinSwitch PRO wallet balance\n"
                 "• /today — Today's live P&amp;L (gross, fees, net)\n"
                 "• /pnl — Full cumulative P&amp;L (05 Nov → Today)\n"
-                "• /3waysync — Force full 3-way sync (CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot)\n"
-                "• /exportcsv — Force 3-way sync &amp; send full 5-section CSV (05 Nov → Today)\n\n"
+                "• /setsheet <code>URL</code> — Link &amp; auto-setup your Desk Google Sheet (05 Nov → Today)\n"
+                "• /fixall — One-command permanent sync (CoinSwitch PRO ↔ Desk ↔ Google Sheet)\n"
+                "• /exportcsv — Force full sync &amp; send full 5-section CSV (05 Nov → Today)\n\n"
                 "⚡ <b>Live Execution Controls</b>\n"
                 "• /close <code>SYM</code> — Market close a position\n"
                 "• /closeall — Market close ALL open positions\n"
@@ -2077,7 +2078,39 @@ def _handle_desk_telegram_webhook(update):
 
     def _run_admin_cmd():
         try:
-            if cmd in ("/3waysync", "/sync3way", "/syncall", "/reconcile", "/fullsync", "/audit"):
+            if cmd in ("/setsheet", "/seturl"):
+                _toks = (text or "").strip().split()
+                if len(_toks) < 2 or not _toks[1].strip().startswith("http"):
+                    send_desk_telegram(
+                        "⚠️ Usage: <code>/setsheet https://script.google.com/macros/s/.../exec</code>",
+                        chat_id=chat_id,
+                        async_send=False,
+                    )
+                    return
+                new_u = _save_desk_sheet_webhook_url(_toks[1].strip())
+                send_desk_telegram(
+                    "⏳ Linking your new Desk Google Sheet, initializing tabs &amp; syncing <b>05 Nov → Today</b>...",
+                    chat_id=chat_id,
+                    async_send=False,
+                )
+                c_init, r_init = _http_json(new_u, method="POST", payload={"action": "setup_new_sheet"}, timeout=25)
+                _CS_LIVE_TICK_CACHE["ts"] = 0.0
+                _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                _GSHEET_POOL_CACHE["ts"] = 0.0
+                _, res_p = push_coinswitch_to_google_sheet_v17(force=True, start_date="2026-11-05")
+                ok_p = bool((res_p or {}).get("ok"))
+                send_desk_telegram(
+                    f"✅ <b>Desk Google Sheet Connected &amp; Synced!</b>\n"
+                    f"• Sheet Init: <b>{'OK' if c_init == 200 else f'HTTP {c_init}'}</b>\n"
+                    f"• Live Push (05 Nov → Today): <b>{'OK' if ok_p else 'CHECK'}</b> ({(res_p or {}).get('days_pushed', 0)} live days)\n"
+                    f"• Auto-Sync: <b>ENABLED</b> (every upcoming trade syncs automatically)\n\n"
+                    f"🔒 <b>Permanent Render Lock:</b> Paste this URL into your Desk Render → Environment Variables → <code>GOOGLE_SHEET_WEBHOOK_URL</code> so it never resets on redeploy.",
+                    chat_id=chat_id,
+                    async_send=False,
+                )
+                return
+
+            if cmd in ("/fixall", "/fixsync", "/3waysync", "/sync3way", "/syncall", "/reconcile", "/fullsync", "/audit"):
                 send_desk_telegram(
                     "🔄 Running full <b>4-Way Sync</b> (CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot)...",
                     chat_id=chat_id,
@@ -2847,7 +2880,7 @@ def _auth_verify_token(token):
             return None
         dev = _AUTH_STATE["trusted_devices"].get(device_id)
         if not dev:
-            # v172 Persistent Active-Window Session:
+            # v173 Persistent Active-Window Session:
             # Token passed full HMAC-SHA256 + expiry + epoch verification and is NOT revoked/denied.
             # Auto-restore into RAM so Render restarts/redeploys NEVER kick out an open Desk window!
             # (dtp_session remains a browser session-only cookie, so closing & reopening the Desk still requires Sign In.)
@@ -5271,7 +5304,7 @@ def _cs_dma_options_status():
 # ==============================================================================
 
 # ==============================================================================
-# v172 ISOLATED 3-MARKET OPTIONS DEFAULTS (CRYPTO / NSE / US — ZERO CROSS-SYNC)
+# v173 ISOLATED 3-MARKET OPTIONS DEFAULTS (CRYPTO / NSE / US — ZERO CROSS-SYNC)
 # ==============================================================================
 _OPT_DEFAULTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "options_defaults.json")
 _OPT_DEFAULTS_LOCK = threading.Lock()
@@ -6180,7 +6213,7 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
 
 
 # === v72 LIVE GOOGLE SHEET <-> COINSWITCH PRO <-> RENDER 4-WAY AUDIT SYNC ===
-DEFAULT_GOOGLE_SHEET_ID = "19r0txcTbVm-OFD6-gAbm7G7f3Ot1TlTRxFM8byqTkd0"
+DEFAULT_GOOGLE_SHEET_ID = ""  # v173: Standalone Desk Render — no old-account Sheet ID
 DEFAULT_GOOGLE_SHEET_GID = "1627974350"
 DEFAULT_GOOGLE_SHEET_URL = f"https://docs.google.com/spreadsheets/d/{DEFAULT_GOOGLE_SHEET_ID}/edit?gid={DEFAULT_GOOGLE_SHEET_GID}#gid={DEFAULT_GOOGLE_SHEET_GID}"
 
@@ -6372,21 +6405,70 @@ _GSHEET_PUSH_STATE = {
 }
 
 
+DESK_SHEET_CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "desk_sheet_config.json")
+
+
+def _load_desk_sheet_config():
+    try:
+        if os.path.exists(DESK_SHEET_CONFIG_FILE):
+            with open(DESK_SHEET_CONFIG_FILE, "r", encoding="utf-8") as _f:
+                d = json.load(_f)
+                if isinstance(d, dict):
+                    return d
+    except Exception:
+        pass
+    return {}
+
+
+def _save_desk_sheet_webhook_url(url_str):
+    clean = re.sub(r"[<>\"'\s]", "", str(url_str or "")).strip()
+    cfg = _load_desk_sheet_config()
+    cfg["google_sheet_webhook_url"] = clean
+    try:
+        with open(DESK_SHEET_CONFIG_FILE, "w", encoding="utf-8") as _f:
+            json.dump(cfg, _f, indent=2)
+    except Exception:
+        pass
+    return clean
+
+
 def _trigger_gsheet_async_sync(reason="activity"):
-    # v138: Google Sheet sync permanently removed — Desk syncs 100% directly with CoinSwitch PRO HFT.
-    return
+    """v173: Automatically pushes live CoinSwitch PRO trades & daily P&L to Desk's own Google Sheet."""
+    if not _get_gsheet_webhook_url():
+        return
+    with _GSHEET_ASYNC_LOCK:
+        if _GSHEET_ASYNC_PENDING.get("scheduled"):
+            _GSHEET_ASYNC_PENDING["reason"] = str(reason or "activity")
+            return
+        _GSHEET_ASYNC_PENDING["scheduled"] = True
+        _GSHEET_ASYNC_PENDING["reason"] = str(reason or "activity")
+
+    def _bg_push():
+        try:
+            time.sleep(2.5)
+            _GSHEET_PUSH_STATE["last_reason"] = _GSHEET_ASYNC_PENDING.get("reason", "activity")
+            push_coinswitch_to_google_sheet_v17(force=False)
+        except Exception:
+            pass
+        finally:
+            with _GSHEET_ASYNC_LOCK:
+                _GSHEET_ASYNC_PENDING["scheduled"] = False
+
+    threading.Thread(target=_bg_push, daemon=True).start()
 
 
-DEFAULT_GSHEET_WEBHOOK_URL = (
-    "https://script.google.com/macros/s/"
-    "AKfycbwcFZ4Jf2YO-KGxhQ29LtO63txCgATKKNQCFWYzHwCoK0ofr3vHVHuJwIJv-B43MuX7/exec"
-)
-DEFAULT_BRIDGE_BOT_URL = "https://trading-bridge-uwr4.onrender.com"
+DEFAULT_GSHEET_WEBHOOK_URL = ""  # v173: Clean Desk-only Render — set via GOOGLE_SHEET_WEBHOOK_URL env or Telegram /setsheet
+DEFAULT_BRIDGE_BOT_URL = ""      # v173: Clean Desk-only Render — no dependency on external Render bot
 
 
 def _get_gsheet_webhook_url():
-    raw = (os.environ.get("GOOGLE_SHEET_WEBHOOK_URL") or DEFAULT_GSHEET_WEBHOOK_URL).strip()
-    return re.sub(r"[<>\"'\s]", "", raw)
+    env_u = re.sub(r"[<>\"'\s]", "", (os.environ.get("GOOGLE_SHEET_WEBHOOK_URL") or "").strip())
+    if env_u.startswith("http"):
+        return env_u
+    cfg_u = re.sub(r"[<>\"'\s]", "", str(_load_desk_sheet_config().get("google_sheet_webhook_url") or "").strip())
+    if cfg_u.startswith("http"):
+        return cfg_u
+    return re.sub(r"[<>\"'\s]", "", DEFAULT_GSHEET_WEBHOOK_URL.strip())
 
 
 def _get_bridge_bot_url():
@@ -6755,7 +6837,7 @@ def _ist_trading_day_ymd(ts_ms=None):
 _CS_LIVE_DAILY_ROLLUP_CACHE = {"ts": 0.0, "by_date": {}, "rows": 0, "earliest_date": "", "window_days": 7, "_bg": False}
 
 def _fetch_live_daily_rollup_from_dec15(force=False):
-    """v172 Max-Window CoinSwitch PRO HFT Live Daily Sync (Full Last 7 Days + Auto-Walkback to Max Allowed Limit back to 05 Nov 2026):
+    """v173 Max-Window CoinSwitch PRO HFT Live Daily Sync (Full Last 7 Days + Auto-Walkback to Max Allowed Limit back to 05 Nov 2026):
     Walks backwards in 7-day chunks across:
       1) /v5/account/transaction-log (CoinSwitch PRO HFT Transactions area - exact cashFlow, fees, funding/settlements)
       2) /v5/position/closed-pnl (Futures + Options - exact trades, wins/losses, profit/loss booked)
@@ -6963,7 +7045,7 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 empty_ex_chunks = 0
             c_end = c_start - 1
 
-    # C. v172: CoinSwitch PRO HFT Transactions (/v5/account/transaction-log) is the 100% AUTHORITATIVE Single Source of Truth!
+    # C. v173: CoinSwitch PRO HFT Transactions (/v5/account/transaction-log) is the 100% AUTHORITATIVE Single Source of Truth!
     # Every metric (Net Realized, Gross = Net + Fees, Fees, Funding, Profit Booked, Loss Booked) matches CoinSwitch Transactions 1:1.
     for dk, trec in tx_by_date.items():
         rec = by_date.setdefault(
@@ -7105,7 +7187,7 @@ def run_desk_3way_sync(force=True, push=True):
 
 
 def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _skip_sheet_fetch=False):
-    """v172: Exact 1:1 CoinSwitch PRO Transactions-Synced Daily P&L (Default = CoinSwitch Live 7-Day Window).
+    """v173: Exact 1:1 CoinSwitch PRO Transactions-Synced Daily P&L (Default = CoinSwitch Live 7-Day Window).
     - Single source of truth: CoinSwitch PRO HFT /v5/account/transaction-log (Transactions tab).
     - Exact algebraic identity on every day and total:
         Realized Net = Sum(change) = Profit Booked - Loss Booked
@@ -7457,7 +7539,7 @@ def get_coinswitch_app_activity(start_date=None, end_date=None, force=False):
         e_ms = int(time.time() * 1000)
         s_ms = e_ms - 7 * 86400 * 1000
 
-    # v172: Sync full last 7 days & walk back up to 90 days (max allowed by CoinSwitch PRO HFT API)
+    # v173: Sync full last 7 days & walk back up to 90 days (max allowed by CoinSwitch PRO HFT API)
     if (e_ms - s_ms) > 90 * 86400 * 1000:
         s_ms = e_ms - 90 * 86400 * 1000
 
@@ -7718,7 +7800,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v172"
+DESK_CONFIG_VERSION = "v173"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -7964,7 +8046,7 @@ def _compute_best_positive_tf(tf_stats):
 
 
 def _compute_top2_from_tf_stats(tf_stats):
-    """v172 PURE HIGHEST-ACCURACY TOP-2 (>=80% WIN RATE — NO PROFIT FACTOR GATE):
+    """v173 PURE HIGHEST-ACCURACY TOP-2 (>=80% WIN RATE — NO PROFIT FACTOR GATE):
     Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d).
     Executes on the Top-2 highest-accuracy timeframes with win_rate >= 80.0% regardless of Profit Factor.
     Cascades Top-2 -> Best-1 (>=80%), or auto-pauses if zero timeframes meet >=80% once closed trades exist."""
@@ -7994,7 +8076,7 @@ def _compute_top2_from_tf_stats(tf_stats):
 
 
 def _compute_top3_from_tf_stats(tf_stats):
-    """v172 PURE HIGHEST-ACCURACY >=80% CASCADE (Top-3 -> Top-2 -> Best-1 — NO PROFIT FACTOR GATE):
+    """v173 PURE HIGHEST-ACCURACY >=80% CASCADE (Top-3 -> Top-2 -> Best-1 — NO PROFIT FACTOR GATE):
     Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d).
     - Picks Top-3 highest-accuracy timeframes with win_rate >= 80.0% regardless of Profit Factor.
     - Ranks strictly by Highest Win Rate % first (then trade count & net P&L).
@@ -10843,7 +10925,7 @@ def _cs_fetch_live_uncached_pos_qty(sym_u):
 
 
 def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_pct=30.0, tp2_pct=20.0, tp3_pct=20.0, tp4_pct=0.0):
-    """v172 Strict 4-TP Staircase Zero Double-Execution + 30% Supertrend Runner Lock:
+    """v173 Strict 4-TP Staircase Zero Double-Execution + 30% Supertrend Runner Lock:
     TP1 (30%) -> TP2 (20%) -> TP3 (20%) -> TP4 (0% book, SL->TP3 + 30% Supertrend(10,2.9) Runner). No TP5."""
     sym_u = str(symbol).upper().strip()
     stg_u = str(stage or "").upper().strip()
@@ -11214,7 +11296,7 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 except Exception:
                     pass
             existing_tp = kept
-        # v172 Immediate CoinSwitch PRO 5-TP Price Sync:
+        # v173 Immediate CoinSwitch PRO 5-TP Price Sync:
         # If an existing resting reduceOnly TP order differs by >0.35% from the active 5-TP target price
         # (e.g. an old 2.2R TP2 when the live 5-TP target is now 1.8R), cancel the stale order so the exact new 5-TP limit places immediately!
         _want_active_tp = (
@@ -11310,7 +11392,7 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
         _runner_keep = max(_eff_step, _ini_ref * max(0.05, 1.0 - (f1 + f2 + f3 + f4)))
         _max_bookable = max(0.0, sz_f - _runner_keep)
         if tp4_hit or (tp3_hit and f4 <= 1e-6):
-            # v172: After TP3 (20%) fills, TP4 books 0% — remaining 30% stays open for SL->TP3 + Supertrend(10,2.9) Runner!
+            # v173: After TP3 (20%) fills, TP4 books 0% — remaining 30% stays open for SL->TP3 + Supertrend(10,2.9) Runner!
             _stage_orders = []
         elif tp3_hit:
             _rq = min(_ini_ref * f4, _max_bookable)
@@ -11573,7 +11655,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ex_sl = _want_sl
                     tr["current_sl"] = _want_sl
 
-        # v172 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
+        # v173 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
         _tp_stage_key = (
             "tp4_order_synced" if tr.get("tp3_hit") else (
                 "tp3_order_synced" if tr.get("tp2_hit") else (
@@ -11868,7 +11950,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL locked at TP1 · Remaining {_run_pct:.0f}% now trailing Supertrend ({_st_p},{_st_m})!",
                     )
 
-        # v172 Strict 4-TP Staircase (NO TP5):
+        # v173 Strict 4-TP Staircase (NO TP5):
         # TP1 (30% book, Keep Initial SL) -> TP2 (20% book, SL->TP1) -> TP3 (20% book, SL->TP2) -> TP4 (0% book, SL->TP3 + 30% Supertrend(10,2.9) Runner!)
         _four_tp_on = bool((_ud.get("filters") or {}).get("fiveTpStaircaseSl", True))
         _staircase_specs = [
@@ -11952,7 +12034,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_stg_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${_est_p:.2f}) · Live CoinSwitch SL locked at {_prev_lbl}!",
                     )
 
-        # Stage 3b (v172): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
+        # Stage 3b (v173): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
         _u_flts_st = (get_user_defaults() or {}).get("filters") or {}
         _fast_profit_sl_on = bool(_u_flts_st.get("fastContinuousProfitSl", True))
         _mtf_st_flip_on = bool(_u_flts_st.get("mtfSupertrendFlipTrail", True))
@@ -11985,7 +12067,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             updates_made.append({"symbol": sym, "action": _fast_lbl, "new_sl": round(_safe_fast, 6), "ok": True})
 
-        # Stage 4 (v172): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
+        # Stage 4 (v173): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
         # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
         _st_stage_active = (
             tr["tp2_hit"]
@@ -12140,7 +12222,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
     if days and days > 0:
         start_dt = now_dt - timedelta(days=days)
     else:
-        # v172 Max CoinSwitch PRO HFT Sync Window: Walk back from Today to pnlStartDate (default 2026-11-05)
+        # v173 Max CoinSwitch PRO HFT Sync Window: Walk back from Today to pnlStartDate (default 2026-11-05)
         # in 7-day chunks (auto-stopping at CoinSwitch PRO HFT's maximum allowed retention limit, guaranteed full last 7 days+)
         # so Timeframe Accuracy (1m-1d) & TOP-3 -> 2 -> 1 (>=80%) match the exact synced CoinSwitch PRO HFT ledger 1:1!
         start_str = str(get_user_defaults().get("pnlStartDate") or "2026-11-05").strip()
@@ -13352,7 +13434,7 @@ def start_cloud_autopilot_thread():
 
 
 def _start_4way_autosync_daemon():
-    """v172 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
+    """v173 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
     def _loop():
         time.sleep(25)
         while True:
