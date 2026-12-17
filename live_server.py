@@ -2084,7 +2084,7 @@ def _handle_desk_telegram_webhook(update):
                     async_send=False,
                 )
                 _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
                 _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0
                 _GSHEET_POOL_CACHE["ts"] = 0.0
                 _, res3 = run_desk_3way_sync(force=True, push=True)
@@ -2126,7 +2126,7 @@ def _handle_desk_telegram_webhook(update):
                     async_send=False,
                 )
                 _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
                 _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0
                 _GSHEET_POOL_CACHE["ts"] = 0.0
                 _, res3 = run_desk_3way_sync(force=True, push=True)
@@ -2313,7 +2313,7 @@ def _handle_desk_telegram_webhook(update):
                 if ok_c:
                     _cs_sweep_closed_symbol_orders(sym)
                     _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                    _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                    _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
                     _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                 send_desk_telegram(
                     f"{'✅' if ok_c else '❌'} <b>Close {sym}</b>: {msg_c}",
@@ -2336,7 +2336,7 @@ def _handle_desk_telegram_webhook(update):
                         _cs_sweep_closed_symbol_orders(sym)
                     res_lines.append(f"{'✅' if ok_c else '❌'} {sym}: {msg_c}")
                 _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
                 _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                 send_desk_telegram("⚡ <b>Close All Executed</b>\n" + "\n".join(res_lines), chat_id=chat_id, async_send=False)
                 return
@@ -2847,7 +2847,7 @@ def _auth_verify_token(token):
             return None
         dev = _AUTH_STATE["trusted_devices"].get(device_id)
         if not dev:
-            # v166 Persistent Active-Window Session:
+            # v167 Persistent Active-Window Session:
             # Token passed full HMAC-SHA256 + expiry + epoch verification and is NOT revoked/denied.
             # Auto-restore into RAM so Render restarts/redeploys NEVER kick out an open Desk window!
             # (dtp_session remains a browser session-only cookie, so closing & reopening the Desk still requires Sign In.)
@@ -3077,7 +3077,7 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
         const d = await r.json();
         if (d && d.authenticated) {{
           showMsg('Approved! Opening desk...', 'ok');
-          setTimeout(() => window.location.reload(), 400);
+          window.sessionStorage&&sessionStorage.setItem('dtp_window_alive','1'); setTimeout(() => window.location.reload(), 400);
           return;
         }}
         if (d && d.denied) {{
@@ -3115,7 +3115,7 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
         }}
         if (resp.ok && data.ok && data.authenticated) {{
           showMsg('Verified! Loading your private desk...', 'ok');
-          setTimeout(() => window.location.reload(), 300);
+          window.sessionStorage&&sessionStorage.setItem('dtp_window_alive','1'); setTimeout(() => window.location.reload(), 300);
           return;
         }}
         if (data && data.pending) {{
@@ -3217,7 +3217,7 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
         const data = await resp.json();
         if (resp.ok && data.ok && data.authenticated) {{
           showMsg('2FA Verified! Opening desk...', 'ok');
-          setTimeout(() => window.location.reload(), 300);
+          window.sessionStorage&&sessionStorage.setItem('dtp_window_alive','1'); setTimeout(() => window.location.reload(), 300);
           return;
         }}
         if (data && data.pending) {{
@@ -3306,7 +3306,7 @@ def _render_lock_screen_html(pending_code="", pending_label="", device_denied=Fa
         const vd = await vr.json();
         if (vr.ok && vd && vd.authenticated) {{
           showMsg('Fingerprint verified! Opening desk...', 'ok');
-          setTimeout(() => window.location.reload(), 250);
+          window.sessionStorage&&sessionStorage.setItem('dtp_window_alive','1'); setTimeout(() => window.location.reload(), 250);
         }} else {{
           showMsg((vd && vd.error) || 'Fingerprint verification failed.', 'err');
         }}
@@ -4953,7 +4953,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             status, result = execute_broker_order(payload)
             if status == 200 and isinstance(result, dict) and result.get("ok"):
                 _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
                 _trigger_gsheet_async_sync("desk_order_executed")
             self._send_json(result, status=status)
             return
@@ -5839,7 +5839,7 @@ def import_coinswitch_hft_csv(csv_text, start_date="2026-11-05"):
         return 400, {"ok": False, "error": f"No valid HFT rows found on or after {start_date}."}
 
     _CS_CSV_IMPORTED_BY_DATE = parsed
-    _CS_DAILY_PNL_CACHE["ts"] = 0.0  # force fresh merge
+    _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0  # force fresh merge
     st, data = get_coinswitch_daily_pnl(start_date=start_date, force=True)
     data["csv_rows_imported"] = row_count
     return st, data
@@ -6906,7 +6906,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
     else:
         live_by_date = _CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") or {}
         rows_cnt = int(_CS_LIVE_DAILY_ROLLUP_CACHE.get("rows") or 0)
-        if _rollup_age > 25.0 and not _CS_LIVE_DAILY_ROLLUP_CACHE.get("_bg"):
+        if _rollup_age > 4.0 and not _CS_LIVE_DAILY_ROLLUP_CACHE.get("_bg"):
             _CS_LIVE_DAILY_ROLLUP_CACHE["_bg"] = True
             def _bg_ref_daily():
                 try:
@@ -7181,7 +7181,7 @@ def get_coinswitch_app_activity(start_date=None, end_date=None, force=False):
         start_date = (now_dt - timedelta(days=6)).strftime("%Y-%m-%d")
 
     cache_key = f"{start_date}:{end_date}"
-    if (not force) and _CS_APP_ACTIVITY_CACHE["payload"] and _CS_APP_ACTIVITY_CACHE["key"] == cache_key and (time.time() - _CS_APP_ACTIVITY_CACHE["ts"]) < 15.0:
+    if (not force) and _CS_APP_ACTIVITY_CACHE["payload"] and _CS_APP_ACTIVITY_CACHE["key"] == cache_key and (time.time() - _CS_APP_ACTIVITY_CACHE["ts"]) < 3.0:
         return 200, _CS_APP_ACTIVITY_CACHE["payload"]
 
     try:
@@ -7887,7 +7887,7 @@ def save_user_defaults(payload):
         if "minVolUsd" in ae and float(ae["minVolUsd"] or 0) >= 0:
             CLOUD_AUTOPILOT["min_vol_usd"] = max(0.0, float(ae["minVolUsd"]))
         _TOP2_TF_STATE["ts"] = 0.0
-        _CS_DAILY_PNL_CACHE["ts"] = 0.0
+        _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
         _CS_RECENT_TRADES_CACHE["ts"] = 0.0
         _GSHEET_POOL_CACHE["ts"] = 0.0
     except Exception:
@@ -10569,7 +10569,7 @@ def _cs_fetch_live_uncached_pos_qty(sym_u):
 
 
 def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_pct=20.0, tp2_pct=20.0, tp3_pct=20.0, tp4_pct=20.0, tp5_pct=10.0):
-    """v166 Strict 5-TP Zero Double-Execution + Runner-Protection Lock:
+    """v167 Strict 5-TP Zero Double-Execution + Runner-Protection Lock:
     Supports TP1, TP2, TP3, TP4, TP5 partial fills on CoinSwitch PRO while always protecting the final runner.
     """
     sym_u = str(symbol).upper().strip()
@@ -10941,7 +10941,7 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 except Exception:
                     pass
             existing_tp = kept
-        # v166 Immediate CoinSwitch PRO 5-TP Price Sync:
+        # v167 Immediate CoinSwitch PRO 5-TP Price Sync:
         # If an existing resting reduceOnly TP order differs by >0.35% from the active 5-TP target price
         # (e.g. an old 2.2R TP2 when the live 5-TP target is now 1.8R), cancel the stale order so the exact new 5-TP limit places immediately!
         _want_active_tp = (
@@ -11183,7 +11183,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             )
             # v69: Instant cache bust on every closed trade so Overall Win Rate, Net P&L, Best TF & Curve update immediately!
             _CS_RECENT_TRADES_CACHE["ts"] = 0.0
-            _CS_DAILY_PNL_CACHE["ts"] = 0.0
+            _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
             _TOP2_TF_STATE["ts"] = 0.0
             _GSHEET_POOL_CACHE["ts"] = 0.0
 
@@ -11318,7 +11318,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ex_sl = _want_sl
                     tr["current_sl"] = _want_sl
 
-        # v166 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
+        # v167 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
         _tp_stage_key = (
             "tp5_order_synced" if tr.get("tp4_hit") else (
                 "tp4_order_synced" if tr.get("tp3_hit") else (
@@ -11498,7 +11498,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             if _q_b1 > 0 and str(_msg_b1) == "market_partial_filled":
                                 sz = max(0.0, sz - _q_b1)
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                            _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                            _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
                             _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                             _trigger_gsheet_async_sync(f"tp_booked_{sym}")
                     except Exception:
@@ -11570,7 +11570,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             if _q_b2 > 0 and str(_msg_b2) == "market_partial_filled":
                                 sz = max(0.0, sz - _q_b2)
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                            _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                            _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
                             _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                             _trigger_gsheet_async_sync(f"tp_booked_{sym}")
                     except Exception:
@@ -11615,7 +11615,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL locked at TP1 · Remaining {_run_pct:.0f}% now trailing Supertrend ({_st_p},{_st_m})!",
                     )
 
-        # v166 Strict CoinSwitch-Confirmed Staircase:
+        # v167 Strict CoinSwitch-Confirmed Staircase:
         # TP3 filled -> SL shifts to TP2 | TP4 filled -> SL shifts to TP3 | TP5 filled -> SL shifts to TP4 + ST Runner
         _five_tp_on = bool((_ud.get("filters") or {}).get("fiveTpStaircaseSl", True))
         _staircase_specs = [
@@ -11655,7 +11655,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             if _q_bk > 0 and str(_msg_b) == "market_partial_filled":
                                 sz = max(0.0, sz - _q_bk)
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                            _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                            _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
                             _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                             _trigger_gsheet_async_sync(f"tp_booked_{sym}")
                     except Exception:
@@ -11700,7 +11700,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_stg_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${_est_p:.2f}) · Live CoinSwitch SL locked at {_prev_lbl}!",
                     )
 
-        # Stage 3b (v166): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
+        # Stage 3b (v167): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
         _u_flts_st = (get_user_defaults() or {}).get("filters") or {}
         _fast_profit_sl_on = bool(_u_flts_st.get("fastContinuousProfitSl", True))
         _mtf_st_flip_on = bool(_u_flts_st.get("mtfSupertrendFlipTrail", True))
@@ -11733,7 +11733,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             updates_made.append({"symbol": sym, "action": _fast_lbl, "new_sl": round(_safe_fast, 6), "ok": True})
 
-        # Stage 4 (v166): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
+        # Stage 4 (v167): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
         # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
         _st_stage_active = (
             tr["tp2_hit"]
@@ -11757,7 +11757,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ok_fc, res_fc = False, str(_ex_fc)
                 if ok_fc:
                     _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                    _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                    _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
                     updates_made.append({"symbol": sym, "action": f"MTF Supertrend({_st_p},{_st_m}) Flip Market Exit", "new_sl": round(mark, 6), "ok": True})
                     _ap_record_event(
                         "TP", sym, side,
@@ -11845,7 +11845,7 @@ def sync_all_open_positions_live_sl_now():
     _LAST_CS_POS_SIGNATURE = cur_sig
     updates = _manage_open_coinswitch_trailing_sl(positions)
     if pos_changed or any(u.get("ok") for u in (updates or [])):
-        _CS_DAILY_PNL_CACHE["ts"] = 0.0
+        _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
         _CS_RECENT_TRADES_CACHE["ts"] = 0.0
         _GSHEET_POOL_CACHE["ts"] = 0.0
         _trigger_gsheet_async_sync("coinswitch_position_activity" if pos_changed else "sl_tp_updated")
@@ -13088,7 +13088,7 @@ def start_cloud_autopilot_thread():
 
 
 def _start_4way_autosync_daemon():
-    """v166 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
+    """v167 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
     def _loop():
         time.sleep(25)
         while True:
