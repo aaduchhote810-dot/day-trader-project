@@ -1,9 +1,35 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <script>
+    // v177 ZERO-DELAY SECURITY GATE: runs synchronously BEFORE <body> paints!
+    // When Desk is closed and reopened, sessionStorage is wiped -> hide DOM at 0ms and force Security screen immediately.
+    (function(){
+      try {
+        if (window.sessionStorage && sessionStorage.getItem('dtp_window_alive') === '1') return;
+        document.documentElement.style.visibility = 'hidden';
+        document.documentElement.style.background = '#0B0719';
+        fetch('/api/auth/status', { cache: 'no-store' })
+          .then(function(r){ return r.json().catch(function(){ return null; }); })
+          .then(function(d){
+            if (d && d.enabled && d.authenticated) {
+              return fetch('/api/auth/logout', { method: 'POST' }).finally(function(){
+                window.location.replace(window.location.href);
+              });
+            }
+            document.documentElement.style.visibility = '';
+            document.documentElement.style.background = '';
+          })
+          .catch(function(){
+            document.documentElement.style.visibility = '';
+            document.documentElement.style.background = '';
+          });
+      } catch (_) {}
+    })();
+  </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v176)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v177)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +148,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v176</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v177</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -1293,7 +1319,7 @@
               <span>⚡ Step-Compounding Auto-Scaling (All Markets)</span>
             </label>
             <select id="autoCompoundMode" class="text-[11px] font-mono-num font-bold bg-white border border-[#C4B5FD] rounded-lg px-2 py-1 text-[#5B21B6] focus:outline-none">
-              <option value="STEP_LADDER" selected>Step Ladder (+$10 per +$500 above $1,000)</option>
+              <option value="STEP_LADDER" selected>Step Ladder ($40 @ $1,000+, +$5 per +$100)</option>
               <option value="WALLET_PCT">10% Wallet Equity (Capped)</option>
               <option value="FIXED">Fixed Base Margin Only</option>
             </select>
@@ -1305,11 +1331,11 @@
             </label>
             <label class="space-y-0.5">
               <span class="text-[10px] text-[#635B85]">Step Every (+$)</span>
-              <input id="autoCompoundStepBal" type="number" min="100" step="100" value="500" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#1E1B4B]" />
+              <input id="autoCompoundStepBal" type="number" min="50" step="50" value="100" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#1E1B4B]" />
             </label>
             <label class="space-y-0.5">
               <span class="text-[10px] text-[#635B85]">Add Margin (+$/tr)</span>
-              <input id="autoCompoundStepUsd" type="number" min="5" step="5" value="10" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#6D28D9]" />
+              <input id="autoCompoundStepUsd" type="number" min="1" step="5" value="5" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#6D28D9]" />
             </label>
             <label class="space-y-0.5">
               <span class="text-[10px] text-[#635B85]">Max Margin Cap ($)</span>
@@ -1986,7 +2012,7 @@
         </div>
 
 
-        <!-- v176 10 WHOLE SEPARATED OPTIONS SECTIONS BAR (ALL OPEN & ISOLATED PER MARKET) -->
+        <!-- v177 10 WHOLE SEPARATED OPTIONS SECTIONS BAR (ALL OPEN & ISOLATED PER MARKET) -->
         <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num bg-[#F5F3FF] border border-[#DDD4FA] rounded-xl p-2">
           <span id="optActiveMktPill" class="px-2 py-0.5 rounded-md bg-[#6D28D9] text-white font-bold">ACTIVE: NSE OPTIONS (₹)</span>
           <a href="#optSec01" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">01 Market Hub</a>
@@ -3176,7 +3202,7 @@
       try { localStorage.setItem('dt_v54_tp_latch', JSON.stringify(state.tpHitLatch || {})); } catch (_) {}
     }
     function _computeLiveTpState(p) {
-      // v176 STRICT CoinSwitch-Confirmed Gate:
+      // v177 STRICT CoinSwitch-Confirmed Gate:
       // NEVER mark TP1..TP5 or SL HIT from mark-price touch, localStorage latch, or closed prior trades!
       // ONLY show TP ✓ BOOKED when CoinSwitch PRO backend confirms the actual partial TP fill (tpN_hit && tpN_booked).
       const _strictGate = !(state && state.filters && state.filters.strictCsTpConfirmGate === false);
@@ -4192,7 +4218,7 @@
         initQty = qty;
         leverage = entry > 0 && margin > 0 ? Math.max(1, Math.round((qty * entry) / margin)) : 10;
         var tp4Hit = false, tp5Hit = false;
-        // v176: Non-live chart preview never fakes BOOKED status from old closed orders
+        // v177: Non-live chart preview never fakes BOOKED status from old closed orders
         tp1Hit = false; tp2Hit = false; tp3Hit = false; slHit = false;
       }
 
@@ -7877,7 +7903,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v176';
+    const DT_CONFIG_VERSION = 'v177';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -7912,8 +7938,8 @@
           entryOrderType: 'MAKER_POST_ONLY', autoCompound: true,
           compoundMode: 'STEP_LADDER',
           compoundBaseBal: m === 'NSE' ? 100000 : 1000,
-          compoundStepBal: m === 'NSE' ? 50000 : 500,
-          compoundStepUsd: m === 'NSE' ? 1000 : 10,
+          compoundStepBal: m === 'NSE' ? 50000 : 100,
+          compoundStepUsd: m === 'NSE' ? 1000 : 5,
           compoundPct: 10,
           compoundMaxUsd: m === 'NSE' ? 25000 : 250,
         },
@@ -7944,10 +7970,10 @@
       const curSym = state.market === 'NSE' ? '₹' : '$';
       const on = Boolean((document.getElementById('autoCompoundEnabled') || {}).checked);
       const mode = String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER');
-      const baseM = Math.max(5, parseFloat((document.getElementById('autoTradeUsd') || {}).value) || 30);
+      const baseM = Math.max(5, parseFloat((document.getElementById('autoTradeUsd') || {}).value) || 40);
       const baseB = Math.max(100, parseFloat((document.getElementById('autoCompoundBaseBal') || {}).value) || 1000);
-      const stepB = Math.max(100, parseFloat((document.getElementById('autoCompoundStepBal') || {}).value) || 500);
-      const stepU = Math.max(5, parseFloat((document.getElementById('autoCompoundStepUsd') || {}).value) || 10);
+      const stepB = Math.max(100, parseFloat((document.getElementById('autoCompoundStepBal') || {}).value) || 100);
+      const stepU = Math.max(5, parseFloat((document.getElementById('autoCompoundStepUsd') || {}).value) || 5);
       const capM = Math.max(baseM, parseFloat((document.getElementById('autoCompoundMaxUsd') || {}).value) || 250);
       if (!on || mode === 'FIXED') {
         el.textContent = `Fixed Margin Mode (${state.market}): ${curSym}${baseM}/trade (Auto-Compounding OFF) · Strict 10% Max Loss per trade`;
@@ -8028,8 +8054,8 @@
           autoCompound: Boolean((document.getElementById('autoCompoundEnabled') || { checked: true }).checked),
           compoundMode: String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER'),
           compoundBaseBal: numVal('autoCompoundBaseBal', 1000),
-          compoundStepBal: numVal('autoCompoundStepBal', 500),
-          compoundStepUsd: numVal('autoCompoundStepUsd', 10),
+          compoundStepBal: numVal('autoCompoundStepBal', 100),
+          compoundStepUsd: numVal('autoCompoundStepUsd', 5),
           compoundMaxUsd: numVal('autoCompoundMaxUsd', 250),
         },
         topBar: {
@@ -8147,8 +8173,10 @@
         if (_cbComp && cfg.autoExec.autoCompound !== undefined) _cbComp.checked = Boolean(cfg.autoExec.autoCompound);
         setV('autoCompoundMode', cfg.autoExec.compoundMode || 'STEP_LADDER');
         setV('autoCompoundBaseBal', cfg.autoExec.compoundBaseBal !== undefined ? cfg.autoExec.compoundBaseBal : 1000);
-        setV('autoCompoundStepBal', cfg.autoExec.compoundStepBal !== undefined ? cfg.autoExec.compoundStepBal : 500);
-        setV('autoCompoundStepUsd', cfg.autoExec.compoundStepUsd !== undefined ? cfg.autoExec.compoundStepUsd : 10);
+        var _sb = (cfg.autoExec.compoundStepBal === 500 && cfg.autoExec.compoundStepUsd === 10) ? 100 : (cfg.autoExec.compoundStepBal !== undefined ? cfg.autoExec.compoundStepBal : 100);
+        var _su = (cfg.autoExec.compoundStepBal === 500 && cfg.autoExec.compoundStepUsd === 10) ? 5 : (cfg.autoExec.compoundStepUsd !== undefined ? cfg.autoExec.compoundStepUsd : 5);
+        setV('autoCompoundStepBal', _sb);
+        setV('autoCompoundStepUsd', _su);
         setV('autoCompoundMaxUsd', cfg.autoExec.compoundMaxUsd !== undefined ? cfg.autoExec.compoundMaxUsd : 250);
         refreshBrokerCompoundingPreview();
       }
@@ -9336,7 +9364,7 @@
       else { fetchLiveCoinSwitchOptionsChain(true); fetchCoinSwitchOptionsWallet(); }
     });
 
-    // v176 10-Section Separated Options Desk Engine (Per-Market Isolated R:R + 10 Check/Uncheck Filters + Server Sync)
+    // v177 10-Section Separated Options Desk Engine (Per-Market Isolated R:R + 10 Check/Uncheck Filters + Server Sync)
     (function initOptions10SectionIsolatedV171() {
       const OPT_FLT_KEYS = ['fourTpStaircase', 'expiry6hGuard', 'ivCrushGuard', 'deltaSweetSpot', 'spreadLiqGate', 'stAlign', 'obVwapConfirm', 'volOiSurge', 'dailyBreaker', 'strictBrokerTpGate'];
       const _mktCur = (m) => (m === 'NSE' ? '₹' : '$');
@@ -10729,10 +10757,10 @@
       }
 
 
-    // v176 Strict Close-Window Re-Auth Guard:
+    // v177 Strict Close-Window Re-Auth Guard:
     // - Keeps Desk unlocked 24/7 while this window stays open (even across F5 refresh or Render restarts).
     // - When you CLOSE the Desk window / PWA app and reopen it, browser wipes sessionStorage -> immediately prompts Telegram 2FA / Security!
-    (async function _v176EnforceWindowCloseAuth() {
+    (async function _v177EnforceWindowCloseAuth() {
       try {
         if (sessionStorage.getItem('dtp_window_alive') === '1') return;
         const r = await fetch('/api/auth/status', { cache: 'no-store' });
@@ -11263,7 +11291,7 @@
         const upl = Number(data.live_unrealized_pnl || 0);
         const todayRow = days.find(d => d.is_today) || null;
 
-        // v176: Sync left sidebar KPIs & heatmap with exact same CoinSwitch Transactions dataset
+        // v177: Sync left sidebar KPIs & heatmap with exact same CoinSwitch Transactions dataset
         if (typeof state !== 'undefined') {
           state.dailyPnlData = data;
           if (typeof updateDailyPnlKpiStrip === 'function') updateDailyPnlKpiStrip();
