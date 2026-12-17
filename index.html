@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v167)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v168)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v167</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v168</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -3025,7 +3025,7 @@
       try { localStorage.setItem('dt_v54_tp_latch', JSON.stringify(state.tpHitLatch || {})); } catch (_) {}
     }
     function _computeLiveTpState(p) {
-      // v167 STRICT CoinSwitch-Confirmed Gate:
+      // v168 STRICT CoinSwitch-Confirmed Gate:
       // NEVER mark TP1..TP5 or SL HIT from mark-price touch, localStorage latch, or closed prior trades!
       // ONLY show TP ✓ BOOKED when CoinSwitch PRO backend confirms the actual partial TP fill (tpN_hit && tpN_booked).
       const _strictGate = !(state && state.filters && state.filters.strictCsTpConfirmGate === false);
@@ -4042,7 +4042,7 @@
         initQty = qty;
         leverage = entry > 0 && margin > 0 ? Math.max(1, Math.round((qty * entry) / margin)) : 10;
         var tp4Hit = false, tp5Hit = false;
-        // v167: Non-live chart preview never fakes BOOKED status from old closed orders
+        // v168: Non-live chart preview never fakes BOOKED status from old closed orders
         tp1Hit = false; tp2Hit = false; tp3Hit = false; slHit = false;
       }
 
@@ -10375,10 +10375,10 @@
       }
 
 
-    // v167 Strict Close-Window Re-Auth Guard:
+    // v168 Strict Close-Window Re-Auth Guard:
     // - Keeps Desk unlocked 24/7 while this window stays open (even across F5 refresh or Render restarts).
     // - When you CLOSE the Desk window / PWA app and reopen it, browser wipes sessionStorage -> immediately prompts Telegram 2FA / Security!
-    (async function _v167EnforceWindowCloseAuth() {
+    (async function _v168EnforceWindowCloseAuth() {
       try {
         if (sessionStorage.getItem('dtp_window_alive') === '1') return;
         const r = await fetch('/api/auth/status', { cache: 'no-store' });
@@ -10661,6 +10661,7 @@
       <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num">
         <button type="button" onclick="setCsPnlPreset('all')" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">All (5 Nov → Today)</button>
         <button type="button" onclick="setCsPnlPreset('audited')" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">5 Nov – 14 Dec</button>
+        <button type="button" onclick="setCsPnlPreset('last7')" class="px-2 py-0.5 rounded bg-[#EEF2FF] border border-[#A5B4FC] hover:bg-[#E0E7FF] text-[#3730A3] font-bold">Last 7 Days (CS Live)</button>
         <button type="button" onclick="setCsPnlPreset('last3')" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">Last 3 Days</button>
         <button type="button" onclick="setCsPnlPreset('today')" class="px-2 py-0.5 rounded bg-[#ECFDF5] border border-[#86EFAC] hover:bg-[#DCFCE7] text-[#15803D] font-bold">Today Live</button>
         <button type="button" onclick="downloadCsPnlCsv('summary')" class="px-2 py-0.5 rounded bg-white border border-[#86EFAC] hover:bg-[#ECFDF5] text-[#15803D] font-semibold" title="Download compact daily summary CSV">Daily CSV</button>
@@ -10836,6 +10837,11 @@
         } else if (mode === 'audited') {
           fromEl.value = '2026-11-05';
           toEl.value = '2026-12-14';
+        } else if (mode === 'last7') {
+          const dt = new Date(today + 'T00:00:00Z');
+          dt.setUTCDate(dt.getUTCDate() - 6);
+          fromEl.value = dt.toISOString().slice(0, 10);
+          toEl.value = today;
         } else if (mode === 'last3') {
           const dt = new Date(today + 'T00:00:00Z');
           dt.setUTCDate(dt.getUTCDate() - 2);

@@ -2084,7 +2084,7 @@ def _handle_desk_telegram_webhook(update):
                     async_send=False,
                 )
                 _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
+                _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                 _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0
                 _GSHEET_POOL_CACHE["ts"] = 0.0
                 _, res3 = run_desk_3way_sync(force=True, push=True)
@@ -2126,7 +2126,7 @@ def _handle_desk_telegram_webhook(update):
                     async_send=False,
                 )
                 _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
+                _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                 _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0
                 _GSHEET_POOL_CACHE["ts"] = 0.0
                 _, res3 = run_desk_3way_sync(force=True, push=True)
@@ -2313,7 +2313,7 @@ def _handle_desk_telegram_webhook(update):
                 if ok_c:
                     _cs_sweep_closed_symbol_orders(sym)
                     _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                    _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
+                    _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                     _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                 send_desk_telegram(
                     f"{'✅' if ok_c else '❌'} <b>Close {sym}</b>: {msg_c}",
@@ -2336,7 +2336,7 @@ def _handle_desk_telegram_webhook(update):
                         _cs_sweep_closed_symbol_orders(sym)
                     res_lines.append(f"{'✅' if ok_c else '❌'} {sym}: {msg_c}")
                 _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
+                _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                 _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                 send_desk_telegram("⚡ <b>Close All Executed</b>\n" + "\n".join(res_lines), chat_id=chat_id, async_send=False)
                 return
@@ -2847,7 +2847,7 @@ def _auth_verify_token(token):
             return None
         dev = _AUTH_STATE["trusted_devices"].get(device_id)
         if not dev:
-            # v167 Persistent Active-Window Session:
+            # v168 Persistent Active-Window Session:
             # Token passed full HMAC-SHA256 + expiry + epoch verification and is NOT revoked/denied.
             # Auto-restore into RAM so Render restarts/redeploys NEVER kick out an open Desk window!
             # (dtp_session remains a browser session-only cookie, so closing & reopening the Desk still requires Sign In.)
@@ -4953,7 +4953,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             status, result = execute_broker_order(payload)
             if status == 200 and isinstance(result, dict) and result.get("ok"):
                 _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
+                _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                 _trigger_gsheet_async_sync("desk_order_executed")
             self._send_json(result, status=status)
             return
@@ -5839,7 +5839,7 @@ def import_coinswitch_hft_csv(csv_text, start_date="2026-11-05"):
         return 400, {"ok": False, "error": f"No valid HFT rows found on or after {start_date}."}
 
     _CS_CSV_IMPORTED_BY_DATE = parsed
-    _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0  # force fresh merge
+    _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0  # force fresh merge
     st, data = get_coinswitch_daily_pnl(start_date=start_date, force=True)
     data["csv_rows_imported"] = row_count
     return st, data
@@ -6642,39 +6642,44 @@ def _ist_trading_day_ymd(ts_ms=None):
     return shifted.strftime("%Y-%m-%d")
 
 
-_CS_LIVE_DAILY_ROLLUP_CACHE = {"ts": 0.0, "by_date": {}, "rows": 0, "_bg": False}
+_CS_LIVE_DAILY_ROLLUP_CACHE = {"ts": 0.0, "by_date": {}, "rows": 0, "earliest_date": "", "window_days": 7, "_bg": False}
 
 def _fetch_live_daily_rollup_from_dec15(force=False):
-    """v150 Exact 11:59 PM -> 11:59 PM IST CoinSwitch PRO Live Daily Sync (15 Dec 2026 -> Today -> All Upcoming Dates):
-    Queries CoinSwitch PRO /v5/position/closed-pnl AND /v5/execution/list from 2026-12-14 23:59:00 IST -> Now
-    in 7-day chunks, bucketing every closed trade and every real execution fee into its exact 11:59 PM IST trading day!
-    Zero partial-day static hacks, zero double fee deduction (Gross = Net + Exact Exec Fees)."""
+    """v168 Max-Window CoinSwitch PRO HFT Live Daily Sync (Full Last 7 Days + Auto-Walkback to Max Allowed Limit back to 05 Nov 2026):
+    Walks backwards in 7-day chunks across:
+      1) /v5/account/transaction-log (CoinSwitch PRO HFT Transactions area - exact cashFlow, fees, funding/settlements)
+      2) /v5/position/closed-pnl (Futures + Options - exact trades, wins/losses, profit/loss booked)
+      3) /v5/execution/list (Futures + Options - exact maker/taker fills & real execution fees)
+    Automatically stops walking when CoinSwitch PRO HFT's maximum API retention limit is reached (2 consecutive empty 7-day chunks),
+    ensuring 100% of the last 7 days AND every earlier day allowed by CoinSwitch PRO HFT is synced live!"""
     now_t = time.time()
-    if (not force) and _CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") and (now_t - float(_CS_LIVE_DAILY_ROLLUP_CACHE.get("ts") or 0.0)) < 25.0:
+    if (not force) and _CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") and (now_t - float(_CS_LIVE_DAILY_ROLLUP_CACHE.get("ts") or 0.0)) < 4.0:
         return _CS_LIVE_DAILY_ROLLUP_CACHE["by_date"], int(_CS_LIVE_DAILY_ROLLUP_CACHE.get("rows") or 0)
 
-    # Start strictly at 2026-12-14 23:59:00 IST (exact opening second of trading day 15 Dec 2026!)
-    start_dt = datetime(2026, 12, 14, 23, 59, 0, tzinfo=IST_TZ)
+    start_dt = datetime(2026, 11, 5, 0, 0, 0, tzinfo=IST_TZ)
     now_dt = datetime.now(IST_TZ)
     s_ms_all = int(start_dt.timestamp() * 1000)
     e_ms_all = int(now_dt.timestamp() * 1000)
     seven_d_ms = 7 * 86400 * 1000
 
     by_date = {}
+    tx_by_date = {}
+    seen_tx = set()
     seen_cp = set()
     seen_ex = set()
     total_rows = 0
 
-    # A. Fetch 100% real closed-pnl in 7-day windows across BOTH Futures (linear) & Options (option)
-    for _cat_cp in ("linear", "option"):
-      c_end = e_ms_all
-      for _ in range(16):
+    # A0. Fetch CoinSwitch PRO HFT Transactions (/v5/account/transaction-log) in 7-day chunks up to max allowed window
+    c_end = e_ms_all
+    empty_tx_chunks = 0
+    for _chunk_i in range(13):
         if c_end <= s_ms_all:
             break
         c_start = max(s_ms_all, c_end - seven_d_ms + 1000)
         cursor = ""
-        for _pg in range(25):
-            p = f"/v5/position/closed-pnl?category={_cat_cp}&limit=100&startTime={c_start}&endTime={c_end}"
+        chunk_hits = 0
+        for _pg in range(20):
+            p = f"/v5/account/transaction-log?accountType=UNIFIED&limit=50&startTime={c_start}&endTime={c_end}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
             code, res = _cs_dma_get(p)
@@ -6685,86 +6690,186 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
             if not rows:
                 break
             for r in rows:
-                ts_ms = int(float(r.get("updatedTime") or r.get("createdTime") or 0))
+                ts_ms = int(float(r.get("transactionTime") or 0))
                 if ts_ms < s_ms_all:
                     continue
-                tid = f"{r.get('orderId') or ts_ms}-{r.get('symbol')}-{r.get('closedPnl')}-{ts_ms}"
-                if tid in seen_cp:
+                t_type = str(r.get("type") or "").upper()
+                if any(skip_k in t_type for skip_k in ("TRANSFER", "DEPOSIT", "WITHDRAW")):
                     continue
-                seen_cp.add(tid)
+                tx_id = str(r.get("id") or f"{ts_ms}-{r.get('symbol')}-{r.get('change')}-{r.get('fee')}")
+                if tx_id in seen_tx:
+                    continue
+                seen_tx.add(tx_id)
                 dk = _ist_trading_day_ymd(ts_ms)
-                if dk < "2026-12-15":
+                if dk < "2026-11-05":
                     continue
-                rec = by_date.setdefault(
-                    dk,
-                    {"net": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0},
-                )
-                cpnl = float(r.get("closedPnl") or 0.0)
-                rec["net"] += cpnl
-                rec["trades"] += 1
-                if cpnl > 0:
-                    rec["wins"] += 1
-                    rec["profit_booked"] += cpnl
-                elif cpnl < 0:
-                    rec["losses"] += 1
-                    rec["loss_booked"] += abs(cpnl)
+                trec = tx_by_date.setdefault(dk, {"net": 0.0, "fees": 0.0, "funding": 0.0, "tx_count": 0, "profit_booked": 0.0, "loss_booked": 0.0})
+                chg = float(r.get("change") or 0.0)
+                fee_v = abs(float(r.get("fee") or 0.0))
+                fund_v = float(r.get("funding") or 0.0)
+                trec["net"] += chg
+                trec["fees"] += fee_v
+                trec["funding"] += fund_v
+                trec["tx_count"] += 1
+                if chg > 0:
+                    trec["profit_booked"] += chg
+                elif chg < 0:
+                    trec["loss_booked"] += abs(chg)
+                chunk_hits += 1
                 total_rows += 1
             nxt = str(r_obj.get("nextPageCursor") or "").strip()
             if not nxt or nxt == cursor:
                 break
             cursor = nxt
+        if chunk_hits == 0:
+            empty_tx_chunks += 1
+            if empty_tx_chunks >= 2:
+                break
+        else:
+            empty_tx_chunks = 0
         c_end = c_start - 1
+
+    # A. Fetch 100% real closed-pnl in 7-day windows across BOTH Futures (linear) & Options (option) up to max allowed window
+    for _cat_cp in ("linear", "option"):
+        c_end = e_ms_all
+        empty_cp_chunks = 0
+        for _ in range(13):
+            if c_end <= s_ms_all:
+                break
+            c_start = max(s_ms_all, c_end - seven_d_ms + 1000)
+            cursor = ""
+            chunk_hits = 0
+            for _pg in range(20):
+                p = f"/v5/position/closed-pnl?category={_cat_cp}&limit=100&startTime={c_start}&endTime={c_end}"
+                if cursor:
+                    p += f"&cursor={urllib.parse.quote(cursor)}"
+                code, res = _cs_dma_get(p)
+                if code != 200 or not isinstance(res, dict) or int(res.get("retCode", -1)) != 0:
+                    break
+                r_obj = res.get("result") or {}
+                rows = r_obj.get("list") or []
+                if not rows:
+                    break
+                for r in rows:
+                    ts_ms = int(float(r.get("updatedTime") or r.get("createdTime") or 0))
+                    if ts_ms < s_ms_all:
+                        continue
+                    tid = f"{r.get('orderId') or ts_ms}-{r.get('symbol')}-{r.get('closedPnl')}-{ts_ms}"
+                    if tid in seen_cp:
+                        continue
+                    seen_cp.add(tid)
+                    dk = _ist_trading_day_ymd(ts_ms)
+                    if dk < "2026-11-05":
+                        continue
+                    rec = by_date.setdefault(
+                        dk,
+                        {"net": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0},
+                    )
+                    cpnl = float(r.get("closedPnl") or 0.0)
+                    rec["net"] += cpnl
+                    rec["trades"] += 1
+                    if cpnl > 0:
+                        rec["wins"] += 1
+                        rec["profit_booked"] += cpnl
+                    elif cpnl < 0:
+                        rec["losses"] += 1
+                        rec["loss_booked"] += abs(cpnl)
+                    chunk_hits += 1
+                    total_rows += 1
+                nxt = str(r_obj.get("nextPageCursor") or "").strip()
+                if not nxt or nxt == cursor:
+                    break
+                cursor = nxt
+            if chunk_hits == 0:
+                empty_cp_chunks += 1
+                if empty_cp_chunks >= 2:
+                    break
+            else:
+                empty_cp_chunks = 0
+            c_end = c_start - 1
 
     # B. Fetch 100% real execution fees in 7-day windows across BOTH Futures (linear) & Options (option)
     for _cat_ex in ("linear", "option"):
-      c_end = e_ms_all
-      for _ in range(16):
-        if c_end <= s_ms_all:
-            break
-        c_start = max(s_ms_all, c_end - seven_d_ms + 1000)
-        cursor = ""
-        for _pg in range(25):
-            p = f"/v5/execution/list?category={_cat_ex}&limit=100&startTime={c_start}&endTime={c_end}"
-            if cursor:
-                p += f"&cursor={urllib.parse.quote(cursor)}"
-            code, res = _cs_dma_get(p)
-            if code != 200 or not isinstance(res, dict) or int(res.get("retCode", -1)) != 0:
+        c_end = e_ms_all
+        empty_ex_chunks = 0
+        for _ in range(13):
+            if c_end <= s_ms_all:
                 break
-            r_obj = res.get("result") or {}
-            rows = r_obj.get("list") or []
-            if not rows:
-                break
-            for r in rows:
-                ts_ms = int(float(r.get("execTime") or 0))
-                if ts_ms < s_ms_all:
-                    continue
-                ex_id = str(r.get("execId") or f"{r.get('orderId')}-{ts_ms}-{r.get('execQty')}")
-                if ex_id in seen_ex:
-                    continue
-                seen_ex.add(ex_id)
-                dk = _ist_trading_day_ymd(ts_ms)
-                if dk < "2026-12-15":
-                    continue
-                rec = by_date.setdefault(
-                    dk,
-                    {"net": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0},
-                )
-                rec["fees"] += abs(float(r.get("execFee") or 0.0))
-                rec["fills"] += 1
-                if r.get("isMaker"):
-                    rec["maker"] += 1
-                else:
-                    rec["taker"] += 1
-            nxt = str(r_obj.get("nextPageCursor") or "").strip()
-            if not nxt or nxt == cursor:
-                break
-            cursor = nxt
-        c_end = c_start - 1
+            c_start = max(s_ms_all, c_end - seven_d_ms + 1000)
+            cursor = ""
+            chunk_hits = 0
+            for _pg in range(20):
+                p = f"/v5/execution/list?category={_cat_ex}&limit=100&startTime={c_start}&endTime={c_end}"
+                if cursor:
+                    p += f"&cursor={urllib.parse.quote(cursor)}"
+                code, res = _cs_dma_get(p)
+                if code != 200 or not isinstance(res, dict) or int(res.get("retCode", -1)) != 0:
+                    break
+                r_obj = res.get("result") or {}
+                rows = r_obj.get("list") or []
+                if not rows:
+                    break
+                for r in rows:
+                    ts_ms = int(float(r.get("execTime") or 0))
+                    if ts_ms < s_ms_all:
+                        continue
+                    ex_id = str(r.get("execId") or f"{r.get('orderId')}-{ts_ms}-{r.get('execQty')}")
+                    if ex_id in seen_ex:
+                        continue
+                    seen_ex.add(ex_id)
+                    dk = _ist_trading_day_ymd(ts_ms)
+                    if dk < "2026-11-05":
+                        continue
+                    rec = by_date.setdefault(
+                        dk,
+                        {"net": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0},
+                    )
+                    rec["fees"] += abs(float(r.get("execFee") or 0.0))
+                    rec["fills"] += 1
+                    if r.get("isMaker"):
+                        rec["maker"] += 1
+                    else:
+                        rec["taker"] += 1
+                    chunk_hits += 1
+                nxt = str(r_obj.get("nextPageCursor") or "").strip()
+                if not nxt or nxt == cursor:
+                    break
+                cursor = nxt
+            if chunk_hits == 0:
+                empty_ex_chunks += 1
+                if empty_ex_chunks >= 2:
+                    break
+            else:
+                empty_ex_chunks = 0
+            c_end = c_start - 1
+
+    # C. Merge CoinSwitch PRO HFT Transactions (/v5/account/transaction-log) into by_date
+    for dk, trec in tx_by_date.items():
+        rec = by_date.setdefault(
+            dk,
+            {"net": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0},
+        )
+        if trec.get("tx_count", 0) > 0:
+            rec["net"] = round(float(trec["net"]), 6)
+            if float(trec["fees"]) > 0:
+                rec["fees"] = round(float(trec["fees"]), 6)
+            if int(rec.get("trades") or 0) == 0:
+                rec["trades"] = int(trec["tx_count"])
+                rec["profit_booked"] = round(float(trec["profit_booked"]), 6)
+                rec["loss_booked"] = round(float(trec["loss_booked"]), 6)
+            rec["tx_synced"] = True
 
     if by_date:
+        earliest = min(by_date.keys())
+        try:
+            w_days = max(1, (now_dt.date() - datetime.strptime(earliest, "%Y-%m-%d").date()).days + 1)
+        except Exception:
+            w_days = len(by_date)
         _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = time.time()
         _CS_LIVE_DAILY_ROLLUP_CACHE["by_date"] = by_date
         _CS_LIVE_DAILY_ROLLUP_CACHE["rows"] = total_rows
+        _CS_LIVE_DAILY_ROLLUP_CACHE["earliest_date"] = earliest
+        _CS_LIVE_DAILY_ROLLUP_CACHE["window_days"] = w_days
     return (_CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") or by_date), total_rows
 
 
@@ -6857,6 +6962,8 @@ def run_desk_3way_sync(force=True, push=True):
             "wallet_usd": round(wallet_bal, 2),
             "open_upnl_usd": round(open_upnl, 2),
             "open_positions": open_cnt,
+            "cs_window_days": int(_CS_LIVE_DAILY_ROLLUP_CACHE.get("window_days") or 7),
+            "cs_earliest_live": str(_CS_LIVE_DAILY_ROLLUP_CACHE.get("earliest_date") or ""),
             "error": push_err,
         })
         return 200, {
@@ -6944,7 +7051,22 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
         short_label = cur_dt.strftime("%d %b")
         is_today = (ymd == today_ymd)
 
-        if ymd in _CS_AUDITED_CLOSED_DAYS:
+        lp = live_by_date.get(ymd)
+        has_live_cs = bool(lp and (int(lp.get("trades") or 0) > 0 or abs(float(lp.get("net") or 0.0)) > 1e-6 or abs(float(lp.get("fees") or 0.0)) > 1e-6))
+        if has_live_cs:
+            n_v = round(float(lp.get("net") or 0.0), 4)
+            f_v = round(abs(float(lp.get("fees") or 0.0)), 4)
+            b_v = round(n_v + f_v, 4)
+            tr_c = int(lp.get("trades") or 0)
+            w_c = int(lp.get("wins") or 0)
+            l_c = int(lp.get("losses") or 0)
+            fl_c = int(lp.get("fills") or (tr_c * 2))
+            mk_c = int(lp.get("maker") or 0)
+            tk_c = int(lp.get("taker") or max(0, fl_c - mk_c))
+            pb_v = round(float(lp.get("profit_booked") or max(0.0, n_v)), 4)
+            lb_v = round(abs(float(lp.get("loss_booked") or abs(min(0.0, n_v)))), 4)
+            src_tag = "LIVE" if is_today else "CS-LIVE"
+        elif ymd in _CS_AUDITED_CLOSED_DAYS:
             a = _CS_AUDITED_CLOSED_DAYS[ymd]
             b_v = round(float(a["gross"]), 4)
             f_v = round(float(a["fees"]), 4)
@@ -6959,8 +7081,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
             lb_v = round(abs(min(0.0, n_v)), 4)
             src_tag = "AUDITED"
         else:
-            lp = live_by_date.get(ymd)
-            if lp and (int(lp.get("trades") or 0) > 0 or abs(float(lp.get("net") or 0.0)) > 1e-6 or abs(float(lp.get("fees") or 0.0)) > 1e-6):
+            if False:
                 n_v = round(float(lp.get("net") or 0.0), 4)
                 f_v = round(abs(float(lp.get("fees") or 0.0)), 4)
                 b_v = round(n_v + f_v, 4)
@@ -7195,14 +7316,14 @@ def get_coinswitch_app_activity(start_date=None, end_date=None, force=False):
         e_ms = int(time.time() * 1000)
         s_ms = e_ms - 7 * 86400 * 1000
 
-    # Cap raw UI tab fetch to 14 days max for fast live responsiveness (Full CSV still fetches from 05 Nov)
-    if (e_ms - s_ms) > 14 * 86400 * 1000:
-        s_ms = e_ms - 14 * 86400 * 1000
+    # v168: Sync full last 7 days & walk back up to 90 days (max allowed by CoinSwitch PRO HFT API)
+    if (e_ms - s_ms) > 90 * 86400 * 1000:
+        s_ms = e_ms - 90 * 86400 * 1000
 
     with ThreadPoolExecutor(max_workers=3) as ex_act:
-        f_ord = ex_act.submit(_fetch_cs_windowed_list, "/v5/order/history", ["linear", "option"], s_ms, e_ms, "", 4, 8)
-        f_tx = ex_act.submit(_fetch_cs_windowed_list, "/v5/account/transaction-log", [""], s_ms, e_ms, "accountType=UNIFIED", 4, 8)
-        f_tr = ex_act.submit(_fetch_cs_windowed_list, "/v5/execution/list", ["linear", "option"], s_ms, e_ms, "", 4, 8)
+        f_ord = ex_act.submit(_fetch_cs_windowed_list, "/v5/order/history", ["linear", "option"], s_ms, e_ms, "", 13, 12)
+        f_tx = ex_act.submit(_fetch_cs_windowed_list, "/v5/account/transaction-log", [""], s_ms, e_ms, "accountType=UNIFIED", 13, 12)
+        f_tr = ex_act.submit(_fetch_cs_windowed_list, "/v5/execution/list", ["linear", "option"], s_ms, e_ms, "", 13, 12)
         raw_orders = f_ord.result()
         raw_txs = f_tx.result()
         raw_trades = f_tr.result()
@@ -7212,7 +7333,7 @@ def get_coinswitch_app_activity(start_date=None, end_date=None, force=False):
     raw_trades.sort(key=lambda r: int(float(r.get("execTime") or 0)), reverse=True)
 
     orders = []
-    for r in raw_orders[:300]:
+    for r in raw_orders[:1000]:
         orders.append({
             "time_ist": _fmt_ist_ts_ms(r.get("updatedTime") or r.get("createdTime")),
             "symbol": str(r.get("symbol") or ""),
@@ -7227,7 +7348,7 @@ def get_coinswitch_app_activity(start_date=None, end_date=None, force=False):
         })
 
     transactions = []
-    for r in raw_txs[:300]:
+    for r in raw_txs[:1000]:
         chg = float(r.get("change") or 0.0)
         fee = float(r.get("fee") or 0.0)
         fund = float(r.get("funding") or 0.0)
@@ -7244,7 +7365,7 @@ def get_coinswitch_app_activity(start_date=None, end_date=None, force=False):
         })
 
     trades = []
-    for r in raw_trades[:300]:
+    for r in raw_trades[:1000]:
         trades.append({
             "time_ist": _fmt_ist_ts_ms(r.get("execTime")),
             "symbol": str(r.get("symbol") or ""),
@@ -7887,7 +8008,7 @@ def save_user_defaults(payload):
         if "minVolUsd" in ae and float(ae["minVolUsd"] or 0) >= 0:
             CLOUD_AUTOPILOT["min_vol_usd"] = max(0.0, float(ae["minVolUsd"]))
         _TOP2_TF_STATE["ts"] = 0.0
-        _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
+        _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
         _CS_RECENT_TRADES_CACHE["ts"] = 0.0
         _GSHEET_POOL_CACHE["ts"] = 0.0
     except Exception:
@@ -10569,7 +10690,7 @@ def _cs_fetch_live_uncached_pos_qty(sym_u):
 
 
 def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_pct=20.0, tp2_pct=20.0, tp3_pct=20.0, tp4_pct=20.0, tp5_pct=10.0):
-    """v167 Strict 5-TP Zero Double-Execution + Runner-Protection Lock:
+    """v168 Strict 5-TP Zero Double-Execution + Runner-Protection Lock:
     Supports TP1, TP2, TP3, TP4, TP5 partial fills on CoinSwitch PRO while always protecting the final runner.
     """
     sym_u = str(symbol).upper().strip()
@@ -10941,7 +11062,7 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 except Exception:
                     pass
             existing_tp = kept
-        # v167 Immediate CoinSwitch PRO 5-TP Price Sync:
+        # v168 Immediate CoinSwitch PRO 5-TP Price Sync:
         # If an existing resting reduceOnly TP order differs by >0.35% from the active 5-TP target price
         # (e.g. an old 2.2R TP2 when the live 5-TP target is now 1.8R), cancel the stale order so the exact new 5-TP limit places immediately!
         _want_active_tp = (
@@ -11183,7 +11304,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             )
             # v69: Instant cache bust on every closed trade so Overall Win Rate, Net P&L, Best TF & Curve update immediately!
             _CS_RECENT_TRADES_CACHE["ts"] = 0.0
-            _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
+            _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
             _TOP2_TF_STATE["ts"] = 0.0
             _GSHEET_POOL_CACHE["ts"] = 0.0
 
@@ -11318,7 +11439,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ex_sl = _want_sl
                     tr["current_sl"] = _want_sl
 
-        # v167 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
+        # v168 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
         _tp_stage_key = (
             "tp5_order_synced" if tr.get("tp4_hit") else (
                 "tp4_order_synced" if tr.get("tp3_hit") else (
@@ -11498,7 +11619,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             if _q_b1 > 0 and str(_msg_b1) == "market_partial_filled":
                                 sz = max(0.0, sz - _q_b1)
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                            _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
+                            _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                             _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                             _trigger_gsheet_async_sync(f"tp_booked_{sym}")
                     except Exception:
@@ -11570,7 +11691,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             if _q_b2 > 0 and str(_msg_b2) == "market_partial_filled":
                                 sz = max(0.0, sz - _q_b2)
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                            _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
+                            _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                             _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                             _trigger_gsheet_async_sync(f"tp_booked_{sym}")
                     except Exception:
@@ -11615,7 +11736,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL locked at TP1 · Remaining {_run_pct:.0f}% now trailing Supertrend ({_st_p},{_st_m})!",
                     )
 
-        # v167 Strict CoinSwitch-Confirmed Staircase:
+        # v168 Strict CoinSwitch-Confirmed Staircase:
         # TP3 filled -> SL shifts to TP2 | TP4 filled -> SL shifts to TP3 | TP5 filled -> SL shifts to TP4 + ST Runner
         _five_tp_on = bool((_ud.get("filters") or {}).get("fiveTpStaircaseSl", True))
         _staircase_specs = [
@@ -11655,7 +11776,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             if _q_bk > 0 and str(_msg_b) == "market_partial_filled":
                                 sz = max(0.0, sz - _q_bk)
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                            _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
+                            _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                             _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                             _trigger_gsheet_async_sync(f"tp_booked_{sym}")
                     except Exception:
@@ -11700,7 +11821,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_stg_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${_est_p:.2f}) · Live CoinSwitch SL locked at {_prev_lbl}!",
                     )
 
-        # Stage 3b (v167): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
+        # Stage 3b (v168): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
         _u_flts_st = (get_user_defaults() or {}).get("filters") or {}
         _fast_profit_sl_on = bool(_u_flts_st.get("fastContinuousProfitSl", True))
         _mtf_st_flip_on = bool(_u_flts_st.get("mtfSupertrendFlipTrail", True))
@@ -11733,7 +11854,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             updates_made.append({"symbol": sym, "action": _fast_lbl, "new_sl": round(_safe_fast, 6), "ok": True})
 
-        # Stage 4 (v167): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
+        # Stage 4 (v168): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
         # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
         _st_stage_active = (
             tr["tp2_hit"]
@@ -11757,7 +11878,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ok_fc, res_fc = False, str(_ex_fc)
                 if ok_fc:
                     _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                    _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
+                    _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                     updates_made.append({"symbol": sym, "action": f"MTF Supertrend({_st_p},{_st_m}) Flip Market Exit", "new_sl": round(mark, 6), "ok": True})
                     _ap_record_event(
                         "TP", sym, side,
@@ -11845,7 +11966,7 @@ def sync_all_open_positions_live_sl_now():
     _LAST_CS_POS_SIGNATURE = cur_sig
     updates = _manage_open_coinswitch_trailing_sl(positions)
     if pos_changed or any(u.get("ok") for u in (updates or [])):
-        _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0
+        _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
         _CS_RECENT_TRADES_CACHE["ts"] = 0.0
         _GSHEET_POOL_CACHE["ts"] = 0.0
         _trigger_gsheet_async_sync("coinswitch_position_activity" if pos_changed else "sl_tp_updated")
@@ -11872,7 +11993,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
         not force
         and _CS_RECENT_TRADES_CACHE["payload"] is not None
         and _CS_RECENT_TRADES_CACHE["days"] == days
-        and (now - _CS_RECENT_TRADES_CACHE["ts"]) < 12.0
+        and (now - _CS_RECENT_TRADES_CACHE["ts"]) < 4.0
     ):
         out = dict(_CS_RECENT_TRADES_CACHE["payload"])
         _c24 = int(time.time()) - 86400
@@ -11888,32 +12009,37 @@ def get_coinswitch_recent_trades(days=0, force=False):
     if days and days > 0:
         start_dt = now_dt - timedelta(days=days)
     else:
-        # v150 Real Desk Accuracy Start Date: 2026-12-07 (100% real CoinSwitch PRO closed trades, zero static CSV mismatch!)
-        start_str = str(get_user_defaults().get("pnlStartDate") or "2026-12-07").strip()
-        if start_str < "2026-12-07":
-            start_str = "2026-12-07"
+        # v168 Max CoinSwitch PRO HFT Sync Window: Walk back from Today to pnlStartDate (default 2026-11-05)
+        # in 7-day chunks (auto-stopping at CoinSwitch PRO HFT's maximum allowed retention limit, guaranteed full last 7 days+)
+        # so Timeframe Accuracy (1m-1d) & TOP-3 -> 2 -> 1 (>=80%) match the exact synced CoinSwitch PRO HFT ledger 1:1!
+        start_str = str(get_user_defaults().get("pnlStartDate") or "2026-11-05").strip()
+        if start_str < "2026-11-05":
+            start_str = "2026-11-05"
         try:
             start_dt = datetime.strptime(start_str, "%Y-%m-%d").replace(tzinfo=IST_TZ)
         except Exception:
-            start_dt = datetime(2026, 12, 7, tzinfo=IST_TZ)
+            start_dt = datetime(2026, 11, 5, tzinfo=IST_TZ)
         if start_dt > now_dt:
             start_dt = now_dt - timedelta(days=7)
 
     s_ms = int(start_dt.timestamp() * 1000)
     e_ms = int(now_dt.timestamp() * 1000)
 
-    # Chunk into 7-day windows so CoinSwitch/Bybit v5 closed-pnl returns 100% of trades from 11 Nov 2026 -> Today
+    # Chunk into 7-day windows across BOTH linear (Futures) & option (Options) up to CoinSwitch PRO HFT's max allowed limit
     trades = []
     seen_ids = set()
-    chunk_end = e_ms
     chunk_step = 7 * 24 * 3600 * 1000
-    for _win in range(12):
+    for _tf_cat in ("linear", "option"):
+      chunk_end = e_ms
+      _empty_tf_chunks = 0
+      for _win in range(13):
         if chunk_end <= s_ms:
             break
-        chunk_start = max(s_ms, chunk_end - chunk_step)
+        chunk_start = max(s_ms, chunk_end - chunk_step + 1000)
         cursor = ""
-        for _ in range(5):
-            p = f"/v5/position/closed-pnl?category=linear&limit=100&startTime={chunk_start}&endTime={chunk_end}"
+        _win_hits = 0
+        for _ in range(20):
+            p = f"/v5/position/closed-pnl?category={_tf_cat}&limit=100&startTime={chunk_start}&endTime={chunk_end}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
             code, res = _cs_dma_get(p)
@@ -11963,10 +12089,17 @@ def get_coinswitch_recent_trades(days=0, force=False):
                     "type": "CLOSED TRADE",
                     "status": "PROFIT BOOKED" if cpnl >= 0 else "LOSS BOOKED",
                 })
+                _win_hits += 1
             nxt = str(r_obj.get("nextPageCursor") or "").strip()
             if not nxt or nxt == cursor:
                 break
             cursor = nxt
+        if _win_hits == 0:
+            _empty_tf_chunks += 1
+            if _empty_tf_chunks >= 2:
+                break
+        else:
+            _empty_tf_chunks = 0
         chunk_end = chunk_start - 1
 
     # 2. v93 LIVE HFT FEES: Chunk /v5/execution/list in 7-day windows (CoinSwitch/Bybit DMA rejects >7d spans!)
@@ -12265,6 +12398,8 @@ def get_coinswitch_recent_trades(days=0, force=False):
     trades = _merged_trades
     payload = {
         "tf_stats": tf_stats,
+        "cs_sync_window_days": int(_CS_LIVE_DAILY_ROLLUP_CACHE.get("window_days") or 7),
+        "cs_sync_earliest_date": (min(datetime.fromtimestamp(int(t["ts_ms"])/1000.0, tz=IST_TZ).strftime("%Y-%m-%d") for t in trades if int(t.get("ts_ms") or 0) > 0) if trades else str(_CS_LIVE_DAILY_ROLLUP_CACHE.get("earliest_date") or "")),
         "symbol_stats": _sym_map,
         "best_tf": best_tf_obj,
         "active_tfs": _eff_act,
@@ -13088,7 +13223,7 @@ def start_cloud_autopilot_thread():
 
 
 def _start_4way_autosync_daemon():
-    """v167 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
+    """v168 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
     def _loop():
         time.sleep(25)
         while True:
