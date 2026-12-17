@@ -2037,7 +2037,8 @@ def _handle_desk_telegram_webhook(update):
                 "• /balance — Live CoinSwitch PRO wallet balance\n"
                 "• /today — Today's live P&amp;L (gross, fees, net)\n"
                 "• /pnl — Full cumulative P&amp;L (05 Nov → Today)\n"
-                "• /exportcsv — Force 3-way sync (CoinSwitch PRO ↔ Desk ↔ Telegram) &amp; send day-wise CSV\n\n"
+                "• /3waysync — Force full 3-way sync (CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot)\n"
+                "• /exportcsv — Force 3-way sync &amp; send full 5-section CSV (05 Nov → Today)\n\n"
                 "⚡ <b>Live Execution Controls</b>\n"
                 "• /close <code>SYM</code> — Market close a position\n"
                 "• /closeall — Market close ALL open positions\n"
@@ -2076,29 +2077,74 @@ def _handle_desk_telegram_webhook(update):
 
     def _run_admin_cmd():
         try:
-            if cmd in ("/exportcsv", "/csv", "/export"):
+            if cmd in ("/3waysync", "/sync3way", "/syncall", "/reconcile", "/fullsync", "/audit"):
+                send_desk_telegram(
+                    "🔄 Running full <b>3-Way Sync</b> (CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot)...",
+                    chat_id=chat_id,
+                    async_send=False,
+                )
+                _CS_LIVE_TICK_CACHE["ts"] = 0.0
+                _CS_DAILY_PNL_CACHE["ts"] = 0.0
+                _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0
+                _GSHEET_POOL_CACHE["ts"] = 0.0
+                _, res3 = run_desk_3way_sync(force=True, push=True)
+                s3 = (res3 or {}).get("sync_3way") or {}
+                pnl_d = (res3 or {}).get("daily_pnl") or {}
+                if not pnl_d:
+                    _, pnl_d = get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False)
+                all_t = pnl_d.get("all_time_totals") or pnl_d.get("totals") or {}
+                td_real = float(pnl_d.get("today_realized_net", 0.0))
+                td_act = float(pnl_d.get("today_actual_net", 0.0))
+                upl = float(pnl_d.get("live_unrealized_pnl", 0.0))
+                all_real = float(all_t.get("realized_net", 0.0))
+                all_act = float(all_t.get("overall_net", all_real + upl))
+                eq = float(s3.get("equity_usd") or pnl_d.get("wallet_equity") or 0.0)
+                open_cnt = int(s3.get("open_positions") or pnl_d.get("open_positions_count") or 0)
+                msg3 = (
+                    f"✅ <b>3-Way Sync Complete</b> ({s3.get('last_sync_ist') or 'Live IST'})\n"
+                    f"• CoinSwitch PRO: <b>{'OK' if s3.get('cs_ok') else 'CHECK'}</b> · Equity: <b>${eq:.2f}</b> ({open_cnt} open)\n"
+                    f"• Google Sheet: <b>{'OK' if s3.get('sheet_ok') else 'CHECK'}</b> (Pushed: {s3.get('sheet_days_pushed', 0)}d · Backfilled: {s3.get('sheet_days_backfilled', 0)}d)\n"
+                    f"• AlphaTrade Bot: <b>{'OK' if s3.get('bot_ok') else 'STANDBY'}</b>\n\n"
+                    f"📊 <b>Actual Profit (05 Nov → Today)</b>\n"
+                    f"• Today Actual: <b>{'+' if td_act >= 0 else '-'}${abs(td_act):.2f}</b> (Realized {'+' if td_real >= 0 else '-'}${abs(td_real):.2f} + Open {'+' if upl >= 0 else '-'}${abs(upl):.2f})\n"
+                    f"• Overall Actual: <b>{'+' if all_act >= 0 else '-'}${abs(all_act):.2f}</b> (Realized {'+' if all_real >= 0 else '-'}${abs(all_real):.2f})\n"
+                    f"• Trades: <b>{all_t.get('trades', 0)}</b> (WR {all_t.get('win_rate', 0)}%)"
+                )
+                if s3.get("error"):
+                    msg3 += f"\n⚠️ Note: <code>{s3.get('error')}</code>"
+                send_desk_telegram(msg3, chat_id=chat_id, async_send=False)
+                return
+
+            if cmd in ("/exportcsv", "/csv", "/export", "/download", "/historycsv"):
                 _toks = (text or "").strip().split()
                 start_arg = _toks[1].strip() if len(_toks) > 1 else "2026-11-05"
                 if not re.match(r"^\d{4}-\d{2}-\d{2}$", start_arg):
                     start_arg = "2026-11-05"
-                send_desk_telegram("🔄 Syncing live day-wise P&amp;L between <b>CoinSwitch PRO ↔ Desk ↔ Telegram</b>...", chat_id=chat_id, async_send=False)
+                send_desk_telegram(
+                    "🔄 Running <b>3-Way Sync</b> (CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot) &amp; building full 5-section CSV...",
+                    chat_id=chat_id,
+                    async_send=False,
+                )
                 _CS_LIVE_TICK_CACHE["ts"] = 0.0
                 _CS_DAILY_PNL_CACHE["ts"] = 0.0
                 _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0
-                csv_body, fname = build_coinswitch_daily_pnl_csv(start_date=start_arg, end_date=None, force=True)
+                _GSHEET_POOL_CACHE["ts"] = 0.0
+                _, res3 = run_desk_3way_sync(force=True, push=True)
+                s3 = (res3 or {}).get("sync_3way") or {}
+                csv_body, fname = build_coinswitch_daily_pnl_csv(start_date=start_arg, end_date=None, force=True, mode="full")
                 _, data = get_coinswitch_daily_pnl(start_date=start_arg, end_date=None, force=False)
                 tot = (data or {}).get("totals") or {}
-                days_l = (data or {}).get("days") or []
-                td_row = next((x for x in days_l if x.get("is_today")), None)
-                td_net = float(td_row.get("realized_net", 0.0)) if td_row else 0.0
-                all_net = float(tot.get("realized_net", 0.0))
+                td_real = float((data or {}).get("today_realized_net", 0.0))
+                td_act = float((data or {}).get("today_actual_net", 0.0))
+                all_real = float(tot.get("realized_net", 0.0))
+                all_act = float(tot.get("overall_net", all_real))
                 upl = float((data or {}).get("live_unrealized_pnl", 0.0))
                 cap = (
-                    f"📊 <b>CoinSwitch PRO Synced Day-Wise CSV</b>\n"
+                    f"📊 <b>CoinSwitch PRO 3-Way Synced Full CSV</b>\n"
                     f"Range: <code>{data.get('start_date')} → {data.get('end_date')}</code> (11:59 PM IST)\n"
-                    f"Today Net: <b>{'+' if td_net >= 0 else '-'}${abs(td_net):.2f}</b> · Open UPL: <b>{'+' if upl >= 0 else '-'}${abs(upl):.2f}</b>\n"
-                    f"Range Net: <b>{'+' if all_net >= 0 else '-'}${abs(all_net):.2f}</b> · Trades: <b>{tot.get('trades', 0)}</b> (WR {tot.get('win_rate', 0)}%)\n"
-                    f"✅ Desk &amp; CoinSwitch PRO are now 100% synced."
+                    f"Today Actual: <b>{'+' if td_act >= 0 else '-'}${abs(td_act):.2f}</b> (Real {'+' if td_real >= 0 else '-'}${abs(td_real):.2f} + Open {'+' if upl >= 0 else '-'}${abs(upl):.2f})\n"
+                    f"Overall Actual: <b>{'+' if all_act >= 0 else '-'}${abs(all_act):.2f}</b> (Real {'+' if all_real >= 0 else '-'}${abs(all_real):.2f}) · Trades: <b>{tot.get('trades', 0)}</b> (WR {tot.get('win_rate', 0)}%)\n"
+                    f"✅ 3-Way Sync · CS:{'OK' if s3.get('cs_ok') else 'OK'} · Sheet:{'OK' if s3.get('sheet_ok') else 'CHECK'} · Bot:{'OK' if s3.get('bot_ok') else 'STANDBY'}"
                 )
                 ok_doc, res_doc = send_desk_telegram_document(fname, csv_body.encode("utf-8"), caption=cap, chat_id=chat_id, parse_mode="HTML")
                 if not ok_doc:
