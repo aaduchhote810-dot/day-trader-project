@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v165)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v166)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v165</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v166</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -3025,7 +3025,7 @@
       try { localStorage.setItem('dt_v54_tp_latch', JSON.stringify(state.tpHitLatch || {})); } catch (_) {}
     }
     function _computeLiveTpState(p) {
-      // v165 STRICT CoinSwitch-Confirmed Gate:
+      // v166 STRICT CoinSwitch-Confirmed Gate:
       // NEVER mark TP1..TP5 or SL HIT from mark-price touch, localStorage latch, or closed prior trades!
       // ONLY show TP ✓ BOOKED when CoinSwitch PRO backend confirms the actual partial TP fill (tpN_hit && tpN_booked).
       const _strictGate = !(state && state.filters && state.filters.strictCsTpConfirmGate === false);
@@ -3805,7 +3805,7 @@
       const rect = canvas.parentElement.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
       const w = Math.max(300, rect.width || 560);
-      const h = 288;
+      const h = 312;
       canvas.width = w * dpr;
       canvas.height = h * dpr;
       const ctx = canvas.getContext('2d');
@@ -4042,7 +4042,7 @@
         initQty = qty;
         leverage = entry > 0 && margin > 0 ? Math.max(1, Math.round((qty * entry) / margin)) : 10;
         var tp4Hit = false, tp5Hit = false;
-        // v165: Non-live chart preview never fakes BOOKED status from old closed orders
+        // v166: Non-live chart preview never fakes BOOKED status from old closed orders
         tp1Hit = false; tp2Hit = false; tp3Hit = false; slHit = false;
       }
 
@@ -4396,9 +4396,9 @@
       const cSym = cur();
       const usdTag = (v) => `${v >= 0 ? '+' : '-'}${cSym}${Math.abs(v).toFixed(2)}`;
 
-      const drawLine = (yv, color, leftLbl, rightLbl = '', dashed = false) => {
+      const drawLine = (yv, color, leftLbl, rightLbl = '', dashed = false, bookedPill = false) => {
         ctx.strokeStyle = color;
-        ctx.lineWidth = dashed ? 1.5 : 2;
+        ctx.lineWidth = bookedPill ? 2.6 : (dashed ? 1.5 : 2);
         ctx.setLineDash(dashed ? [4, 4] : []);
         ctx.beginPath();
         ctx.moveTo(14, yv); ctx.lineTo(w - 14, yv);
@@ -4409,23 +4409,46 @@
         ctx.textAlign = 'left';
         ctx.fillText(leftLbl, 18, Math.max(12, Math.min(h - 6, yv - 4)));
         if (rightLbl) {
-          ctx.textAlign = 'right';
-          ctx.fillText(rightLbl, w - 18, Math.max(12, Math.min(h - 6, yv - 4)));
-          ctx.textAlign = 'left';
+          if (bookedPill) {
+            const pw = ctx.measureText(rightLbl).width + 12;
+            const px = w - pw - 16;
+            const py = Math.max(4, Math.min(h - 20, yv - 15));
+            ctx.fillStyle = '#15803D';
+            ctx.fillRect(px, py, pw, 15);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.textAlign = 'left';
+            ctx.fillText(rightLbl, px + 6, py + 11);
+          } else {
+            ctx.textAlign = 'right';
+            ctx.fillText(rightLbl, w - 18, Math.max(12, Math.min(h - 6, yv - 4)));
+            ctx.textAlign = 'left';
+          }
         }
       };
 
-      const tp3Left = info.isMode3
-        ? `TP3 (${info.p3}% ST · ${info.r3.toFixed(1)}R+) ${fmt(info.tp3)}`
-        : `TP3 (${info.p3}% · ${info.r3.toFixed(1)}R) ${fmt(info.tp3)}`;
-      const tp3Right = info.isMode3
-        ? (info.tp3Hit ? `ST LIVE (${usdTag(info.tp3Net)}+ net)` : `${usdTag(info.tp3Net)}+ net`)
-        : (info.tp3Hit ? `✓ BOOKED (${usdTag(info.tp3Net)})` : `${usdTag(info.tp3Net)} net`);
-      drawLine(yT5, '#065F46', `TP5 (${info.p5}%+${info.pRun}% ST · ${info.r5.toFixed(1)}R) ${fmt(info.tp5)}`, info.tp5Hit ? `✓ BOOKED (${usdTag(info.tp5Net)})` : `${usdTag(info.tp5Net)} net`, !info.tp5Hit);
-      drawLine(yT4, '#047857', `TP4 (${info.p4}% · ${info.r4.toFixed(1)}R) ${fmt(info.tp4)}`, info.tp4Hit ? `✓ BOOKED (${usdTag(info.tp4Net)})` : `${usdTag(info.tp4Net)} net`, !info.tp4Hit);
-      drawLine(yT3, '#166534', `TP3 (${info.p3}% · ${info.r3.toFixed(1)}R) ${fmt(info.tp3)}`, info.tp3Hit ? `✓ BOOKED (${usdTag(info.tp3Net)})` : `${usdTag(info.tp3Net)} net`, !info.tp3Hit);
-      drawLine(yT2, '#15803D', `TP2 (${info.p2}% · ${info.r2.toFixed(1)}R) ${fmt(info.tp2)}`, info.tp2Hit ? `✓ BOOKED (${usdTag(info.tp2Net)})` : `${usdTag(info.tp2Net)} net`, !info.tp2Hit);
-      drawLine(yT1, '#16A34A', `TP1 (${info.p1}% · ${info.r1.toFixed(1)}R) ${fmt(info.tp1)}`, info.tp1Hit ? `✓ BOOKED (${usdTag(info.tp1Net)})` : `${usdTag(info.tp1Net)} net`, false);
+      drawLine(yT5, '#065F46', `TP5 (${info.p5}%+${info.pRun}% ST · ${info.r5.toFixed(1)}R) ${fmt(info.tp5)}`, info.tp5Hit ? `✓ BOOKED ${usdTag(info.tp5Net)}` : `${usdTag(info.tp5Net)} net`, !info.tp5Hit, Boolean(info.tp5Hit));
+      drawLine(yT4, '#047857', `TP4 (${info.p4}% · ${info.r4.toFixed(1)}R) ${fmt(info.tp4)}`, info.tp4Hit ? `✓ BOOKED ${usdTag(info.tp4Net)}` : `${usdTag(info.tp4Net)} net`, !info.tp4Hit, Boolean(info.tp4Hit));
+      drawLine(yT3, '#166534', `TP3 (${info.p3}% · ${info.r3.toFixed(1)}R) ${fmt(info.tp3)}`, info.tp3Hit ? `✓ BOOKED ${usdTag(info.tp3Net)}` : `${usdTag(info.tp3Net)} net`, !info.tp3Hit, Boolean(info.tp3Hit));
+      drawLine(yT2, '#15803D', `TP2 (${info.p2}% · ${info.r2.toFixed(1)}R) ${fmt(info.tp2)}`, info.tp2Hit ? `✓ BOOKED ${usdTag(info.tp2Net)}` : `${usdTag(info.tp2Net)} net`, !info.tp2Hit, Boolean(info.tp2Hit));
+      drawLine(yT1, '#16A34A', `TP1 (${info.p1}% · ${info.r1.toFixed(1)}R) ${fmt(info.tp1)}`, info.tp1Hit ? `✓ BOOKED ${usdTag(info.tp1Net)}` : `${usdTag(info.tp1Net)} net`, !info.tp1Hit, Boolean(info.tp1Hit));
+
+      // Top-left bold summary banner over the graph whenever any TP is confirmed booked on CoinSwitch PRO
+      const _hitList = [];
+      if (info.tp1Hit) _hitList.push('TP1');
+      if (info.tp2Hit) _hitList.push('TP2');
+      if (info.tp3Hit) _hitList.push('TP3');
+      if (info.tp4Hit) _hitList.push('TP4');
+      if (info.tp5Hit) _hitList.push('TP5');
+      if (_hitList.length > 0) {
+        const bTxt = `✓ ${_hitList.join('+')} BOOKED ON COINSWITCH · ${usdTag(info.bookedNet)} LOCKED`;
+        ctx.font = 'bold 10px JetBrains Mono, monospace';
+        const bw = ctx.measureText(bTxt).width + 14;
+        ctx.fillStyle = '#15803D';
+        ctx.fillRect(14, 4, bw, 17);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'left';
+        ctx.fillText(bTxt, 21, 16);
+      }
       drawLine(yE, '#1E1B4B', `ENTRY (${info.side}) ${fmt(info.entry)}`, info.isLivePos ? `${info.leverage}x LIVE` : '');
       const slRight = info.slHit
         ? `✓ HIT (${usdTag(info.overallSlNowNet)} net)`
@@ -10597,7 +10620,7 @@
         <div class="flex items-center gap-2">
           <span class="w-2 h-2 rounded-full bg-[#4ADE80] animate-pulse"></span>
           <h2 class="text-sm font-bold tracking-tight">CoinSwitch PRO Actual P&amp;L Ledger</h2>
-          <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-[#15803D] text-white font-bold">3-WAY SYNC</span>
+          <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-[#15803D] text-white font-bold">4-WAY SYNC</span>
         </div>
         <p class="text-[10px] text-[#C4B5FD] font-mono-num mt-0.5">05 Nov → Today · CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot (11:59 PM IST)</p>
       </div>
@@ -10615,7 +10638,7 @@
           <label for="csPnlToDate" class="block text-[10px] font-mono-num font-bold uppercase text-[#635B85] mb-0.5">To Date (IST)</label>
           <input id="csPnlToDate" type="date" min="2026-11-05" class="w-full text-xs font-mono-num font-semibold bg-white border border-[#DDD4FA] rounded-lg px-2.5 py-1.5 text-[#1E1B4B]" />
         </div>
-        <button id="btnCsPnl3WaySync" type="button" onclick="runDesk3WaySyncNow()" class="px-3 py-1.5 rounded-lg bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-xs font-mono-num font-bold" title="Run full 3-way sync: CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot">🔄 3-Way Sync</button>
+        <button id="btnCsPnl3WaySync" type="button" onclick="runDesk3WaySyncNow()" class="px-3 py-1.5 rounded-lg bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-xs font-mono-num font-bold" title="Run full 3-way sync: CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot">🔄 4-Way Sync</button>
         <button id="btnCsPnlDownload" type="button" onclick="downloadCsPnlCsv('full')" class="px-3 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-mono-num font-bold" title="Download Complete 5-Section CSV from 05 Nov 2026 to Today">⬇ Full CSV</button>
       </div>
       <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num">
@@ -10627,7 +10650,7 @@
         <span id="csPnlDrawerUpdated" class="ml-auto text-[10px] text-[#635B85]">Syncing...</span>
       </div>
       <div id="csPnl3WayStatusBar" class="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F3FF] border border-[#DDD4FA] text-[10px] font-mono-num text-[#4C1D95]">
-        <span id="csPnl3WayText">🔄 3-Way Sync: CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot</span>
+        <span id="csPnl3WayText">🔄 4-Way Sync: CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot</span>
         <span id="csPnl3WayTime" class="text-[#635B85]">Auto 2m</span>
       </div>
     </div>
@@ -10828,7 +10851,7 @@
         const txt = document.getElementById('csPnl3WayText');
         const tEl = document.getElementById('csPnl3WayTime');
         if (btn) { btn.disabled = true; btn.textContent = '⏳ Syncing...'; }
-        if (txt) txt.textContent = '🔄 Running 3-Way Sync (CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot)...';
+        if (txt) txt.textContent = '🔄 Running 4-Way Sync (CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot)...';
         try {
           const r = await fetch('/api/sync/3way', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
           const d = await r.json();
@@ -10840,13 +10863,13 @@
           }
           const s3 = (d && d.sync_3way) || {};
           if (txt) {
-            txt.textContent = `✅ 3-Way Synced · CS:${s3.cs_ok ? 'OK' : '—'} · Sheet:${s3.sheet_ok ? 'OK' : '—'} · Bot:${s3.bot_ok ? 'OK' : '—'}`;
+            txt.textContent = `✅ 4-Way Synced · CS:${s3.cs_ok ? 'OK' : '—'} · Sheet:${s3.sheet_ok ? 'OK' : '—'} · Bot:${s3.bot_ok ? 'OK' : '—'}`;
           }
           if (tEl && s3.last_sync_ist) tEl.textContent = s3.last_sync_ist;
         } catch (err) {
-          if (txt) txt.textContent = '⚠️ 3-Way Sync retry: ' + (err && err.message ? err.message : 'network');
+          if (txt) txt.textContent = '⚠️ 4-Way Sync retry: ' + (err && err.message ? err.message : 'network');
         } finally {
-          if (btn) { btn.disabled = false; btn.textContent = '🔄 3-Way Sync'; }
+          if (btn) { btn.disabled = false; btn.textContent = '🔄 4-Way Sync'; }
         }
       };
 
@@ -10872,7 +10895,7 @@
           const tReal = todayRow ? Number(todayRow.realized_net || 0) : Number(data.today_realized_net || 0);
           const tActual = Number(data.today_actual_net !== undefined ? data.today_actual_net : (tReal + upl));
           pill.textContent = `📊 Today Actual: ${_fmtSigned(tActual)}`;
-          pill.title = `Today Actual Profit = Realized ${_fmtSigned(tReal)} + Open uPnL ${_fmtSigned(upl)} (3-Way Synced)`;
+          pill.title = `Today Actual Profit = Realized ${_fmtSigned(tReal)} + Open uPnL ${_fmtSigned(upl)} (4-Way Synced)`;
           pill.className = `text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${tActual >= 0 ? 'bg-[#ECFDF5] text-[#15803D] border-[#86EFAC] hover:bg-[#DCFCE7]' : 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA] hover:bg-[#FEE2E2]'}`;
         }
 
@@ -10919,7 +10942,7 @@
         const s3Txt = document.getElementById('csPnl3WayText');
         const s3Time = document.getElementById('csPnl3WayTime');
         if (s3Txt && s3.last_sync_ist) {
-          s3Txt.textContent = `✅ 3-Way Sync · CS:${s3.cs_ok ? 'OK' : '—'} · Sheet:${s3.sheet_ok ? 'OK' : '—'} · Bot:${s3.bot_ok ? 'OK' : '—'}`;
+          s3Txt.textContent = `✅ 4-Way Sync · CS:${s3.cs_ok ? 'OK' : '—'} · Sheet:${s3.sheet_ok ? 'OK' : '—'} · Bot:${s3.bot_ok ? 'OK' : '—'}`;
         }
         if (s3Time && s3.last_sync_ist) s3Time.textContent = s3.last_sync_ist;
         const dGross = document.getElementById('csDrwGross');

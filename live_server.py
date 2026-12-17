@@ -2079,7 +2079,7 @@ def _handle_desk_telegram_webhook(update):
         try:
             if cmd in ("/3waysync", "/sync3way", "/syncall", "/reconcile", "/fullsync", "/audit"):
                 send_desk_telegram(
-                    "🔄 Running full <b>3-Way Sync</b> (CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot)...",
+                    "🔄 Running full <b>4-Way Sync</b> (CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot)...",
                     chat_id=chat_id,
                     async_send=False,
                 )
@@ -2101,7 +2101,7 @@ def _handle_desk_telegram_webhook(update):
                 eq = float(s3.get("equity_usd") or pnl_d.get("wallet_equity") or 0.0)
                 open_cnt = int(s3.get("open_positions") or pnl_d.get("open_positions_count") or 0)
                 msg3 = (
-                    f"✅ <b>3-Way Sync Complete</b> ({s3.get('last_sync_ist') or 'Live IST'})\n"
+                    f"✅ <b>4-Way Sync Complete</b> ({s3.get('last_sync_ist') or 'Live IST'})\n"
                     f"• CoinSwitch PRO: <b>{'OK' if s3.get('cs_ok') else 'CHECK'}</b> · Equity: <b>${eq:.2f}</b> ({open_cnt} open)\n"
                     f"• Google Sheet: <b>{'OK' if s3.get('sheet_ok') else 'CHECK'}</b> (Pushed: {s3.get('sheet_days_pushed', 0)}d · Backfilled: {s3.get('sheet_days_backfilled', 0)}d)\n"
                     f"• AlphaTrade Bot: <b>{'OK' if s3.get('bot_ok') else 'STANDBY'}</b>\n\n"
@@ -2121,7 +2121,7 @@ def _handle_desk_telegram_webhook(update):
                 if not re.match(r"^\d{4}-\d{2}-\d{2}$", start_arg):
                     start_arg = "2026-11-05"
                 send_desk_telegram(
-                    "🔄 Running <b>3-Way Sync</b> (CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot) &amp; building full 5-section CSV...",
+                    "🔄 Running <b>4-Way Sync</b> (CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot) &amp; building full 5-section CSV...",
                     chat_id=chat_id,
                     async_send=False,
                 )
@@ -2140,11 +2140,11 @@ def _handle_desk_telegram_webhook(update):
                 all_act = float(tot.get("overall_net", all_real))
                 upl = float((data or {}).get("live_unrealized_pnl", 0.0))
                 cap = (
-                    f"📊 <b>CoinSwitch PRO 3-Way Synced Full CSV</b>\n"
+                    f"📊 <b>CoinSwitch PRO 4-Way Synced Full CSV</b>\n"
                     f"Range: <code>{data.get('start_date')} → {data.get('end_date')}</code> (11:59 PM IST)\n"
                     f"Today Actual: <b>{'+' if td_act >= 0 else '-'}${abs(td_act):.2f}</b> (Real {'+' if td_real >= 0 else '-'}${abs(td_real):.2f} + Open {'+' if upl >= 0 else '-'}${abs(upl):.2f})\n"
                     f"Overall Actual: <b>{'+' if all_act >= 0 else '-'}${abs(all_act):.2f}</b> (Real {'+' if all_real >= 0 else '-'}${abs(all_real):.2f}) · Trades: <b>{tot.get('trades', 0)}</b> (WR {tot.get('win_rate', 0)}%)\n"
-                    f"✅ 3-Way Sync · CS:{'OK' if s3.get('cs_ok') else 'OK'} · Sheet:{'OK' if s3.get('sheet_ok') else 'CHECK'} · Bot:{'OK' if s3.get('bot_ok') else 'STANDBY'}"
+                    f"✅ 4-Way Sync · CS:{'OK' if s3.get('cs_ok') else 'OK'} · Sheet:{'OK' if s3.get('sheet_ok') else 'CHECK'} · Bot:{'OK' if s3.get('bot_ok') else 'STANDBY'}"
                 )
                 ok_doc, res_doc = send_desk_telegram_document(fname, csv_body.encode("utf-8"), caption=cap, chat_id=chat_id, parse_mode="HTML")
                 if not ok_doc:
@@ -2847,7 +2847,7 @@ def _auth_verify_token(token):
             return None
         dev = _AUTH_STATE["trusted_devices"].get(device_id)
         if not dev:
-            # v165 Persistent Active-Window Session:
+            # v166 Persistent Active-Window Session:
             # Token passed full HMAC-SHA256 + expiry + epoch verification and is NOT revoked/denied.
             # Auto-restore into RAM so Render restarts/redeploys NEVER kick out an open Desk window!
             # (dtp_session remains a browser session-only cookie, so closing & reopening the Desk still requires Sign In.)
@@ -6781,7 +6781,7 @@ def _get_sheet_daily_backfill_map(force=False):
 
 
 def run_desk_3way_sync(force=True, push=True):
-    """v155: True Bidirectional 3-Way Sync across CoinSwitch PRO HFT <-> Vibranium Desk <-> Google Sheet <-> AlphaTrade Bot."""
+    """v155: True Bidirectional 4-Way Sync across CoinSwitch PRO HFT <-> Vibranium Desk <-> Google Sheet <-> AlphaTrade Bot."""
     now = time.time()
     if (not force) and _DESK_3WAY_SYNC_STATE.get("last_sync_ts") and (now - float(_DESK_3WAY_SYNC_STATE["last_sync_ts"])) < 25.0:
         return 200, {"ok": bool(_DESK_3WAY_SYNC_STATE.get("ok")), "cached": True, "sync_3way": dict(_DESK_3WAY_SYNC_STATE)}
@@ -6873,7 +6873,7 @@ def run_desk_3way_sync(force=True, push=True):
 
 
 def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False, _skip_sheet_fetch=False):
-    """v155: 3-Way Synced CoinSwitch PRO HFT <-> Desk <-> Google Sheet Daily P&L.
+    """v155: 4-Way Synced CoinSwitch PRO HFT <-> Desk <-> Google Sheet Daily P&L.
     - 2026-11-05 -> 2026-12-14 (40 closed days): Locked 1:1 to verified CoinSwitch PRO CSV history.
     - 2026-12-15 -> Today (11:59 PM -> 11:59 PM IST): Auto-synced from CoinSwitch PRO HFT API
       with automatic Google Sheet Daily_Log backfill for any aged-out historical dates, plus live unrealized P&L.
@@ -7273,7 +7273,7 @@ def get_coinswitch_app_activity(start_date=None, end_date=None, force=False):
 
 
 def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force=True, mode="full"):
-    """v155: Generates 3-Way Synced CoinSwitch PRO CSV from 05 Nov 2026 -> Today.
+    """v155: Generates 4-Way Synced CoinSwitch PRO CSV from 05 Nov 2026 -> Today.
     - mode='full' (default): Full 5-Section CSV (0_DAILY_SUMMARY + 0_TOTAL_SUMMARY + 1_TRADES_TAB + 2_CLOSED_PNL + 3_TRANSACTIONS_TAB + 4_ORDERS_TAB).
     - mode='summary': Compact 1-section daily P&L ledger CSV.
     """
@@ -10569,7 +10569,7 @@ def _cs_fetch_live_uncached_pos_qty(sym_u):
 
 
 def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_pct=20.0, tp2_pct=20.0, tp3_pct=20.0, tp4_pct=20.0, tp5_pct=10.0):
-    """v165 Strict 5-TP Zero Double-Execution + Runner-Protection Lock:
+    """v166 Strict 5-TP Zero Double-Execution + Runner-Protection Lock:
     Supports TP1, TP2, TP3, TP4, TP5 partial fills on CoinSwitch PRO while always protecting the final runner.
     """
     sym_u = str(symbol).upper().strip()
@@ -10941,7 +10941,7 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 except Exception:
                     pass
             existing_tp = kept
-        # v165 Immediate CoinSwitch PRO 5-TP Price Sync:
+        # v166 Immediate CoinSwitch PRO 5-TP Price Sync:
         # If an existing resting reduceOnly TP order differs by >0.35% from the active 5-TP target price
         # (e.g. an old 2.2R TP2 when the live 5-TP target is now 1.8R), cancel the stale order so the exact new 5-TP limit places immediately!
         _want_active_tp = (
@@ -11318,7 +11318,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ex_sl = _want_sl
                     tr["current_sl"] = _want_sl
 
-        # v165 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
+        # v166 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
         _tp_stage_key = (
             "tp5_order_synced" if tr.get("tp4_hit") else (
                 "tp4_order_synced" if tr.get("tp3_hit") else (
@@ -11500,6 +11500,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             _CS_DAILY_PNL_CACHE["ts"] = 0.0
                             _CS_RECENT_TRADES_CACHE["ts"] = 0.0
+                            _trigger_gsheet_async_sync(f"tp_booked_{sym}")
                     except Exception:
                         _tp1_confirmed = False
             if _tp1_confirmed:
@@ -11571,6 +11572,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             _CS_DAILY_PNL_CACHE["ts"] = 0.0
                             _CS_RECENT_TRADES_CACHE["ts"] = 0.0
+                            _trigger_gsheet_async_sync(f"tp_booked_{sym}")
                     except Exception:
                         _tp2_confirmed = False
             if _tp2_confirmed:
@@ -11613,7 +11615,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL locked at TP1 · Remaining {_run_pct:.0f}% now trailing Supertrend ({_st_p},{_st_m})!",
                     )
 
-        # v165 Strict CoinSwitch-Confirmed Staircase:
+        # v166 Strict CoinSwitch-Confirmed Staircase:
         # TP3 filled -> SL shifts to TP2 | TP4 filled -> SL shifts to TP3 | TP5 filled -> SL shifts to TP4 + ST Runner
         _five_tp_on = bool((_ud.get("filters") or {}).get("fiveTpStaircaseSl", True))
         _staircase_specs = [
@@ -11655,6 +11657,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             _CS_DAILY_PNL_CACHE["ts"] = 0.0
                             _CS_RECENT_TRADES_CACHE["ts"] = 0.0
+                            _trigger_gsheet_async_sync(f"tp_booked_{sym}")
                     except Exception:
                         _confirmed = False
             if _confirmed:
@@ -11697,7 +11700,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_stg_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${_est_p:.2f}) · Live CoinSwitch SL locked at {_prev_lbl}!",
                     )
 
-        # Stage 3b (v165): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
+        # Stage 3b (v166): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
         _u_flts_st = (get_user_defaults() or {}).get("filters") or {}
         _fast_profit_sl_on = bool(_u_flts_st.get("fastContinuousProfitSl", True))
         _mtf_st_flip_on = bool(_u_flts_st.get("mtfSupertrendFlipTrail", True))
@@ -11730,7 +11733,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             updates_made.append({"symbol": sym, "action": _fast_lbl, "new_sl": round(_safe_fast, 6), "ok": True})
 
-        # Stage 4 (v165): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
+        # Stage 4 (v166): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
         # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
         _st_stage_active = (
             tr["tp2_hit"]
@@ -13084,7 +13087,21 @@ def start_cloud_autopilot_thread():
     t.start()
 
 
+def _start_4way_autosync_daemon():
+    """v166 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
+    def _loop():
+        time.sleep(25)
+        while True:
+            try:
+                _trigger_gsheet_async_sync("4way_autosync_5m")
+            except Exception:
+                pass
+            time.sleep(300)
+    threading.Thread(target=_loop, name="four-way-autosync", daemon=True).start()
+
+
 if __name__ == "__main__":
+    _start_4way_autosync_daemon()
     port = int(os.environ.get("PORT", "8080"))
     host = "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1"
     print(f"\n========================================================")
