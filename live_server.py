@@ -3926,6 +3926,14 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             st, payload = get_coinswitch_daily_pnl(start_date=start_dt, end_date=end_dt, force=force_flag)
             self._send_json(payload, status=st)
             return
+        if parsed.path == "/api/brokers/coinswitch/app-activity":
+            qs = urllib.parse.parse_qs(parsed.query)
+            start_dt = (qs.get("start") or [None])[0]
+            end_dt = (qs.get("end") or [None])[0]
+            force_flag = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+            st, payload = get_coinswitch_app_activity(start_date=start_dt, end_date=end_dt, force=force_flag)
+            self._send_json(payload, status=st)
+            return
         if parsed.path == "/api/brokers/coinswitch/daily-pnl.csv":
             qs = urllib.parse.parse_qs(parsed.query)
             start_dt = (qs.get("start") or ["2026-11-05"])[0]
@@ -6662,14 +6670,19 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 dk = _ist_trading_day_ymd(ts_ms)
                 if dk < "2026-12-15":
                     continue
-                rec = by_date.setdefault(dk, {"net": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0})
+                rec = by_date.setdefault(
+                    dk,
+                    {"net": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0},
+                )
                 cpnl = float(r.get("closedPnl") or 0.0)
                 rec["net"] += cpnl
                 rec["trades"] += 1
                 if cpnl > 0:
                     rec["wins"] += 1
+                    rec["profit_booked"] += cpnl
                 elif cpnl < 0:
                     rec["losses"] += 1
+                    rec["loss_booked"] += abs(cpnl)
                 total_rows += 1
             nxt = str(r_obj.get("nextPageCursor") or "").strip()
             if not nxt or nxt == cursor:
@@ -6707,9 +6720,16 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 dk = _ist_trading_day_ymd(ts_ms)
                 if dk < "2026-12-15":
                     continue
-                rec = by_date.setdefault(dk, {"net": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0})
+                rec = by_date.setdefault(
+                    dk,
+                    {"net": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0},
+                )
                 rec["fees"] += abs(float(r.get("execFee") or 0.0))
                 rec["fills"] += 1
+                if r.get("isMaker"):
+                    rec["maker"] += 1
+                else:
+                    rec["taker"] += 1
             nxt = str(r_obj.get("nextPageCursor") or "").strip()
             if not nxt or nxt == cursor:
                 break
@@ -6889,6 +6909,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
     cur_dt = datetime(2026, 11, 5, tzinfo=IST_TZ)
     all_cum_realized = 0.0
     all_booked = all_fees = 0.0
+    all_profit_booked = all_loss_booked = 0.0
     all_trades = all_wins = all_losses = all_fills = 0
     sheet_backfilled_days = 0
 
@@ -6909,6 +6930,8 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
             fl_c = int(a["fills"])
             mk_c = int(a.get("maker") or 0)
             tk_c = int(a.get("taker") or 0)
+            pb_v = round(max(0.0, n_v), 4)
+            lb_v = round(abs(min(0.0, n_v)), 4)
             src_tag = "AUDITED"
         else:
             lp = live_by_date.get(ymd)
@@ -6922,6 +6945,8 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
                 fl_c = int(lp.get("fills") or (tr_c * 2))
                 mk_c = int(lp.get("maker") or 0)
                 tk_c = int(lp.get("taker") or max(0, fl_c - mk_c))
+                pb_v = round(float(lp.get("profit_booked") or max(0.0, n_v)), 4)
+                lb_v = round(abs(float(lp.get("loss_booked") or abs(min(0.0, n_v)))), 4)
                 src_tag = "LIVE" if is_today else "SYNCED"
             elif (not is_today) and (ymd in sheet_by_date):
                 sp = sheet_by_date[ymd]
@@ -6934,16 +6959,20 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
                 tr_c = int(sp.get("trades") or max(0, fl_c // 2))
                 w_c = int(sp.get("wins") or 0)
                 l_c = int(sp.get("losses") or 0)
+                pb_v = round(max(0.0, n_v), 4)
+                lb_v = round(abs(min(0.0, n_v)), 4)
                 src_tag = "SHEET_SYNCED"
                 sheet_backfilled_days += 1
             else:
-                n_v = f_v = b_v = 0.0
+                n_v = f_v = b_v = pb_v = lb_v = 0.0
                 tr_c = w_c = l_c = fl_c = mk_c = tk_c = 0
                 src_tag = "LIVE" if is_today else "SYNCED"
 
         all_cum_realized = round(all_cum_realized + n_v, 4)
         all_booked = round(all_booked + b_v, 4)
         all_fees = round(all_fees + f_v, 4)
+        all_profit_booked = round(all_profit_booked + pb_v, 4)
+        all_loss_booked = round(all_loss_booked + lb_v, 4)
         all_trades += tr_c
         all_wins += w_c
         all_losses += l_c
@@ -6954,6 +6983,8 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
             "label": short_label,
             "full_label": label,
             "booked": b_v,
+            "profit_booked": pb_v,
+            "loss_booked": lb_v,
             "fees": f_v,
             "funding": 0.0,
             "realized_net": n_v,
@@ -6973,7 +7004,7 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
 
     filtered_days = []
     rng_cum = 0.0
-    rng_booked = rng_fees = 0.0
+    rng_booked = rng_fees = rng_profit_booked = rng_loss_booked = 0.0
     rng_trades = rng_wins = rng_losses = rng_fills = 0
     green_days = red_days = 0
     for d in full_days:
@@ -6983,6 +7014,8 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
         rng_cum = round(rng_cum + dc["realized_net"], 4)
         rng_booked = round(rng_booked + dc["booked"], 4)
         rng_fees = round(rng_fees + dc["fees"], 4)
+        rng_profit_booked = round(rng_profit_booked + float(dc.get("profit_booked") or 0.0), 4)
+        rng_loss_booked = round(rng_loss_booked + float(dc.get("loss_booked") or 0.0), 4)
         rng_trades += dc["trades"]
         rng_wins += dc["wins"]
         rng_losses += dc["losses"]
@@ -7019,6 +7052,8 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
         "updated_ist": datetime.now(IST_TZ).strftime("%d %b %Y %I:%M:%S %p IST"),
         "totals": {
             "booked_gross": round(rng_booked, 2),
+            "profit_booked": round(rng_profit_booked, 2),
+            "loss_booked": round(rng_loss_booked, 2),
             "fees": round(rng_fees, 2),
             "funding": 0.0,
             "realized_net": round(rng_cum, 2),
@@ -7034,6 +7069,8 @@ def get_coinswitch_daily_pnl(start_date="2026-11-05", end_date=None, force=False
         },
         "all_time_totals": {
             "booked_gross": round(all_booked, 2),
+            "profit_booked": round(all_profit_booked, 2),
+            "loss_booked": round(all_loss_booked, 2),
             "fees": round(all_fees, 2),
             "realized_net": round(all_cum_realized, 2),
             "overall_net": round(all_cum_realized + live_upl, 2),
@@ -7102,6 +7139,112 @@ def _fmt_ist_ts_ms(ms_val):
         return datetime.fromtimestamp(ms / 1000.0, tz=IST_TZ).strftime("%Y-%m-%d %H:%M:%S IST")
     except Exception:
         return ""
+
+
+
+_CS_APP_ACTIVITY_CACHE = {"ts": 0.0, "key": "", "payload": None}
+
+
+def get_coinswitch_app_activity(start_date=None, end_date=None, force=False):
+    """v157: Exact 1:1 sync of CoinSwitch PRO App's 3 HFT tabs (Orders, Transactions, Trades)
+    directly from CoinSwitch PRO DMA APIs for display on Adarsh Vibranium Desk."""
+    now_dt = datetime.now(IST_TZ)
+    today_ymd = _ist_trading_day_ymd(None)
+    if not end_date:
+        end_date = today_ymd
+    if not start_date:
+        start_date = (now_dt - timedelta(days=6)).strftime("%Y-%m-%d")
+
+    cache_key = f"{start_date}:{end_date}"
+    if (not force) and _CS_APP_ACTIVITY_CACHE["payload"] and _CS_APP_ACTIVITY_CACHE["key"] == cache_key and (time.time() - _CS_APP_ACTIVITY_CACHE["ts"]) < 15.0:
+        return 200, _CS_APP_ACTIVITY_CACHE["payload"]
+
+    try:
+        s_dt = datetime.strptime(str(start_date)[:10], "%Y-%m-%d").replace(tzinfo=IST_TZ) - timedelta(minutes=1)
+        e_dt = datetime.strptime(str(end_date)[:10], "%Y-%m-%d").replace(hour=23, minute=59, second=59, tzinfo=IST_TZ)
+        if e_dt > now_dt:
+            e_dt = now_dt
+        s_ms = int(s_dt.timestamp() * 1000)
+        e_ms = int(e_dt.timestamp() * 1000)
+    except Exception:
+        e_ms = int(time.time() * 1000)
+        s_ms = e_ms - 7 * 86400 * 1000
+
+    # Cap raw UI tab fetch to 14 days max for fast live responsiveness (Full CSV still fetches from 05 Nov)
+    if (e_ms - s_ms) > 14 * 86400 * 1000:
+        s_ms = e_ms - 14 * 86400 * 1000
+
+    with ThreadPoolExecutor(max_workers=3) as ex_act:
+        f_ord = ex_act.submit(_fetch_cs_windowed_list, "/v5/order/history", ["linear", "option"], s_ms, e_ms, "", 4, 8)
+        f_tx = ex_act.submit(_fetch_cs_windowed_list, "/v5/account/transaction-log", [""], s_ms, e_ms, "accountType=UNIFIED", 4, 8)
+        f_tr = ex_act.submit(_fetch_cs_windowed_list, "/v5/execution/list", ["linear", "option"], s_ms, e_ms, "", 4, 8)
+        raw_orders = f_ord.result()
+        raw_txs = f_tx.result()
+        raw_trades = f_tr.result()
+
+    raw_orders.sort(key=lambda r: int(float(r.get("updatedTime") or r.get("createdTime") or 0)), reverse=True)
+    raw_txs.sort(key=lambda r: int(float(r.get("transactionTime") or 0)), reverse=True)
+    raw_trades.sort(key=lambda r: int(float(r.get("execTime") or 0)), reverse=True)
+
+    orders = []
+    for r in raw_orders[:300]:
+        orders.append({
+            "time_ist": _fmt_ist_ts_ms(r.get("updatedTime") or r.get("createdTime")),
+            "symbol": str(r.get("symbol") or ""),
+            "side": str(r.get("side") or ""),
+            "qty": str(r.get("cumExecQty") or r.get("qty") or ""),
+            "order_type": str(r.get("orderType") or ""),
+            "status": str(r.get("orderStatus") or ""),
+            "exec_price": str(r.get("avgPrice") or r.get("price") or ""),
+            "order_price": str(r.get("price") or r.get("avgPrice") or ""),
+            "order_id": str(r.get("orderId") or ""),
+            "category": str(r.get("_category") or "linear"),
+        })
+
+    transactions = []
+    for r in raw_txs[:300]:
+        chg = float(r.get("change") or 0.0)
+        fee = float(r.get("fee") or 0.0)
+        fund = float(r.get("funding") or 0.0)
+        transactions.append({
+            "time_ist": _fmt_ist_ts_ms(r.get("transactionTime")),
+            "symbol": str(r.get("symbol") or r.get("currency") or ""),
+            "type": str(r.get("type") or "Trade"),
+            "side": str(r.get("side") or ""),
+            "amount": round(chg, 4),
+            "fee": round(fee, 6),
+            "funding": round(fund, 6),
+            "balance": str(r.get("cashBalance") or ""),
+            "ref_id": str(r.get("tradeId") or r.get("orderId") or ""),
+        })
+
+    trades = []
+    for r in raw_trades[:300]:
+        trades.append({
+            "time_ist": _fmt_ist_ts_ms(r.get("execTime")),
+            "symbol": str(r.get("symbol") or ""),
+            "side": str(r.get("side") or ""),
+            "qty": str(r.get("execQty") or ""),
+            "value": round(float(r.get("execValue") or 0.0), 4),
+            "role": "Maker" if r.get("isMaker") else "Taker",
+            "exec_price": str(r.get("execPrice") or ""),
+            "fee": round(float(r.get("execFee") or 0.0), 6),
+            "order_id": str(r.get("orderId") or ""),
+            "category": str(r.get("_category") or "linear"),
+        })
+
+    payload = {
+        "ok": True,
+        "start_date": start_date,
+        "end_date": end_date,
+        "updated_ist": datetime.now(IST_TZ).strftime("%d %b %Y %I:%M:%S %p IST"),
+        "counts": {"orders": len(orders), "transactions": len(transactions), "trades": len(trades)},
+        "orders": orders,
+        "transactions": transactions,
+        "trades": trades,
+    }
+    _CS_APP_ACTIVITY_CACHE.update({"ts": time.time(), "key": cache_key, "payload": payload})
+    return 200, payload
 
 
 def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force=True, mode="full"):

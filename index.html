@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v156)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v157)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v156</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v157</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -10485,7 +10485,7 @@
 
   <!-- v138 Right-Hand Corner CoinSwitch PRO Live P&L Ledger Drawer (05 Nov 2026 → Today Live + CSV Export) -->
   <div id="csPnlDrawerBackdrop" onclick="closeCsPnlDrawer()" class="hidden fixed inset-0 bg-black/35 backdrop-blur-[1px] z-[79]"></div>
-  <aside id="csPnlCornerDrawer" class="hidden fixed top-0 right-0 h-full w-full sm:w-[540px] bg-white border-l border-[#DDD4FA] shadow-2xl z-[80] flex flex-col">
+  <aside id="csPnlCornerDrawer" class="hidden fixed top-0 right-0 h-full w-full sm:w-[680px] bg-white border-l border-[#DDD4FA] shadow-2xl z-[80] flex flex-col">
     <div class="px-4 py-3 bg-[#1E1B4B] text-white flex items-center justify-between gap-2 shrink-0">
       <div>
         <div class="flex items-center gap-2">
@@ -10526,12 +10526,17 @@
       </div>
     </div>
 
-    <!-- Filtered Range KPI Strip -->
-    <div class="px-4 py-2.5 bg-white border-b border-[#EFE7DC] grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-num shrink-0">
+    <!-- Filtered Range KPI Strip (Includes Profit Booked & Loss Booked $) -->
+    <div class="px-4 py-2.5 bg-white border-b border-[#EFE7DC] grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] font-mono-num shrink-0">
       <div class="rounded-lg bg-[#FAF8F5] border border-[#EFE7DC] px-2.5 py-1.5">
         <div class="text-[9px] uppercase text-[#635B85]">Actual Net (Incl. Open)</div>
         <div id="csDrwNet" class="text-sm font-bold text-[#1E1B4B] mt-0.5">—</div>
         <div id="csDrwRealizedSub" class="text-[9px] text-[#635B85]">Realized: —</div>
+      </div>
+      <div class="rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] px-2.5 py-1.5">
+        <div class="text-[9px] uppercase text-[#15803D] font-bold">Profit / Loss Booked ($)</div>
+        <div id="csDrwProfitBooked" class="text-xs font-bold text-[#15803D] mt-0.5">+$0.00</div>
+        <div id="csDrwLossBooked" class="text-[10px] font-bold text-[#DC2626]">-$0.00</div>
       </div>
       <div class="rounded-lg bg-[#FAF8F5] border border-[#EFE7DC] px-2.5 py-1.5">
         <div class="text-[9px] uppercase text-[#635B85]">Gross / Fees</div>
@@ -10550,20 +10555,86 @@
       </div>
     </div>
 
-    <!-- Day-to-Day Real CoinSwitch PRO Table -->
-    <div class="flex-1 overflow-y-auto">
+    <!-- CoinSwitch PRO App Exact 4-Tab Bar (Day-Wise P&L | Orders | Transactions | Trades) -->
+    <div class="px-4 py-2 bg-[#F5F3FF] border-b border-[#DDD4FA] flex items-center gap-1.5 text-[11px] font-mono-num shrink-0">
+      <button id="csTabBtnPnl" type="button" onclick="switchCsDrawerTab('pnl')" class="px-3 py-1 rounded-lg bg-[#1E1B4B] text-white font-bold">📊 Day-Wise P&amp;L</button>
+      <button id="csTabBtnOrders" type="button" onclick="switchCsDrawerTab('orders')" class="px-3 py-1 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] hover:bg-[#EDE9FE] font-semibold">📋 Orders <span id="csCntOrders" class="text-[9px] opacity-80"></span></button>
+      <button id="csTabBtnTx" type="button" onclick="switchCsDrawerTab('transactions')" class="px-3 py-1 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] hover:bg-[#EDE9FE] font-semibold">💸 Transactions <span id="csCntTx" class="text-[9px] opacity-80"></span></button>
+      <button id="csTabBtnTrades" type="button" onclick="switchCsDrawerTab('trades')" class="px-3 py-1 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] hover:bg-[#EDE9FE] font-semibold">⚡ Trades <span id="csCntTrades" class="text-[9px] opacity-80"></span></button>
+    </div>
+
+    <!-- Tab 1: Day-to-Day Real CoinSwitch PRO Table (with Profit / Loss $ column) -->
+    <div id="csTabPanePnl" class="flex-1 overflow-y-auto">
       <table class="w-full text-[11px] font-mono-num">
         <thead class="sticky top-0 bg-[#F5F3FF] text-[#635B85] border-b border-[#DDD4FA] z-10">
           <tr>
             <th class="text-left px-3 py-2">Date (IST)</th>
             <th class="text-center px-2 py-2">Trades (W/L)</th>
+            <th class="text-right px-2 py-2">Profit / Loss ($)</th>
             <th class="text-right px-2 py-2">Gross</th>
             <th class="text-right px-2 py-2">Fees</th>
             <th class="text-right px-3 py-2">Net P&amp;L</th>
           </tr>
         </thead>
         <tbody id="csPnlDrawerBody" class="divide-y divide-[#F0E8DA]">
-          <tr><td colspan="5" class="px-4 py-8 text-center text-[#635B85]">Loading CoinSwitch PRO live P&amp;L...</td></tr>
+          <tr><td colspan="6" class="px-4 py-8 text-center text-[#635B85]">Loading CoinSwitch PRO live P&amp;L...</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Tab 2: CoinSwitch PRO App Orders Tab -->
+    <div id="csTabPaneOrders" class="hidden flex-1 overflow-y-auto">
+      <table class="w-full text-[11px] font-mono-num">
+        <thead class="sticky top-0 bg-[#F5F3FF] text-[#635B85] border-b border-[#DDD4FA] z-10">
+          <tr>
+            <th class="text-left px-3 py-2">Time (IST)</th>
+            <th class="text-left px-2 py-2">Pair / Side</th>
+            <th class="text-right px-2 py-2">Exec Qty</th>
+            <th class="text-right px-2 py-2">Exec / Ord Px</th>
+            <th class="text-center px-2 py-2">Type / Status</th>
+            <th class="text-right px-3 py-2">Order ID</th>
+          </tr>
+        </thead>
+        <tbody id="csAppOrdersBody" class="divide-y divide-[#F0E8DA]">
+          <tr><td colspan="6" class="px-4 py-8 text-center text-[#635B85]">Click tab to sync live CoinSwitch PRO Orders...</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Tab 3: CoinSwitch PRO App Transactions Tab -->
+    <div id="csTabPaneTransactions" class="hidden flex-1 overflow-y-auto">
+      <table class="w-full text-[11px] font-mono-num">
+        <thead class="sticky top-0 bg-[#F5F3FF] text-[#635B85] border-b border-[#DDD4FA] z-10">
+          <tr>
+            <th class="text-left px-3 py-2">Time (IST)</th>
+            <th class="text-left px-2 py-2">Pair</th>
+            <th class="text-center px-2 py-2">Type</th>
+            <th class="text-right px-2 py-2">Amount (USDT)</th>
+            <th class="text-right px-2 py-2">Fee</th>
+            <th class="text-right px-3 py-2">Balance</th>
+          </tr>
+        </thead>
+        <tbody id="csAppTxBody" class="divide-y divide-[#F0E8DA]">
+          <tr><td colspan="6" class="px-4 py-8 text-center text-[#635B85]">Click tab to sync live CoinSwitch PRO Transactions...</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Tab 4: CoinSwitch PRO App Trades Tab -->
+    <div id="csTabPaneTrades" class="hidden flex-1 overflow-y-auto">
+      <table class="w-full text-[11px] font-mono-num">
+        <thead class="sticky top-0 bg-[#F5F3FF] text-[#635B85] border-b border-[#DDD4FA] z-10">
+          <tr>
+            <th class="text-left px-3 py-2">Time (IST)</th>
+            <th class="text-left px-2 py-2">Pair / Side</th>
+            <th class="text-right px-2 py-2">Qty / Value</th>
+            <th class="text-right px-2 py-2">Exec Price</th>
+            <th class="text-center px-2 py-2">Role / Fee</th>
+            <th class="text-right px-3 py-2">Order ID</th>
+          </tr>
+        </thead>
+        <tbody id="csAppTradesBody" class="divide-y divide-[#F0E8DA]">
+          <tr><td colspan="6" class="px-4 py-8 text-center text-[#635B85]">Click tab to sync live CoinSwitch PRO Trades...</td></tr>
         </tbody>
       </table>
     </div>
@@ -10657,7 +10728,8 @@
           const d = await r.json();
           if (d && d.daily_pnl && d.daily_pnl.ok) {
             window._renderCsPnlViews(d.daily_pnl);
-          } else {
+          }
+          if (typeof window.loadCsAppActivity === 'function') window.loadCsAppActivity(true); else {
             await window.loadCsPnlDrawer(true);
           }
           const s3 = (d && d.sync_3way) || {};
@@ -10767,25 +10839,36 @@
           tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-8 text-center text-[#635B85]">No trades in selected date range.</td></tr>';
           return;
         }
+        const dProf = document.getElementById('csDrwProfitBooked');
+        const dLoss = document.getElementById('csDrwLossBooked');
+        if (dProf) dProf.textContent = `+$${Math.abs(Number(tot.profit_booked || 0)).toFixed(2)}`;
+        if (dLoss) dLoss.textContent = `-$${Math.abs(Number(tot.loss_booked || 0)).toFixed(2)}`;
+
         const ordered = days.slice().reverse();
         tbody.innerHTML = ordered.map(d => {
           const net = Number(d.realized_net || 0);
           const gross = Number(d.booked || 0);
           const fee = Number(d.fees || 0);
-          const isLive = d.is_today || d.is_today;
+          const profB = Math.abs(Number(d.profit_booked || 0));
+          const lossB = Math.abs(Number(d.loss_booked || 0));
+          const isLive = Boolean(d.is_today);
           const srcTag = String(d.source_tag || '').toUpperCase();
           const badge = isLive
             ? '<span class="ml-1 px-1.5 py-0.2 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC] text-[9px] font-bold">LIVE</span>'
             : (srcTag === 'SYNCED'
               ? '<span class="ml-1 px-1.5 py-0.2 rounded-full bg-[#EDE9FE] text-[#6D28D9] border border-[#C4B5FD] text-[9px] font-bold">SYNCED</span>'
-              : '<span class="ml-1 px-1.5 py-0.2 rounded-full bg-[#F3F4F6] text-[#475569] text-[9px] font-semibold">AUDITED</span>');
+              : (srcTag === 'SHEET_SYNCED'
+                ? '<span class="ml-1 px-1.5 py-0.2 rounded-full bg-[#DBEAFE] text-[#1D4ED8] border border-[#93C5FD] text-[9px] font-bold">SHEET</span>'
+                : '<span class="ml-1 px-1.5 py-0.2 rounded-full bg-[#F3F4F6] text-[#475569] text-[9px] font-semibold">AUDITED</span>'));
           const rowBg = isLive ? 'bg-[#F0FDF4]' : (net > 0 ? 'bg-white' : (net < 0 ? 'bg-[#FFF5F5]/40' : 'bg-white'));
           const netCls = net >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]';
           const wlTxt = (d.wins || d.losses) ? `${d.trades} (${d.wins}W/${d.losses}L)` : `${d.trades || 0}`;
           const liveSub = d.is_today ? `<div class="text-[9px] text-[#635B85]">Open: ${_fmtSigned(d.unrealized || 0)}</div>` : '';
+          const plCell = `<div class="text-[#15803D] font-semibold">+$${profB.toFixed(2)}</div><div class="text-[#DC2626] text-[10px]">-$${lossB.toFixed(2)}</div>`;
           return `<tr class="${rowBg} hover:bg-[#FAF5FF]">
             <td class="px-3 py-2 font-semibold text-[#1E1B4B] whitespace-nowrap">${d.full_label || d.date}${badge}</td>
             <td class="px-2 py-2 text-center text-[#475569] whitespace-nowrap">${wlTxt}</td>
+            <td class="px-2 py-2 text-right whitespace-nowrap">${plCell}</td>
             <td class="px-2 py-2 text-right ${gross >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'} whitespace-nowrap">${_fmtSigned(gross)}</td>
             <td class="px-2 py-2 text-right text-[#7C3AED] whitespace-nowrap">$${fee.toFixed(2)}</td>
             <td class="px-3 py-2 text-right font-bold ${netCls} whitespace-nowrap">${_fmtSigned(net)}${liveSub}</td>
@@ -10851,6 +10934,102 @@
         } catch (err) {
           if (logEl) logEl.textContent = 'UTA upgrade error: ' + err.message;
         }
+      };
+
+      window._csActiveTab = 'pnl';
+      window.switchCsDrawerTab = function(tab) {
+        window._csActiveTab = tab || 'pnl';
+        const panes = {
+          pnl: document.getElementById('csTabPanePnl'),
+          orders: document.getElementById('csTabPaneOrders'),
+          transactions: document.getElementById('csTabPaneTransactions'),
+          trades: document.getElementById('csTabPaneTrades'),
+        };
+        const btns = {
+          pnl: document.getElementById('csTabBtnPnl'),
+          orders: document.getElementById('csTabBtnOrders'),
+          transactions: document.getElementById('csTabBtnTx'),
+          trades: document.getElementById('csTabBtnTrades'),
+        };
+        Object.keys(panes).forEach(k => {
+          if (panes[k]) panes[k].classList.toggle('hidden', k !== window._csActiveTab);
+          if (btns[k]) {
+            btns[k].className = k === window._csActiveTab
+              ? 'px-3 py-1 rounded-lg bg-[#1E1B4B] text-white font-bold'
+              : 'px-3 py-1 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] hover:bg-[#EDE9FE] font-semibold';
+          }
+        });
+        if (window._csActiveTab !== 'pnl') window.loadCsAppActivity(true);
+      };
+
+      window.loadCsAppActivity = async function(force = false) {
+        const fromEl = document.getElementById('csPnlFromDate');
+        const toEl = document.getElementById('csPnlToDate');
+        const today = _todayIstYmd();
+        const s = (fromEl && fromEl.value) ? fromEl.value : today;
+        const e = (toEl && toEl.value) ? toEl.value : today;
+        try {
+          const r = await fetch(`/api/brokers/coinswitch/app-activity?start=${encodeURIComponent(s)}&end=${encodeURIComponent(e)}${force ? '&force=1' : ''}`);
+          if (!r.ok) return;
+          const d = await r.json();
+          if (!d || !d.ok) return;
+          const c = d.counts || {};
+          const cO = document.getElementById('csCntOrders'); if (cO) cO.textContent = `(${c.orders || 0})`;
+          const cX = document.getElementById('csCntTx'); if (cX) cX.textContent = `(${c.transactions || 0})`;
+          const cT = document.getElementById('csCntTrades'); if (cT) cT.textContent = `(${c.trades || 0})`;
+
+          const oBody = document.getElementById('csAppOrdersBody');
+          if (oBody) {
+            const rows = d.orders || [];
+            oBody.innerHTML = rows.length ? rows.map(o => {
+              const isBuy = String(o.side || '').toLowerCase() === 'buy';
+              const shortId = String(o.order_id || '').slice(0, 8);
+              return `<tr class="hover:bg-[#FAF5FF]">
+                <td class="px-3 py-2 text-[#475569] whitespace-nowrap">${o.time_ist || ''}</td>
+                <td class="px-2 py-2 font-bold text-[#1E1B4B] whitespace-nowrap">${o.symbol} <span class="${isBuy ? 'text-[#15803D]' : 'text-[#DC2626]'}">${o.side}</span></td>
+                <td class="px-2 py-2 text-right whitespace-nowrap">${o.qty}</td>
+                <td class="px-2 py-2 text-right whitespace-nowrap">${o.exec_price} <div class="text-[9px] text-[#635B85]">Ord: ${o.order_price}</div></td>
+                <td class="px-2 py-2 text-center whitespace-nowrap">${o.order_type} <span class="px-1.5 py-0.2 rounded bg-[#ECFDF5] text-[#15803D] text-[9px] font-bold">${o.status}</span></td>
+                <td class="px-3 py-2 text-right text-[#635B85] whitespace-nowrap" title="${o.order_id}">${shortId}</td>
+              </tr>`;
+            }).join('') : '<tr><td colspan="6" class="px-4 py-8 text-center text-[#635B85]">No orders in selected range.</td></tr>';
+          }
+
+          const xBody = document.getElementById('csAppTxBody');
+          if (xBody) {
+            const rows = d.transactions || [];
+            xBody.innerHTML = rows.length ? rows.map(x => {
+              const amt = Number(x.amount || 0);
+              const amtTxt = Math.abs(amt) > 1e-6 ? `${amt >= 0 ? '+' : '-'}${Math.abs(amt).toFixed(4)}` : '--';
+              const amtCls = amt > 0 ? 'text-[#15803D] font-bold' : (amt < 0 ? 'text-[#DC2626] font-bold' : 'text-[#635B85]');
+              return `<tr class="hover:bg-[#FAF5FF]">
+                <td class="px-3 py-2 text-[#475569] whitespace-nowrap">${x.time_ist || ''}</td>
+                <td class="px-2 py-2 font-bold text-[#1E1B4B] whitespace-nowrap">${x.symbol}</td>
+                <td class="px-2 py-2 text-center whitespace-nowrap">${x.type}</td>
+                <td class="px-2 py-2 text-right whitespace-nowrap ${amtCls}">${amtTxt}</td>
+                <td class="px-2 py-2 text-right text-[#7C3AED] whitespace-nowrap">${Number(x.fee || 0) !== 0 ? Number(x.fee).toFixed(4) : '--'}</td>
+                <td class="px-3 py-2 text-right text-[#475569] whitespace-nowrap">${x.balance || '--'}</td>
+              </tr>`;
+            }).join('') : '<tr><td colspan="6" class="px-4 py-8 text-center text-[#635B85]">No transactions in selected range.</td></tr>';
+          }
+
+          const tBody = document.getElementById('csAppTradesBody');
+          if (tBody) {
+            const rows = d.trades || [];
+            tBody.innerHTML = rows.length ? rows.map(t => {
+              const isBuy = String(t.side || '').toLowerCase() === 'buy';
+              const shortId = String(t.order_id || '').slice(0, 8);
+              return `<tr class="hover:bg-[#FAF5FF]">
+                <td class="px-3 py-2 text-[#475569] whitespace-nowrap">${t.time_ist || ''}</td>
+                <td class="px-2 py-2 font-bold text-[#1E1B4B] whitespace-nowrap">${t.symbol} <span class="${isBuy ? 'text-[#15803D]' : 'text-[#DC2626]'}">${t.side}</span></td>
+                <td class="px-2 py-2 text-right whitespace-nowrap">${t.qty} <div class="text-[9px] text-[#635B85]">$${Number(t.value || 0).toFixed(2)}</div></td>
+                <td class="px-2 py-2 text-right whitespace-nowrap">${t.exec_price}</td>
+                <td class="px-2 py-2 text-center whitespace-nowrap"><span class="px-1.5 py-0.2 rounded ${t.role === 'Maker' ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEF3C7] text-[#92400E]'} text-[9px] font-bold">${t.role}</span><div class="text-[9px] text-[#7C3AED]">${Number(t.fee || 0) > 0 ? '$' + Number(t.fee).toFixed(4) : '--'}</div></td>
+                <td class="px-3 py-2 text-right text-[#635B85] whitespace-nowrap" title="${t.order_id}">${shortId}</td>
+              </tr>`;
+            }).join('') : '<tr><td colspan="6" class="px-4 py-8 text-center text-[#635B85]">No trades in selected range.</td></tr>';
+          }
+        } catch (_) {}
       };
 
       window.loadCsPnlDrawer = async function(force = false) {
