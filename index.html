@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v168)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v170)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v168</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v170</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -362,10 +362,6 @@
             <input id="prefTp4R" type="number" step="0.1" min="1.8" max="25" value="4.0" class="w-11 font-mono-num font-bold bg-transparent text-[#047857] focus:outline-none" />
           </label>
           <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
-            <span class="text-[#635B85]">TP5 R:</span>
-            <input id="prefTp5R" type="number" step="0.1" min="2.5" max="35" value="5.5" class="w-11 font-mono-num font-bold bg-transparent text-[#065F46] focus:outline-none" />
-          </label>
-          <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
             <span class="text-[#635B85]">Min R:R:</span>
             <input id="prefMinRR" type="number" step="0.1" min="1.0" max="10" value="1.5" class="w-12 font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
           </label>
@@ -434,23 +430,21 @@
           <span class="text-[#1E40AF]">ST Mult:</span>
           <input id="prefStMult" type="number" step="0.1" min="0.5" max="8" value="2.9" class="w-10 font-mono-num font-bold bg-transparent text-[#6D28D9] focus:outline-none" />
         </label>
-        <label class="flex items-center gap-1 bg-[#ECFDF5] border border-[#6EE7B7] rounded-lg px-2 py-1" title="5-TP Staircase Booking % (Default 20/20/20/20/10% + 10% Supertrend Runner)">
-          <span class="text-[#065F46] font-semibold">TP1–5%:</span>
-          <input id="prefTp1QtyPct" type="number" step="5" min="5" max="50" value="20" class="w-8 font-mono-num font-bold bg-transparent text-[#059669] focus:outline-none" />
+        <label class="flex items-center gap-1 bg-[#ECFDF5] border border-[#6EE7B7] rounded-lg px-2 py-1" title="4-TP Staircase Booking % (Factory Default: 30/20/20/0% + 30% Supertrend Runner)">
+          <span class="text-[#065F46] font-semibold">TP1–4%:</span>
+          <input id="prefTp1QtyPct" type="number" step="5" min="5" max="60" value="30" class="w-8 font-mono-num font-bold bg-transparent text-[#059669] focus:outline-none" />
           <span class="text-[#635B85]">/</span>
           <input id="prefTp2QtyPct" type="number" step="5" min="5" max="50" value="20" class="w-8 font-mono-num font-bold bg-transparent text-[#059669] focus:outline-none" />
           <span class="text-[#635B85]">/</span>
           <input id="prefTp3QtyPct" type="number" step="5" min="5" max="50" value="20" class="w-8 font-mono-num font-bold bg-transparent text-[#047857] focus:outline-none" />
           <span class="text-[#635B85]">/</span>
-          <input id="prefTp4QtyPct" type="number" step="5" min="5" max="50" value="20" class="w-8 font-mono-num font-bold bg-transparent text-[#047857] focus:outline-none" />
-          <span class="text-[#635B85]">/</span>
-          <input id="prefTp5QtyPct" type="number" step="5" min="5" max="50" value="10" class="w-8 font-mono-num font-bold bg-transparent text-[#065F46] focus:outline-none" />
-          <span id="lblRunnerQtyPct" class="text-[10px] font-mono-num text-[#6D28D9] font-semibold">(Run 10%)</span>
+          <input id="prefTp4QtyPct" type="number" step="5" min="0" max="50" value="0" class="w-8 font-mono-num font-bold bg-transparent text-[#047857] focus:outline-none" />
+          <span id="lblRunnerQtyPct" class="text-[10px] font-mono-num text-[#6D28D9] font-semibold">(Run 30% ST)</span>
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">Trail SL:</span>
           <select id="prefTrailMode" class="font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none">
-            <option value="FIVE_TP_STAIRCASE" selected>5-TP Staircase: TP1→BE · TP2→TP1 · TP3→TP2 · TP4→TP3 · TP5→TP4+ST(10,2.9)</option>
+            <option value="FOUR_TP_STAIRCASE" selected>4-TP Staircase: TP1(30% Keep SL)→TP2(20% SL→TP1)→TP3(20% SL→TP2)→TP4(0% SL→TP3)+30% ST(10,2.9)</option>
             <option value="MODE3_ST_RUNNER">Mode 3: TP1(30% Keep SL)→TP2@TP1→TP3+ST(10,2.9)</option>
             <option value="TP2_TO_TP1">TP1→BE → TP2@TP1 → TP3+ST</option>
             <option value="TP1_TO_BE">TP1@BE → TP2@TP1 → TP3+ST</option>
@@ -607,11 +601,11 @@
           <input type="checkbox" data-flt="mtfSupertrendFlipTrail" checked class="accent-[#16A34A] w-3.5 h-3.5" />
           <span class="font-semibold text-[#15803D]">📈 MTF v12.7 Supertrend (10,2.9) Trail &amp; Flip Exit</span>
         </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#059669] cursor-pointer" title="5-TP Staircase Booking (20/20/20/20/10% + 10% ST Runner): TP1→SL Entry, TP2→SL TP1, TP3→SL TP2, TP4→SL TP3, TP5→SL TP4">
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#059669] cursor-pointer" title="4-TP Staircase Booking (30/20/20/0% + 30% ST Runner): TP1(30% Keep Initial SL), TP2(20% SL→TP1), TP3(20% SL→TP2), TP4(0% Book · SL→TP3 + 30% Supertrend(10,2.9))">
           <input type="checkbox" data-flt="fiveTpStaircaseSl" checked class="accent-[#059669] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#065F46]">🎯 5-TP Staircase (20/20/20/20/10% · SL→BE→TP1→TP2→TP3→TP4)</span>
+          <span class="font-semibold text-[#065F46]">🎯 4-TP Staircase (30/20/20/0% · Keep SL→TP1→TP2→TP3 + 30% ST)</span>
         </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#2563EB] cursor-pointer" title="Strict CoinSwitch-Confirmed Gate: Shows TP1–TP5 ✓ BOOKED or SL HIT on Desk ONLY after CoinSwitch PRO confirms the actual fill">
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#2563EB] cursor-pointer" title="Strict CoinSwitch-Confirmed Gate: Shows TP1–TP4 ✓ BOOKED or SL HIT on Desk ONLY after CoinSwitch PRO confirms the actual fill">
           <input type="checkbox" data-flt="strictCsTpConfirmGate" checked class="accent-[#2563EB] w-3.5 h-3.5" />
           <span class="font-semibold text-[#1D4ED8]">🔒 Strict CoinSwitch-Confirmed TP/SL Gate (No Fake Hits)</span>
         </label>
@@ -885,18 +879,14 @@
               <input id="inputTarget3" type="number" step="0.0001" class="exit-price-inp w-full font-mono-num text-xs font-semibold bg-[#DCFCE7] border border-[#86EFAC] rounded-lg px-2 py-2 text-[#15803D]" />
             </div>
             <div>
-              <label id="lblExitTp4" for="inputTarget4" class="block text-[11px] text-[#047857] mb-1 font-semibold">TP4 (20% · 4.0R · SL→TP3)</label>
+              <label id="lblExitTp4" for="inputTarget4" class="block text-[11px] text-[#047857] mb-1 font-semibold">TP4 (0% Book · 4.0R · SL→TP3 + 30% ST)</label>
               <input id="inputTarget4" type="number" step="0.0001" class="exit-price-inp w-full font-mono-num text-xs font-semibold bg-[#D1FAE5] border border-[#6EE7B7] rounded-lg px-2 py-2 text-[#047857]" />
-            </div>
-            <div>
-              <label id="lblExitTp5" for="inputTarget5" class="block text-[11px] text-[#065F46] mb-1 font-semibold">TP5 (10%+10% ST · 5.5R)</label>
-              <input id="inputTarget5" type="number" step="0.0001" class="exit-price-inp w-full font-mono-num text-xs font-semibold bg-[#A7F3D0]/70 border border-[#34D399] rounded-lg px-2 py-2 text-[#065F46]" />
             </div>
           </div>
 
           <div class="p-2.5 rounded-xl bg-[#FAF8FF] border border-[#DDD4FA] space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-[11px] font-semibold text-[#4C4570]">Active 5-TP Risk:Reward Multipliers (Strict CoinSwitch Fill Gate)</span>
+              <span class="text-[11px] font-semibold text-[#4C4570]">Active 4-TP Risk:Reward Multipliers (Strict CoinSwitch Fill Gate)</span>
               <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num">
                 <label class="flex items-center gap-1 bg-white border border-[#DDD4FA] rounded px-1.5 py-0.5">
                   <span class="text-[#15803D] font-bold">TP1</span>
@@ -914,26 +904,22 @@
                   <span class="text-[#047857] font-bold">TP4</span>
                   <input id="exitTp4R" type="number" step="0.1" min="1.8" max="25" value="4.0" class="w-9 text-right font-bold bg-transparent outline-none" />R
                 </label>
-                <label class="flex items-center gap-1 bg-white border border-[#DDD4FA] rounded px-1.5 py-0.5">
-                  <span class="text-[#065F46] font-bold">TP5</span>
-                  <input id="exitTp5R" type="number" step="0.1" min="2.5" max="35" value="5.5" class="w-9 text-right font-bold bg-transparent outline-none" />R
-                </label>
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="text-[11px] text-[#635B85]">Quick 5-TP Preset:</span>
-              <button data-rr1="1.0" data-rr2="1.8" data-rr3="2.8" data-rr4="4.0" data-rr5="5.5" type="button" class="rr-preset-btn text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-md border border-[#15803D] bg-[#ECFDF5] text-[#15803D] hover:bg-[#DCFCE7]">1.0 / 1.8 / 2.8 / 4.0 / 5.5R (Optimal)</button>
-              <button data-rr1="0.8" data-rr2="1.5" data-rr3="2.4" data-rr4="3.5" data-rr5="5.0" type="button" class="rr-preset-btn text-[11px] font-mono-num px-2 py-0.5 rounded-md border border-[#DDD4FA] bg-white hover:bg-[#F3EEFF]">0.8 / 1.5 / 2.4 / 3.5 / 5.0R</button>
-              <button data-rr1="1.0" data-rr2="2.0" data-rr3="3.0" data-rr4="4.5" data-rr5="6.0" type="button" class="rr-preset-btn text-[11px] font-mono-num px-2 py-0.5 rounded-md border border-[#DDD4FA] bg-white hover:bg-[#F3EEFF]">1.0 / 2.0 / 3.0 / 4.5 / 6.0R</button>
-              <button data-rr1="1.5" data-rr2="2.5" data-rr3="4.0" data-rr4="5.5" data-rr5="7.5" type="button" class="rr-preset-btn text-[11px] font-mono-num px-2 py-0.5 rounded-md border border-[#DDD4FA] bg-white hover:bg-[#F3EEFF]">1.5 / 2.5 / 4.0 / 5.5 / 7.5R</button>
+              <span class="text-[11px] text-[#635B85]">Quick 4-TP Preset:</span>
+              <button data-rr1="1.0" data-rr2="1.8" data-rr3="2.8" data-rr4="4.0" type="button" class="rr-preset-btn text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-md border border-[#15803D] bg-[#ECFDF5] text-[#15803D] hover:bg-[#DCFCE7]">1.0 / 1.8 / 2.8 / 4.0R (Factory Default)</button>
+              <button data-rr1="0.8" data-rr2="1.5" data-rr3="2.4" data-rr4="3.5" type="button" class="rr-preset-btn text-[11px] font-mono-num px-2 py-0.5 rounded-md border border-[#DDD4FA] bg-white hover:bg-[#F3EEFF]">0.8 / 1.5 / 2.4 / 3.5R</button>
+              <button data-rr1="1.0" data-rr2="2.0" data-rr3="3.0" data-rr4="4.5" type="button" class="rr-preset-btn text-[11px] font-mono-num px-2 py-0.5 rounded-md border border-[#DDD4FA] bg-white hover:bg-[#F3EEFF]">1.0 / 2.0 / 3.0 / 4.5R</button>
+              <button data-rr1="1.5" data-rr2="2.5" data-rr3="4.0" data-rr4="5.5" type="button" class="rr-preset-btn text-[11px] font-mono-num px-2 py-0.5 rounded-md border border-[#DDD4FA] bg-white hover:bg-[#F3EEFF]">1.5 / 2.5 / 4.0 / 5.5R</button>
             </div>
           </div>
 
-          <div id="exitPnlBreakdown" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+          <div id="exitPnlBreakdown" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-xs">
             <div id="exitCardTp1" class="p-2.5 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4]">
               <div class="flex items-center justify-between gap-1"><span class="text-[10px] font-bold text-[#15803D]">TP1</span><span id="exitBadgeTp1" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-white text-[#635B85]">PENDING</span></div>
               <div id="exitAmtTp1" class="font-mono-num font-bold text-sm text-[#15803D] mt-1">—</div>
-              <div id="exitSubTp1" class="text-[10px] font-mono-num text-[#4C4570] leading-snug mt-0.5">20% · 1.0R · SL→BE</div>
+              <div id="exitSubTp1" class="text-[10px] font-mono-num text-[#4C4570] leading-snug mt-0.5">30% · 1.0R · Keep Initial SL</div>
             </div>
             <div id="exitCardTp2" class="p-2.5 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4]">
               <div class="flex items-center justify-between gap-1"><span class="text-[10px] font-bold text-[#15803D]">TP2</span><span id="exitBadgeTp2" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-white text-[#635B85]">PENDING</span></div>
@@ -945,15 +931,10 @@
               <div id="exitAmtTp3" class="font-mono-num font-bold text-sm text-[#166534] mt-1">—</div>
               <div id="exitSubTp3" class="text-[10px] font-mono-num text-[#4C4570] leading-snug mt-0.5">20% · 2.8R · SL→TP2</div>
             </div>
-            <div id="exitCardTp4" class="p-2.5 rounded-lg border border-[#6EE7B7] bg-[#D1FAE5]/60">
-              <div class="flex items-center justify-between gap-1"><span class="text-[10px] font-bold text-[#047857]">TP4</span><span id="exitBadgeTp4" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-white text-[#635B85]">PENDING</span></div>
-              <div id="exitAmtTp4" class="font-mono-num font-bold text-sm text-[#047857] mt-1">—</div>
-              <div id="exitSubTp4" class="text-[10px] font-mono-num text-[#4C4570] leading-snug mt-0.5">20% · 4.0R · SL→TP3</div>
-            </div>
-            <div id="exitCardTp5" class="p-2.5 rounded-lg border border-[#34D399] bg-[#A7F3D0]/50">
-              <div class="flex items-center justify-between gap-1"><span id="exitTitleTp5" class="text-[10px] font-bold text-[#065F46]">TP5 · ST</span><span id="exitBadgeTp5" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-white text-[#635B85]">RUNNER</span></div>
-              <div id="exitAmtTp5" class="font-mono-num font-bold text-sm text-[#065F46] mt-1">—</div>
-              <div id="exitSubTp5" class="text-[10px] font-mono-num text-[#4C4570] leading-snug mt-0.5">10% + 10% ST · SL→TP4</div>
+            <div id="exitCardTp4" class="p-2.5 rounded-lg border border-[#34D399] bg-[#A7F3D0]/50">
+              <div class="flex items-center justify-between gap-1"><span id="exitTitleTp4" class="text-[10px] font-bold text-[#065F46]">TP4 · ST</span><span id="exitBadgeTp4" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-white text-[#635B85]">RUNNER</span></div>
+              <div id="exitAmtTp4" class="font-mono-num font-bold text-sm text-[#065F46] mt-1">—</div>
+              <div id="exitSubTp4" class="text-[10px] font-mono-num text-[#4C4570] leading-snug mt-0.5">0% Book · 4.0R · SL→TP3 + 30% ST</div>
             </div>
             <div id="exitCardSl" class="p-2.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2]">
               <div class="flex items-center justify-between gap-1"><span class="text-[10px] font-bold text-[#DC2626]">STOP LOSS</span><span id="exitBadgeSl" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-white text-[#DC2626]">ACTIVE</span></div>
@@ -1976,7 +1957,7 @@
                 <thead class="bg-[#FAF8FF] text-[#635B85] border-b border-[#DDD4FA]">
                   <tr>
                     <th class="text-left px-3 py-2">Coin / Side</th>
-                    <th class="text-center px-2 py-2">TP1–TP5 / SL</th>
+                    <th class="text-center px-2 py-2">TP1–TP4 / SL</th>
                     <th class="text-right px-3 py-2">Unrealized P&amp;L</th>
                   </tr>
                 </thead>
@@ -2249,7 +2230,7 @@
             <h3 class="text-sm font-semibold">Open Positions</h3>
             <span id="openPosScopeBadge" class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-[#EDE9FE] text-[#5B21B6]">CRYPTO</span>
           </div>
-          <p class="text-[11px] text-[#635B85]">Live TP1–TP5 &amp; SL tracking (CoinSwitch-Confirmed)</p>
+          <p class="text-[11px] text-[#635B85]">Live TP1–TP4 &amp; SL tracking (CoinSwitch-Confirmed)</p>
         </div>
         <span id="openPosCount" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]">0 Open</span>
       </div>
@@ -2271,7 +2252,7 @@
       <div id="recentlyExecutedSidebar" class="space-y-1.5 max-h-52 overflow-y-auto pr-0.5"></div>
     </section>
 
-    <!-- 3. Dedicated TP1–TP5 / SL Notification Center -->
+    <!-- 3. Dedicated TP1–TP4 / SL Notification Center -->
     <section class="card p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
@@ -3025,7 +3006,7 @@
       try { localStorage.setItem('dt_v54_tp_latch', JSON.stringify(state.tpHitLatch || {})); } catch (_) {}
     }
     function _computeLiveTpState(p) {
-      // v168 STRICT CoinSwitch-Confirmed Gate:
+      // v170 STRICT CoinSwitch-Confirmed Gate:
       // NEVER mark TP1..TP5 or SL HIT from mark-price touch, localStorage latch, or closed prior trades!
       // ONLY show TP ✓ BOOKED when CoinSwitch PRO backend confirms the actual partial TP fill (tpN_hit && tpN_booked).
       const _strictGate = !(state && state.filters && state.filters.strictCsTpConfirmGate === false);
@@ -3096,8 +3077,7 @@
                 ${pill('TP2', tpSt.tp2Hit)}
                 ${pill('TP3', tpSt.tp3Hit)}
                 ${pill('TP4', tpSt.tp4Hit)}
-                ${pill('TP5', tpSt.tp5Hit)}
-                ${tpSt.tp5Hit ? `<span class="px-1.5 py-0.5 rounded bg-[#059669] text-white font-bold text-[9px]">ST RUNNER ✓</span>` : ''}
+                ${tpSt.tp4Hit ? `<span class="px-1.5 py-0.5 rounded bg-[#059669] text-white font-bold text-[9px]">SL→TP3 · ST ✓</span>` : ''}
               </div>
               <button type="button" onclick="event.stopPropagation(); if(typeof focusOpenPositionOnDesk==='function') focusOpenPositionOnDesk('${p.symbol}', {side:'${side}', entry:${Number(p.entry||0)}, live:${Number(p.mark||p.live||0)}, sl:${Number(p.sl||0)}, pnl:${Number(p.upnl||p.pnl||0)}, tf:'${p.tf||'15m'}', takenAt:'${String(p.time_ist||p.opened_at_ist||p.created_at||'').replace(/'/g,'')}', market:'CRYPTO', openExit:true});" class="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-white border border-[#DDD4FA] text-[#4C4570] hover:bg-[#F3EEFF]">Sync Exit</button>
             </div>
@@ -4042,7 +4022,7 @@
         initQty = qty;
         leverage = entry > 0 && margin > 0 ? Math.max(1, Math.round((qty * entry) / margin)) : 10;
         var tp4Hit = false, tp5Hit = false;
-        // v168: Non-live chart preview never fakes BOOKED status from old closed orders
+        // v170: Non-live chart preview never fakes BOOKED status from old closed orders
         tp1Hit = false; tp2Hit = false; tp3Hit = false; slHit = false;
       }
 
@@ -4050,25 +4030,26 @@
       const sign = isBuy ? 1 : -1;
       const riskUnit = Math.max(1e-9, Math.abs(entry - (Math.abs(entry - initSl) > 1e-9 ? initSl : sl)));
       const curSlDelta = sign * (sl - entry);
-      const p1_5 = Math.max(5, Math.min(50, Number(parseFloat((document.getElementById('prefTp1QtyPct') || {}).value) || state.prefTp1QtyPct || 20)));
+      const p1_5 = Math.max(5, Math.min(50, Number(parseFloat((document.getElementById('prefTp1QtyPct') || {}).value) || state.prefTp1QtyPct || 30)));
       const p2_5 = Math.max(5, Math.min(50, Number(parseFloat((document.getElementById('prefTp2QtyPct') || {}).value) || state.prefTp2QtyPct || 20)));
       const p3_5 = Math.max(5, Math.min(50, Number(parseFloat((document.getElementById('prefTp3QtyPct') || {}).value) || state.prefTp3QtyPct || 20)));
-      const p4_5 = Math.max(5, Math.min(50, Number(parseFloat((document.getElementById('prefTp4QtyPct') || {}).value) || state.prefTp4QtyPct || 20)));
-      const p5_5 = Math.max(5, Math.min(50, Number(parseFloat((document.getElementById('prefTp5QtyPct') || {}).value) || state.prefTp5QtyPct || 10)));
-      const pRun_5 = Math.max(0, 100 - (p1_5 + p2_5 + p3_5 + p4_5 + p5_5));
+      const _rawP4 = (document.getElementById('prefTp4QtyPct') || {}).value;
+      const p4_5 = Math.max(0, Math.min(50, Number(_rawP4 !== undefined && _rawP4 !== '' ? parseFloat(_rawP4) : (state.prefTp4QtyPct !== undefined ? state.prefTp4QtyPct : 0))));
+      const p5_5 = 0;
+      const pRun_5 = Math.max(0, 100 - (p1_5 + p2_5 + p3_5 + p4_5));
       const tp4Px = (typeof tp4 === 'number' && tp4 > 0) ? tp4 : (entry + sign * riskUnit * r4);
-      const tp5Px = (typeof tp5 === 'number' && tp5 > 0) ? tp5 : (entry + sign * riskUnit * r5);
+      const tp5Px = 0;
       const tp1Delta = Math.max(0, sign * (tp1 - entry));
       const tp2Delta = Math.max(0, sign * (tp2 - entry));
       const tp3Delta = Math.max(0, sign * (tp3 - entry));
       const tp4Delta = Math.max(0, sign * (tp4Px - entry));
-      const tp5Delta = Math.max(0, sign * (tp5Px - entry));
+      const tp5Delta = 0;
 
       const q1 = initQty * (p1_5 / 100);
       const q2 = initQty * (p2_5 / 100);
       const q3 = initQty * (p3_5 / 100);
-      const q4 = initQty * (p4_5 / 100);
-      const q5 = initQty * ((p5_5 + pRun_5) / 100);
+      const q4 = initQty * ((p4_5 + pRun_5) / 100);
+      const q5 = 0;
       const remFrac = tp3Hit && !isMode3 ? 0 : (tp2Hit ? (p3 / 100) : (tp1Hit ? ((p2 + p3) / 100) : 1.0));
       const remQty = isLivePos ? qty : (initQty * remFrac);
 
@@ -4104,8 +4085,8 @@
       const runnerAtTp2Net = runnerAtTp2Gross - runnerAtTp2Fee;
 
       // Already-booked realized net P&L based on live hit state
-      const bookedNet = (tp1Hit ? tp1Net : 0) + (tp2Hit ? tp2Net : 0) + (tp3Hit ? tp3Net : 0) + (tp4Hit ? tp4Net : 0) + (tp5Hit ? tp5Net : 0);
-      const bookedFee = (tp1Hit ? tp1Fee : 0) + (tp2Hit ? tp2Fee : 0) + (tp3Hit ? tp3Fee : 0) + (tp4Hit ? tp4Fee : 0) + (tp5Hit ? tp5Fee : 0);
+      const bookedNet = (tp1Hit ? tp1Net : 0) + (tp2Hit ? tp2Net : 0) + (tp3Hit ? tp3Net : 0) + (tp4Hit && p4_5 > 0 ? tp4Net : 0);
+      const bookedFee = (tp1Hit ? tp1Fee : 0) + (tp2Hit ? tp2Fee : 0) + (tp3Hit ? tp3Fee : 0) + (tp4Hit && p4_5 > 0 ? tp4Fee : 0);
 
       // Remaining open qty if current SL triggers right now (Market Taker 0.035%)
       const remSlGross = remQty * curSlDelta;
@@ -4256,11 +4237,10 @@
         }
       };
 
-      paintTpCard(1, ctxInfo.tp1Hit, ctxInfo.tp1Net, ctxInfo.tp1Fee, ctxInfo.p1, ctxInfo.r1, ctxInfo.tp1, 'SL→Entry');
+      paintTpCard(1, ctxInfo.tp1Hit, ctxInfo.tp1Net, ctxInfo.tp1Fee, ctxInfo.p1, ctxInfo.r1, ctxInfo.tp1, 'Keep Initial SL');
       paintTpCard(2, ctxInfo.tp2Hit, ctxInfo.tp2Net, ctxInfo.tp2Fee, ctxInfo.p2, ctxInfo.r2, ctxInfo.tp2, 'SL→TP1');
       paintTpCard(3, ctxInfo.tp3Hit, ctxInfo.tp3Net, ctxInfo.tp3Fee, ctxInfo.p3, ctxInfo.r3, ctxInfo.tp3, 'SL→TP2');
-      paintTpCard(4, ctxInfo.tp4Hit, ctxInfo.tp4Net, ctxInfo.tp4Fee, ctxInfo.p4, ctxInfo.r4, ctxInfo.tp4, 'SL→TP3');
-      paintTpCard(5, ctxInfo.tp5Hit, ctxInfo.tp5Net, ctxInfo.tp5Fee, ctxInfo.p5 + ctxInfo.pRun, ctxInfo.r5, ctxInfo.tp5, `SL→TP4 + ST(${ctxInfo.stAtrLen},${ctxInfo.stMult})`);
+      paintTpCard(4, ctxInfo.tp4Hit, ctxInfo.tp4Net, ctxInfo.tp4Fee, ctxInfo.p4 > 0 ? ctxInfo.p4 : ctxInfo.pRun, ctxInfo.r4, ctxInfo.tp4, ctxInfo.p4 > 0 ? `SL→TP3 + ${ctxInfo.pRun}% ST(${ctxInfo.stAtrLen},${ctxInfo.stMult})` : `0% Book · SL→TP3 + ${ctxInfo.pRun}% ST(${ctxInfo.stAtrLen},${ctxInfo.stMult})`);
 
       // STOP LOSS Card: Actual Cumulative Net P&L if SL triggers right now (Booked + Remaining SL - HFT Fees)
       const slCard = document.getElementById('exitCardSl');
@@ -4378,7 +4358,7 @@
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, w, h);
 
-      const prices = [info.entry, info.sl, info.tp1, info.tp2, info.tp3, info.tp4, info.tp5].filter(v => Number(v) > 0);
+      const prices = [info.entry, info.sl, info.tp1, info.tp2, info.tp3, info.tp4].filter(v => Number(v) > 0);
       if (info.livePx > 0) prices.push(info.livePx);
       const hi = Math.max(...prices);
       const lo = Math.min(...prices);
@@ -4387,9 +4367,9 @@
       const topV = hi + margin, botV = lo - margin;
       const y = (v) => 20 + ((topV - v) / Math.max(1e-9, topV - botV)) * (h - 40);
 
-      const yE = y(info.entry), yT1 = y(info.tp1), yT2 = y(info.tp2), yT3 = y(info.tp3), yT4 = y(info.tp4), yT5 = y(info.tp5), yS = y(info.sl);
+      const yE = y(info.entry), yT1 = y(info.tp1), yT2 = y(info.tp2), yT3 = y(info.tp3), yT4 = y(info.tp4), yS = y(info.sl);
       ctx.fillStyle = 'rgba(21, 128, 61, 0.11)';
-      ctx.fillRect(14, Math.min(yE, yT5), w - 28, Math.abs(yT5 - yE));
+      ctx.fillRect(14, Math.min(yE, yT4), w - 28, Math.abs(yT4 - yE));
       ctx.fillStyle = 'rgba(220, 38, 38, 0.13)';
       ctx.fillRect(14, Math.min(yE, yS), w - 28, Math.abs(yS - yE));
 
@@ -4426,8 +4406,7 @@
         }
       };
 
-      drawLine(yT5, '#065F46', `TP5 (${info.p5}%+${info.pRun}% ST · ${info.r5.toFixed(1)}R) ${fmt(info.tp5)}`, info.tp5Hit ? `✓ BOOKED ${usdTag(info.tp5Net)}` : `${usdTag(info.tp5Net)} net`, !info.tp5Hit, Boolean(info.tp5Hit));
-      drawLine(yT4, '#047857', `TP4 (${info.p4}% · ${info.r4.toFixed(1)}R) ${fmt(info.tp4)}`, info.tp4Hit ? `✓ BOOKED ${usdTag(info.tp4Net)}` : `${usdTag(info.tp4Net)} net`, !info.tp4Hit, Boolean(info.tp4Hit));
+      drawLine(yT4, '#065F46', `TP4 (${info.p4 > 0 ? info.p4 + '%' : '0% Book'} · SL→TP3 + ${info.pRun}% ST · ${info.r4.toFixed(1)}R) ${fmt(info.tp4)}`, info.tp4Hit ? (info.p4 > 0 ? `✓ BOOKED ${usdTag(info.tp4Net)}` : `✓ SL→TP3 + ${info.pRun}% ST`) : `${usdTag(info.tp4Net)} run`, !info.tp4Hit, Boolean(info.tp4Hit));
       drawLine(yT3, '#166534', `TP3 (${info.p3}% · ${info.r3.toFixed(1)}R) ${fmt(info.tp3)}`, info.tp3Hit ? `✓ BOOKED ${usdTag(info.tp3Net)}` : `${usdTag(info.tp3Net)} net`, !info.tp3Hit, Boolean(info.tp3Hit));
       drawLine(yT2, '#15803D', `TP2 (${info.p2}% · ${info.r2.toFixed(1)}R) ${fmt(info.tp2)}`, info.tp2Hit ? `✓ BOOKED ${usdTag(info.tp2Net)}` : `${usdTag(info.tp2Net)} net`, !info.tp2Hit, Boolean(info.tp2Hit));
       drawLine(yT1, '#16A34A', `TP1 (${info.p1}% · ${info.r1.toFixed(1)}R) ${fmt(info.tp1)}`, info.tp1Hit ? `✓ BOOKED ${usdTag(info.tp1Net)}` : `${usdTag(info.tp1Net)} net`, !info.tp1Hit, Boolean(info.tp1Hit));
@@ -4438,7 +4417,6 @@
       if (info.tp2Hit) _hitList.push('TP2');
       if (info.tp3Hit) _hitList.push('TP3');
       if (info.tp4Hit) _hitList.push('TP4');
-      if (info.tp5Hit) _hitList.push('TP5');
       if (_hitList.length > 0) {
         const bTxt = `✓ ${_hitList.join('+')} BOOKED ON COINSWITCH · ${usdTag(info.bookedNet)} LOCKED`;
         ctx.font = 'bold 10px JetBrains Mono, monospace';
@@ -6516,7 +6494,6 @@
                   ${tickPill('TP2', tp2Hit, false)}
                   ${tickPill('TP3', tp3Hit, false)}
                   ${tickPill('TP4', tp4Hit, false)}
-                  ${tickPill('TP5', tp5Hit, false)}
                   ${tickPill('SL', slHit, true)}
                 </div>
               </td>
@@ -6549,7 +6526,6 @@
                   ${tickPill('TP2', Boolean(o.tp2Hit), false)}
                   ${tickPill('TP3', Boolean(o.tp3Hit), false)}
                   ${tickPill('TP4', Boolean(o.tp4Hit), false)}
-                  ${tickPill('TP5', Boolean(o.tp5Hit), false)}
                   ${tickPill('SL', slHit, true)}
                 </div>
               </td>
@@ -7714,7 +7690,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v162';
+    const DT_CONFIG_VERSION = 'v170';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -7729,15 +7705,15 @@
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
           feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true,
         },
-        tp1R: 1.0, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0, tp5R: 5.5, minRR: 1.5, minRvol: 1.35,
+        tp1R: 1.0, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
         minAdx: 19, minGrade: 'A+',
         maxSlPct: m === 'CRYPTO' ? 2.5 : (m === 'NSE' ? 1.8 : 1.6),
         slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
-        stPeriod: 10, stMult: 2.9, tp1QtyPct: 20, tp2QtyPct: 20, tp3QtyPct: 20, tp4QtyPct: 20, tp5QtyPct: 10,
-        trailMode: 'FIVE_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
+        stPeriod: 10, stMult: 2.9, tp1QtyPct: 30, tp2QtyPct: 20, tp3QtyPct: 20, tp4QtyPct: 0,
+        trailMode: 'FOUR_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
         budget: m === 'NSE'
           ? { capital: 500000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
           : (m === 'US' ? { capital: 25000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
@@ -7841,12 +7817,12 @@
         liqSweepValidBars: numVal('prefLiqSweepValidBars', 5),
         stPeriod: numVal('prefStPeriod', 10),
         stMult: numVal('prefStMult', 2.9),
-        tp1QtyPct: numVal('prefTp1QtyPct', 20),
+        tp1QtyPct: numVal('prefTp1QtyPct', 30),
         tp2QtyPct: numVal('prefTp2QtyPct', 20),
         tp3QtyPct: numVal('prefTp3QtyPct', 20),
-        tp4QtyPct: numVal('prefTp4QtyPct', 20),
+        tp4QtyPct: numVal('prefTp4QtyPct', 0),
         tp5QtyPct: numVal('prefTp5QtyPct', 10),
-        trailMode: (document.getElementById('prefTrailMode') || {}).value || 'FIVE_TP_STAIRCASE',
+        trailMode: (document.getElementById('prefTrailMode') || {}).value || 'FOUR_TP_STAIRCASE',
         cloudTf: (document.getElementById('prefCloudTf') || {}).value || 'TOP3_AUTO',
         htfAlign4h1d: Boolean(filters.htfAlign4h1d),
         coin3LossCooldown24h: Boolean(filters.coin3LossCooldown24h),
@@ -7925,12 +7901,12 @@
       setV('prefLiqSweepValidBars', cfg.liqSweepValidBars !== undefined ? cfg.liqSweepValidBars : 5);
       setV('prefStPeriod', cfg.stPeriod);
       setV('prefStMult', cfg.stMult);
-      setV('prefTp1QtyPct', cfg.tp1QtyPct !== undefined ? cfg.tp1QtyPct : 20);
+      setV('prefTp1QtyPct', cfg.tp1QtyPct !== undefined ? cfg.tp1QtyPct : 30);
       setV('prefTp2QtyPct', cfg.tp2QtyPct !== undefined ? cfg.tp2QtyPct : 20);
       setV('prefTp3QtyPct', cfg.tp3QtyPct !== undefined ? cfg.tp3QtyPct : 20);
-      setV('prefTp4QtyPct', cfg.tp4QtyPct !== undefined ? cfg.tp4QtyPct : 20);
-      setV('prefTp5QtyPct', cfg.tp5QtyPct !== undefined ? cfg.tp5QtyPct : 10);
-      setV('prefTrailMode', cfg.trailMode || 'FIVE_TP_STAIRCASE');
+      setV('prefTp4QtyPct', cfg.tp4QtyPct !== undefined ? cfg.tp4QtyPct : 0);
+      setV('prefTp5QtyPct', 0);
+      setV('prefTrailMode', cfg.trailMode || 'FOUR_TP_STAIRCASE');
       setV('prefCloudTf', cfg.cloudTf);
       const _effPnlStart = (cfg.pnlStartDate && String(cfg.pnlStartDate) >= '2026-11-05') ? String(cfg.pnlStartDate) : '2026-11-05';
       setV('prefPnlStartDate', _effPnlStart);
@@ -7938,11 +7914,11 @@
       const _runLbl = document.getElementById('lblRunnerQtyPct');
       if (_runLbl) {
         const _r = Math.max(0, 100
-          - Number(cfg.tp1QtyPct !== undefined ? cfg.tp1QtyPct : 20)
+          - Number(cfg.tp1QtyPct !== undefined ? cfg.tp1QtyPct : 30)
           - Number(cfg.tp2QtyPct !== undefined ? cfg.tp2QtyPct : 20)
           - Number(cfg.tp3QtyPct !== undefined ? cfg.tp3QtyPct : 20)
-          - Number(cfg.tp4QtyPct !== undefined ? cfg.tp4QtyPct : 20)
-          - Number(cfg.tp5QtyPct !== undefined ? cfg.tp5QtyPct : 10));
+          - Number(cfg.tp4QtyPct !== undefined ? cfg.tp4QtyPct : 0)
+          - Number(0));
         _runLbl.textContent = `(Run ${_r}%)`;
       }
       if (cfg.minAdx !== undefined) { state.prefMinAdx = Number(cfg.minAdx); const _l = document.getElementById('lblMinAdxVal'); if (_l) _l.textContent = String(cfg.minAdx); }
@@ -10375,10 +10351,10 @@
       }
 
 
-    // v168 Strict Close-Window Re-Auth Guard:
+    // v170 Strict Close-Window Re-Auth Guard:
     // - Keeps Desk unlocked 24/7 while this window stays open (even across F5 refresh or Render restarts).
     // - When you CLOSE the Desk window / PWA app and reopen it, browser wipes sessionStorage -> immediately prompts Telegram 2FA / Security!
-    (async function _v168EnforceWindowCloseAuth() {
+    (async function _v170EnforceWindowCloseAuth() {
       try {
         if (sessionStorage.getItem('dtp_window_alive') === '1') return;
         const r = await fetch('/api/auth/status', { cache: 'no-store' });

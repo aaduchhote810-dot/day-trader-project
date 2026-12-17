@@ -2847,7 +2847,7 @@ def _auth_verify_token(token):
             return None
         dev = _AUTH_STATE["trusted_devices"].get(device_id)
         if not dev:
-            # v168 Persistent Active-Window Session:
+            # v170 Persistent Active-Window Session:
             # Token passed full HMAC-SHA256 + expiry + epoch verification and is NOT revoked/denied.
             # Auto-restore into RAM so Render restarts/redeploys NEVER kick out an open Desk window!
             # (dtp_session remains a browser session-only cookie, so closing & reopening the Desk still requires Sign In.)
@@ -5711,17 +5711,14 @@ def get_coinswitch_live_pnl_tick():
                 "tp2": float(tr_info.get("tp2") or 0),
                 "tp3": float(tr_info.get("tp3") or 0),
                 "tp4": float(tr_info.get("tp4") or 0),
-                "tp5": float(tr_info.get("tp5") or 0),
                 "tp1_booked": bool(tr_info.get("tp1_booked")),
                 "tp2_booked": bool(tr_info.get("tp2_booked")),
                 "tp3_booked": bool(tr_info.get("tp3_booked")),
                 "tp4_booked": bool(tr_info.get("tp4_booked")),
-                "tp5_booked": bool(tr_info.get("tp5_booked")),
                 "tp1_hit": bool(tr_info.get("tp1_booked") and tr_info.get("tp1_hit")),
                 "tp2_hit": bool(tr_info.get("tp2_booked") and tr_info.get("tp2_hit")),
                 "tp3_hit": bool(tr_info.get("tp3_booked") and tr_info.get("tp3_hit")),
                 "tp4_hit": bool(tr_info.get("tp4_booked") and tr_info.get("tp4_hit")),
-                "tp5_hit": bool(tr_info.get("tp5_booked") and tr_info.get("tp5_hit")),
                 "tf": tr_info.get("tf") or _resolve_trade_tf(sym, entry_px, mark_px),
                 "created_ms": cr_ms,
                 "updated_ms": up_ms,
@@ -6645,7 +6642,7 @@ def _ist_trading_day_ymd(ts_ms=None):
 _CS_LIVE_DAILY_ROLLUP_CACHE = {"ts": 0.0, "by_date": {}, "rows": 0, "earliest_date": "", "window_days": 7, "_bg": False}
 
 def _fetch_live_daily_rollup_from_dec15(force=False):
-    """v168 Max-Window CoinSwitch PRO HFT Live Daily Sync (Full Last 7 Days + Auto-Walkback to Max Allowed Limit back to 05 Nov 2026):
+    """v170 Max-Window CoinSwitch PRO HFT Live Daily Sync (Full Last 7 Days + Auto-Walkback to Max Allowed Limit back to 05 Nov 2026):
     Walks backwards in 7-day chunks across:
       1) /v5/account/transaction-log (CoinSwitch PRO HFT Transactions area - exact cashFlow, fees, funding/settlements)
       2) /v5/position/closed-pnl (Futures + Options - exact trades, wins/losses, profit/loss booked)
@@ -7316,7 +7313,7 @@ def get_coinswitch_app_activity(start_date=None, end_date=None, force=False):
         e_ms = int(time.time() * 1000)
         s_ms = e_ms - 7 * 86400 * 1000
 
-    # v168: Sync full last 7 days & walk back up to 90 days (max allowed by CoinSwitch PRO HFT API)
+    # v170: Sync full last 7 days & walk back up to 90 days (max allowed by CoinSwitch PRO HFT API)
     if (e_ms - s_ms) > 90 * 86400 * 1000:
         s_ms = e_ms - 90 * 86400 * 1000
 
@@ -7536,7 +7533,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v162"
+DESK_CONFIG_VERSION = "v170"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -7549,11 +7546,11 @@ DEFAULT_USER_SETTINGS = {
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
         "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True,
     },
-    "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "tp5R": 5.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
+    "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
-    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 20, "tp2QtyPct": 20, "tp3QtyPct": 20, "tp4QtyPct": 20, "tp5QtyPct": 10,
-    "trailMode": "FIVE_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
+    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 20, "tp3QtyPct": 20, "tp4QtyPct": 0,
+    "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
         "marginUsd": 30, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
@@ -7782,90 +7779,63 @@ def _compute_best_positive_tf(tf_stats):
 
 
 def _compute_top2_from_tf_stats(tf_stats):
-    """v116 ALL-11-TF STRICT TOP-2 (>=80% ACCURACY):
-    Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d — including 4h & 1d).
-    Executes ONLY on the Top-2 highest-accuracy timeframes with win_rate >= 80.0% AND net_pnl > 0.
-    Cascades Top-2 -> Best-1 (>=80%), or auto-pauses if no timeframe meets >=80% once closed trades exist."""
+    """v170 PURE HIGHEST-ACCURACY TOP-2 (>=80% WIN RATE — NO PROFIT FACTOR GATE):
+    Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d).
+    Executes on the Top-2 highest-accuracy timeframes with win_rate >= 80.0% regardless of Profit Factor.
+    Cascades Top-2 -> Best-1 (>=80%), or auto-pauses if zero timeframes meet >=80% once closed trades exist."""
     exec_pool = list(_ALL_TFS_ORDER)
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []))
     if not has_any:
-        active = ["15m", "2h"]
+        active = ["15m", "5m"]
         return active, [tf for tf in _ALL_TFS_ORDER if tf not in active]
-    # v117 Anti-Fluke Gate: Require >= 3 closed trades to qualify for Top-2 (prevents 1-trade 1m/3m lucky streaks)
+    # Pure >=80% Accuracy Gate (Profit Factor ignored; >=3 closed trades anti-fluke when sample exists)
     elite_tfs = [
         b for b in (tf_stats or [])
         if b.get("tf") in exec_pool
         and float(b.get("win_rate", 0.0)) >= 80.0
-        and float(b.get("net_pnl", 0.0)) > 0.0
-        and (float(b.get("profit_factor", 0.0)) >= 1.15 or int(b.get("losses", 0)) == 0)
         and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 3
     ]
     if not elite_tfs:
-        has_any_3 = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 3 for b in (tf_stats or []) if b.get("tf") in exec_pool)
-        if not has_any_3:
-            elite_tfs = [
-                b for b in (tf_stats or [])
-                if b.get("tf") in exec_pool
-                and float(b.get("win_rate", 0.0)) >= 80.0
-                and float(b.get("net_pnl", 0.0)) > 0.0
-                and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
-            ]
-    elite_tfs.sort(key=lambda x: (min(10.0, float(x.get("profit_factor", 0))), float(x.get("win_rate", 0)), float(x.get("net_pnl", 0)), int(x.get("trades", 0))), reverse=True)
-    if elite_tfs:
-        active = [b["tf"] for b in elite_tfs[:2]]
-    else:
-        hi_acc = [
+        elite_tfs = [
             b for b in (tf_stats or [])
-            if b.get("tf") in exec_pool and float(b.get("win_rate", 0.0)) >= 80.0 and int(b.get("wins", 0)) >= 1
+            if b.get("tf") in exec_pool
+            and float(b.get("win_rate", 0.0)) >= 80.0
+            and int(b.get("wins", 0)) >= 1
         ]
-        hi_acc.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0))), reverse=True)
-        active = [hi_acc[0]["tf"]] if hi_acc else []
+    elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0.0)), int(x.get("trades", 0)), float(x.get("net_pnl", 0.0))), reverse=True)
+    active = [b["tf"] for b in elite_tfs[:2]]
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
 
 
 def _compute_top3_from_tf_stats(tf_stats):
-    """v123 ALL-11-TF STRICT >=80% CASCADE (Top-3 -> Top-2 -> Best-1):
-    Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d — including 4h & 1d).
-    - Picks Top-3 timeframes with win_rate >= 80.0% AND net_pnl > 0 (with Min-3 closed trades anti-fluke rule).
-    - Automatically shifts to Top-2 if only 2 TFs qualify >=80%, or Best-1 if only 1 TF qualifies >=80%.
+    """v170 PURE HIGHEST-ACCURACY >=80% CASCADE (Top-3 -> Top-2 -> Best-1 — NO PROFIT FACTOR GATE):
+    Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d).
+    - Picks Top-3 highest-accuracy timeframes with win_rate >= 80.0% regardless of Profit Factor.
+    - Ranks strictly by Highest Win Rate % first (then trade count & net P&L).
+    - Automatically shifts to Top-2 if 2 TFs qualify >=80%, or Best-1 if 1 TF qualifies >=80%.
     - Auto-pauses if zero TFs meet >=80% once closed trades exist."""
     exec_pool = list(_ALL_TFS_ORDER)
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []))
     if not has_any:
-        active = ["15m", "30m", "2h"]
+        active = ["15m", "5m", "30m"]
         return active, [tf for tf in _ALL_TFS_ORDER if tf not in active]
-    # Anti-Fluke Gate: Require >= 3 closed trades to qualify (prevents 1-trade 1m/3m lucky streaks)
+    # Pure >=80% Accuracy Gate (Profit Factor ignored; >=3 closed trades anti-fluke when sample exists)
     elite_tfs = [
         b for b in (tf_stats or [])
         if b.get("tf") in exec_pool
         and float(b.get("win_rate", 0.0)) >= 80.0
-        and float(b.get("net_pnl", 0.0)) > 0.0
-        and (float(b.get("profit_factor", 0.0)) >= 1.15 or int(b.get("losses", 0)) == 0)
         and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 3
     ]
     if not elite_tfs:
-        has_any_3 = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 3 for b in (tf_stats or []) if b.get("tf") in exec_pool)
-        if not has_any_3:
-            elite_tfs = [
-                b for b in (tf_stats or [])
-                if b.get("tf") in exec_pool
-                and float(b.get("win_rate", 0.0)) >= 80.0
-                and float(b.get("net_pnl", 0.0)) > 0.0
-                and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
-            ]
-    elite_tfs.sort(key=lambda x: (min(10.0, float(x.get("profit_factor", 0))), float(x.get("win_rate", 0)), float(x.get("net_pnl", 0)), int(x.get("trades", 0))), reverse=True)
-    if elite_tfs:
-        # Auto-cascade: Top-3 if >=3 qualify, Top-2 if 2 qualify, Best-1 if 1 qualifies
-        active = [b["tf"] for b in elite_tfs[:3]]
-    else:
-        # Fallback: single Best-1 TF with >=80% win rate even if flat
-        hi_acc = [
+        elite_tfs = [
             b for b in (tf_stats or [])
-            if b.get("tf") in exec_pool and float(b.get("win_rate", 0.0)) >= 80.0 and int(b.get("wins", 0)) >= 1
+            if b.get("tf") in exec_pool
+            and float(b.get("win_rate", 0.0)) >= 80.0
+            and int(b.get("wins", 0)) >= 1
         ]
-        hi_acc.sort(key=lambda x: (float(x.get("win_rate", 0)), float(x.get("net_pnl", 0))), reverse=True)
-        active = [hi_acc[0]["tf"]] if hi_acc else []
+    elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0.0)), int(x.get("trades", 0)), float(x.get("net_pnl", 0.0))), reverse=True)
+    active = [b["tf"] for b in elite_tfs[:3]]
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
 
@@ -7950,10 +7920,10 @@ def save_user_defaults(payload):
         return _USER_DEFAULTS_STATE
     target_mkt = _market_key_from_hint(market=payload.get("market"))
     _NUMERIC_KEYS = (
-        "tp1R", "tp2R", "tp3R", "tp4R", "tp5R", "minRR", "minRvol", "minSlPct", "minAdx", "maxSlPct",
+        "tp1R", "tp2R", "tp3R", "tp4R", "minRR", "minRvol", "minSlPct", "minAdx", "maxSlPct",
         "slSwing", "slAtrMult", "slFallbackAtrMult", "slBufferPct",
         "minTp1MovePct", "minBlendedRR", "obScanBars", "liqSweepValidBars",
-        "stPeriod", "stMult", "tp1QtyPct", "tp2QtyPct", "tp3QtyPct", "tp4QtyPct", "tp5QtyPct",
+        "stPeriod", "stMult", "tp1QtyPct", "tp2QtyPct", "tp3QtyPct", "tp4QtyPct",
     )
     _STR_KEYS = ("configVersion", "minGrade", "trailMode", "cloudTf", "pnlStartDate")
     # Save into that market's isolated profile (CRYPTO, NSE, or US)
@@ -8031,7 +8001,6 @@ def save_user_defaults(payload):
         _tp2_r = max(_tp1_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp2R") or 1.8))
         _tp3_r = max(_tp2_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp3R") or 2.8))
         _tp4_r = max(_tp3_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp4R") or 4.0))
-        _tp5_r = max(_tp4_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp5R") or 5.5))
         for _sym, _tr in (CLOUD_AUTOPILOT.get("tracked_positions") or {}).items():
             _ent = float(_tr.get("entry") or 0)
             _isl = float(_tr.get("init_sl") or _tr.get("current_sl") or 0)
@@ -8044,9 +8013,8 @@ def save_user_defaults(payload):
                     _tr["tp2"] = _ent + _sgn * _rsk * _tp2_r
                     _tr["tp3"] = _ent + _sgn * _rsk * _tp3_r
                     _tr["tp4"] = _ent + _sgn * _rsk * _tp4_r
-                    _tr["tp5"] = _ent + _sgn * _rsk * _tp5_r
                     # Force immediate re-sync of resting reduceOnly Limit TP order on CoinSwitch PRO
-                    for _sk in ("tp1_order_synced", "tp2_order_synced", "tp3_order_synced", "tp4_order_synced", "tp5_order_synced"):
+                    for _sk in ("tp1_order_synced", "tp2_order_synced", "tp3_order_synced", "tp4_order_synced"):
                         _tr[_sk] = False
                     _tr["tp_sync_attempts"] = 0
         if "sync_all_open_positions_live_sl_now" in globals():
@@ -10689,34 +10657,33 @@ def _cs_fetch_live_uncached_pos_qty(sym_u):
     return None
 
 
-def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_pct=20.0, tp2_pct=20.0, tp3_pct=20.0, tp4_pct=20.0, tp5_pct=10.0):
-    """v168 Strict 5-TP Zero Double-Execution + Runner-Protection Lock:
-    Supports TP1, TP2, TP3, TP4, TP5 partial fills on CoinSwitch PRO while always protecting the final runner.
-    """
+def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_pct=30.0, tp2_pct=20.0, tp3_pct=20.0, tp4_pct=0.0):
+    """v170 Strict 4-TP Staircase Zero Double-Execution + 30% Supertrend Runner Lock:
+    TP1 (30%) -> TP2 (20%) -> TP3 (20%) -> TP4 (0% book, SL->TP3 + 30% Supertrend(10,2.9) Runner). No TP5."""
     sym_u = str(symbol).upper().strip()
     stg_u = str(stage or "").upper().strip()
     cur_q = max(0.0, float(current_qty or 0.0))
     ini_q = max(cur_q, float(init_qty or 0.0))
     if ini_q <= 0 or cur_q <= 0:
         return True, 0.0, "no_qty"
-    f1 = max(0.05, min(0.50, float(tp1_pct or 20.0) / 100.0))
-    f2 = max(0.05, min(0.50, float(tp2_pct or 20.0) / 100.0))
-    f3 = max(0.05, min(0.50, float(tp3_pct or 20.0) / 100.0))
-    f4 = max(0.05, min(0.50, float(tp4_pct or 20.0) / 100.0))
-    f5 = max(0.05, min(0.50, float(tp5_pct or 10.0) / 100.0))
-    _tot_tp = f1 + f2 + f3 + f4 + f5
+    f1 = max(0.05, min(0.60, float(tp1_pct if tp1_pct is not None else 30.0) / 100.0))
+    f2 = max(0.05, min(0.50, float(tp2_pct if tp2_pct is not None else 20.0) / 100.0))
+    f3 = max(0.05, min(0.50, float(tp3_pct if tp3_pct is not None else 20.0) / 100.0))
+    f4 = max(0.0, min(0.50, float(tp4_pct if tp4_pct is not None else 0.0) / 100.0))
+    if stg_u == "TP4" and f4 <= 1e-6:
+        return True, 0.0, "tp4_sl_shift_only_no_booking"
+    _tot_tp = f1 + f2 + f3 + f4
     if _tot_tp > 0.95:
-        _sc = 0.90 / _tot_tp
-        f1, f2, f3, f4, f5 = f1 * _sc, f2 * _sc, f3 * _sc, f4 * _sc, f5 * _sc
-    runner_floor = max(0.05, 1.0 - (f1 + f2 + f3 + f4 + f5))
+        _sc = 0.70 / _tot_tp
+        f1, f2, f3, f4 = f1 * _sc, f2 * _sc, f3 * _sc, f4 * _sc
+    runner_floor = max(0.05, 1.0 - (f1 + f2 + f3 + f4))
     _stage_rem_map = {
         "TP1": max(runner_floor, 1.0 - f1),
         "TP2": max(runner_floor, 1.0 - f1 - f2),
         "TP3": max(runner_floor, 1.0 - f1 - f2 - f3),
-        "TP4": max(runner_floor, 1.0 - f1 - f2 - f3 - f4),
-        "TP5": runner_floor,
+        "TP4": runner_floor,
     }
-    _stage_f_map = {"TP1": f1, "TP2": f2, "TP3": f3, "TP4": f4, "TP5": f5}
+    _stage_f_map = {"TP1": f1, "TP2": f2, "TP3": f3, "TP4": f4}
     if stg_u not in _stage_rem_map:
         return True, 0.0, "runner_protected"
     target_remaining_qty = ini_q * _stage_rem_map[stg_u]
@@ -10987,7 +10954,7 @@ def _ap_calc_supertrend(symbol, interval="15m", period=10, mult=2.9):
     return direction, st_line
 
 
-def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct=20.0, tp2_pct=20.0, tp1_hit=False, tp3=0.0, tp4=0.0, tp5=0.0, tp3_pct=20.0, tp4_pct=20.0, tp5_pct=10.0, tp2_hit=False, tp3_hit=False, tp4_hit=False, tp5_hit=False):
+def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct=30.0, tp2_pct=20.0, tp1_hit=False, tp3=0.0, tp4=0.0, tp3_pct=20.0, tp4_pct=0.0, tp2_hit=False, tp3_hit=False, tp4_hit=False):
     """v71: Auto-attaches missing TP1/TP2 reduceOnly Limit orders on CoinSwitch PRO once a Post-Only Maker Limit entry fills.
     Checks active open orders first so it NEVER creates duplicate TP orders.
     """
@@ -11062,16 +11029,14 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 except Exception:
                     pass
             existing_tp = kept
-        # v168 Immediate CoinSwitch PRO 5-TP Price Sync:
+        # v170 Immediate CoinSwitch PRO 5-TP Price Sync:
         # If an existing resting reduceOnly TP order differs by >0.35% from the active 5-TP target price
         # (e.g. an old 2.2R TP2 when the live 5-TP target is now 1.8R), cancel the stale order so the exact new 5-TP limit places immediately!
         _want_active_tp = (
-            0.0 if tp5_hit else (
-                float(tp5 or 0) if tp4_hit else (
-                    float(tp4 or 0) if tp3_hit else (
-                        float(tp3 or 0) if tp2_hit else (
-                            float(tp2 or 0) if tp1_hit else float(tp1 or 0)
-                        )
+            0.0 if (tp4_hit or (tp3_hit and float(tp4_pct or 0.0) <= 0.0)) else (
+                float(tp4 or 0) if tp3_hit else (
+                    float(tp3 or 0) if tp2_hit else (
+                        float(tp2 or 0) if tp1_hit else float(tp1 or 0)
                     )
                 )
             )
@@ -11149,24 +11114,19 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 _ok_nt, _ = _cs_set_trading_stop(sym_u, 0.0, side=side, clear_tp=False, take_profit=_nat_tp)
                 return _ok_nt, ("placed:NATIVE_TP" if _ok_nt else "native_tp_failed")
             return False, "single_lot_no_tp"
-        f3 = max(0.05, min(0.50, float(tp3_pct or 20.0) / 100.0))
-        f4 = max(0.05, min(0.50, float(tp4_pct or 20.0) / 100.0))
-        f5 = max(0.05, min(0.50, float(tp5_pct or 10.0) / 100.0))
-        _tot_f5 = f1 + f2 + f3 + f4 + f5
-        if _tot_f5 > 0.95:
-            _sc5 = 0.90 / _tot_f5
-            f1, f2, f3, f4, f5 = f1 * _sc5, f2 * _sc5, f3 * _sc5, f4 * _sc5, f5 * _sc5
+        f3 = max(0.05, min(0.50, float(tp3_pct if tp3_pct is not None else 20.0) / 100.0))
+        f4 = max(0.0, min(0.50, float(tp4_pct if tp4_pct is not None else 0.0) / 100.0))
+        _tot_f4 = f1 + f2 + f3 + f4
+        if _tot_f4 > 0.95:
+            _sc4 = 0.70 / _tot_f4
+            f1, f2, f3, f4 = f1 * _sc4, f2 * _sc4, f3 * _sc4, f4 * _sc4
         _tr_ref = CLOUD_AUTOPILOT.get("tracked_positions", {}).get(sym_u) or {}
         _ini_ref = max(sz_f, float(_tr_ref.get("init_qty") or sz_f))
-        _runner_keep = max(_eff_step, _ini_ref * max(0.05, 1.0 - (f1 + f2 + f3 + f4 + f5)))
+        _runner_keep = max(_eff_step, _ini_ref * max(0.05, 1.0 - (f1 + f2 + f3 + f4)))
         _max_bookable = max(0.0, sz_f - _runner_keep)
-        if tp5_hit:
+        if tp4_hit or (tp3_hit and f4 <= 1e-6):
+            # v170: After TP3 (20%) fills, TP4 books 0% — remaining 30% stays open for SL->TP3 + Supertrend(10,2.9) Runner!
             _stage_orders = []
-        elif tp4_hit:
-            _rq = min(_ini_ref * f5, _max_bookable)
-            if _rq < _eff_step and _max_bookable >= _eff_step:
-                _rq = _eff_step
-            _stage_orders = [("TP5", float(tp5 or 0), _fmt_q(_rq) if _rq >= _eff_step else "")]
         elif tp3_hit:
             _rq = min(_ini_ref * f4, _max_bookable)
             if _rq < _eff_step and _max_bookable >= _eff_step:
@@ -11257,12 +11217,10 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
     _tp2_r = max(_tp1_r + 0.2, float(_ud.get("tp2R") or 1.8))
     _tp3_r = max(_tp2_r + 0.2, float(_ud.get("tp3R") or 2.8))
     _tp4_r = max(_tp3_r + 0.2, float(_ud.get("tp4R") or 4.0))
-    _tp5_r = max(_tp4_r + 0.2, float(_ud.get("tp5R") or 5.5))
-    _tp1_pct = max(5.0, min(50.0, float(_ud.get("tp1QtyPct") or 20.0)))
-    _tp2_pct = max(5.0, min(50.0, float(_ud.get("tp2QtyPct") or 20.0)))
-    _tp3_pct = max(5.0, min(50.0, float(_ud.get("tp3QtyPct") or 20.0)))
-    _tp4_pct = max(5.0, min(50.0, float(_ud.get("tp4QtyPct") or 20.0)))
-    _tp5_pct = max(5.0, min(50.0, float(_ud.get("tp5QtyPct") or 10.0)))
+    _tp1_pct = max(5.0, min(60.0, float(_ud.get("tp1QtyPct") if _ud.get("tp1QtyPct") is not None else 30.0)))
+    _tp2_pct = max(5.0, min(50.0, float(_ud.get("tp2QtyPct") if _ud.get("tp2QtyPct") is not None else 20.0)))
+    _tp3_pct = max(5.0, min(50.0, float(_ud.get("tp3QtyPct") if _ud.get("tp3QtyPct") is not None else 20.0)))
+    _tp4_pct = max(0.0, min(50.0, float(_ud.get("tp4QtyPct") if _ud.get("tp4QtyPct") is not None else 0.0)))
     _run_pct = max(5.0, round(100.0 - _tp1_pct - _tp2_pct, 1))
     _trail_mode = str(_ud.get("trailMode") or "TP2_TO_TP1").strip().upper()
     _st_p = max(3, min(30, int(float(_ud.get("stPeriod") or 10))))
@@ -11334,7 +11292,6 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             tp2 = entry + sign * risk * _tp2_r
             tp3 = entry + sign * risk * _tp3_r
             tp4 = entry + sign * risk * _tp4_r
-            tp5 = entry + sign * risk * _tp5_r
             _adopt_tf = "30m"
             try:
                 _act_adopt, _, _ = _get_active_trading_timeframes()
@@ -11366,22 +11323,18 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 "tp2": tp2,
                 "tp3": tp3,
                 "tp4": tp4,
-                "tp5": tp5,
                 "tp1_hit": _tp1_ad,
                 "tp2_hit": _tp2_ad,
                 "tp3_hit": False,
                 "tp4_hit": False,
-                "tp5_hit": False,
                 "tp1_booked": _tp1_ad,
                 "tp2_booked": _tp2_ad,
                 "tp3_booked": False,
                 "tp4_booked": False,
-                "tp5_booked": False,
                 "tp1_notified": _tp1_ad,
                 "tp2_notified": _tp2_ad,
                 "tp3_notified": False,
                 "tp4_notified": False,
-                "tp5_notified": False,
                 "sl_shifted_be": _tp1_ad,
                 "sl_shifted_tp1": _tp2_ad,
                 "sl_shifted_tp2": False,
@@ -11392,7 +11345,6 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 "tp2_order_synced": _tp2_ad,
                 "tp3_order_synced": False,
                 "tp4_order_synced": False,
-                "tp5_order_synced": False,
                 "tp_sync_attempts": 0,
                 "last_upl": upl,
             }
@@ -11419,16 +11371,13 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 tr["tp2"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp2_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp2_r))
                 tr["tp3"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp3_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp3_r))
                 tr["tp4"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp4_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp4_r))
-                tr["tp5"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp5_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp5_r))
                 tr["tp_synced_to_fill"] = True
         _sgn_cur = 1.0 if is_buy else -1.0
         _rk_cur = max(1e-9, abs(entry - float(tr.get("init_sl") or ex_sl or (entry * 0.988))))
         if float(tr.get("tp4") or 0) <= 0:
             tr["tp4"] = float(_cs_fmt_sl_price(entry + _sgn_cur * _rk_cur * _tp4_r, symbol=sym) or (entry + _sgn_cur * _rk_cur * _tp4_r))
-        if float(tr.get("tp5") or 0) <= 0:
-            tr["tp5"] = float(_cs_fmt_sl_price(entry + _sgn_cur * _rk_cur * _tp5_r, symbol=sym) or (entry + _sgn_cur * _rk_cur * _tp5_r))
         tp1, tp2, tp3 = float(tr["tp1"]), float(tr["tp2"]), float(tr["tp3"])
-        tp4, tp5 = float(tr["tp4"]), float(tr["tp5"])
+        tp4 = float(tr["tp4"])
         # v143 Exact SL Guarantee: If live exchange position has NO stopLoss set (0.00), attach exact tick-precision SL immediately!
         if ex_sl <= 0 and float(tr.get("init_sl") or 0) > 0:
             _want_sl = float(tr["init_sl"])
@@ -11439,25 +11388,23 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ex_sl = _want_sl
                     tr["current_sl"] = _want_sl
 
-        # v168 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
+        # v170 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
         _tp_stage_key = (
-            "tp5_order_synced" if tr.get("tp4_hit") else (
-                "tp4_order_synced" if tr.get("tp3_hit") else (
-                    "tp3_order_synced" if tr.get("tp2_hit") else (
-                        "tp2_order_synced" if tr.get("tp1_hit") else "tp1_order_synced"
-                    )
+            "tp4_order_synced" if tr.get("tp3_hit") else (
+                "tp3_order_synced" if tr.get("tp2_hit") else (
+                    "tp2_order_synced" if tr.get("tp1_hit") else "tp1_order_synced"
                 )
             )
         )
-        if (not tr.get(_tp_stage_key)) and (not tr.get("tp5_hit")) and (int(tr.get("tp_sync_attempts") or 0) < 12 or (time.time() - float(tr.get("tp_sync_last_ts") or 0.0)) >= 45.0):
+        if (not tr.get(_tp_stage_key)) and (not tr.get("tp3_hit") or _tp4_pct > 0) and (not tr.get("tp4_hit")) and (int(tr.get("tp_sync_attempts") or 0) < 12 or (time.time() - float(tr.get("tp_sync_last_ts") or 0.0)) >= 45.0):
             tr["tp_sync_last_ts"] = time.time()
             tr["tp_sync_attempts"] = int(tr.get("tp_sync_attempts") or 0) + 1
             ok_sync_tp, tp_sync_msg = _cs_ensure_tp_orders_for_position(
                 sym, side, entry, sz, tp1, tp2,
                 tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp1_hit=bool(tr.get("tp1_hit")),
-                tp3=tp3, tp4=tp4, tp5=tp5, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct, tp5_pct=_tp5_pct,
+                tp3=tp3, tp4=tp4, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct,
                 tp2_hit=bool(tr.get("tp2_hit")), tp3_hit=bool(tr.get("tp3_hit")),
-                tp4_hit=bool(tr.get("tp4_hit")), tp5_hit=bool(tr.get("tp5_hit")),
+                tp4_hit=bool(tr.get("tp4_hit")),
             )
             if ok_sync_tp:
                 tr[_tp_stage_key] = True
@@ -11610,7 +11557,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 _grace_tp1_ok = (not tr.get("tp1_order_synced")) or ((_now_tp1 - float(tr.get("tp1_touch_ts") or 0.0)) >= 3.0)
                 if _grace_tp1_ok:
                     try:
-                        _ok_b1, _q_b1, _msg_b1 = execute_or_confirm_tp_fill(sym, side, "TP1", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct, tp5_pct=_tp5_pct)
+                        _ok_b1, _q_b1, _msg_b1 = execute_or_confirm_tp_fill(sym, side, "TP1", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct)
                         if _ok_b1 and str(_msg_b1) not in ("no_qty", "cooldown_protected_no_double_exec"):
                             tr["tp1_booked"] = True
                             _TP_BOOKED_POS_KEYS.add(_k_tp1_book)
@@ -11631,18 +11578,18 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             _u_flts_live = (get_user_defaults() or {}).get("filters") or {}
             _fast_profit_sl = bool(_u_flts_live.get("fastContinuousProfitSl", True))
             _mtf_st_flip = bool(_u_flts_live.get("mtfSupertrendFlipTrail", True))
-            if _tp1_confirmed and _trail_mode == "MODE3_ST_RUNNER" and (not _fast_profit_sl):
+            if _tp1_confirmed and (_trail_mode in ("FOUR_TP_STAIRCASE", "FIVE_TP_STAIRCASE", "MODE3_ST_RUNNER")):
                 if _can_notify_tp1:
                     tr["tp1_notified"] = True
                     _TP_NOTIFIED_POS_KEYS.add(_k_tp1_noti)
                     _save_tp_booked_state(sym, side, entry, tr)
                     _booked_q1 = _q_b1 if _q_b1 > 0 else (tr["init_qty"] * (_tp1_pct / 100.0))
                     est_p1 = abs(mark - entry) * _booked_q1
-                    updates_made.append({"symbol": sym, "action": f"TP1 {_tp1_pct:.0f}% Booked (Mode 3 Keep SL)", "new_sl": round(float(ex_sl or tr.get("current_sl") or 0), 6), "ok": True})
+                    updates_made.append({"symbol": sym, "action": f"TP1 {_tp1_pct:.0f}% Booked (Keep Initial SL)", "new_sl": round(float(ex_sl or tr.get("current_sl") or 0), 6), "ok": True})
                     _ap_record_event(
                         "TP", sym, side,
-                        f"TP1 HIT · {sym} {_tp1_pct:.0f}% Booked +${est_p1:.2f} · SL Held (Mode 3)",
-                        f"{_tp1_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (Qty {_booked_q1:g}) · Mode 3 keeps SL untouched until TP2!",
+                        f"TP1 HIT · {sym} {_tp1_pct:.0f}% Booked +${est_p1:.2f} · Initial SL Held",
+                        f"{_tp1_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (Qty {_booked_q1:g}) · Initial SL kept untouched until TP2 (then SL shifts to TP1)!",
                     )
             elif _tp1_confirmed:
                 be_pad = abs(tp1 - entry) * 0.10
@@ -11682,7 +11629,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 _grace_tp2_ok = (not tr.get("tp2_order_synced")) or ((_now_tp2 - float(tr.get("tp2_touch_ts") or 0.0)) >= 3.0)
                 if _grace_tp2_ok:
                     try:
-                        _ok_b2, _q_b2, _msg_b2 = execute_or_confirm_tp_fill(sym, side, "TP2", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct, tp5_pct=_tp5_pct)
+                        _ok_b2, _q_b2, _msg_b2 = execute_or_confirm_tp_fill(sym, side, "TP2", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct)
                         if _ok_b2 and str(_msg_b2) not in ("no_qty", "cooldown_protected_no_double_exec"):
                             tr["tp2_booked"] = True
                             _TP_BOOKED_POS_KEYS.add(_k_tp2_book)
@@ -11736,17 +11683,16 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL locked at TP1 · Remaining {_run_pct:.0f}% now trailing Supertrend ({_st_p},{_st_m})!",
                     )
 
-        # v168 Strict CoinSwitch-Confirmed Staircase:
-        # TP3 filled -> SL shifts to TP2 | TP4 filled -> SL shifts to TP3 | TP5 filled -> SL shifts to TP4 + ST Runner
-        _five_tp_on = bool((_ud.get("filters") or {}).get("fiveTpStaircaseSl", True))
+        # v170 Strict 4-TP Staircase (NO TP5):
+        # TP1 (30% book, Keep Initial SL) -> TP2 (20% book, SL->TP1) -> TP3 (20% book, SL->TP2) -> TP4 (0% book, SL->TP3 + 30% Supertrend(10,2.9) Runner!)
+        _four_tp_on = bool((_ud.get("filters") or {}).get("fiveTpStaircaseSl", True))
         _staircase_specs = [
-            ("TP3", "tp3_hit", "tp3_booked", "tp3_notified", "tp3_order_synced", "tp3_touch_ts", "sl_shifted_tp2", tp3, tp2, "TP2", _tp3_pct, (not _five_tp_on)),
+            ("TP3", "tp3_hit", "tp3_booked", "tp3_notified", "tp3_order_synced", "tp3_touch_ts", "sl_shifted_tp2", tp3, tp2, "TP2", _tp3_pct, (not _four_tp_on)),
         ]
-        if _five_tp_on:
-            _staircase_specs.extend([
-                ("TP4", "tp4_hit", "tp4_booked", "tp4_notified", "tp4_order_synced", "tp4_touch_ts", "sl_shifted_tp3", tp4, tp3, "TP3", _tp4_pct, False),
-                ("TP5", "tp5_hit", "tp5_booked", "tp5_notified", "tp5_order_synced", "tp5_touch_ts", "sl_shifted_tp4", tp5, tp4, "TP4", _tp5_pct, True),
-            ])
+        if _four_tp_on:
+            _staircase_specs.append(
+                ("TP4", "tp4_hit", "tp4_booked", "tp4_notified", "tp4_order_synced", "tp4_touch_ts", "sl_shifted_tp3", tp4, tp3, "TP3", _tp4_pct, True),
+            )
         for (_stg_lbl, _hit_k, _bk_k, _noti_k, _ord_k, _tch_k, _sl_k, _tp_px, _prev_tp_px, _prev_lbl, _stg_pct, _is_final_tp) in _staircase_specs:
             if _tp_px <= 0:
                 continue
@@ -11766,7 +11712,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     try:
                         _ok_b, _q_bk, _msg_b = execute_or_confirm_tp_fill(
                             sym, side, _stg_lbl, sz, tr.get("init_qty") or sz,
-                            tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct, tp5_pct=_tp5_pct
+                            tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct
                         )
                         if _ok_b and str(_msg_b) not in ("no_qty", "cooldown_protected_no_double_exec"):
                             tr[_bk_k] = True
@@ -11821,7 +11767,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_stg_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${_est_p:.2f}) · Live CoinSwitch SL locked at {_prev_lbl}!",
                     )
 
-        # Stage 3b (v168): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
+        # Stage 3b (v170): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
         _u_flts_st = (get_user_defaults() or {}).get("filters") or {}
         _fast_profit_sl_on = bool(_u_flts_st.get("fastContinuousProfitSl", True))
         _mtf_st_flip_on = bool(_u_flts_st.get("mtfSupertrendFlipTrail", True))
@@ -11854,7 +11800,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             updates_made.append({"symbol": sym, "action": _fast_lbl, "new_sl": round(_safe_fast, 6), "ok": True})
 
-        # Stage 4 (v168): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
+        # Stage 4 (v170): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
         # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
         _st_stage_active = (
             tr["tp2_hit"]
@@ -12009,7 +11955,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
     if days and days > 0:
         start_dt = now_dt - timedelta(days=days)
     else:
-        # v168 Max CoinSwitch PRO HFT Sync Window: Walk back from Today to pnlStartDate (default 2026-11-05)
+        # v170 Max CoinSwitch PRO HFT Sync Window: Walk back from Today to pnlStartDate (default 2026-11-05)
         # in 7-day chunks (auto-stopping at CoinSwitch PRO HFT's maximum allowed retention limit, guaranteed full last 7 days+)
         # so Timeframe Accuracy (1m-1d) & TOP-3 -> 2 -> 1 (>=80%) match the exact synced CoinSwitch PRO HFT ledger 1:1!
         start_str = str(get_user_defaults().get("pnlStartDate") or "2026-11-05").strip()
@@ -13103,7 +13049,6 @@ def _run_cloud_autopilot_once():
             _r2_n = max(_r1_n + 0.2, float(_ud_new.get("tp2R") or 1.8))
             _r3_n = max(_r2_n + 0.2, float(_ud_new.get("tp3R") or 2.8))
             _r4_n = max(_r3_n + 0.2, float(_ud_new.get("tp4R") or 4.0))
-            _r5_n = max(_r4_n + 0.2, float(_ud_new.get("tp5R") or 5.5))
             CLOUD_AUTOPILOT["tracked_positions"][sym] = {
                 "symbol": sym,
                 "side": side,
@@ -13116,9 +13061,8 @@ def _run_cloud_autopilot_once():
                 "tp2": float(setup["entry"]) + _sgn_new * _rk_new * _r2_n,
                 "tp3": float(setup["entry"]) + _sgn_new * _rk_new * _r3_n,
                 "tp4": float(setup["entry"]) + _sgn_new * _rk_new * _r4_n,
-                "tp5": float(setup["entry"]) + _sgn_new * _rk_new * _r5_n,
-                "tp1_hit": False, "tp2_hit": False, "tp3_hit": False, "tp4_hit": False, "tp5_hit": False,
-                "tp1_booked": False, "tp2_booked": False, "tp3_booked": False, "tp4_booked": False, "tp5_booked": False,
+                "tp1_hit": False, "tp2_hit": False, "tp3_hit": False, "tp4_hit": False,
+                "tp1_booked": False, "tp2_booked": False, "tp3_booked": False, "tp4_booked": False,
                 "seen_live": False,
                 "placed_ts": time.time(),
                 "last_upl": 0.0,
@@ -13223,7 +13167,7 @@ def start_cloud_autopilot_thread():
 
 
 def _start_4way_autosync_daemon():
-    """v168 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
+    """v170 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
     def _loop():
         time.sleep(25)
         while True:
