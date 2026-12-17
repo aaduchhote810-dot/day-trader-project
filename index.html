@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v162)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v165)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v162</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v165</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -1976,7 +1976,7 @@
                 <thead class="bg-[#FAF8FF] text-[#635B85] border-b border-[#DDD4FA]">
                   <tr>
                     <th class="text-left px-3 py-2">Coin / Side</th>
-                    <th class="text-center px-2 py-2">TP1 / TP2 / TP3 / SL</th>
+                    <th class="text-center px-2 py-2">TP1–TP5 / SL</th>
                     <th class="text-right px-3 py-2">Unrealized P&amp;L</th>
                   </tr>
                 </thead>
@@ -2271,7 +2271,7 @@
       <div id="recentlyExecutedSidebar" class="space-y-1.5 max-h-52 overflow-y-auto pr-0.5"></div>
     </section>
 
-    <!-- 3. Dedicated TP1 / TP2 / TP3 / SL Notification Center -->
+    <!-- 3. Dedicated TP1–TP5 / SL Notification Center -->
     <section class="card p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
@@ -3025,7 +3025,7 @@
       try { localStorage.setItem('dt_v54_tp_latch', JSON.stringify(state.tpHitLatch || {})); } catch (_) {}
     }
     function _computeLiveTpState(p) {
-      // v162 STRICT CoinSwitch-Confirmed Gate:
+      // v165 STRICT CoinSwitch-Confirmed Gate:
       // NEVER mark TP1..TP5 or SL HIT from mark-price touch, localStorage latch, or closed prior trades!
       // ONLY show TP ✓ BOOKED when CoinSwitch PRO backend confirms the actual partial TP fill (tpN_hit && tpN_booked).
       const _strictGate = !(state && state.filters && state.filters.strictCsTpConfirmGate === false);
@@ -4042,7 +4042,7 @@
         initQty = qty;
         leverage = entry > 0 && margin > 0 ? Math.max(1, Math.round((qty * entry) / margin)) : 10;
         var tp4Hit = false, tp5Hit = false;
-        // v162: Non-live chart preview never fakes BOOKED status from old closed orders
+        // v165: Non-live chart preview never fakes BOOKED status from old closed orders
         tp1Hit = false; tp2Hit = false; tp3Hit = false; slHit = false;
       }
 
@@ -6471,6 +6471,8 @@
           let tp1Hit = _tpRes.tp1Hit;
           let tp2Hit = _tpRes.tp2Hit;
           let tp3Hit = _tpRes.tp3Hit;
+          let tp4Hit = _tpRes.tp4Hit;
+          let tp5Hit = _tpRes.tp5Hit;
           let slHit = _tpRes.slHit;
 
           rows.push(`
@@ -6490,6 +6492,8 @@
                   ${tickPill('TP1', tp1Hit, false)}
                   ${tickPill('TP2', tp2Hit, false)}
                   ${tickPill('TP3', tp3Hit, false)}
+                  ${tickPill('TP4', tp4Hit, false)}
+                  ${tickPill('TP5', tp5Hit, false)}
                   ${tickPill('SL', slHit, true)}
                 </div>
               </td>
@@ -6521,6 +6525,8 @@
                   ${tickPill('TP1', Boolean(o.tp1Hit), false)}
                   ${tickPill('TP2', Boolean(o.tp2Hit), false)}
                   ${tickPill('TP3', Boolean(o.tp3Hit), false)}
+                  ${tickPill('TP4', Boolean(o.tp4Hit), false)}
+                  ${tickPill('TP5', Boolean(o.tp5Hit), false)}
                   ${tickPill('SL', slHit, true)}
                 </div>
               </td>
@@ -10345,12 +10351,22 @@
         });
       }
 
+      let _secFailStreak = 0;
       async function pollSec() {
         try {
           const r = await fetch('/api/auth/status', { cache: 'no-store' });
-          if (r.status === 401) { window.location.reload(); return; }
+          if (r.status === 401) {
+            _secFailStreak += 1;
+            if (_secFailStreak >= 3) { window.location.reload(); }
+            return;
+          }
           const d = await r.json();
-          if (d && d.enabled && !d.authenticated) { window.location.reload(); return; }
+          if (d && d.enabled && !d.authenticated) {
+            _secFailStreak += 1;
+            if (_secFailStreak >= 3) { window.location.reload(); }
+            return;
+          }
+          _secFailStreak = 0;
           renderSecData(d);
         } catch (_) {}
       }

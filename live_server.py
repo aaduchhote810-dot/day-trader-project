@@ -2843,10 +2843,26 @@ def _auth_verify_token(token):
     except Exception:
         return None
     with _AUTH_LOCK:
+        if device_id in _AUTH_STATE["denied_devices"]:
+            return None
         dev = _AUTH_STATE["trusted_devices"].get(device_id)
         if not dev:
-            return None
-        dev["last_seen_ist"] = _auth_now_ist()
+            # v165 Persistent Active-Window Session:
+            # Token passed full HMAC-SHA256 + expiry + epoch verification and is NOT revoked/denied.
+            # Auto-restore into RAM so Render restarts/redeploys NEVER kick out an open Desk window!
+            # (dtp_session remains a browser session-only cookie, so closing & reopening the Desk still requires Sign In.)
+            dev = {
+                "id": device_id,
+                "label": "Active Owner Session (Auto-Restored)",
+                "role": role or "owner",
+                "ip": "",
+                "ua": "",
+                "approved_at_ist": _auth_now_ist(),
+                "last_seen_ist": _auth_now_ist(),
+            }
+            _AUTH_STATE["trusted_devices"][device_id] = dev
+        else:
+            dev["last_seen_ist"] = _auth_now_ist()
         return {"device_id": device_id, "role": dev.get("role", role), "label": dev.get("label", "")}
 
 def _auth_check_request(handler):
@@ -7891,8 +7907,10 @@ def save_user_defaults(payload):
     # v71: Recalculate tracked_positions TP1/TP2/TP3 from updated Desk R-multipliers & auto-sync CoinSwitch PRO immediately!
     try:
         _tp1_r = max(0.5, float(_USER_DEFAULTS_STATE.get("tp1R") or 1.0))
-        _tp2_r = max(_tp1_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp2R") or 2.2))
-        _tp3_r = max(_tp2_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp3R") or 3.5))
+        _tp2_r = max(_tp1_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp2R") or 1.8))
+        _tp3_r = max(_tp2_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp3R") or 2.8))
+        _tp4_r = max(_tp3_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp4R") or 4.0))
+        _tp5_r = max(_tp4_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp5R") or 5.5))
         for _sym, _tr in (CLOUD_AUTOPILOT.get("tracked_positions") or {}).items():
             _ent = float(_tr.get("entry") or 0)
             _isl = float(_tr.get("init_sl") or _tr.get("current_sl") or 0)
@@ -7904,6 +7922,12 @@ def save_user_defaults(payload):
                     _tr["tp1"] = _ent + _sgn * _rsk * _tp1_r
                     _tr["tp2"] = _ent + _sgn * _rsk * _tp2_r
                     _tr["tp3"] = _ent + _sgn * _rsk * _tp3_r
+                    _tr["tp4"] = _ent + _sgn * _rsk * _tp4_r
+                    _tr["tp5"] = _ent + _sgn * _rsk * _tp5_r
+                    # Force immediate re-sync of resting reduceOnly Limit TP order on CoinSwitch PRO
+                    for _sk in ("tp1_order_synced", "tp2_order_synced", "tp3_order_synced", "tp4_order_synced", "tp5_order_synced"):
+                        _tr[_sk] = False
+                    _tr["tp_sync_attempts"] = 0
         if "sync_all_open_positions_live_sl_now" in globals():
             threading.Thread(target=sync_all_open_positions_live_sl_now, daemon=True).start()
     except Exception:
@@ -10545,7 +10569,7 @@ def _cs_fetch_live_uncached_pos_qty(sym_u):
 
 
 def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_pct=20.0, tp2_pct=20.0, tp3_pct=20.0, tp4_pct=20.0, tp5_pct=10.0):
-    """v162 Strict 5-TP Zero Double-Execution + Runner-Protection Lock:
+    """v165 Strict 5-TP Zero Double-Execution + Runner-Protection Lock:
     Supports TP1, TP2, TP3, TP4, TP5 partial fills on CoinSwitch PRO while always protecting the final runner.
     """
     sym_u = str(symbol).upper().strip()
@@ -10917,6 +10941,45 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 except Exception:
                     pass
             existing_tp = kept
+        # v165 Immediate CoinSwitch PRO 5-TP Price Sync:
+        # If an existing resting reduceOnly TP order differs by >0.35% from the active 5-TP target price
+        # (e.g. an old 2.2R TP2 when the live 5-TP target is now 1.8R), cancel the stale order so the exact new 5-TP limit places immediately!
+        _want_active_tp = (
+            0.0 if tp5_hit else (
+                float(tp5 or 0) if tp4_hit else (
+                    float(tp4 or 0) if tp3_hit else (
+                        float(tp3 or 0) if tp2_hit else (
+                            float(tp2 or 0) if tp1_hit else float(tp1 or 0)
+                        )
+                    )
+                )
+            )
+        )
+        if len(existing_tp) >= 1 and _want_active_tp > 0:
+            _matched_cur = False
+            for _eo in existing_tp:
+                _epx = float(_eo.get("price") or 0)
+                if _epx > 0 and abs(_epx - _want_active_tp) / max(1e-9, _want_active_tp) <= 0.0035:
+                    _matched_cur = True
+                    break
+            if not _matched_cur:
+                for _eo in existing_tp:
+                    _eoid = str(_eo.get("orderId") or "").strip()
+                    if _eoid:
+                        try:
+                            c_body = json.dumps({"category": "linear", "symbol": sym_u, "orderId": _eoid}, separators=(",", ":"))
+                            ep_c = str(int(time.time() * 1000))
+                            sig_c = _coinswitch_sign("POST", "/v5/order/cancel", ep_c, api_secret, body_str=c_body)
+                            _http_json(
+                                "https://dma.coinswitch.co/v5/order/cancel",
+                                method="POST",
+                                data=c_body.encode("utf-8"),
+                                headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig_c, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep_c},
+                                timeout=6,
+                            )
+                        except Exception:
+                            pass
+                existing_tp = []
         if len(existing_tp) >= 1:
             if _cancel_ids:
                 return True, f"deduped:{len(_cancel_ids)}_removed"
@@ -11255,7 +11318,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ex_sl = _want_sl
                     tr["current_sl"] = _want_sl
 
-        # v162 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
+        # v165 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
         _tp_stage_key = (
             "tp5_order_synced" if tr.get("tp4_hit") else (
                 "tp4_order_synced" if tr.get("tp3_hit") else (
@@ -11550,7 +11613,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL locked at TP1 · Remaining {_run_pct:.0f}% now trailing Supertrend ({_st_p},{_st_m})!",
                     )
 
-        # v162 Strict CoinSwitch-Confirmed Staircase:
+        # v165 Strict CoinSwitch-Confirmed Staircase:
         # TP3 filled -> SL shifts to TP2 | TP4 filled -> SL shifts to TP3 | TP5 filled -> SL shifts to TP4 + ST Runner
         _five_tp_on = bool((_ud.get("filters") or {}).get("fiveTpStaircaseSl", True))
         _staircase_specs = [
@@ -11634,7 +11697,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_stg_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${_est_p:.2f}) · Live CoinSwitch SL locked at {_prev_lbl}!",
                     )
 
-        # Stage 3b (v162): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
+        # Stage 3b (v165): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
         _u_flts_st = (get_user_defaults() or {}).get("filters") or {}
         _fast_profit_sl_on = bool(_u_flts_st.get("fastContinuousProfitSl", True))
         _mtf_st_flip_on = bool(_u_flts_st.get("mtfSupertrendFlipTrail", True))
@@ -11667,7 +11730,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             updates_made.append({"symbol": sym, "action": _fast_lbl, "new_sl": round(_safe_fast, 6), "ok": True})
 
-        # Stage 4 (v162): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
+        # Stage 4 (v165): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
         # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
         _st_stage_active = (
             tr["tp2_hit"]
@@ -12895,20 +12958,29 @@ def _run_cloud_autopilot_once():
             mode_lbl = ores.get("mode", "HFT LIVE")
             _exec_tf = str(setup.get("tf") or "15m")
             _record_trade_tf(sym, _exec_tf, side)
+            _ud_new = get_user_defaults() or {}
+            _sgn_new = 1.0 if str(side).upper() in ("BUY", "LONG") else -1.0
+            _rk_new = abs(float(setup["entry"]) - float(setup["sl"])) if float(setup.get("sl") or 0) > 0 else (float(setup["entry"]) * 0.012)
+            _r1_n = max(0.5, float(_ud_new.get("tp1R") or 1.0))
+            _r2_n = max(_r1_n + 0.2, float(_ud_new.get("tp2R") or 1.8))
+            _r3_n = max(_r2_n + 0.2, float(_ud_new.get("tp3R") or 2.8))
+            _r4_n = max(_r3_n + 0.2, float(_ud_new.get("tp4R") or 4.0))
+            _r5_n = max(_r4_n + 0.2, float(_ud_new.get("tp5R") or 5.5))
             CLOUD_AUTOPILOT["tracked_positions"][sym] = {
                 "symbol": sym,
                 "side": side,
                 "tf": _exec_tf,
                 "entry": setup["entry"],
-                "init_qty": 0.0,  # v150: locked to exact live CoinSwitch PRO filled qty on first live tick
+                "init_qty": 0.0,  # locked to exact live CoinSwitch PRO filled qty on first live tick
                 "init_sl": setup["sl"],
                 "current_sl": setup["sl"],
-                "tp1": setup["tp1"],
-                "tp2": setup["tp2"],
-                "tp3": setup["tp3"],
-                "tp1_hit": False,
-                "tp2_hit": False,
-                "tp3_hit": False,
+                "tp1": float(setup["entry"]) + _sgn_new * _rk_new * _r1_n,
+                "tp2": float(setup["entry"]) + _sgn_new * _rk_new * _r2_n,
+                "tp3": float(setup["entry"]) + _sgn_new * _rk_new * _r3_n,
+                "tp4": float(setup["entry"]) + _sgn_new * _rk_new * _r4_n,
+                "tp5": float(setup["entry"]) + _sgn_new * _rk_new * _r5_n,
+                "tp1_hit": False, "tp2_hit": False, "tp3_hit": False, "tp4_hit": False, "tp5_hit": False,
+                "tp1_booked": False, "tp2_booked": False, "tp3_booked": False, "tp4_booked": False, "tp5_booked": False,
                 "seen_live": False,
                 "placed_ts": time.time(),
                 "last_upl": 0.0,
