@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v171)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v172)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v171</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v172</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -1986,7 +1986,7 @@
         </div>
 
 
-        <!-- v171 10 WHOLE SEPARATED OPTIONS SECTIONS BAR (ALL OPEN & ISOLATED PER MARKET) -->
+        <!-- v172 10 WHOLE SEPARATED OPTIONS SECTIONS BAR (ALL OPEN & ISOLATED PER MARKET) -->
         <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num bg-[#F5F3FF] border border-[#DDD4FA] rounded-xl p-2">
           <span id="optActiveMktPill" class="px-2 py-0.5 rounded-md bg-[#6D28D9] text-white font-bold">ACTIVE: NSE OPTIONS (₹)</span>
           <a href="#optSec01" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">01 Market Hub</a>
@@ -3176,7 +3176,7 @@
       try { localStorage.setItem('dt_v54_tp_latch', JSON.stringify(state.tpHitLatch || {})); } catch (_) {}
     }
     function _computeLiveTpState(p) {
-      // v171 STRICT CoinSwitch-Confirmed Gate:
+      // v172 STRICT CoinSwitch-Confirmed Gate:
       // NEVER mark TP1..TP5 or SL HIT from mark-price touch, localStorage latch, or closed prior trades!
       // ONLY show TP ✓ BOOKED when CoinSwitch PRO backend confirms the actual partial TP fill (tpN_hit && tpN_booked).
       const _strictGate = !(state && state.filters && state.filters.strictCsTpConfirmGate === false);
@@ -4192,7 +4192,7 @@
         initQty = qty;
         leverage = entry > 0 && margin > 0 ? Math.max(1, Math.round((qty * entry) / margin)) : 10;
         var tp4Hit = false, tp5Hit = false;
-        // v171: Non-live chart preview never fakes BOOKED status from old closed orders
+        // v172: Non-live chart preview never fakes BOOKED status from old closed orders
         tp1Hit = false; tp2Hit = false; tp3Hit = false; slHit = false;
       }
 
@@ -6716,7 +6716,18 @@
     }
 
     // === v43 DAILY OVERALL P&L ($) GRAPH (11 NOV 2026 -> TODAY, LIVE 1s UPDATES + COINSWITCH HFT API & CSV) ===
-    let DAILY_PNL_START_DATE = '2026-11-05';
+    function _defaultCsLast7StartYmd() {
+      try {
+        const shifted = new Date(Date.now() + 60000);
+        const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(shifted);
+        const dt = new Date(todayStr + 'T00:00:00Z');
+        dt.setUTCDate(dt.getUTCDate() - 6);
+        return dt.toISOString().slice(0, 10);
+      } catch (_) {
+        return new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
+      }
+    }
+    let DAILY_PNL_START_DATE = _defaultCsLast7StartYmd();
     state.dailyPnlMode = 'combo'; // 'combo' | 'bars' | 'curve'
     state.dailyPnlData = null;
     state.dailyPnlHoverIdx = -1;
@@ -6801,12 +6812,18 @@
       });
       d.live_unrealized_pnl = upl;
       d.totals = {
-        booked_gross: Number(totBooked.toFixed(2)),
+        booked_gross: Number((cumRealized + totFees).toFixed(2)),
+        profit_booked: (d.totals && d.totals.profit_booked !== undefined) ? d.totals.profit_booked : 0,
+        loss_booked: (d.totals && d.totals.loss_booked !== undefined) ? d.totals.loss_booked : 0,
         fees: Number(totFees.toFixed(2)),
         funding: Number(totFunding.toFixed(2)),
         realized_net: Number(cumRealized.toFixed(2)),
         overall_net: Number((cumRealized + upl).toFixed(2)),
         trades: (d.totals && d.totals.trades) || 0,
+        wins: (d.totals && d.totals.wins) || 0,
+        losses: (d.totals && d.totals.losses) || 0,
+        win_rate: (d.totals && d.totals.win_rate) || 0,
+        fills: (d.totals && d.totals.fills) || 0,
       };
       updateDailyPnlKpiStrip();
     }
@@ -6831,8 +6848,8 @@
       }
       const elFees = document.getElementById('kpiFeesTotal');
       if (elFees) {
-        const netFee = Number(t.fees || 0) - Number(t.funding || 0);
-        elFees.textContent = `${netFee >= 0 ? '-' : '+'}$${Math.abs(netFee).toFixed(2)}`;
+        const feeVal = Math.abs(Number(t.fees || 0));
+        elFees.textContent = `-$${feeVal.toFixed(2)}`;
       }
       const elToday = document.getElementById('kpiTodayLive');
       if (elToday) {
@@ -7860,7 +7877,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v171';
+    const DT_CONFIG_VERSION = 'v172';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -9319,7 +9336,7 @@
       else { fetchLiveCoinSwitchOptionsChain(true); fetchCoinSwitchOptionsWallet(); }
     });
 
-    // v171 10-Section Separated Options Desk Engine (Per-Market Isolated R:R + 10 Check/Uncheck Filters + Server Sync)
+    // v172 10-Section Separated Options Desk Engine (Per-Market Isolated R:R + 10 Check/Uncheck Filters + Server Sync)
     (function initOptions10SectionIsolatedV171() {
       const OPT_FLT_KEYS = ['fourTpStaircase', 'expiry6hGuard', 'ivCrushGuard', 'deltaSweetSpot', 'spreadLiqGate', 'stAlign', 'obVwapConfirm', 'volOiSurge', 'dailyBreaker', 'strictBrokerTpGate'];
       const _mktCur = (m) => (m === 'NSE' ? '₹' : '$');
@@ -10712,10 +10729,10 @@
       }
 
 
-    // v171 Strict Close-Window Re-Auth Guard:
+    // v172 Strict Close-Window Re-Auth Guard:
     // - Keeps Desk unlocked 24/7 while this window stays open (even across F5 refresh or Render restarts).
     // - When you CLOSE the Desk window / PWA app and reopen it, browser wipes sessionStorage -> immediately prompts Telegram 2FA / Security!
-    (async function _v171EnforceWindowCloseAuth() {
+    (async function _v172EnforceWindowCloseAuth() {
       try {
         if (sessionStorage.getItem('dtp_window_alive') === '1') return;
         const r = await fetch('/api/auth/status', { cache: 'no-store' });
@@ -11087,6 +11104,9 @@
 
     <!-- Tab 3: CoinSwitch PRO App Transactions Tab -->
     <div id="csTabPaneTransactions" class="hidden flex-1 overflow-y-auto">
+      <div id="csTxExactSummaryBar" class="px-3 py-2 bg-[#ECFDF5] border-b border-[#86EFAC] text-[10px] font-mono-num text-[#14532D] flex flex-wrap items-center justify-between gap-2">
+        <span>💸 <b>CoinSwitch Transactions Exact P&amp;L Sync:</b> Loading...</span>
+      </div>
       <table class="w-full text-[11px] font-mono-num">
         <thead class="sticky top-0 bg-[#F5F3FF] text-[#635B85] border-b border-[#DDD4FA] z-10">
           <tr>
@@ -11194,7 +11214,8 @@
       window.downloadCsPnlCsv = function(mode = 'full') {
         const fromEl = document.getElementById('csPnlFromDate');
         const toEl = document.getElementById('csPnlToDate');
-        const s = (fromEl && fromEl.value) ? fromEl.value : '2026-11-05';
+        const _d7 = new Date(today + 'T00:00:00Z'); _d7.setUTCDate(_d7.getUTCDate() - 6);
+        const s = (fromEl && fromEl.value) ? fromEl.value : _d7.toISOString().slice(0, 10);
         const e = (toEl && toEl.value) ? toEl.value : _todayIstYmd();
         const m = (mode === 'summary') ? 'summary' : 'full';
         const url = `/api/brokers/coinswitch/daily-pnl.csv?start=${encodeURIComponent(s)}&end=${encodeURIComponent(e)}&mode=${encodeURIComponent(m)}`;
@@ -11242,12 +11263,17 @@
         const upl = Number(data.live_unrealized_pnl || 0);
         const todayRow = days.find(d => d.is_today) || null;
 
-        // Top-right corner button mini badge + top pill (ACTUAL PROFIT = Realized + Live Open uPnL)
+        // v172: Sync left sidebar KPIs & heatmap with exact same CoinSwitch Transactions dataset
+        if (typeof state !== 'undefined') {
+          state.dailyPnlData = data;
+          if (typeof updateDailyPnlKpiStrip === 'function') updateDailyPnlKpiStrip();
+        }
+        // Top-right corner button mini badge + top pill (EXACT 1:1 synced with active CoinSwitch Transactions 7-day window)
         const mini = document.getElementById('cornerPnlMiniBadge');
         if (mini) {
-          const actualOverall = Number(allT.overall_net !== undefined ? allT.overall_net : (Number(allT.realized_net || 0) + upl));
+          const actualOverall = Number(tot.overall_net !== undefined ? tot.overall_net : (Number(tot.realized_net || 0) + upl));
           mini.textContent = _fmtSigned(actualOverall);
-          mini.title = `5 Nov → Today Actual Net: ${_fmtSigned(actualOverall)} (Realized ${_fmtSigned(allT.realized_net || 0)} + Open ${_fmtSigned(upl)})`;
+          mini.title = `${data.start_date || 'Last 7d'} → ${data.end_date || 'Today'} Real Profit (CoinSwitch Transactions): ${_fmtSigned(actualOverall)} (Realized ${_fmtSigned(tot.realized_net || 0)} + Open ${_fmtSigned(upl)} | Gross ${_fmtSigned(tot.booked_gross || 0)} - Fees $${Number(tot.fees || 0).toFixed(2)})`;
           mini.className = `px-1.5 py-0.2 rounded bg-white/90 text-[10px] font-bold ${actualOverall >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
         }
         const pill = document.getElementById('topCsPnlPill');
@@ -11255,27 +11281,27 @@
           const tReal = todayRow ? Number(todayRow.realized_net || 0) : Number(data.today_realized_net || 0);
           const tActual = Number(data.today_actual_net !== undefined ? data.today_actual_net : (tReal + upl));
           pill.textContent = `📊 Today Actual: ${_fmtSigned(tActual)}`;
-          pill.title = `Today Actual Profit = Realized ${_fmtSigned(tReal)} + Open uPnL ${_fmtSigned(upl)} (4-Way Synced)`;
+          pill.title = `Today Real Profit = Realized ${_fmtSigned(tReal)} + Open uPnL ${_fmtSigned(upl)} (CoinSwitch Transactions Exact Sync)`;
           pill.className = `text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${tActual >= 0 ? 'bg-[#ECFDF5] text-[#15803D] border-[#86EFAC] hover:bg-[#DCFCE7]' : 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA] hover:bg-[#FEE2E2]'}`;
         }
 
-        // Inline Card (#csDirectPnlCard)
+        // Inline Card (#csDirectPnlCard) — 1:1 synced to exact CoinSwitch Transactions window (Realized Net + Gross = Net + Fees)
         const cNet = document.getElementById('csCardNetVal');
         if (cNet) {
-          const nv = Number(allT.realized_net || 0);
+          const nv = Number(tot.overall_net !== undefined ? tot.overall_net : (tot.realized_net || 0));
           cNet.textContent = _fmtSigned(nv);
           cNet.className = `font-bold mt-0.5 ${nv >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
         }
         const cGross = document.getElementById('csCardGrossSub');
-        if (cGross) cGross.textContent = `Gross: ${_fmtSigned(allT.booked_gross || 0)}`;
+        if (cGross) cGross.textContent = `Gross: ${_fmtSigned(tot.booked_gross || 0)} · Realized: ${_fmtSigned(tot.realized_net || 0)}`;
         const cFees = document.getElementById('csCardFeesVal');
-        if (cFees) cFees.textContent = `$${Number(allT.fees || 0).toFixed(2)}`;
+        if (cFees) cFees.textContent = `$${Number(tot.fees || 0).toFixed(2)}`;
         const cFills = document.getElementById('csCardFillsSub');
-        if (cFills) cFills.textContent = `Fills: ${Number(allT.fills || 0).toLocaleString('en-IN')}`;
+        if (cFills) cFills.textContent = `Fills: ${Number(tot.fills || 0).toLocaleString('en-IN')}`;
         const cTr = document.getElementById('csCardTradesVal');
-        if (cTr) cTr.textContent = `${Number(allT.trades || 0).toLocaleString('en-IN')} (${allT.wins || 0}W/${allT.losses || 0}L)`;
+        if (cTr) cTr.textContent = `${Number(tot.trades || 0).toLocaleString('en-IN')} (${tot.wins || 0}W/${tot.losses || 0}L)`;
         const cWr = document.getElementById('csCardWrSub');
-        if (cWr) cWr.textContent = `WR: ${Number(allT.win_rate || 0).toFixed(1)}%`;
+        if (cWr) cWr.textContent = `WR: ${Number(tot.win_rate || 0).toFixed(1)}%`;
         const cTod = document.getElementById('csCardTodayVal');
         if (cTod && todayRow) {
           const tn = Number(todayRow.realized_net || 0);
@@ -11484,6 +11510,12 @@
             }).join('') : '<tr><td colspan="6" class="px-4 py-8 text-center text-[#635B85]">No orders in selected range.</td></tr>';
           }
 
+          const txSumBar = document.getElementById('csTxExactSummaryBar');
+          if (txSumBar && d.tx_summary) {
+            const ts = d.tx_summary;
+            const realCls = Number(ts.overall_net || 0) >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]';
+            txSumBar.innerHTML = `<span>💸 <b>CoinSwitch Transactions (${ts.tx_count || 0} rows):</b> Gross <b>${_fmtSigned(ts.booked_gross || 0)}</b> − Fees <b>$${Number(ts.fees || 0).toFixed(2)}</b> = Realized <b>${_fmtSigned(ts.realized_net || 0)}</b> · Open <b>${_fmtSigned(ts.live_unrealized_pnl || 0)}</b></span><span class="font-bold ${realCls}">Real Profit: ${_fmtSigned(ts.overall_net || 0)}</span>`;
+          }
           const xBody = document.getElementById('csAppTxBody');
           if (xBody) {
             const rows = d.transactions || [];
@@ -11538,8 +11570,15 @@
 
       // Set default To Date on load; refresh drawer automatically every 20s ONLY while drawer is open
       document.addEventListener('DOMContentLoaded', () => {
+        const today = _todayIstYmd();
+        const fromEl = document.getElementById('csPnlFromDate');
         const toEl = document.getElementById('csPnlToDate');
-        if (toEl && !toEl.value) toEl.value = _todayIstYmd();
+        if (toEl && !toEl.value) toEl.value = today;
+        if (fromEl) {
+          const dt = new Date(today + 'T00:00:00Z');
+          dt.setUTCDate(dt.getUTCDate() - 6);
+          fromEl.value = dt.toISOString().slice(0, 10);
+        }
         setInterval(() => {
           const drw = document.getElementById('csPnlCornerDrawer');
           if (drw && !drw.classList.contains('hidden')) window.loadCsPnlDrawer(false);
