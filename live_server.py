@@ -3945,6 +3945,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             st_p, rep_p = get_4way_pool_sync_status(force=force_f, push=push_f)
             self._send_json(rep_p, status=st_p)
             return
+        if parsed.path == "/api/gsheet/sync_now":
+            st_s, rep_s = push_coinswitch_to_google_sheet_v17(force=True, start_date="2026-11-05")
+            self._send_json(rep_s, status=st_s)
+            return
         if parsed.path == "/api/sync/3way":
             qs = urllib.parse.parse_qs(parsed.query)
             force_f = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
@@ -6082,7 +6086,8 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
             rec["net"] = round(rec["net"], 6)
             rec["booked"] = round(rec["net"] + rec["fees"], 6)
             rec["trade_slices"].sort(key=lambda s: s["ts"])
-        return tx_by_date, "coinswitch-hft-transaction-log", tx_rows
+            rec["wins"] = sum(1 for s in rec["trade_slices"] if (float(s.get("gross") or 0) - float(s.get("fee") or 0)) > 1e-6)
+            rec["losses"] = sum(1 for s in rec["trade_slices"] if (float(s.get("gross") or 0) - float(s.get("fee") or 0)) < -1e-6)
 
     # 2. Primary for CoinSwitch DMA gateways: /v5/position/closed-pnl + /v5/execution/list (exact fees + maker/taker + slices)
     for s_ms, e_ms in chunks:
@@ -6102,11 +6107,25 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
                 if not ymd or ymd < start_date:
                     continue
                 cpnl = float(r.get("closedPnl") or 0)
-                rec = closed_by_date.setdefault(ymd, {"booked": 0.0, "fees": 0.0, "funding": 0.0, "net": 0.0, "trades": 0, "slices": []})
+                rec = closed_by_date.setdefault(ymd, {"booked": 0.0, "fees": 0.0, "funding": 0.0, "net": 0.0, "trades": 0, "wins": 0, "losses": 0, "slices": [], "closed_trades": []})
                 rec["net"] += cpnl
                 rec["booked"] += cpnl
                 rec["trades"] += 1
-                rec["slices"].append({"ts": _ms_to_ist_ts_str(raw_ts) or f"{ymd} 23:59:00", "net": cpnl})
+                if cpnl > 1e-9:
+                    rec["wins"] += 1
+                elif cpnl < -1e-9:
+                    rec["losses"] += 1
+                ts_ist_s = _ms_to_ist_ts_str(raw_ts) or f"{ymd} 23:59:00"
+                rec["slices"].append({"ts": ts_ist_s, "net": cpnl})
+                rec["closed_trades"].append({
+                    "ts": ts_ist_s,
+                    "sym": str(r.get("symbol") or ""),
+                    "side": str(r.get("side") or ""),
+                    "qty": round(float(r.get("qty") or r.get("closedSize") or 0), 6),
+                    "price": round(float(r.get("avgExitPrice") or r.get("orderPrice") or 0), 6),
+                    "net": round(cpnl, 6),
+                    "ref": str(r.get("orderId") or ""),
+                })
                 closed_rows += 1
             nxt_c = str(r_obj.get("nextPageCursor") or "").strip()
             if not nxt_c or nxt_c == cursor:
@@ -6178,17 +6197,31 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
                     slices_out.append({"ts": s["ts"], "gross": round(s_net + fee_per, 6), "fee": round(fee_per, 6)})
             elif f_slices:
                 slices_out.append({"ts": f_slices[-1]["ts"], "gross": gross_v, "fee": exact_fee})
+            c_txs = sorted(c_rec.get("closed_trades") or [], key=lambda x: x["ts"])
+            if c_txs:
+                fee_each = round(exact_fee / max(1, len(c_txs)), 6)
+                for idx_t, ct in enumerate(c_txs):
+                    ct["fee"] = round(exact_fee - fee_each * (len(c_txs) - 1), 6) if idx_t == len(c_txs) - 1 else fee_each
             merged[d] = {
                 "booked": gross_v,
                 "fees": exact_fee,
                 "funding": round(e_rec["funding"], 6),
                 "net": net_v,
                 "trades": max(c_rec["trades"], e_rec["fills"]),
+                "wins": int(c_rec.get("wins") or 0),
+                "losses": int(c_rec.get("losses") or 0),
                 "maker_trades": int(e_rec.get("maker_trades") or 0),
                 "taker_trades": int(e_rec.get("taker_trades") or 0),
                 "trade_slices": slices_out,
+                "closed_trades": c_txs,
             }
-        return merged, "coinswitch-hft-closed-pnl+executions", closed_rows + exec_rows
+        # Fill in any dates present only in tx_by_date (not in closed_by_date)
+        for d_tx, t_rec in tx_by_date.items():
+            if d_tx not in merged or (int(merged[d_tx].get("trades") or 0) == 0 and int(t_rec.get("trades") or 0) > 0):
+                merged[d_tx] = t_rec
+        return merged, "coinswitch-hft-closed-pnl+executions+tx", closed_rows + exec_rows + tx_rows
+    if tx_rows > 0:
+        return tx_by_date, "coinswitch-hft-transaction-log", tx_rows
 
     if exec_rows > 0:
         merged = {}
@@ -6666,7 +6699,10 @@ def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-05"):
                 "exact_fee_usdt": exact_fee,
                 "maker_trades": int(rec.get("maker_trades") or 0),
                 "taker_trades": int(rec.get("taker_trades") or 0),
+                "wins": int(rec.get("wins") or 0),
+                "losses": int(rec.get("losses") or 0),
                 "trade_slices": rec.get("trade_slices") or [],
+                "closed_trades": rec.get("closed_trades") or [],
             })
 
         body = {
