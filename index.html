@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v170)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v171)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -122,7 +122,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v170</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v171</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -1985,7 +1985,24 @@
           </div>
         </div>
 
-        <!-- v153 3-COLUMN ISOLATED OPTIONS MARKETS HUB (ZERO CROSS-MARKET SYNC) -->
+
+        <!-- v171 10 WHOLE SEPARATED OPTIONS SECTIONS BAR (ALL OPEN & ISOLATED PER MARKET) -->
+        <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num bg-[#F5F3FF] border border-[#DDD4FA] rounded-xl p-2">
+          <span id="optActiveMktPill" class="px-2 py-0.5 rounded-md bg-[#6D28D9] text-white font-bold">ACTIVE: NSE OPTIONS (₹)</span>
+          <a href="#optSec01" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">01 Market Hub</a>
+          <a href="#optSec02" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">02 Wallet &amp; Main↔Sub</a>
+          <a href="#optSec03" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">03 Risk:Reward (4-TP)</a>
+          <a href="#optSec04" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">04 10 Filters</a>
+          <a href="#optSec05" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">05 Live Chain</a>
+          <a href="#optSec06" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">06 4-TP Exit Plan</a>
+          <a href="#optSec07" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">07 Ticket &amp; Auto-Exec</a>
+          <a href="#optSec08" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">08 Open Positions</a>
+          <a href="#optSec09" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">09 OB &amp; Trend</a>
+          <a href="#optSec10" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">10 Options P&amp;L</a>
+        </div>
+
+        <!-- SECTION 01: 3-COLUMN ISOLATED OPTIONS MARKETS HUB (ZERO CROSS-MARKET SYNC) -->
+        <div id="optSec01" class="text-[11px] font-mono-num font-bold text-[#6D28D9] uppercase tracking-wider">01 · Isolated Options Markets Hub (Crypto $ · NSE ₹ · US $)</div>
         <div id="optThreeColHub" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono-num">
           <div id="optColCardCrypto" onclick="window._switchOptionsMarket('CRYPTO')" class="cursor-pointer rounded-xl border-2 border-[#DDD4FA] bg-[#FCFBFD] p-3.5 space-y-2 hover:border-[#7C3AED] transition">
             <div class="flex items-center justify-between gap-1">
@@ -2036,7 +2053,106 @@
         </div>
 
 
-      <!-- DEDICATED COINSWITCH PRO OPTIONS WALLET & OPTIONS BROKER HUB -->
+
+        <!-- SECTION 03: SEPARATED PER-MARKET OPTIONS RISK:REWARD & 4-TP STAIRCASE (NO TP5) -->
+        <div id="optSec03" class="card p-4 space-y-3 border-2 border-[#6D28D9]/25 bg-[#FCFBFD]">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#DDD4FA] pb-2">
+            <div>
+              <div class="text-[11px] font-mono-num font-bold text-[#6D28D9] uppercase tracking-wider">03 · Isolated Options Risk:Reward &amp; 4-TP Staircase (<span id="optRrMktLbl">NSE ₹</span>)</div>
+              <p class="text-[11px] text-[#635B85]">Strictly isolated per Options market — TP1 (30% Keep Initial SL) → TP2 (20% SL→TP1) → TP3 (20% SL→TP2) → TP4 (0% Book · SL→TP3 + 30% Supertrend Runner).</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="btnSaveOptMktDefault" type="button" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white">Set as Default (<span id="optSaveBtnMkt">NSE</span>)</button>
+              <button id="btnResetOptMktDefault" type="button" class="text-[11px] font-medium px-2.5 py-1 rounded-lg border border-[#DDD4FA] bg-white hover:bg-[#F3EEFF]">Reset</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs font-mono-num">
+            <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
+              <span class="text-[#635B85]">TP1 R:</span>
+              <input id="optPrefTp1R" type="number" step="0.1" min="0.5" max="10" value="1.0" class="w-11 font-bold bg-transparent text-[#15803D] focus:outline-none" />
+            </label>
+            <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
+              <span class="text-[#635B85]">TP2 R:</span>
+              <input id="optPrefTp2R" type="number" step="0.1" min="0.8" max="15" value="1.8" class="w-11 font-bold bg-transparent text-[#15803D] focus:outline-none" />
+            </label>
+            <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
+              <span class="text-[#635B85]">TP3 R:</span>
+              <input id="optPrefTp3R" type="number" step="0.1" min="1.2" max="20" value="2.8" class="w-11 font-bold bg-transparent text-[#166534] focus:outline-none" />
+            </label>
+            <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
+              <span class="text-[#635B85]">TP4 R:</span>
+              <input id="optPrefTp4R" type="number" step="0.1" min="1.8" max="25" value="4.0" class="w-11 font-bold bg-transparent text-[#047857] focus:outline-none" />
+            </label>
+            <label class="flex items-center gap-1 bg-[#ECFDF5] border border-[#6EE7B7] rounded-lg px-2 py-1">
+              <span class="text-[#065F46] font-semibold">TP1–4%:</span>
+              <input id="optPrefTp1Pct" type="number" step="5" min="5" max="60" value="30" class="w-8 font-bold bg-transparent text-[#059669] focus:outline-none" />
+              <span class="text-[#635B85]">/</span>
+              <input id="optPrefTp2Pct" type="number" step="5" min="5" max="50" value="20" class="w-8 font-bold bg-transparent text-[#059669] focus:outline-none" />
+              <span class="text-[#635B85]">/</span>
+              <input id="optPrefTp3Pct" type="number" step="5" min="5" max="50" value="20" class="w-8 font-bold bg-transparent text-[#047857] focus:outline-none" />
+              <span class="text-[#635B85]">/</span>
+              <input id="optPrefTp4Pct" type="number" step="5" min="0" max="50" value="0" class="w-8 font-bold bg-transparent text-[#047857] focus:outline-none" />
+              <span id="optLblRunPct" class="text-[10px] text-[#6D28D9] font-semibold">(Run 30% ST)</span>
+            </label>
+            <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
+              <span class="text-[#635B85]">Max Open:</span>
+              <input id="optPrefMaxOpen" type="number" step="1" min="1" max="10" value="2" class="w-10 font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
+            </label>
+          </div>
+        </div>
+
+        <!-- SECTION 04: SEPARATED PER-MARKET OPTIONS INSTITUTIONAL CHECK / UNCHECK FILTERS (10 FILTERS) -->
+        <div id="optSec04" class="card p-4 space-y-2.5 border border-[#DDD4FA] bg-[#FCFBFD]">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-[11px] font-mono-num font-bold text-[#6D28D9] uppercase tracking-wider">04 · Isolated Options Check / Uncheck Filters — <span id="optFltMktLbl">NSE ₹</span> (10 Independent Gates)</div>
+            <span class="text-[10px] font-mono-num text-[#635B85]">Saved separately for Crypto ($), NSE (₹) &amp; US ($)</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-[11px]">
+            <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#059669] cursor-pointer">
+              <input id="optFlt_fourTpStaircase" type="checkbox" checked class="opt-flt-chk accent-[#059669]" />
+              <span class="font-semibold text-[#065F46]">🎯 4-TP Staircase (30/20/20/0+ST)</span>
+            </label>
+            <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-[#DDD4FA] cursor-pointer">
+              <input id="optFlt_expiry6hGuard" type="checkbox" checked class="opt-flt-chk accent-[#6D28D9]" />
+              <span class="font-semibold text-[#1E1B4B]">⏱️ &lt;6h Expiry / Theta Guard</span>
+            </label>
+            <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-[#DDD4FA] cursor-pointer">
+              <input id="optFlt_ivCrushGuard" type="checkbox" checked class="opt-flt-chk accent-[#6D28D9]" />
+              <span class="font-semibold text-[#1E1B4B]">⚡ IV Crush / High-IV Guard</span>
+            </label>
+            <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-[#DDD4FA] cursor-pointer">
+              <input id="optFlt_deltaSweetSpot" type="checkbox" checked class="opt-flt-chk accent-[#6D28D9]" />
+              <span class="font-semibold text-[#1E1B4B]">📊 Delta Sweet-Spot (0.35–0.65)</span>
+            </label>
+            <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-[#DDD4FA] cursor-pointer">
+              <input id="optFlt_spreadLiqGate" type="checkbox" checked class="opt-flt-chk accent-[#6D28D9]" />
+              <span class="font-semibold text-[#1E1B4B]">💧 Bid-Ask Spread &amp; Liquidity</span>
+            </label>
+            <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-[#DDD4FA] cursor-pointer">
+              <input id="optFlt_stAlign" type="checkbox" checked class="opt-flt-chk accent-[#15803D]" />
+              <span class="font-semibold text-[#1E1B4B]">📈 Underlying ST(10,2.9) Align</span>
+            </label>
+            <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-[#DDD4FA] cursor-pointer">
+              <input id="optFlt_obVwapConfirm" type="checkbox" checked class="opt-flt-chk accent-[#15803D]" />
+              <span class="font-semibold text-[#1E1B4B]">🏦 Order-Block + VWAP Confirm</span>
+            </label>
+            <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-[#DDD4FA] cursor-pointer">
+              <input id="optFlt_volOiSurge" type="checkbox" checked class="opt-flt-chk accent-[#6D28D9]" />
+              <span class="font-semibold text-[#1E1B4B]">🔥 Volume &amp; OI Surge Gate</span>
+            </label>
+            <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] cursor-pointer">
+              <input id="optFlt_dailyBreaker" type="checkbox" class="opt-flt-chk accent-[#DC2626]" />
+              <span class="font-semibold text-[#991B1B]">🛡️ Daily Loss Breaker (-3R/3L)</span>
+            </label>
+            <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#2563EB] cursor-pointer">
+              <input id="optFlt_strictBrokerTpGate" type="checkbox" checked class="opt-flt-chk accent-[#2563EB]" />
+              <span class="font-semibold text-[#1E40AF]">🔒 Strict Broker TP/SL Gate</span>
+            </label>
+          </div>
+        </div>
+
+      <!-- SECTION 02: DEDICATED WALLET, MARGIN & MAIN <-> SUB-ACCOUNT TRANSFER -->
+      <div id="optSec02" class="text-[11px] font-mono-num font-bold text-[#6D28D9] uppercase tracking-wider">02 · Dedicated Options Wallet, Margin &amp; Main ↔ Sub-Account Transfer</div>
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <!-- 1. Live CoinSwitch PRO Options Wallet (CRYPTO ONLY) -->
         <div id="optPanelCryptoWallet" class="card p-4 space-y-3 border-2 border-[#6D28D9]/30 bg-[#FCFBFD]">
@@ -2090,8 +2206,9 @@
                 <option value="USDT">USDT ($)</option>
               </select>
             </label>
-            <button id="btnCsOptTransferIn" type="button" onclick="window._csOptTransfer('IN')" class="px-3 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white font-bold text-xs shadow-sm cursor-pointer">🔓 Transfer IN &amp; Whitelist</button>
-            <button id="btnCsOptTransferOut" type="button" onclick="window._csOptTransfer('OUT')" class="px-3 py-1.5 rounded-lg bg-[#6D28D9] hover:bg-[#5B21B6] text-white font-bold text-xs shadow-sm cursor-pointer">↩️ Transfer OUT</button>
+            <button id="btnCsOptTransferIn" type="button" onclick="window._csOptTransfer('IN')" class="px-3 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white font-bold text-xs shadow-sm cursor-pointer">🔓 Main → Sub Transfer IN</button>
+            <button id="btnCsOptTransferOut" type="button" onclick="window._csOptTransfer('OUT')" class="px-3 py-1.5 rounded-lg bg-[#6D28D9] hover:bg-[#5B21B6] text-white font-bold text-xs shadow-sm cursor-pointer">↩️ Sub → Main Transfer OUT</button>
+            <button id="btnCsOptCopyMail" type="button" onclick="window._copyOptSubAccountMail()" class="px-3 py-1.5 rounded-lg bg-[#1E1B4B] hover:bg-[#312E81] text-white font-bold text-xs shadow-sm cursor-pointer">📧 Copy Main→Sub Support Mail</button>
             <button id="btnCsOptCheckStatus" type="button" onclick="window._csOptCheckStatus()" class="px-3 py-1.5 rounded-lg bg-white hover:bg-[#F3EEFF] text-[#4C1D95] border border-[#C4B5FD] font-bold text-xs cursor-pointer">🔄 Check UTA &amp; Live Options</button>
             <button id="btnCsOptUpgradeUta" type="button" onclick="window._csOptUpgradeUta()" class="px-3 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#92400E] border border-[#FCD34D] font-bold text-xs cursor-pointer">⚡ Upgrade UTA</button>
           </div>
@@ -2130,8 +2247,8 @@
           </div>
         </div>
 
-        <!-- 2. Dedicated Options Broker Settings & Execution Ticket -->
-        <div class="card p-4 space-y-3 border-2 border-[#1E1B4B]/15 bg-[#FCFBFD]">
+        <!-- SECTION 07: Dedicated Options Broker Settings & Execution Ticket -->
+        <div id="optSec07" class="card p-4 space-y-3 border-2 border-[#1E1B4B]/15 bg-[#FCFBFD]">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="text-sm font-bold text-[#1E1B4B]">Dedicated Options Broker Settings &amp; Ticket</h3>
@@ -2181,7 +2298,60 @@
         </div>
       </div>
 
+        <div id="optSec05" class="text-[11px] font-mono-num font-bold text-[#6D28D9] uppercase tracking-wider">05 · Live Options Chain &amp; Greeks Scanner (CE/PE)</div>
         <div id="optionsChainGrid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+
+        <!-- SECTION 06: LIVE OPTIONS 4-TP EXIT PLAN & PAYOFF LADDER -->
+        <div id="optSec06" class="card p-4 space-y-2.5 border border-[#86EFAC] bg-[#F0FDF4]/40">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-[11px] font-mono-num font-bold text-[#15803D] uppercase tracking-wider">06 · Options 4-TP Exit Plan &amp; Payoff Ladder (<span id="optExitMktLbl">NSE ₹</span>)</div>
+            <span id="optExitContractTag" class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-white border border-[#86EFAC] text-[#15803D]">Synced with Selected Contract</span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs font-mono-num">
+            <div class="p-2.5 rounded-lg bg-white border border-[#BBF7D0]">
+              <div class="text-[10px] font-bold text-[#15803D]">TP1 (30% · Keep SL)</div>
+              <div id="optExitTp1Val" class="font-bold text-sm text-[#15803D] mt-0.5">—</div>
+              <div id="optExitTp1Sub" class="text-[10px] text-[#635B85]">1.0R · Initial SL Held</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-white border border-[#BBF7D0]">
+              <div class="text-[10px] font-bold text-[#15803D]">TP2 (20% · SL→TP1)</div>
+              <div id="optExitTp2Val" class="font-bold text-sm text-[#15803D] mt-0.5">—</div>
+              <div id="optExitTp2Sub" class="text-[10px] text-[#635B85]">1.8R · Lock TP1 Floor</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-white border border-[#86EFAC]">
+              <div class="text-[10px] font-bold text-[#166534]">TP3 (20% · SL→TP2)</div>
+              <div id="optExitTp3Val" class="font-bold text-sm text-[#166534] mt-0.5">—</div>
+              <div id="optExitTp3Sub" class="text-[10px] text-[#635B85]">2.8R · Lock TP2 Floor</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-[#ECFDF5] border border-[#34D399]">
+              <div class="text-[10px] font-bold text-[#065F46]">TP4 (0% · SL→TP3+ST)</div>
+              <div id="optExitTp4Val" class="font-bold text-sm text-[#065F46] mt-0.5">—</div>
+              <div id="optExitTp4Sub" class="text-[10px] text-[#635B85]">4.0R · 30% ST(10,2.9)</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA]">
+              <div class="text-[10px] font-bold text-[#DC2626]">STOP LOSS</div>
+              <div id="optExitSlVal" class="font-bold text-sm text-[#DC2626] mt-0.5">—</div>
+              <div id="optExitSlSub" class="text-[10px] text-[#7F1D1D]">Premium SL Protected</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SECTIONS 08, 09, 10: OPEN OPTIONS POSITIONS | UNDERLYING OB & TREND | OPTIONS P&L LEDGER -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs font-mono-num">
+          <div id="optSec08" class="card p-4 space-y-2 border border-[#DDD4FA] bg-[#FCFBFD]">
+            <div class="text-[11px] font-bold text-[#6D28D9] uppercase tracking-wider">08 · Open Options Positions (TP1–TP4 / SL)</div>
+            <div id="optSec08Body" class="text-[11px] text-[#635B85] bg-[#FAF8FF] rounded-lg p-2.5">Isolated per active Options market — live positions sync automatically.</div>
+          </div>
+          <div id="optSec09" class="card p-4 space-y-2 border border-[#DDD4FA] bg-[#FCFBFD]">
+            <div class="text-[11px] font-bold text-[#15803D] uppercase tracking-wider">09 · Underlying Order-Block &amp; ST(10,2.9) Bias</div>
+            <div id="optSec09Body" class="text-[11px] text-[#4C4570] bg-[#F0FDF4]/60 rounded-lg p-2.5">Active Market Trend Alignment: Checking underlying Spot/Futures Order-Blocks &amp; Supertrend...</div>
+          </div>
+          <div id="optSec10" class="card p-4 space-y-2 border border-[#DDD4FA] bg-[#FCFBFD]">
+            <div class="text-[11px] font-bold text-[#1E1B4B] uppercase tracking-wider">10 · Options P&amp;L Ledger &amp; Broker Sync</div>
+            <div id="optSec10Body" class="text-[11px] text-[#4C4570] bg-[#FAF8FF] rounded-lg p-2.5">Isolated Options Ledger — synced strictly to active Options broker account.</div>
+          </div>
+        </div>
+
       </div>
     </section>
 
@@ -3006,7 +3176,7 @@
       try { localStorage.setItem('dt_v54_tp_latch', JSON.stringify(state.tpHitLatch || {})); } catch (_) {}
     }
     function _computeLiveTpState(p) {
-      // v170 STRICT CoinSwitch-Confirmed Gate:
+      // v171 STRICT CoinSwitch-Confirmed Gate:
       // NEVER mark TP1..TP5 or SL HIT from mark-price touch, localStorage latch, or closed prior trades!
       // ONLY show TP ✓ BOOKED when CoinSwitch PRO backend confirms the actual partial TP fill (tpN_hit && tpN_booked).
       const _strictGate = !(state && state.filters && state.filters.strictCsTpConfirmGate === false);
@@ -4022,7 +4192,7 @@
         initQty = qty;
         leverage = entry > 0 && margin > 0 ? Math.max(1, Math.round((qty * entry) / margin)) : 10;
         var tp4Hit = false, tp5Hit = false;
-        // v170: Non-live chart preview never fakes BOOKED status from old closed orders
+        // v171: Non-live chart preview never fakes BOOKED status from old closed orders
         tp1Hit = false; tp2Hit = false; tp3Hit = false; slHit = false;
       }
 
@@ -7690,7 +7860,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v170';
+    const DT_CONFIG_VERSION = 'v171';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -9110,6 +9280,7 @@
       if (bN) bN.className = m === 'NSE'    ? onCls : offCls;
       if (bU) bU.className = m === 'US'     ? onCls : offCls;
       _applyIsolatedMarketUi(m);
+      if (typeof window._syncOpt10SecUi === 'function') window._syncOpt10SecUi(m);
       renderOptionsChain();
       if (m === 'CRYPTO') fetchLiveCoinSwitchOptionsChain(false);
       else if (m === 'US') fetchLiveUsOptionsSpot();
@@ -9147,6 +9318,196 @@
       else if (optionsMarketTab === 'US') fetchLiveUsOptionsSpot();
       else { fetchLiveCoinSwitchOptionsChain(true); fetchCoinSwitchOptionsWallet(); }
     });
+
+    // v171 10-Section Separated Options Desk Engine (Per-Market Isolated R:R + 10 Check/Uncheck Filters + Server Sync)
+    (function initOptions10SectionIsolatedV171() {
+      const OPT_FLT_KEYS = ['fourTpStaircase', 'expiry6hGuard', 'ivCrushGuard', 'deltaSweetSpot', 'spreadLiqGate', 'stAlign', 'obVwapConfirm', 'volOiSurge', 'dailyBreaker', 'strictBrokerTpGate'];
+      const _mktCur = (m) => (m === 'NSE' ? '₹' : '$');
+      const _mktLbl = (m) => (m === 'CRYPTO' ? 'CRYPTO OPTIONS ($)' : (m === 'US' ? 'US OPTIONS ($)' : 'NSE OPTIONS (₹)'));
+
+      function _ensureMktCfg(m) {
+        const cfg = OPT_ISOLATED_SETTINGS[m] || (OPT_ISOLATED_SETTINGS[m] = {});
+        if (cfg.tp1R === undefined) cfg.tp1R = 1.0;
+        if (cfg.tp2R === undefined) cfg.tp2R = 1.8;
+        if (cfg.tp3R === undefined) cfg.tp3R = 2.8;
+        if (cfg.tp4R === undefined) cfg.tp4R = 4.0;
+        if (cfg.tp1QtyPct === undefined) cfg.tp1QtyPct = 30;
+        if (cfg.tp2QtyPct === undefined) cfg.tp2QtyPct = 20;
+        if (cfg.tp3QtyPct === undefined) cfg.tp3QtyPct = 20;
+        if (cfg.tp4QtyPct === undefined) cfg.tp4QtyPct = 0;
+        if (cfg.maxOpen === undefined) cfg.maxOpen = 2;
+        if (!cfg.filters || typeof cfg.filters !== 'object') {
+          cfg.filters = {
+            fourTpStaircase: true, expiry6hGuard: true, ivCrushGuard: true, deltaSweetSpot: true,
+            spreadLiqGate: true, stAlign: true, obVwapConfirm: true, volOiSurge: true,
+            dailyBreaker: false, strictBrokerTpGate: true,
+          };
+        }
+        return cfg;
+      }
+
+      window._syncOpt10SecUi = function(m) {
+        const mkt = (m === 'CRYPTO' || m === 'US') ? m : 'NSE';
+        const cfg = _ensureMktCfg(mkt);
+        const cSym = _mktCur(mkt);
+        const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+
+        setTxt('optActiveMktPill', 'ACTIVE: ' + _mktLbl(mkt));
+        setTxt('optRrMktLbl', _mktLbl(mkt));
+        setTxt('optFltMktLbl', _mktLbl(mkt));
+        setTxt('optExitMktLbl', _mktLbl(mkt));
+        setTxt('optSaveBtnMkt', mkt);
+
+        setVal('optPrefTp1R', cfg.tp1R);
+        setVal('optPrefTp2R', cfg.tp2R);
+        setVal('optPrefTp3R', cfg.tp3R);
+        setVal('optPrefTp4R', cfg.tp4R);
+        setVal('optPrefTp1Pct', cfg.tp1QtyPct);
+        setVal('optPrefTp2Pct', cfg.tp2QtyPct);
+        setVal('optPrefTp3Pct', cfg.tp3QtyPct);
+        setVal('optPrefTp4Pct', cfg.tp4QtyPct);
+        setVal('optPrefMaxOpen', cfg.maxOpen);
+        const runPct = Math.max(0, 100 - (Number(cfg.tp1QtyPct) + Number(cfg.tp2QtyPct) + Number(cfg.tp3QtyPct) + Number(cfg.tp4QtyPct)));
+        setTxt('optLblRunPct', `(Run ${runPct}% ST)`);
+
+        OPT_FLT_KEYS.forEach(k => {
+          const cb = document.getElementById('optFlt_' + k);
+          if (cb) cb.checked = Boolean(cfg.filters[k]);
+        });
+
+        // Update Section 06 4-TP Exit Plan Ladder from Budget, SL% & R:R
+        const bdg = Number(cfg.budget || (mkt === 'NSE' ? 5000 : 20));
+        const slPct = Number(cfg.slPct || 35) / 100.0;
+        const riskAmt = bdg * slPct;
+        const p1 = Number(cfg.tp1QtyPct) / 100.0, p2 = Number(cfg.tp2QtyPct) / 100.0, p3 = Number(cfg.tp3QtyPct) / 100.0;
+        const pRun = runPct / 100.0;
+        setTxt('optExitTp1Val', `+${cSym}${(riskAmt * Number(cfg.tp1R) * p1).toFixed(2)}`);
+        setTxt('optExitTp1Sub', `${cfg.tp1QtyPct}% @ ${cfg.tp1R}R · Keep Initial SL`);
+        setTxt('optExitTp2Val', `+${cSym}${(riskAmt * Number(cfg.tp2R) * p2).toFixed(2)}`);
+        setTxt('optExitTp2Sub', `${cfg.tp2QtyPct}% @ ${cfg.tp2R}R · SL→TP1`);
+        setTxt('optExitTp3Val', `+${cSym}${(riskAmt * Number(cfg.tp3R) * p3).toFixed(2)}`);
+        setTxt('optExitTp3Sub', `${cfg.tp3QtyPct}% @ ${cfg.tp3R}R · SL→TP2`);
+        setTxt('optExitTp4Val', `+${cSym}${(riskAmt * Number(cfg.tp4R) * pRun).toFixed(2)} run`);
+        setTxt('optExitTp4Sub', `${cfg.tp4QtyPct}% Book @ ${cfg.tp4R}R · SL→TP3 + ${runPct}% ST`);
+        setTxt('optExitSlVal', `-${cSym}${riskAmt.toFixed(2)}`);
+        setTxt('optExitSlSub', `${cfg.slPct}% SL on ${cSym}${bdg} Premium`);
+
+        // Update Sections 08, 09, 10 with market-isolated status
+        const activeOn = OPT_FLT_KEYS.filter(k => cfg.filters[k]).length;
+        setTxt('optSec08Body', `${_mktLbl(mkt)} · Max Open: ${cfg.maxOpen} · Active 4-TP Staircase (30/20/20/0% + ${runPct}% ST).`);
+        setTxt('optSec09Body', `${_mktLbl(mkt)} · ${activeOn}/10 Institutional Gates Active · Underlying ST(10,2.9) ${cfg.filters.stAlign ? 'ON ✓' : 'OFF'} · OB+VWAP ${cfg.filters.obVwapConfirm ? 'ON ✓' : 'OFF'}.`);
+        setTxt('optSec10Body', `${_mktLbl(mkt)} · Broker: ${cfg.broker || 'Dedicated Account'} · Budget: ${cSym}${bdg} · SL: ${cfg.slPct}% · Isolated Ledger Active.`);
+      };
+
+      window._copyOptSubAccountMail = function() {
+        const mailTxt = [
+          'To: support@coinswitch.co',
+          'Subject: Request to Enable CoinSwitch PRO DMA Crypto Options & Main-to-Sub Account UTA Whitelisting',
+          '',
+          'Hi CoinSwitch PRO Support Team,',
+          '',
+          'Please enable and whitelist my CoinSwitch PRO DMA account for Crypto Options (BTC / ETH / SOL) and Unified Trading Account (UTA) Main-to-Sub Account funds transfer via /dma/api/v1/funds/transfer.',
+          '',
+          'Account Email / Registered Mobile: [Enter your registered email/mobile]',
+          'API Key Prefix: [Optional first 6 chars]',
+          '',
+          'Thank you.'
+        ].join('\n');
+        try {
+          navigator.clipboard.writeText(mailTxt);
+          if (typeof showToast === 'function') showToast('📧 CoinSwitch Main→Sub Options Support Email copied to clipboard!', 'success');
+        } catch (_) {
+          alert(mailTxt);
+        }
+      };
+
+      async function _saveActiveOptToServer(mkt) {
+        const cfg = _ensureMktCfg(mkt);
+        _saveOptIsolatedSettings();
+        window._syncOpt10SecUi(mkt);
+        try {
+          await fetch('/api/options/defaults', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ market: mkt, config: cfg }),
+          });
+        } catch (_) {}
+      }
+
+      ['optPrefTp1R', 'optPrefTp2R', 'optPrefTp3R', 'optPrefTp4R', 'optPrefTp1Pct', 'optPrefTp2Pct', 'optPrefTp3Pct', 'optPrefTp4Pct', 'optPrefMaxOpen'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('change', () => {
+          const cfg = _ensureMktCfg(optionsMarketTab);
+          if (id === 'optPrefTp1R') cfg.tp1R = Math.max(0.5, parseFloat(el.value || '1.0'));
+          if (id === 'optPrefTp2R') cfg.tp2R = Math.max(cfg.tp1R + 0.2, parseFloat(el.value || '1.8'));
+          if (id === 'optPrefTp3R') cfg.tp3R = Math.max(cfg.tp2R + 0.2, parseFloat(el.value || '2.8'));
+          if (id === 'optPrefTp4R') cfg.tp4R = Math.max(cfg.tp3R + 0.2, parseFloat(el.value || '4.0'));
+          if (id === 'optPrefTp1Pct') cfg.tp1QtyPct = Math.max(5, Math.min(60, parseInt(el.value || '30', 10)));
+          if (id === 'optPrefTp2Pct') cfg.tp2QtyPct = Math.max(5, Math.min(50, parseInt(el.value || '20', 10)));
+          if (id === 'optPrefTp3Pct') cfg.tp3QtyPct = Math.max(5, Math.min(50, parseInt(el.value || '20', 10)));
+          if (id === 'optPrefTp4Pct') cfg.tp4QtyPct = Math.max(0, Math.min(50, parseInt(el.value || '0', 10)));
+          if (id === 'optPrefMaxOpen') cfg.maxOpen = Math.max(1, Math.min(10, parseInt(el.value || '2', 10)));
+          _saveActiveOptToServer(optionsMarketTab);
+        });
+      });
+
+      OPT_FLT_KEYS.forEach(k => {
+        const cb = document.getElementById('optFlt_' + k);
+        if (!cb) return;
+        cb.addEventListener('change', () => {
+          const cfg = _ensureMktCfg(optionsMarketTab);
+          cfg.filters[k] = Boolean(cb.checked);
+          _saveActiveOptToServer(optionsMarketTab);
+        });
+      });
+
+      const btnSave = document.getElementById('btnSaveOptMktDefault');
+      if (btnSave) {
+        btnSave.addEventListener('click', async () => {
+          await _saveActiveOptToServer(optionsMarketTab);
+          if (typeof showToast === 'function') showToast(`✓ Saved isolated ${optionsMarketTab} Options Risk:Reward & 10 Filters as Default!`, 'success');
+        });
+      }
+      const btnReset = document.getElementById('btnResetOptMktDefault');
+      if (btnReset) {
+        btnReset.addEventListener('click', async () => {
+          const m = optionsMarketTab;
+          OPT_ISOLATED_SETTINGS[m] = {
+            broker: m === 'NSE' ? 'dhan' : (m === 'US' ? 'alpaca_options' : 'coinswitch_options'),
+            budget: m === 'NSE' ? 5000 : (m === 'US' ? 100 : 20),
+            slPct: m === 'NSE' ? 25 : (m === 'US' ? 30 : 35),
+            strikeOffset: '0', expiryType: 'WEEKLY',
+            tp1R: 1.0, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0,
+            tp1QtyPct: 30, tp2QtyPct: 20, tp3QtyPct: 20, tp4QtyPct: 0, maxOpen: 2,
+            filters: {
+              fourTpStaircase: true, expiry6hGuard: true, ivCrushGuard: true, deltaSweetSpot: true,
+              spreadLiqGate: true, stAlign: true, obVwapConfirm: true, volOiSurge: true,
+              dailyBreaker: false, strictBrokerTpGate: true,
+            },
+          };
+          await _saveActiveOptToServer(m);
+          _applyIsolatedMarketUi(m);
+          if (typeof showToast === 'function') showToast(`↺ Reset ${m} Options to 4-TP Factory Defaults.`, 'info');
+        });
+      }
+
+      // Hydrate saved per-market Options defaults from server on startup
+      fetch('/api/options/defaults').then(r => r.json()).then(d => {
+        if (d && d.ok && d.defaults) {
+          ['CRYPTO', 'NSE', 'US'].forEach(m => {
+            if (d.defaults[m]) {
+              OPT_ISOLATED_SETTINGS[m] = Object.assign(_ensureMktCfg(m), d.defaults[m]);
+            }
+          });
+          window._syncOpt10SecUi(optionsMarketTab);
+        }
+      }).catch(() => {});
+
+      window._syncOpt10SecUi(optionsMarketTab);
+    })();
+
     _applyIsolatedMarketUi(optionsMarketTab);
     fetchOptionsAccountsStatus();
     fetchLiveUsOptionsSpot();
@@ -10351,10 +10712,10 @@
       }
 
 
-    // v170 Strict Close-Window Re-Auth Guard:
+    // v171 Strict Close-Window Re-Auth Guard:
     // - Keeps Desk unlocked 24/7 while this window stays open (even across F5 refresh or Render restarts).
     // - When you CLOSE the Desk window / PWA app and reopen it, browser wipes sessionStorage -> immediately prompts Telegram 2FA / Security!
-    (async function _v170EnforceWindowCloseAuth() {
+    (async function _v171EnforceWindowCloseAuth() {
       try {
         if (sessionStorage.getItem('dtp_window_alive') === '1') return;
         const r = await fetch('/api/auth/status', { cache: 'no-store' });

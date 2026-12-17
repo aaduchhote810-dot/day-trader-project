@@ -2847,7 +2847,7 @@ def _auth_verify_token(token):
             return None
         dev = _AUTH_STATE["trusted_devices"].get(device_id)
         if not dev:
-            # v170 Persistent Active-Window Session:
+            # v171 Persistent Active-Window Session:
             # Token passed full HMAC-SHA256 + expiry + epoch verification and is NOT revoked/denied.
             # Auto-restore into RAM so Render restarts/redeploys NEVER kick out an open Desk window!
             # (dtp_session remains a browser session-only cookie, so closing & reopening the Desk still requires Sign In.)
@@ -3979,6 +3979,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/settings/defaults":
             self._send_json({"ok": True, "defaults": get_user_defaults()}, status=200)
             return
+        if parsed.path == "/api/options/defaults":
+            self._send_json({"ok": True, "defaults": _load_opt_defaults()})
+            return
+
         if parsed.path == "/api/options/accounts":
             cs_k, cs_s, cs_ded = _get_cs_options_creds()
             dhan_ok = bool(os.environ.get("DHAN_ACCESS_TOKEN", "").strip() and os.environ.get("DHAN_CLIENT_ID", "").strip())
@@ -4776,6 +4780,19 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json({"ok": True, "fingerprint_count": cnt})
             return
 
+        if parsed.path == "/api/options/defaults":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                payload = {}
+            mkt = str(payload.get("market") or "CRYPTO").upper()
+            cfg = payload.get("config") if isinstance(payload.get("config"), dict) else payload
+            saved_all = _save_opt_defaults(mkt, cfg)
+            self._send_json({"ok": True, "market": mkt, "defaults": saved_all})
+            return
+
         if parsed.path == "/api/auth/totp/setup":
             with _AUTH_LOCK:
                 sec = _AUTH_STATE.get("totp_secret") or _AUTH_STATE.get("totp_pending_secret") or _totp_generate_secret()
@@ -5252,6 +5269,99 @@ def _cs_dma_options_status():
 # ==============================================================================
 # v151 COINSWITCH PRO DMA LIVE OPTIONS ENGINE (CHAIN + MANAGED EXITS + <6H GUARD)
 # ==============================================================================
+
+# ==============================================================================
+# v171 ISOLATED 3-MARKET OPTIONS DEFAULTS (CRYPTO / NSE / US — ZERO CROSS-SYNC)
+# ==============================================================================
+_OPT_DEFAULTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "options_defaults.json")
+_OPT_DEFAULTS_LOCK = threading.Lock()
+
+def _build_opt_market_factory(mkt):
+    m = str(mkt or "CRYPTO").upper()
+    if m == "NSE":
+        budget, sl_pct, broker = 5000.0, 25.0, "dhan"
+    elif m == "US":
+        budget, sl_pct, broker = 100.0, 30.0, "alpaca_options"
+    else:
+        budget, sl_pct, broker = 20.0, 35.0, "coinswitch_options"
+    return {
+        "market": m,
+        "broker": broker,
+        "budget": budget,
+        "slPct": sl_pct,
+        "maxOpen": 2,
+        "strikeOffset": "0",
+        "expiryType": "WEEKLY",
+        "tp1R": 1.0,
+        "tp2R": 1.8,
+        "tp3R": 2.8,
+        "tp4R": 4.0,
+        "tp1QtyPct": 30,
+        "tp2QtyPct": 20,
+        "tp3QtyPct": 20,
+        "tp4QtyPct": 0,
+        "trailMode": "FOUR_TP_STAIRCASE",
+        "filters": {
+            "fourTpStaircase": True,
+            "expiry6hGuard": True,
+            "ivCrushGuard": True,
+            "deltaSweetSpot": True,
+            "spreadLiqGate": True,
+            "stAlign": True,
+            "obVwapConfirm": True,
+            "volOiSurge": True,
+            "dailyBreaker": False,
+            "strictBrokerTpGate": True,
+        },
+    }
+
+def _load_opt_defaults():
+    base = {m: _build_opt_market_factory(m) for m in ("CRYPTO", "NSE", "US")}
+    with _OPT_DEFAULTS_LOCK:
+        try:
+            if os.path.exists(_OPT_DEFAULTS_FILE):
+                with open(_OPT_DEFAULTS_FILE, "r", encoding="utf-8") as _f:
+                    raw = json.load(_f)
+                if isinstance(raw, dict):
+                    for m in ("CRYPTO", "NSE", "US"):
+                        if isinstance(raw.get(m), dict):
+                            merged = dict(base[m])
+                            merged.update(raw[m])
+                            flts = dict(base[m]["filters"])
+                            if isinstance(raw[m].get("filters"), dict):
+                                flts.update(raw[m]["filters"])
+                            merged["filters"] = flts
+                            base[m] = merged
+        except Exception:
+            pass
+    return base
+
+def _save_opt_defaults(mkt, cfg_obj):
+    m = str(mkt or "CRYPTO").upper()
+    if m not in ("CRYPTO", "NSE", "US"):
+        m = "CRYPTO"
+    cur = _load_opt_defaults()
+    with _OPT_DEFAULTS_LOCK:
+        merged = dict(cur[m])
+        if isinstance(cfg_obj, dict):
+            for k in ("broker", "budget", "slPct", "maxOpen", "strikeOffset", "expiryType", "tp1R", "tp2R", "tp3R", "tp4R", "tp1QtyPct", "tp2QtyPct", "tp3QtyPct", "tp4QtyPct", "trailMode"):
+                if k in cfg_obj:
+                    merged[k] = cfg_obj[k]
+            if isinstance(cfg_obj.get("filters"), dict):
+                flts = dict(merged.get("filters") or {})
+                flts.update({str(fk): bool(fv) for fk, fv in cfg_obj["filters"].items()})
+                merged["filters"] = flts
+        merged["updated_at_ist"] = datetime.now(IST_TZ).strftime("%d %b %Y %I:%M:%S %p IST")
+        cur[m] = merged
+        try:
+            tmp = _OPT_DEFAULTS_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as _f:
+                json.dump(cur, _f, indent=2)
+            os.replace(tmp, _OPT_DEFAULTS_FILE)
+        except Exception:
+            pass
+    return cur
+
 _OPT_STATE_LOCK = threading.Lock()
 _OPT_STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "options_managed_state.json")
 _OPT_CHAIN_CACHE = {}
@@ -5290,7 +5400,7 @@ def _get_managed_option_meta(opt_sym):
     return dict(st.get(str(opt_sym or "").upper()) or {})
 
 
-def _register_managed_option_position(opt_sym, entry, qty, sl, tp1, tp2, tp3, delivery_time_ms=0, tick_size=1.0, qty_step=0.01, min_qty=0.01):
+def _register_managed_option_position(opt_sym, entry, qty, sl, tp1, tp2, tp3, delivery_time_ms=0, tick_size=1.0, qty_step=0.01, min_qty=0.01, tp4=0.0):
     st = _load_opt_managed_state()
     sym_u = str(opt_sym or "").upper()
     st[sym_u] = {
@@ -5301,6 +5411,9 @@ def _register_managed_option_position(opt_sym, entry, qty, sl, tp1, tp2, tp3, de
         "tp1": round(float(tp1 or 0), 4),
         "tp2": round(float(tp2 or 0), 4),
         "tp3": round(float(tp3 or 0), 4),
+        "tp4": round(float(tp4 or (float(tp3 or 0) * 1.35) or 0), 4),
+        "tp3_done": False,
+        "tp4_done": False,
         "delivery_time_ms": int(delivery_time_ms or 0),
         "tick_size": float(tick_size or 1.0),
         "qty_step": float(qty_step or 0.01),
@@ -6642,7 +6755,7 @@ def _ist_trading_day_ymd(ts_ms=None):
 _CS_LIVE_DAILY_ROLLUP_CACHE = {"ts": 0.0, "by_date": {}, "rows": 0, "earliest_date": "", "window_days": 7, "_bg": False}
 
 def _fetch_live_daily_rollup_from_dec15(force=False):
-    """v170 Max-Window CoinSwitch PRO HFT Live Daily Sync (Full Last 7 Days + Auto-Walkback to Max Allowed Limit back to 05 Nov 2026):
+    """v171 Max-Window CoinSwitch PRO HFT Live Daily Sync (Full Last 7 Days + Auto-Walkback to Max Allowed Limit back to 05 Nov 2026):
     Walks backwards in 7-day chunks across:
       1) /v5/account/transaction-log (CoinSwitch PRO HFT Transactions area - exact cashFlow, fees, funding/settlements)
       2) /v5/position/closed-pnl (Futures + Options - exact trades, wins/losses, profit/loss booked)
@@ -7313,7 +7426,7 @@ def get_coinswitch_app_activity(start_date=None, end_date=None, force=False):
         e_ms = int(time.time() * 1000)
         s_ms = e_ms - 7 * 86400 * 1000
 
-    # v170: Sync full last 7 days & walk back up to 90 days (max allowed by CoinSwitch PRO HFT API)
+    # v171: Sync full last 7 days & walk back up to 90 days (max allowed by CoinSwitch PRO HFT API)
     if (e_ms - s_ms) > 90 * 86400 * 1000:
         s_ms = e_ms - 90 * 86400 * 1000
 
@@ -7533,7 +7646,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v170"
+DESK_CONFIG_VERSION = "v171"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -7779,7 +7892,7 @@ def _compute_best_positive_tf(tf_stats):
 
 
 def _compute_top2_from_tf_stats(tf_stats):
-    """v170 PURE HIGHEST-ACCURACY TOP-2 (>=80% WIN RATE — NO PROFIT FACTOR GATE):
+    """v171 PURE HIGHEST-ACCURACY TOP-2 (>=80% WIN RATE — NO PROFIT FACTOR GATE):
     Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d).
     Executes on the Top-2 highest-accuracy timeframes with win_rate >= 80.0% regardless of Profit Factor.
     Cascades Top-2 -> Best-1 (>=80%), or auto-pauses if zero timeframes meet >=80% once closed trades exist."""
@@ -7809,7 +7922,7 @@ def _compute_top2_from_tf_stats(tf_stats):
 
 
 def _compute_top3_from_tf_stats(tf_stats):
-    """v170 PURE HIGHEST-ACCURACY >=80% CASCADE (Top-3 -> Top-2 -> Best-1 — NO PROFIT FACTOR GATE):
+    """v171 PURE HIGHEST-ACCURACY >=80% CASCADE (Top-3 -> Top-2 -> Best-1 — NO PROFIT FACTOR GATE):
     Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d).
     - Picks Top-3 highest-accuracy timeframes with win_rate >= 80.0% regardless of Profit Factor.
     - Ranks strictly by Highest Win Rate % first (then trade count & net P&L).
@@ -10658,7 +10771,7 @@ def _cs_fetch_live_uncached_pos_qty(sym_u):
 
 
 def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_pct=30.0, tp2_pct=20.0, tp3_pct=20.0, tp4_pct=0.0):
-    """v170 Strict 4-TP Staircase Zero Double-Execution + 30% Supertrend Runner Lock:
+    """v171 Strict 4-TP Staircase Zero Double-Execution + 30% Supertrend Runner Lock:
     TP1 (30%) -> TP2 (20%) -> TP3 (20%) -> TP4 (0% book, SL->TP3 + 30% Supertrend(10,2.9) Runner). No TP5."""
     sym_u = str(symbol).upper().strip()
     stg_u = str(stage or "").upper().strip()
@@ -11029,7 +11142,7 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 except Exception:
                     pass
             existing_tp = kept
-        # v170 Immediate CoinSwitch PRO 5-TP Price Sync:
+        # v171 Immediate CoinSwitch PRO 5-TP Price Sync:
         # If an existing resting reduceOnly TP order differs by >0.35% from the active 5-TP target price
         # (e.g. an old 2.2R TP2 when the live 5-TP target is now 1.8R), cancel the stale order so the exact new 5-TP limit places immediately!
         _want_active_tp = (
@@ -11125,7 +11238,7 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
         _runner_keep = max(_eff_step, _ini_ref * max(0.05, 1.0 - (f1 + f2 + f3 + f4)))
         _max_bookable = max(0.0, sz_f - _runner_keep)
         if tp4_hit or (tp3_hit and f4 <= 1e-6):
-            # v170: After TP3 (20%) fills, TP4 books 0% — remaining 30% stays open for SL->TP3 + Supertrend(10,2.9) Runner!
+            # v171: After TP3 (20%) fills, TP4 books 0% — remaining 30% stays open for SL->TP3 + Supertrend(10,2.9) Runner!
             _stage_orders = []
         elif tp3_hit:
             _rq = min(_ini_ref * f4, _max_bookable)
@@ -11388,7 +11501,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ex_sl = _want_sl
                     tr["current_sl"] = _want_sl
 
-        # v170 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
+        # v171 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
         _tp_stage_key = (
             "tp4_order_synced" if tr.get("tp3_hit") else (
                 "tp3_order_synced" if tr.get("tp2_hit") else (
@@ -11683,7 +11796,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL locked at TP1 · Remaining {_run_pct:.0f}% now trailing Supertrend ({_st_p},{_st_m})!",
                     )
 
-        # v170 Strict 4-TP Staircase (NO TP5):
+        # v171 Strict 4-TP Staircase (NO TP5):
         # TP1 (30% book, Keep Initial SL) -> TP2 (20% book, SL->TP1) -> TP3 (20% book, SL->TP2) -> TP4 (0% book, SL->TP3 + 30% Supertrend(10,2.9) Runner!)
         _four_tp_on = bool((_ud.get("filters") or {}).get("fiveTpStaircaseSl", True))
         _staircase_specs = [
@@ -11767,7 +11880,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_stg_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${_est_p:.2f}) · Live CoinSwitch SL locked at {_prev_lbl}!",
                     )
 
-        # Stage 3b (v170): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
+        # Stage 3b (v171): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
         _u_flts_st = (get_user_defaults() or {}).get("filters") or {}
         _fast_profit_sl_on = bool(_u_flts_st.get("fastContinuousProfitSl", True))
         _mtf_st_flip_on = bool(_u_flts_st.get("mtfSupertrendFlipTrail", True))
@@ -11800,7 +11913,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             updates_made.append({"symbol": sym, "action": _fast_lbl, "new_sl": round(_safe_fast, 6), "ok": True})
 
-        # Stage 4 (v170): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
+        # Stage 4 (v171): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
         # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
         _st_stage_active = (
             tr["tp2_hit"]
@@ -11955,7 +12068,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
     if days and days > 0:
         start_dt = now_dt - timedelta(days=days)
     else:
-        # v170 Max CoinSwitch PRO HFT Sync Window: Walk back from Today to pnlStartDate (default 2026-11-05)
+        # v171 Max CoinSwitch PRO HFT Sync Window: Walk back from Today to pnlStartDate (default 2026-11-05)
         # in 7-day chunks (auto-stopping at CoinSwitch PRO HFT's maximum allowed retention limit, guaranteed full last 7 days+)
         # so Timeframe Accuracy (1m-1d) & TOP-3 -> 2 -> 1 (>=80%) match the exact synced CoinSwitch PRO HFT ledger 1:1!
         start_str = str(get_user_defaults().get("pnlStartDate") or "2026-11-05").strip()
@@ -13167,7 +13280,7 @@ def start_cloud_autopilot_thread():
 
 
 def _start_4way_autosync_daemon():
-    """v170 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
+    """v171 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
     def _loop():
         time.sleep(25)
         while True:
