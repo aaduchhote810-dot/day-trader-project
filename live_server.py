@@ -7947,7 +7947,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v183"
+DESK_CONFIG_VERSION = "v185"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -10679,10 +10679,10 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         _ist_hr_now = datetime.now(IST_TZ).hour
         _ist_ok = _ist_hr_now not in (3, 4, 5, 8)
         all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
-    # v180 Ultimate 4-Red-Window IST Shield (blocks 03-04, 08-10, 14-15, 22-23 IST; toggleable in Risk:Reward)
+    # v185 Ultimate Red-Window IST Shield (17-18 Dec verified: blocks 03-04 & 06-10 IST; 21:00-21:59 IST open for trading)
     if bool(fl.get("ultimateSessionShield", True)):
         _ult_hr = datetime.now(IST_TZ).hour
-        _ult_ok = _ult_hr not in (3, 4, 8, 9, 10, 14, 15, 22, 23)
+        _ult_ok = _ult_hr not in (3, 4, 6, 7, 8, 9, 10)
         all_checks.append(("ultimateSessionShield", f"IST Red Bleed Window ({_ult_hr:02d}:00 IST)", _ult_ok))
     # v118 Major Market Open Settling Block (Asia/Tokyo, HK, India/NSE, London, New York/US — Mon-Fri DST-safe)
     if bool(fl.get("openSettleBlock", True)):

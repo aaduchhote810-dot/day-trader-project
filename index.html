@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v183)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v185)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,7 +148,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v183</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v185</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -644,9 +644,9 @@
           <span class="font-semibold text-[#9D174D]">Funding-Rate &amp; 8h Settlement Guard</span>
         </label>
         <!-- v180 ULTIMATE LOSS-PREVENTION & PROFIT-MAXIMIZATION SHIELD TOGGLES -->
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border-2 border-[#DC2626] cursor-pointer" title="v180 Ultimate 4-Red-Window IST Shield: Auto-pauses new entries during proven bleed hours (03:00–04:59, 08:00–10:59, 14:00–15:59, 22:00–23:59 IST) while continuing to manage open TP/SLs">
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border-2 border-[#DC2626] cursor-pointer" title="v185 IST Red-Window Shield (17–18 Dec Verified): Auto-pauses new entries during proven bleed hours (03:00–04:59 & 06:00–10:59 IST; 21:00–21:59 IST open for trading) while continuing to manage open TP/SLs">
           <input type="checkbox" data-flt="ultimateSessionShield" checked class="accent-[#DC2626] w-3.5 h-3.5" />
-          <span class="font-bold text-[#991B1B]">🛡️ IST Red-Window Shield (03–05, 08–11, 14–16, 22–24)</span>
+          <span class="font-bold text-[#991B1B]">🛡️ IST Red-Window Shield (03–05, 06–11)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border-2 border-[#4F46E5] cursor-pointer" title="v180 Same-Side Correlation Cap: Limits concurrent positions to max 8 Longs or 8 Shorts so one BTC dip cannot stop out 20+ correlated positions together">
           <input type="checkbox" data-flt="sameSideCorrCap" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
@@ -7917,7 +7917,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v183';
+    const DT_CONFIG_VERSION = 'v185';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
