@@ -2949,7 +2949,7 @@ def _auth_verify_token(token):
             return None
         dev = _AUTH_STATE["trusted_devices"].get(device_id)
         if not dev:
-            # v179 Persistent Active-Window Session:
+            # v180 Persistent Active-Window Session:
             # Token passed full HMAC-SHA256 + expiry + epoch verification and is NOT revoked/denied.
             # Auto-restore into RAM so Render restarts/redeploys NEVER kick out an open Desk window!
             # (dtp_session remains a browser session-only cookie, so closing & reopening the Desk still requires Sign In.)
@@ -5377,7 +5377,7 @@ def _cs_dma_options_status():
 # ==============================================================================
 
 # ==============================================================================
-# v179 ISOLATED 3-MARKET OPTIONS DEFAULTS (CRYPTO / NSE / US — ZERO CROSS-SYNC)
+# v180 ISOLATED 3-MARKET OPTIONS DEFAULTS (CRYPTO / NSE / US — ZERO CROSS-SYNC)
 # ==============================================================================
 _OPT_DEFAULTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "options_defaults.json")
 _OPT_DEFAULTS_LOCK = threading.Lock()
@@ -6322,7 +6322,7 @@ def _fetch_coinswitch_hft_history_by_date(start_date="2026-11-05"):
 
 
 # === v72 LIVE GOOGLE SHEET <-> COINSWITCH PRO <-> RENDER 4-WAY AUDIT SYNC ===
-DEFAULT_GOOGLE_SHEET_ID = "1wzV0e1qk3xRqEaxxO6Ffzqw_7bYGR2dO2WcS8mJrxjM"  # v179: Hardcoded Desk Google Sheet (aaduchhote810@gmail.com)
+DEFAULT_GOOGLE_SHEET_ID = "1wzV0e1qk3xRqEaxxO6Ffzqw_7bYGR2dO2WcS8mJrxjM"  # v180: Hardcoded Desk Google Sheet (aaduchhote810@gmail.com)
 DEFAULT_GOOGLE_SHEET_GID = "587687475"
 DEFAULT_GOOGLE_SHEET_URL = f"https://docs.google.com/spreadsheets/d/{DEFAULT_GOOGLE_SHEET_ID}/edit?gid={DEFAULT_GOOGLE_SHEET_GID}#gid={DEFAULT_GOOGLE_SHEET_GID}"
 
@@ -6542,7 +6542,7 @@ def _save_desk_sheet_webhook_url(url_str):
 
 
 def _trigger_gsheet_async_sync(reason="activity"):
-    """v179: Automatically pushes live CoinSwitch PRO trades & daily P&L to Desk's own Google Sheet."""
+    """v180: Automatically pushes live CoinSwitch PRO trades & daily P&L to Desk's own Google Sheet."""
     if not _get_gsheet_webhook_url():
         return
     with _GSHEET_ASYNC_LOCK:
@@ -6566,8 +6566,8 @@ def _trigger_gsheet_async_sync(reason="activity"):
     threading.Thread(target=_bg_push, daemon=True).start()
 
 
-DEFAULT_GSHEET_WEBHOOK_URL = ""  # v179: Clean Desk-only Render — set via GOOGLE_SHEET_WEBHOOK_URL env or Telegram /setsheet
-DEFAULT_BRIDGE_BOT_URL = ""      # v179: Clean Desk-only Render — no dependency on external Render bot
+DEFAULT_GSHEET_WEBHOOK_URL = ""  # v180: Clean Desk-only Render — set via GOOGLE_SHEET_WEBHOOK_URL env or Telegram /setsheet
+DEFAULT_BRIDGE_BOT_URL = ""      # v180: Clean Desk-only Render — no dependency on external Render bot
 
 
 def _get_gsheet_webhook_url():
@@ -6962,7 +6962,7 @@ def _ist_trading_day_ymd(ts_ms=None):
 _CS_LIVE_DAILY_ROLLUP_CACHE = {"ts": 0.0, "by_date": {}, "rows": 0, "earliest_date": "", "window_days": 7, "_bg": False}
 
 def _fetch_live_daily_rollup_from_dec15(force=False):
-    """v179 Max-Window CoinSwitch PRO HFT Live Daily Sync (Full Last 7 Days + Auto-Walkback to Max Allowed Limit back to 05 Nov 2026):
+    """v180 Max-Window CoinSwitch PRO HFT Live Daily Sync (Full Last 7 Days + Auto-Walkback to Max Allowed Limit back to 05 Nov 2026):
     Walks backwards in 7-day chunks across:
       1) /v5/account/transaction-log (CoinSwitch PRO HFT Transactions area - exact cashFlow, fees, funding/settlements)
       2) /v5/position/closed-pnl (Futures + Options - exact trades, wins/losses, profit/loss booked)
@@ -7170,7 +7170,7 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 empty_ex_chunks = 0
             c_end = c_start - 1
 
-    # C. v179: CoinSwitch PRO HFT Transactions (/v5/account/transaction-log) is the 100% AUTHORITATIVE Single Source of Truth!
+    # C. v180: CoinSwitch PRO HFT Transactions (/v5/account/transaction-log) is the 100% AUTHORITATIVE Single Source of Truth!
     # Every metric (Net Realized, Gross = Net + Fees, Fees, Funding, Profit Booked, Loss Booked) matches CoinSwitch Transactions 1:1.
     for dk, trec in tx_by_date.items():
         rec = by_date.setdefault(
@@ -7312,7 +7312,7 @@ def run_desk_3way_sync(force=True, push=True):
 
 
 def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _skip_sheet_fetch=False):
-    """v179: Exact 1:1 CoinSwitch PRO Transactions-Synced Daily P&L (Default = CoinSwitch Live 7-Day Window).
+    """v180: Exact 1:1 CoinSwitch PRO Transactions-Synced Daily P&L (Default = CoinSwitch Live 7-Day Window).
     - Single source of truth: CoinSwitch PRO HFT /v5/account/transaction-log (Transactions tab).
     - Exact algebraic identity on every day and total:
         Realized Net = Sum(change) = Profit Booked - Loss Booked
@@ -7397,7 +7397,7 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
         has_live_cs = bool(lp and (int(lp.get("trades") or 0) > 0 or abs(float(lp.get("net") or 0.0)) > 1e-6 or abs(float(lp.get("fees") or 0.0)) > 1e-6))
         sp_wl = (int(sp.get("wins") or 0) + int(sp.get("losses") or 0)) if sp else 0
         lp_wl = (int(lp.get("wins") or 0) + int(lp.get("losses") or 0)) if lp else 0
-        # v179: Google Sheet is the SINGLE SOURCE OF TRUTH for exact 1:1 Desk <-> Sheet sync!
+        # v180: Google Sheet is the SINGLE SOURCE OF TRUTH for exact 1:1 Desk <-> Sheet sync!
         # Only override today's Sheet row if live CoinSwitch has strictly MORE trades than the Sheet.
         use_sheet_truth = bool(sp) and ((not is_today) or (not has_live_cs) or (sp_wl >= lp_wl and (sp_wl > 0 or abs(float(sp.get("net") or 0.0)) > 1e-6)))
         if use_sheet_truth:
@@ -7686,7 +7686,7 @@ def get_coinswitch_app_activity(start_date=None, end_date=None, force=False):
         e_ms = int(time.time() * 1000)
         s_ms = e_ms - 7 * 86400 * 1000
 
-    # v179: Sync full last 7 days & walk back up to 90 days (max allowed by CoinSwitch PRO HFT API)
+    # v180: Sync full last 7 days & walk back up to 90 days (max allowed by CoinSwitch PRO HFT API)
     if (e_ms - s_ms) > 90 * 86400 * 1000:
         s_ms = e_ms - 90 * 86400 * 1000
 
@@ -7810,7 +7810,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
     - mode='summary': Compact 1-section daily P&L ledger CSV.
     """
     import io
-    # v179: Always push latest CoinSwitch PRO HFT transactions to hardcoded Google Sheet & sync before CSV export
+    # v180: Always push latest CoinSwitch PRO HFT transactions to hardcoded Google Sheet & sync before CSV export
     try:
         run_desk_3way_sync(force=True, push=True)
     except Exception:
@@ -7947,7 +7947,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v179"
+DESK_CONFIG_VERSION = "v180"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -7958,7 +7958,7 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True,
+        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": True, "lossStreakCooldown60m": True, "tp1BeTightSl": True,
     },
     "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
@@ -8161,7 +8161,7 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
     return cfg_tf if cfg_tf in ("1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d") else "15m"
 
 
-_ALL_TFS_ORDER = ["1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d"]
+_ALL_TFS_ORDER = ["5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d"]
 _HTF_SIGNAL_ONLY_TFS = []
 _INTRADAY_EXEC_TFS = list(_ALL_TFS_ORDER)
 _TOP2_TF_STATE = {"active": ["15m", "30m", "2h"], "blocked": [t for t in _ALL_TFS_ORDER if t not in ("15m", "30m", "2h")], "signal_only": [], "paused": False, "mode": "TOP3_AUTO", "ts": 0.0}
@@ -8193,66 +8193,47 @@ def _compute_best_positive_tf(tf_stats):
 
 
 def _compute_top2_from_tf_stats(tf_stats):
-    """v179 PURE HIGHEST-ACCURACY TOP-2 (>=80% WIN RATE — NO PROFIT FACTOR GATE):
-    Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d).
-    Executes on the Top-2 highest-accuracy timeframes with win_rate >= 80.0% regardless of Profit Factor.
-    Cascades Top-2 -> Best-1 (>=80%), or auto-pauses if zero timeframes meet >=80% once closed trades exist."""
+    """v180 TOP-2 QUALIFIED (>=80% WIN RATE & NET P&L > $0 across 9 TFs 5m–1d)."""
     exec_pool = list(_ALL_TFS_ORDER)
-    has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []))
+    has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []) if b.get("tf") in exec_pool)
     if not has_any:
         active = ["15m", "5m"]
         return active, [tf for tf in _ALL_TFS_ORDER if tf not in active]
-    # Pure >=80% Accuracy Gate (Profit Factor ignored; >=3 closed trades anti-fluke when sample exists)
     elite_tfs = [
         b for b in (tf_stats or [])
         if b.get("tf") in exec_pool
         and float(b.get("win_rate", 0.0)) >= 80.0
-        and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 3
+        and float(b.get("net_pnl", 0.0)) > 0.0
+        and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
     ]
-    if not elite_tfs:
-        elite_tfs = [
-            b for b in (tf_stats or [])
-            if b.get("tf") in exec_pool
-            and float(b.get("win_rate", 0.0)) >= 80.0
-            and int(b.get("wins", 0)) >= 1
-        ]
-    elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0.0)), int(x.get("trades", 0)), float(x.get("net_pnl", 0.0))), reverse=True)
+    elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
     active = [b["tf"] for b in elite_tfs[:2]]
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
 
 
 def _compute_top3_from_tf_stats(tf_stats):
-    """v179 PURE HIGHEST-ACCURACY >=80% CASCADE (Top-3 -> Top-2 -> Best-1 — NO PROFIT FACTOR GATE):
-    Evaluates ALL 11 timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d).
-    - Picks Top-3 highest-accuracy timeframes with win_rate >= 80.0% regardless of Profit Factor.
-    - Ranks strictly by Highest Win Rate % first (then trade count & net P&L).
-    - Automatically shifts to Top-2 if 2 TFs qualify >=80%, or Best-1 if 1 TF qualifies >=80%.
-    - Auto-pauses if zero TFs meet >=80% once closed trades exist."""
+    """v180 ALL-QUALIFIED TIMEFRAMES (>=80% ACCURACY AND OVERALL NET P&L > $0 — NO 3-TF CAP):
+    Evaluates ALL 9 allowed timeframes (5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d) for the selected date range.
+    - Opens EVERY timeframe that satisfies BOTH win_rate >= 80.0% AND net_pnl > 0.0 (can be 1..9 TFs, not capped at 3).
+    - Blocks any timeframe with accuracy < 80.0% OR net_pnl <= 0.0 (no further trades on losing/weak TFs).
+    - Auto-pauses if zero timeframes satisfy >= 80% AND net_pnl > 0 once closed trades exist."""
     exec_pool = list(_ALL_TFS_ORDER)
-    has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []))
+    has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []) if b.get("tf") in exec_pool)
     if not has_any:
-        active = ["15m", "5m", "30m"]
-        return active, [tf for tf in _ALL_TFS_ORDER if tf not in active]
-    # Pure >=80% Accuracy Gate (Profit Factor ignored; >=3 closed trades anti-fluke when sample exists)
+        active = list(exec_pool)
+        return active, []
     elite_tfs = [
         b for b in (tf_stats or [])
         if b.get("tf") in exec_pool
         and float(b.get("win_rate", 0.0)) >= 80.0
-        and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 3
+        and float(b.get("net_pnl", 0.0)) > 0.0
+        and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
     ]
-    if not elite_tfs:
-        elite_tfs = [
-            b for b in (tf_stats or [])
-            if b.get("tf") in exec_pool
-            and float(b.get("win_rate", 0.0)) >= 80.0
-            and int(b.get("wins", 0)) >= 1
-        ]
-    elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0.0)), int(x.get("trades", 0)), float(x.get("net_pnl", 0.0))), reverse=True)
-    active = [b["tf"] for b in elite_tfs[:3]]
+    elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
+    active = [b["tf"] for b in elite_tfs]  # ALL qualifying TFs (no 3-TF cap!)
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
-
 
 def _get_active_trading_timeframes(force_refresh=False):
     """Returns (active_tfs, blocked_tfs, mode_label) respecting user's Cloud TF mode:
@@ -8909,7 +8890,7 @@ def _ap_wallet_margin_tier(wallet_usd):
         base_bal = max(100.0, float(ae.get("compoundBaseBal") or 1000.0))
         step_bal = max(50.0, float(ae.get("compoundStepBal") or 100.0))
         step_usd = max(1.0, float(ae.get("compoundStepUsd") or 5.0))
-        # v179 auto-upgrade: migrate legacy ($500 step / +$10 / $30-35 base) to $40 @ $1000+, +$5 per +$100
+        # v180 auto-upgrade: migrate legacy ($500 step / +$10 / $30-35 base) to $40 @ $1000+, +$5 per +$100
         if abs(base_bal - 1000.0) < 1e-6 and abs(step_bal - 500.0) < 1e-6 and abs(step_usd - 10.0) < 1e-6:
             step_bal = 100.0
             step_usd = 5.0
@@ -10694,10 +10675,15 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         ("instRsiMacd", "MACD", p10_macd),
     ]
     # v101 Exact 4-Hour IST Sweep Guard (blocks ONLY 03:00-05:59 & 08:00-08:59 IST when istGuard is ON)
-    if bool(fl.get("istGuard", True)):
+    if bool(fl.get("istGuard", False)):
         _ist_hr_now = datetime.now(IST_TZ).hour
         _ist_ok = _ist_hr_now not in (3, 4, 5, 8)
         all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
+    # v180 Ultimate 4-Red-Window IST Shield (blocks 03-04, 08-10, 14-15, 22-23 IST; toggleable in Risk:Reward)
+    if bool(fl.get("ultimateSessionShield", True)):
+        _ult_hr = datetime.now(IST_TZ).hour
+        _ult_ok = _ult_hr not in (3, 4, 8, 9, 10, 14, 15, 22, 23)
+        all_checks.append(("ultimateSessionShield", f"IST Red Bleed Window ({_ult_hr:02d}:00 IST)", _ult_ok))
     # v118 Major Market Open Settling Block (Asia/Tokyo, HK, India/NSE, London, New York/US — Mon-Fri DST-safe)
     if bool(fl.get("openSettleBlock", True)):
         _settle_mins = max(5, min(60, int(float(ud.get("openSettleMins", 20) or 20))))
@@ -11079,7 +11065,7 @@ def _cs_fetch_live_uncached_pos_qty(sym_u):
 
 
 def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_pct=30.0, tp2_pct=20.0, tp3_pct=20.0, tp4_pct=0.0):
-    """v179 Strict 4-TP Staircase Zero Double-Execution + 30% Supertrend Runner Lock:
+    """v180 Strict 4-TP Staircase Zero Double-Execution + 30% Supertrend Runner Lock:
     TP1 (30%) -> TP2 (20%) -> TP3 (20%) -> TP4 (0% book, SL->TP3 + 30% Supertrend(10,2.9) Runner). No TP5."""
     sym_u = str(symbol).upper().strip()
     stg_u = str(stage or "").upper().strip()
@@ -11450,7 +11436,7 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 except Exception:
                     pass
             existing_tp = kept
-        # v179 Immediate CoinSwitch PRO 5-TP Price Sync:
+        # v180 Immediate CoinSwitch PRO 5-TP Price Sync:
         # If an existing resting reduceOnly TP order differs by >0.35% from the active 5-TP target price
         # (e.g. an old 2.2R TP2 when the live 5-TP target is now 1.8R), cancel the stale order so the exact new 5-TP limit places immediately!
         _want_active_tp = (
@@ -11546,7 +11532,7 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
         _runner_keep = max(_eff_step, _ini_ref * max(0.05, 1.0 - (f1 + f2 + f3 + f4)))
         _max_bookable = max(0.0, sz_f - _runner_keep)
         if tp4_hit or (tp3_hit and f4 <= 1e-6):
-            # v179: After TP3 (20%) fills, TP4 books 0% — remaining 30% stays open for SL->TP3 + Supertrend(10,2.9) Runner!
+            # v180: After TP3 (20%) fills, TP4 books 0% — remaining 30% stays open for SL->TP3 + Supertrend(10,2.9) Runner!
             _stage_orders = []
         elif tp3_hit:
             _rq = min(_ini_ref * f4, _max_bookable)
@@ -11809,7 +11795,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ex_sl = _want_sl
                     tr["current_sl"] = _want_sl
 
-        # v179 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
+        # v180 Staged 5-TP Limit Sync: Places active stage TP1 -> TP2 -> TP3 -> TP4 -> TP5 reduceOnly Maker Limit on CoinSwitch PRO
         _tp_stage_key = (
             "tp4_order_synced" if tr.get("tp3_hit") else (
                 "tp3_order_synced" if tr.get("tp2_hit") else (
@@ -12104,7 +12090,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL locked at TP1 · Remaining {_run_pct:.0f}% now trailing Supertrend ({_st_p},{_st_m})!",
                     )
 
-        # v179 Strict 4-TP Staircase (NO TP5):
+        # v180 Strict 4-TP Staircase (NO TP5):
         # TP1 (30% book, Keep Initial SL) -> TP2 (20% book, SL->TP1) -> TP3 (20% book, SL->TP2) -> TP4 (0% book, SL->TP3 + 30% Supertrend(10,2.9) Runner!)
         _four_tp_on = bool((_ud.get("filters") or {}).get("fiveTpStaircaseSl", True))
         _staircase_specs = [
@@ -12188,7 +12174,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_stg_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${_est_p:.2f}) · Live CoinSwitch SL locked at {_prev_lbl}!",
                     )
 
-        # Stage 3b (v179): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
+        # Stage 3b (v180): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
         _u_flts_st = (get_user_defaults() or {}).get("filters") or {}
         _fast_profit_sl_on = bool(_u_flts_st.get("fastContinuousProfitSl", True))
         _mtf_st_flip_on = bool(_u_flts_st.get("mtfSupertrendFlipTrail", True))
@@ -12221,7 +12207,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             updates_made.append({"symbol": sym, "action": _fast_lbl, "new_sl": round(_safe_fast, 6), "ok": True})
 
-        # Stage 4 (v179): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
+        # Stage 4 (v180): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
         # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
         _st_stage_active = (
             tr["tp2_hit"]
@@ -12376,7 +12362,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
     if days and days > 0:
         start_dt = now_dt - timedelta(days=days)
     else:
-        # v179 Max CoinSwitch PRO HFT Sync Window: Walk back from Today to pnlStartDate (default 2026-11-05)
+        # v180 Max CoinSwitch PRO HFT Sync Window: Walk back from Today to pnlStartDate (default 2026-11-05)
         # in 7-day chunks (auto-stopping at CoinSwitch PRO HFT's maximum allowed retention limit, guaranteed full last 7 days+)
         # so Timeframe Accuracy (1m-1d) & TOP-3 -> 2 -> 1 (>=80%) match the exact synced CoinSwitch PRO HFT ledger 1:1!
         start_str = str(get_user_defaults().get("pnlStartDate") or "2026-11-05").strip()
@@ -13386,8 +13372,41 @@ def _run_cloud_autopilot_once():
 
     _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes()
     if not _act_tfs_now:
-        CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe ≥ 50% accuracy (waiting for winning TF)"
+        CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe ≥80% accuracy & Net +ve (5m–1d)"
         return
+
+    # v180 3-Consecutive-Loss / -$15 (2h) Auto Cool-Down Circuit Breaker (60 min pause on new entries)
+    _fl_bot = (_ud_ws.get("filters") or {})
+    if bool(_fl_bot.get("lossStreakCooldown60m", True)):
+        _now_cb = time.time()
+        _cb_until = float(CLOUD_AUTOPILOT.get("loss_cooldown_until", 0.0) or 0.0)
+        if _now_cb < _cb_until:
+            _rem_m = max(1, int((_cb_until - _now_cb) / 60))
+            CLOUD_AUTOPILOT["last_status"] = f"❄️ AUTO COOL-DOWN ({_rem_m}m left · 3L / -$15 Shield)"
+            return
+        try:
+            _rt_c = (_CS_RECENT_TRADES_CACHE.get("payload") or {}).get("trades") or []
+            if _rt_c:
+                _sorted_rt = sorted(_rt_c, key=lambda x: float(x.get("ts") or x.get("updated_ms") or 0), reverse=True)
+                _last3 = _sorted_rt[:3]
+                _consec3_loss = len(_last3) == 3 and all(float(t.get("net_pnl") or 0) < 0 for t in _last3)
+                _cutoff_2h = (_now_cb - 7200) * 1000.0
+                _loss_2h = sum(float(t.get("net_pnl") or 0) for t in _sorted_rt if float(t.get("ts") or t.get("updated_ms") or 0) >= _cutoff_2h)
+                _latest_ts_s = float(_last3[0].get("ts") or _last3[0].get("updated_ms") or 0)
+                if _latest_ts_s > 1e12:
+                    _latest_ts_s /= 1000.0
+                if (_consec3_loss or _loss_2h <= -15.0) and (_now_cb - _latest_ts_s) < 3600:
+                    CLOUD_AUTOPILOT["loss_cooldown_until"] = _latest_ts_s + 3600.0
+                    CLOUD_AUTOPILOT["last_status"] = "❄️ AUTO COOL-DOWN TRIGGERED (60m pause · 3L or -$15 in 2h)"
+                    _ap_record_event("SKIP", "SHIELD", "WAIT", "Auto Cool-Down (60m)", f"Triggered: 3L={_consec3_loss}, 2hNet=${_loss_2h:.2f}")
+                    return
+        except Exception:
+            pass
+
+    # v180 Same-Side Correlation Cap (Max 8 concurrent Longs or 8 concurrent Shorts)
+    _open_longs_cnt = sum(1 for p in live_pos if str(p.get("side") or "").upper() in ("BUY", "LONG"))
+    _open_shorts_cnt = sum(1 for p in live_pos if str(p.get("side") or "").upper() in ("SELL", "SHORT"))
+    _use_same_side_cap = bool(_fl_bot.get("sameSideCorrCap", True))
 
     if len(live_pos) >= CLOUD_AUTOPILOT["max_open"]:
         CLOUD_AUTOPILOT["last_status"] = f"At max open cap ({len(live_pos)}/{CLOUD_AUTOPILOT['max_open']}) · Monitoring {len(cs_listed) or len(cands)} CoinSwitch coins"
@@ -13402,6 +13421,11 @@ def _run_cloud_autopilot_once():
         _, sym, side, _tf_hint = item
         if sym in open_syms:
             return (sym, side, None, 10, ["Already open on CoinSwitch PRO (1-order guard)"])
+        if _use_same_side_cap:
+            if side == "BUY" and _open_longs_cnt >= 8:
+                return (sym, side, None, 0, [f"Same-Side Cap: {_open_longs_cnt}/8 Longs already open"])
+            if side == "SELL" and _open_shorts_cnt >= 8:
+                return (sym, side, None, 0, [f"Same-Side Cap: {_open_shorts_cnt}/8 Shorts already open"])
         tf_list, _blocked_tfs, _tf_mode = _get_active_trading_timeframes()
         best_pts = -1
         best_failed = []
@@ -13588,7 +13612,7 @@ def start_cloud_autopilot_thread():
 
 
 def _start_4way_autosync_daemon():
-    """v179 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
+    """v180 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
     def _loop():
         time.sleep(25)
         while True:
