@@ -80,7 +80,7 @@
     "marginUsd": 30,
     "maxLossPct": 10,
     "maxOpen": 50,
-    "minVolUsd": 20000000,
+    "minVolUsd": 18000000,
     "entryOrderType": "MAKER_POST_ONLY",
     "autoCompound": true,
     "compoundMode": "STEP_LADDER",
@@ -146,7 +146,7 @@
         "marginUsd": 30,
         "maxLossPct": 10,
         "maxOpen": 50,
-        "minVolUsd": 20000000,
+        "minVolUsd": 18000000,
         "entryOrderType": "MAKER_POST_ONLY",
         "autoCompound": true,
         "compoundMode": "STEP_LADDER",
@@ -189,11 +189,11 @@
       "tp3QtyPct": 20.0,
       "tp4QtyPct": 0.0,
       "market": "CRYPTO",
-      "updated_at_ist": "18 Dec 11:59:57 AM IST",
-      "updated_at_ts": 1797575397836
+      "updated_at_ist": "18 Dec 12:00:03 PM IST",
+      "updated_at_ts": 1797575403267
     }
   },
-  "updated_at_ist": "18 Dec 11:59:57 AM IST",
-  "updated_at_ts": 1797575397836,
+  "updated_at_ist": "18 Dec 12:00:03 PM IST",
+  "updated_at_ts": 1797575403267,
   "github_synced": true
 }
