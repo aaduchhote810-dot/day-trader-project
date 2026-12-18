@@ -12,7 +12,13 @@ import hmac
 import json
 import re
 import math
+import gc
+import ctypes
 import threading
+try:
+    threading.stack_size(1024 * 1024)
+except Exception:
+    pass
 from concurrent.futures import ThreadPoolExecutor
 import csv
 import io
@@ -74,7 +80,7 @@ try:
     import requests as _req_mod
     from requests.adapters import HTTPAdapter as _HTTPAdapter
     HFT_HTTP_SESSION = _req_mod.Session()
-    _hft_adapter = _HTTPAdapter(pool_connections=32, pool_maxsize=64, max_retries=1)
+    _hft_adapter = _HTTPAdapter(pool_connections=12, pool_maxsize=16, max_retries=1)
     HFT_HTTP_SESSION.mount("https://", _hft_adapter)
     HFT_HTTP_SESSION.mount("http://", _hft_adapter)
 except Exception:
@@ -4220,7 +4226,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             cfg_syms = cfg.get("nse_watchlist", []) if mkt == "NSE" else cfg.get("us_watchlist", [])
             syms = list(dict.fromkeys(list(base_syms) + list(cfg_syms)))
             cards = []
-            with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
                 for res in ex.map(lambda s: fetch_stock_card(s, interval), syms):
                     if res:
                         cards.append(res)
@@ -9343,7 +9349,7 @@ def get_global_all_exchange_volume_bias(force=False):
     exchanges = []
     raw_coins = []
     _RAW_MAJORS = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT")
-    with ThreadPoolExecutor(max_workers=12) as ex_pool:
+    with ThreadPoolExecutor(max_workers=6) as ex_pool:
         ex_futs = [
             ex_pool.submit(_fetch_binance),
             ex_pool.submit(_fetch_okx),
@@ -13073,7 +13079,7 @@ def run_2day_setup_audit():
             return ("SKIP", best_near)
         return None
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
         for res in ex.map(_audit_one, top25):
             if not res:
                 continue
@@ -13488,7 +13494,7 @@ def _run_cloud_autopilot_once():
                 best_tf = tf_try
         return (sym, side, None, max(0, best_pts), best_failed or [f"No match on {best_tf}"])
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
         results = list(ex.map(_eval_one, top_cands))
 
     executed_any = False
@@ -13618,6 +13624,7 @@ def _cloud_autopilot_loop():
             _run_cloud_autopilot_once()
         except Exception as exc:
             CLOUD_AUTOPILOT["last_status"] = f"Recovering ({str(exc)[:60]})"
+        _v187_reclaim_memory(force=False)
         time.sleep(CLOUD_AUTOPILOT["interval_sec"])
 
 
@@ -13644,6 +13651,78 @@ def _prewarm_coinswitch_caches():
             pass
 
 
+_LAST_RAM_TRIM_TS = 0.0
+try:
+    _LIBC_HANDLE = ctypes.CDLL("libc.so.6")
+except Exception:
+    _LIBC_HANDLE = None
+
+
+def _v187_reclaim_memory(force=False):
+    """v187 RAM Guard: Prune stale cache entries, run gc.collect(), and return freed heap pages to Linux."""
+    global _LAST_RAM_TRIM_TS
+    now = time.time()
+    if (not force) and (now - _LAST_RAM_TRIM_TS) < 45.0:
+        return
+    _LAST_RAM_TRIM_TS = now
+    try:
+        # Prune stale timestamped caches safely
+        for _d, _max_age, _cap in (
+            (_MARKET_CACHE, 120.0, 8),
+            (_OPT_CHAIN_CACHE, 120.0, 12),
+            (_FUNDING_RATE_CACHE, 600.0, 120),
+            (_REAL_OB_CACHE, 90.0, 80),
+            (_HTF_4H_CACHE, 600.0, 200),
+            (_INDEX_15M_CACHE, 600.0, 40),
+        ):
+            if isinstance(_d, dict) and _d:
+                stale = [k for k, v in list(_d.items()) if isinstance(v, dict) and (now - float(v.get("ts") or 0.0)) > _max_age]
+                for k in stale:
+                    _d.pop(k, None)
+                if len(_d) > _cap:
+                    by_age = sorted(_d.items(), key=lambda kv: float((kv[1] or {}).get("ts") or 0.0) if isinstance(kv[1], dict) else 0.0)
+                    for k, _ in by_age[:len(_d) - _cap]:
+                        _d.pop(k, None)
+        # Prune tuple-timestamped SL alert cache
+        if isinstance(_SL_TIGHTEN_ALERT_CACHE, dict) and _SL_TIGHTEN_ALERT_CACHE:
+            stale_sl = [k for k, v in list(_SL_TIGHTEN_ALERT_CACHE.items()) if isinstance(v, (tuple, list)) and len(v) >= 2 and (now - float(v[1] or 0.0)) > 3600.0]
+            for k in stale_sl:
+                _SL_TIGHTEN_ALERT_CACHE.pop(k, None)
+            if len(_SL_TIGHTEN_ALERT_CACHE) > 150:
+                for k in list(_SL_TIGHTEN_ALERT_CACHE.keys())[:len(_SL_TIGHTEN_ALERT_CACHE) - 100]:
+                    _SL_TIGHTEN_ALERT_CACHE.pop(k, None)
+        # Cap open-fill timestamp cache
+        _by_sym = _CS_OPEN_FILL_TS_CACHE.get("by_sym") if isinstance(_CS_OPEN_FILL_TS_CACHE, dict) else None
+        if isinstance(_by_sym, dict) and len(_by_sym) > 120:
+            for k in list(_by_sym.keys())[:len(_by_sym) - 80]:
+                _by_sym.pop(k, None)
+        # Cap TP notification/booking dedup sets
+        for _s_ref in (_TP_NOTIFIED_POS_KEYS, _TP_BOOKED_POS_KEYS):
+            if isinstance(_s_ref, set) and len(_s_ref) > 250:
+                keep = list(_s_ref)[-150:]
+                _s_ref.clear()
+                _s_ref.update(keep)
+    except Exception:
+        pass
+    try:
+        gc.collect()
+    except Exception:
+        pass
+    try:
+        if _LIBC_HANDLE is not None and hasattr(_LIBC_HANDLE, "malloc_trim"):
+            _LIBC_HANDLE.malloc_trim(0)
+    except Exception:
+        pass
+
+
+def _v187_ram_guard_loop():
+    """v187 background 60s memory reclamation loop for 512MB cloud stability."""
+    time.sleep(30)
+    while True:
+        _v187_reclaim_memory(force=True)
+        time.sleep(60)
+
+
 def start_cloud_autopilot_thread():
     t_pw = threading.Thread(target=_prewarm_coinswitch_caches, name="cs-prewarm", daemon=True)
     t_pw.start()
@@ -13657,6 +13736,8 @@ def start_cloud_autopilot_thread():
     t_3way.start()
     t = threading.Thread(target=_cloud_autopilot_loop, name="cloud-autopilot-24x7", daemon=True)
     t.start()
+    t_ram = threading.Thread(target=_v187_ram_guard_loop, name="v187-ram-guard-60s", daemon=True)
+    t_ram.start()
 
 
 def _start_4way_autosync_daemon():
@@ -13683,4 +13764,7 @@ if __name__ == "__main__":
     print(f"  Brokers Ready:    Binance · Alpaca · Dhan · Zerodha · CoinSwitch")
     print(f"========================================================\n")
     start_cloud_autopilot_thread()
-    ThreadingHTTPServer((host, port), LiveDeskHandler).serve_forever()
+    _srv = ThreadingHTTPServer((host, port), LiveDeskHandler)
+    _srv.daemon_threads = True
+    _srv.allow_reuse_address = True
+    _srv.serve_forever()
