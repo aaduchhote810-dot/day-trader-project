@@ -8000,7 +8000,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v186"
+DESK_CONFIG_VERSION = "v188"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -8087,7 +8087,7 @@ def _github_push_user_defaults(state_dict):
                     sha = None
                 body_bytes = json.dumps(state_dict, indent=2).encode("utf-8")
                 payload_gh = {
-                    "message": f"chore: auto-sync desk default ({state_dict.get('updated_at_ist', '')})",
+                    "message": f"[skip render] chore: auto-sync desk default ({state_dict.get('updated_at_ist', '')})",
                     "content": base64.b64encode(body_bytes).decode("ascii"),
                     "branch": GITHUB_DEFAULTS_BRANCH,
                 }
