@@ -4260,7 +4260,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             sym = qs.get("symbol", ["RELIANCE.NS"])[0]
             interval = qs.get("interval", ["15m"])[0]
-            if interval not in ("1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d"):
+            if interval not in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
                 interval = "15m"
             try:
                 lim = max(10, min(200, int(qs.get("limit", ["60"])[0])))
@@ -7947,7 +7947,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v180"
+DESK_CONFIG_VERSION = "v183"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -8088,7 +8088,7 @@ except Exception:
 def _record_trade_tf(sym, tf, side=""):
     s = str(sym or "").upper().replace("/", "").strip()
     t = str(tf or "").strip()
-    if not s or t not in ("1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d"):
+    if not s or t not in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
         return
     hist = _TRADE_TF_MAP.get(s)
     if not isinstance(hist, list):
@@ -8106,7 +8106,7 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
     """Returns exact recorded timeframe (5m/15m/30m/1h/2h) for a trade, or infers cleanly from hold duration / move %."""
     s = str(sym or "").upper().replace("/", "").strip()
     tr = (CLOUD_AUTOPILOT.get("tracked_positions") or {}).get(s) or {}
-    if tr.get("tf") in ("1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d"):
+    if tr.get("tf") in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
         return tr["tf"]
     hist = _TRADE_TF_MAP.get(s)
     if isinstance(hist, list) and hist:
@@ -8158,10 +8158,10 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
             return "4h"
         return "1d"
     cfg_tf = str(get_user_defaults().get("cloudTf") or "15m").strip()
-    return cfg_tf if cfg_tf in ("1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d") else "15m"
+    return cfg_tf if cfg_tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d") else "15m"
 
 
-_ALL_TFS_ORDER = ["5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d"]
+_ALL_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h", "4h", "1d"]
 _HTF_SIGNAL_ONLY_TFS = []
 _INTRADAY_EXEC_TFS = list(_ALL_TFS_ORDER)
 _TOP2_TF_STATE = {"active": ["15m", "30m", "2h"], "blocked": [t for t in _ALL_TFS_ORDER if t not in ("15m", "30m", "2h")], "signal_only": [], "paused": False, "mode": "TOP3_AUTO", "ts": 0.0}
@@ -8193,7 +8193,7 @@ def _compute_best_positive_tf(tf_stats):
 
 
 def _compute_top2_from_tf_stats(tf_stats):
-    """v180 TOP-2 QUALIFIED (>=80% WIN RATE & NET P&L > $0 across 9 TFs 5m–1d)."""
+    """v181 TOP-2 QUALIFIED (>=80% WIN RATE & NET P&L > $0 across 7 TFs 5m–1d)."""
     exec_pool = list(_ALL_TFS_ORDER)
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []) if b.get("tf") in exec_pool)
     if not has_any:
@@ -8214,8 +8214,8 @@ def _compute_top2_from_tf_stats(tf_stats):
 
 def _compute_top3_from_tf_stats(tf_stats):
     """v180 ALL-QUALIFIED TIMEFRAMES (>=80% ACCURACY AND OVERALL NET P&L > $0 — NO 3-TF CAP):
-    Evaluates ALL 9 allowed timeframes (5m, 15m, 30m, 1h, 1.5h, 2h, 3h, 4h, 1d) for the selected date range.
-    - Opens EVERY timeframe that satisfies BOTH win_rate >= 80.0% AND net_pnl > 0.0 (can be 1..9 TFs, not capped at 3).
+    Evaluates ALL 7 allowed timeframes (5m, 15m, 30m, 1h, 2h, 4h, 1d) for the selected date range.
+    - Opens EVERY timeframe that satisfies BOTH win_rate >= 80.0% AND net_pnl > 0.0 (can be 1..7 TFs, not capped at 3).
     - Blocks any timeframe with accuracy < 80.0% OR net_pnl <= 0.0 (no further trades on losing/weak TFs).
     - Auto-pauses if zero timeframes satisfy >= 80% AND net_pnl > 0 once closed trades exist."""
     exec_pool = list(_ALL_TFS_ORDER)
@@ -11914,7 +11914,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
         # v119 Institutional Gate 4: Stale-Trade Time-Stop Cleaner (~20 candles near breakeven without TP1/SL)
         try:
             if bool((_ud.get("filters") or {}).get("staleTimeStop", True)) and (not tr.get("tp1_hit")) and (not tr.get("tp2_hit")):
-                _tf_mins_map = {"1m": 1, "3m": 3, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "1.5h": 90, "2h": 120, "3h": 180, "4h": 240, "1d": 1440}
+                _tf_mins_map = {"5m": 5, "15m": 15, "30m": 30, "1h": 60, "2h": 120, "4h": 240, "1d": 1440}
                 _pos_tf = str(tr.get("tf") or p.get("tf") or "15m").lower()
                 _bar_mins = _tf_mins_map.get(_pos_tf, 15)
                 _max_hold_sec = max(3600, min(72 * 3600, _bar_mins * 20 * 60))
@@ -11985,7 +11985,8 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             _u_flts_live = (get_user_defaults() or {}).get("filters") or {}
             _fast_profit_sl = bool(_u_flts_live.get("fastContinuousProfitSl", True))
             _mtf_st_flip = bool(_u_flts_live.get("mtfSupertrendFlipTrail", True))
-            if _tp1_confirmed and (_trail_mode in ("FOUR_TP_STAIRCASE", "FIVE_TP_STAIRCASE", "MODE3_ST_RUNNER")):
+            _tp1_be_shield = bool(_u_flts_live.get("tp1BeTightSl", True))
+            if _tp1_confirmed and (not _tp1_be_shield) and (_trail_mode in ("FOUR_TP_STAIRCASE", "FIVE_TP_STAIRCASE", "MODE3_ST_RUNNER")):
                 if _can_notify_tp1:
                     tr["tp1_notified"] = True
                     _TP_NOTIFIED_POS_KEYS.add(_k_tp1_noti)
@@ -12596,7 +12597,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
 
     trades.sort(key=lambda x: x.get("ts_ms", 0), reverse=True)
     # Ensure every trade has a timeframe tag and compute per-timeframe Win % & Net P&L
-    tf_buckets = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "net_pnl": 0.0, "gross_win": 0.0, "gross_loss": 0.0, "profit_factor": 0.0} for tf in ("1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d")}
+    tf_buckets = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "net_pnl": 0.0, "gross_win": 0.0, "gross_loss": 0.0, "profit_factor": 0.0} for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d")}
     for t in trades:
         tf_val = t.get("tf") or _resolve_trade_tf(t.get("symbol"), float(t.get("entry") or 0), float(t.get("exit") or 0), 0, int(t.get("ts_ms") or 0))
         if tf_val not in tf_buckets:
@@ -12613,7 +12614,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
             b["losses"] += 1
             b["gross_loss"] = round(b["gross_loss"] + abs(npnl), 4)
     tf_stats = []
-    for tf in ("1m", "3m", "5m", "15m", "30m", "1h", "1.5h", "2h", "3h", "4h", "1d"):
+    for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
         b = tf_buckets[tf]
         dec_tf = b["wins"] + b["losses"]
         b["win_rate"] = round((b["wins"] / dec_tf) * 100.0, 1) if dec_tf > 0 else 0.0
