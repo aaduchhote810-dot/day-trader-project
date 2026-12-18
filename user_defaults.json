@@ -81,7 +81,7 @@
     "bufferPct": 15
   },
   "autoExec": {
-    "marginUsd": 40,
+    "marginUsd": 35,
     "maxLossPct": 10,
     "maxOpen": 50,
     "minVolUsd": 20000000,
@@ -145,7 +145,7 @@
         "tp1BeTightSl": true
       },
       "autoExec": {
-        "marginUsd": 40,
+        "marginUsd": 35,
         "maxLossPct": 10,
         "autoCompound": true,
         "compoundMode": "STEP_LADDER",
@@ -198,8 +198,8 @@
       "tp2QtyPct": 20.0,
       "tp3QtyPct": 20.0,
       "tp4QtyPct": 0.0,
-      "updated_at_ist": "18 Dec 04:30:33 PM IST",
-      "updated_at_ts": 1797591633814
+      "updated_at_ist": "18 Dec 04:34:17 PM IST",
+      "updated_at_ts": 1797591857580
     },
     "NSE": {
       "filters": {
@@ -236,7 +236,7 @@
       "htfAlign4h1d": true
     }
   },
-  "updated_at_ist": "18 Dec 04:30:33 PM IST",
-  "updated_at_ts": 1797591633814,
+  "updated_at_ist": "18 Dec 04:34:17 PM IST",
+  "updated_at_ts": 1797591857580,
   "github_synced": true
 }
