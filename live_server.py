@@ -7548,6 +7548,50 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
     today_realized = round(float((today_row or {}).get("realized_net") or 0.0), 4)
     today_actual = round(today_realized + live_upl, 4)
 
+    # v186: Build Live Last-12h Percentage Growth Curve synced 1:1 with CoinSwitch HFT trades + live open uPnL
+    _now_ist = datetime.now(IST_TZ)
+    _now_ts_ms = int(_now_ist.timestamp() * 1000)
+    _start_12h_ms = _now_ts_ms - (12 * 3600 * 1000)
+    _rt_trades = (_CS_RECENT_TRADES_CACHE.get("payload") or {}).get("trades") or []
+    _bucket_pnl = [0.0] * 12
+    _has_12h_trades = False
+    for _t in _rt_trades:
+        try:
+            _tms = float(_t.get("ts_ms") or _t.get("ts") or _t.get("updated_ms") or 0)
+            if 0 < _tms < 1e12:
+                _tms *= 1000.0
+            if _start_12h_ms <= _tms <= _now_ts_ms + 60000:
+                _idx = int((_tms - _start_12h_ms) // (3600 * 1000))
+                _idx = max(0, min(11, _idx))
+                _bucket_pnl[_idx] += float(_t.get("net_pnl") or 0.0)
+                _has_12h_trades = True
+        except Exception:
+            pass
+    if (not _has_12h_trades) and abs(today_realized) > 0:
+        _bucket_pnl[11] = today_realized
+    _last12h_realized = sum(_bucket_pnl)
+    _last12h_net = round(_last12h_realized + live_upl, 2)
+    _eq_now = float(wallet_equity or 0.0)
+    _base_eq_12h = (_eq_now - _last12h_net) if (_eq_now - _last12h_net) > 50.0 else max(_eq_now, 1000.0)
+    _last_12h_curve = []
+    _cum_12h = 0.0
+    for _h_i in range(13):
+        _pt_dt = datetime.fromtimestamp((_start_12h_ms + _h_i * 3600 * 1000) / 1000.0, tz=IST_TZ)
+        if _h_i == 0:
+            _val = 0.0
+            _lbl = _pt_dt.strftime("%H:%M")
+        elif _h_i < 12:
+            _cum_12h += _bucket_pnl[_h_i - 1]
+            _val = _cum_12h
+            _lbl = _pt_dt.strftime("%H:%M")
+        else:
+            _cum_12h += _bucket_pnl[11]
+            _val = _cum_12h + live_upl
+            _lbl = "NOW"
+        _pct = round((_val / _base_eq_12h) * 100.0, 2) if _base_eq_12h > 0 else 0.0
+        _last_12h_curve.append({"label": _lbl, "pct": _pct, "usdt": round(_val, 2)})
+    _last12h_pct = _last_12h_curve[-1]["pct"] if _last_12h_curve else 0.0
+
     return 200, {
         "ok": True,
         "start_date": req_start,
@@ -7563,6 +7607,9 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
         "open_positions_count": open_positions_count,
         "today_realized_net": round(today_realized, 2),
         "today_actual_net": round(today_actual, 2),
+        "last_12h_net": _last12h_net,
+        "last_12h_pct": _last12h_pct,
+        "last_12h_curve": _last_12h_curve,
         "sync_3way": dict(_DESK_3WAY_SYNC_STATE),
         "updated_ist": datetime.now(IST_TZ).strftime("%d %b %Y %I:%M:%S %p IST"),
         "totals": {
@@ -7947,7 +7994,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v185"
+DESK_CONFIG_VERSION = "v186"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",

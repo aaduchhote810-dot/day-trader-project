@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v185)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v186)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,7 +148,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v185</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v186</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -308,54 +308,58 @@
       <div id="readyTradeChips" class="flex flex-wrap gap-2"></div>
     </section>
 
-    <!-- Active Trade Summary Strip (v106 Direct Click Target from Open Positions — All Markets) -->
-    <section id="activeTradeSummaryStrip" class="card px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-[#FCFBFD] transition-all">
-      <div class="flex flex-wrap items-center gap-4 text-xs">
-        <div>
-          <span class="text-[#635B85] block">Active Symbol <span id="stripTakenTime" class="text-[10px] font-mono-num text-[#4F46E5] font-semibold"></span></span>
-          <span id="stripSymbol" class="font-mono-num font-bold text-sm">RELIANCE.NS</span>
+    <!-- v186 Actual Overall Profit + Fixed-Height Live 12h Percentage Growth Curve (CoinSwitch HFT 1:1 Sync · No Specific Coin) -->
+    <section id="activeTradeSummaryStrip" class="card px-4 py-2.5 bg-[#FCFBFD] transition-all overflow-hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12 items-center gap-3">
+        <div class="lg:col-span-5 flex flex-col justify-between gap-2 min-w-0">
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+            <div>
+              <span class="text-[#635B85] block text-[10px] uppercase tracking-wide font-semibold">Actual Overall Profit (HFT Sync)</span>
+              <div class="flex items-center gap-1.5">
+                <span id="heroActualOverallPnl" class="font-mono-num font-extrabold text-lg text-[#15803D]">+$0.00</span>
+                <span id="heroActualOverallPct" class="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#15803D]">+0.00%</span>
+              </div>
+            </div>
+            <div class="h-7 w-px bg-[#DDD4FA]"></div>
+            <div>
+              <span class="text-[#635B85] block text-[10px] uppercase tracking-wide">Today Actual</span>
+              <span id="heroTodayActualPnl" class="font-mono-num font-bold text-sm text-[#15803D]">+$0.00</span>
+            </div>
+            <div>
+              <span class="text-[#635B85] block text-[10px] uppercase tracking-wide">Live Open P&amp;L</span>
+              <span id="heroLiveOpenPnl" class="font-mono-num font-bold text-sm text-[#4C4570]">+$0.00</span>
+            </div>
+            <div>
+              <span class="text-[#635B85] block text-[10px] uppercase tracking-wide">Overall Accuracy</span>
+              <span id="heroOverallAccuracy" class="font-mono-num font-bold text-xs text-[#15803D]">— (0W/0L)</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button id="btnQuickPipeline" type="button" class="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#6D28D9] text-white hover:bg-[#5B21B6] transition-colors flex items-center gap-1.5">
+              <i data-lucide="play" class="w-3 h-3"></i> Run Full 11-Skill Check
+            </button>
+            <button type="button" onclick="if(typeof activateTab==='function') activateTab('entry');" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA] hover:bg-[#E7DCC9]">03 Entry →</button>
+            <button type="button" onclick="if(typeof activateTab==='function') activateTab('exit');" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC] hover:bg-[#DCFCE7]">04 Exit Plan →</button>
+          </div>
+          <!-- Hidden legacy spans so zero existing coin-strip JS calls throw null errors -->
+          <div class="hidden" aria-hidden="true">
+            <span id="stripTakenTime"></span><span id="stripSymbol"></span><span id="stripEntry"></span>
+            <span id="stripLevels"></span><span id="stripOdds"></span><span id="stripRisk"></span>
+            <span id="stripBookedLbl"></span><span id="stripRealizedPnl"></span><span id="stripOpenLbl"></span>
+            <span id="stripOpenPnl"></span><span id="stripWinLoss"></span><span id="stripAccLbl"></span>
+            <span id="cornerOverallAccuracy"></span>
+          </div>
         </div>
-        <div class="h-6 w-px bg-[#DDD4FA]"></div>
-        <div>
-          <span class="text-[#635B85] block">Entry / Side</span>
-          <span id="stripEntry" class="font-mono-num font-semibold">BUY @ ₹1,342.50</span>
+        <!-- Fixed-Height Dark Navy Last 12h Percentage Growth Curve (Locked footprint, never expands) -->
+        <div class="lg:col-span-7 rounded-xl bg-[#0B1120] border border-[#1E293B] px-3 py-2 h-[116px] max-h-[116px] overflow-hidden flex flex-col justify-between shadow-inner">
+          <div class="flex items-center justify-between gap-2 leading-none">
+            <span class="text-[11px] font-bold text-white tracking-tight">Live 12h Growth Curve (%) <span id="hero12hSyncTime" class="text-[9px] font-mono-num font-normal text-[#94A3B8] ml-1">CoinSwitch HFT Sync</span></span>
+            <span id="hero12hPctBadge" class="text-[10px] font-mono-num font-bold text-[#10B981]">Percentage Only · +0.00%</span>
+          </div>
+          <div id="hero12hGraphWrap" class="w-full h-[88px] max-h-[88px] overflow-hidden">
+            <svg id="hero12hGrowthSvg" viewBox="0 0 560 88" preserveAspectRatio="none" class="w-full h-full block"></svg>
+          </div>
         </div>
-        <div>
-          <span class="text-[#635B85] block">Target / Stop</span>
-          <span id="stripLevels" class="font-mono-num font-semibold text-[#15803D]">TP ₹1,374.50</span>
-        </div>
-        <div>
-          <span class="text-[#635B85] block">Time Machine Odds</span>
-          <span id="stripOdds" class="font-mono-num font-semibold">Run Replay</span>
-        </div>
-        <div>
-          <span class="text-[#635B85] block">Risk Gate</span>
-          <span id="stripRisk" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#DCFCE7] text-[#15803D]">PASS</span>
-        </div>
-        <div class="h-6 w-px bg-[#DDD4FA]"></div>
-        <div>
-          <span id="stripBookedLbl" class="text-[#635B85] block">Coin Booked Profit / SL</span>
-          <span id="stripRealizedPnl" class="font-mono-num font-bold text-sm text-[#15803D]">+$0.00</span>
-        </div>
-        <div>
-          <span id="stripOpenLbl" class="text-[#635B85] block">Coin Live P&amp;L</span>
-          <span id="stripOpenPnl" class="font-mono-num font-semibold text-sm text-[#4C4570]">$0.00</span>
-        </div>
-        <div>
-          <span class="text-[#635B85] block">Coin W / L</span>
-          <span id="stripWinLoss" class="font-mono-num font-semibold text-xs text-[#1E1B4B]">0W · 0L</span>
-        </div>
-        <div class="ml-auto pl-3 border-l border-[#DDD4FA] text-right">
-          <span id="stripAccLbl" class="text-[#635B85] block text-[10px] uppercase tracking-wide">Coin Overall Accuracy</span>
-          <span id="cornerOverallAccuracy" class="font-mono-num font-bold text-sm text-[#15803D]">— (0W/0L)</span>
-        </div>
-      </div>
-      <div class="flex items-center gap-2 flex-wrap">
-        <button id="btnQuickPipeline" type="button" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-[#6D28D9] text-white hover:bg-[#5B21B6] transition-colors flex items-center gap-1.5">
-          <i data-lucide="play" class="w-3.5 h-3.5"></i> Run Full 11-Skill Check
-        </button>
-        <button type="button" onclick="if(typeof activateTab==='function') activateTab('entry');" class="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA] hover:bg-[#E7DCC9]">03 Entry →</button>
-        <button type="button" onclick="if(typeof activateTab==='function') activateTab('exit');" class="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC] hover:bg-[#DCFCE7]">04 Exit Plan →</button>
       </div>
     </section>
 
@@ -7917,7 +7921,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v185';
+    const DT_CONFIG_VERSION = 'v186';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -11326,6 +11330,113 @@
           pill.title = `Today Real Profit = Realized ${_fmtSigned(tReal)} + Open uPnL ${_fmtSigned(upl)} (CoinSwitch Transactions Exact Sync)`;
           pill.className = `text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${tActual >= 0 ? 'bg-[#ECFDF5] text-[#15803D] border-[#86EFAC] hover:bg-[#DCFCE7]' : 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA] hover:bg-[#FEE2E2]'}`;
         }
+        // v186: Sync Top Hero Card (Actual Overall Profit + Fixed-Height Live 12h % Growth Curve) 1:1 with CoinSwitch HFT
+        try {
+          const _ovNet = Number(tot.overall_net !== undefined ? tot.overall_net : (Number(tot.realized_net || 0) + upl));
+          const _eqNow = Number(data.wallet_equity || 0);
+          const _baseEq = (_eqNow - _ovNet) > 50 ? (_eqNow - _ovNet) : (_eqNow > 50 ? _eqNow : 1000);
+          const _ovPct = (_ovNet / _baseEq) * 100;
+          const _tRealH = todayRow ? Number(todayRow.realized_net || 0) : Number(data.today_realized_net || 0);
+          const _tActH = Number(data.today_actual_net !== undefined ? data.today_actual_net : (_tRealH + upl));
+
+          const _elOv = document.getElementById('heroActualOverallPnl');
+          if (_elOv) {
+            _elOv.textContent = _fmtSigned(_ovNet);
+            _elOv.className = `font-mono-num font-extrabold text-lg ${_ovNet >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+          }
+          const _elOvPct = document.getElementById('heroActualOverallPct');
+          if (_elOvPct) {
+            _elOvPct.textContent = `${_ovPct >= 0 ? '+' : ''}${_ovPct.toFixed(2)}%`;
+            _elOvPct.className = `font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded ${_ovPct >= 0 ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}`;
+          }
+          const _elTod = document.getElementById('heroTodayActualPnl');
+          if (_elTod) {
+            _elTod.textContent = _fmtSigned(_tActH);
+            _elTod.className = `font-mono-num font-bold text-sm ${_tActH >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+          }
+          const _elOpen = document.getElementById('heroLiveOpenPnl');
+          if (_elOpen) {
+            _elOpen.textContent = _fmtSigned(upl);
+            _elOpen.className = `font-mono-num font-bold text-sm ${upl >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+          }
+          const _elAcc = document.getElementById('heroOverallAccuracy');
+          if (_elAcc) {
+            const _w = Number(tot.wins || 0), _l = Number(tot.losses || 0), _wr = Number(tot.win_rate || 0);
+            _elAcc.textContent = (_w + _l) > 0 ? `${_wr.toFixed(1)}% (${_w}W/${_l}L)` : '— (0W/0L)';
+            _elAcc.className = `font-mono-num font-bold text-xs ${_wr >= 75 ? 'text-[#15803D]' : (_wr >= 55 ? 'text-[#6D28D9]' : 'text-[#DC2626]')}`;
+          }
+          const _elSync = document.getElementById('hero12hSyncTime');
+          if (_elSync && data.updated_ist) _elSync.textContent = `· ${data.updated_ist}`;
+
+          const _pts = Array.isArray(data.last_12h_curve) && data.last_12h_curve.length >= 2
+            ? data.last_12h_curve
+            : [{ label: '-12h', pct: 0 }, { label: 'NOW', pct: Number(data.last_12h_pct || 0) }];
+          const _lastPct = Number(_pts[_pts.length - 1].pct || 0);
+          const _isPos = _lastPct >= 0;
+          const _stroke = _isPos ? '#10B981' : '#EF4444';
+          const _fillId = _isPos ? 'hero12hGradPos' : 'hero12hGradNeg';
+          const _elBadge = document.getElementById('hero12hPctBadge');
+          if (_elBadge) {
+            _elBadge.textContent = `Percentage Only · ${_lastPct >= 0 ? '+' : ''}${_lastPct.toFixed(2)}%`;
+            _elBadge.style.color = _stroke;
+          }
+
+          const _svg = document.getElementById('hero12hGrowthSvg');
+          if (_svg) {
+            const W = 560, H = 88, padL = 38, padR = 12, padT = 8, padB = 16;
+            const plotW = W - padL - padR, plotH = H - padT - padB;
+            const vals = _pts.map(p => Number(p.pct || 0));
+            let minV = Math.min(0, ...vals), maxV = Math.max(0, ...vals);
+            if (Math.abs(maxV - minV) < 0.5) { minV -= 0.5; maxV += 0.5; }
+            const padV = (maxV - minV) * 0.16;
+            minV -= padV; maxV += padV;
+            const xAt = i => padL + (i / Math.max(1, _pts.length - 1)) * plotW;
+            const yAt = v => padT + ((maxV - v) / (maxV - minV)) * plotH;
+            const yZero = yAt(0);
+
+            const ticks = [maxV, 0, minV];
+            let gridHtml = '';
+            ticks.forEach(tv => {
+              const ty = yAt(tv).toFixed(1);
+              const isZ = Math.abs(tv) < 0.001;
+              gridHtml += `<line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="${isZ ? '#334155' : '#1E293B'}" stroke-width="${isZ ? 1 : 0.7}" stroke-dasharray="${isZ ? '' : '2,2'}" />`;
+              const tLbl = `${tv >= 0 ? '+' : ''}${tv.toFixed(1)}%`;
+              gridHtml += `<text x="${padL - 4}" y="${Number(ty) + 3}" text-anchor="end" fill="#94A3B8" font-size="8.5" font-family="monospace">${tLbl}</text>`;
+            });
+
+            const coords = _pts.map((p, i) => [xAt(i), yAt(Number(p.pct || 0))]);
+            const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(' ');
+            const areaPath = `${linePath} L${coords[coords.length - 1][0].toFixed(1)},${yZero.toFixed(1)} L${coords[0][0].toFixed(1)},${yZero.toFixed(1)} Z`;
+
+            let dotsHtml = '';
+            let xLblHtml = '';
+            _pts.forEach((p, i) => {
+              const [cx, cy] = coords[i];
+              dotsHtml += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${i === _pts.length - 1 ? 3.2 : 2.3}" fill="${_stroke}" stroke="#0B1120" stroke-width="1"><title>${p.label}: ${Number(p.pct || 0) >= 0 ? '+' : ''}${Number(p.pct || 0).toFixed(2)}%</title></circle>`;
+              if (i === 0 || i === 3 || i === 6 || i === 9 || i === _pts.length - 1) {
+                xLblHtml += `<text x="${cx.toFixed(1)}" y="${H - 3}" text-anchor="${i === 0 ? 'start' : (i === _pts.length - 1 ? 'end' : 'middle')}" fill="#94A3B8" font-size="8.2" font-family="monospace">${p.label}</text>`;
+              }
+            });
+
+            _svg.innerHTML = `
+              <defs>
+                <linearGradient id="hero12hGradPos" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#10B981" stop-opacity="0.34" />
+                  <stop offset="100%" stop-color="#10B981" stop-opacity="0.02" />
+                </linearGradient>
+                <linearGradient id="hero12hGradNeg" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#EF4444" stop-opacity="0.04" />
+                  <stop offset="100%" stop-color="#EF4444" stop-opacity="0.34" />
+                </linearGradient>
+              </defs>
+              ${gridHtml}
+              <path d="${areaPath}" fill="url(#${_fillId})" />
+              <path d="${linePath}" fill="none" stroke="${_stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+              ${dotsHtml}
+              ${xLblHtml}
+            `;
+          }
+        } catch (_eHero) {}
 
         // Inline Card (#csDirectPnlCard) — 1:1 synced to exact CoinSwitch Transactions window (Realized Net + Gross = Net + Fees)
         const cNet = document.getElementById('csCardNetVal');
