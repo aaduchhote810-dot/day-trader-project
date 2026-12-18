@@ -138,7 +138,11 @@
         "btcLeaderGate": true,
         "fundingGuard": true,
         "macroEventLock": true,
-        "staleTimeStop": true
+        "staleTimeStop": true,
+        "ultimateSessionShield": true,
+        "sameSideCorrCap": true,
+        "lossStreakCooldown60m": true,
+        "tp1BeTightSl": true
       },
       "autoExec": {
         "marginUsd": 30,
@@ -194,8 +198,8 @@
       "tp2QtyPct": 20.0,
       "tp3QtyPct": 20.0,
       "tp4QtyPct": 0.0,
-      "updated_at_ist": "18 Dec 12:44:15 PM IST",
-      "updated_at_ts": 1797578055620
+      "updated_at_ist": "18 Dec 12:44:19 PM IST",
+      "updated_at_ts": 1797578059057
     },
     "NSE": {
       "filters": {
@@ -232,7 +236,7 @@
       "htfAlign4h1d": true
     }
   },
-  "updated_at_ist": "18 Dec 12:44:15 PM IST",
-  "updated_at_ts": 1797578055620,
+  "updated_at_ist": "18 Dec 12:44:19 PM IST",
+  "updated_at_ts": 1797578059057,
   "github_synced": true
 }
