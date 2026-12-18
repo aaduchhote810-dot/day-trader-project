@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v188)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v186)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,7 +148,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v188</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v186</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -7909,7 +7909,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v188';
+    const DT_CONFIG_VERSION = 'v186';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -11318,7 +11318,7 @@
           pill.title = `Today Real Profit = Realized ${_fmtSigned(tReal)} + Open uPnL ${_fmtSigned(upl)} (CoinSwitch Transactions Exact Sync)`;
           pill.className = `text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${tActual >= 0 ? 'bg-[#ECFDF5] text-[#15803D] border-[#86EFAC] hover:bg-[#DCFCE7]' : 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA] hover:bg-[#FEE2E2]'}`;
         }
-        // v188: Sync Top Hero Card (Actual Overall Profit + Fixed-Height Live 12h % Growth Curve) 1:1 with CoinSwitch HFT
+        // v186: Sync Top Hero Card (Actual Overall Profit + Fixed-Height Live 12h % Growth Curve) 1:1 with CoinSwitch HFT
         try {
           const _ovNet = Number(tot.overall_net !== undefined ? tot.overall_net : (Number(tot.realized_net || 0) + upl));
           const _eqNow = Number(data.wallet_equity || 0);

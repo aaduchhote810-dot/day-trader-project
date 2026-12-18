@@ -8087,7 +8087,7 @@ def _github_push_user_defaults(state_dict):
                     sha = None
                 body_bytes = json.dumps(state_dict, indent=2).encode("utf-8")
                 payload_gh = {
-                    "message": f"[skip render] chore: auto-sync desk default ({state_dict.get('updated_at_ist', '')})",
+                    "message": f"chore: auto-sync desk default ({state_dict.get('updated_at_ist', '')})",
                     "content": base64.b64encode(body_bytes).decode("ascii"),
                     "branch": GITHUB_DEFAULTS_BRANCH,
                 }
