@@ -6560,9 +6560,11 @@ def _trigger_gsheet_async_sync(reason="activity"):
 
     def _bg_push():
         try:
-            time.sleep(2.5)
+            time.sleep(0.3)
             _GSHEET_PUSH_STATE["last_reason"] = _GSHEET_ASYNC_PENDING.get("reason", "activity")
-            push_coinswitch_to_google_sheet_v17(force=False)
+            push_coinswitch_to_google_sheet_v17(force=True)
+            _GSHEET_POOL_CACHE["ts"] = 0.0
+            _CS_DAILY_PNL_CACHE["ts"] = 0.0
         except Exception:
             pass
         finally:
@@ -8000,7 +8002,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v188"
+DESK_CONFIG_VERSION = "v190"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -8011,7 +8013,7 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": True, "lossStreakCooldown60m": True, "tp1BeTightSl": True,
+        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": False,
     },
     "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
@@ -10735,7 +10737,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     # v185 Ultimate Red-Window IST Shield (17-18 Dec verified: blocks 03-04 & 06-10 IST; 21:00-21:59 IST open for trading)
     if bool(fl.get("ultimateSessionShield", True)):
         _ult_hr = datetime.now(IST_TZ).hour
-        _ult_ok = _ult_hr not in (3, 4, 6, 7, 8, 9, 10)
+        _ult_ok = _ult_hr not in (3, 4, 5, 6, 7, 8, 9, 21)
         all_checks.append(("ultimateSessionShield", f"IST Red Bleed Window ({_ult_hr:02d}:00 IST)", _ult_ok))
     # v118 Major Market Open Settling Block (Asia/Tokyo, HK, India/NSE, London, New York/US — Mon-Fri DST-safe)
     if bool(fl.get("openSettleBlock", True)):

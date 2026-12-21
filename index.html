@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v188)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v190)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,7 +148,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v188</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v190</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -636,20 +636,20 @@
           <span class="font-semibold text-[#9D174D]">Funding-Rate &amp; 8h Settlement Guard</span>
         </label>
         <!-- v180 ULTIMATE LOSS-PREVENTION & PROFIT-MAXIMIZATION SHIELD TOGGLES -->
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border-2 border-[#DC2626] cursor-pointer" title="v185 IST Red-Window Shield (17–18 Dec Verified): Auto-pauses new entries during proven bleed hours (03:00–04:59 & 06:00–10:59 IST; 21:00–21:59 IST open for trading) while continuing to manage open TP/SLs">
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border-2 border-[#DC2626] cursor-pointer" title="v190 IST Red-Window Shield (16–22 Dec Verified): Auto-pauses new entries during proven bleed hours (03:00–09:59 & 21:00–21:59 IST; 10:00–20:59 & 22:00–02:59 IST open) while continuing to manage open TP/SLs">
           <input type="checkbox" data-flt="ultimateSessionShield" checked class="accent-[#DC2626] w-3.5 h-3.5" />
-          <span class="font-bold text-[#991B1B]">🛡️ IST Red-Window Shield (03–05, 06–11)</span>
+          <span class="font-bold text-[#991B1B]">🛡️ IST Red-Window Shield (03–10, 21–22 IST)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border-2 border-[#4F46E5] cursor-pointer" title="v180 Same-Side Correlation Cap: Limits concurrent positions to max 8 Longs or 8 Shorts so one BTC dip cannot stop out 20+ correlated positions together">
-          <input type="checkbox" data-flt="sameSideCorrCap" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="sameSideCorrCap" class="accent-[#4F46E5] w-3.5 h-3.5" />
           <span class="font-bold text-[#3730A3]">⚖️ Same-Side Cap (Max 8 Longs / 8 Shorts)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border-2 border-[#D97706] cursor-pointer" title="v180 Auto Cool-Down Circuit Breaker: Auto-pauses new entries for 60 minutes if 3 consecutive losses or -$15 realized loss occur within 2 hours">
-          <input type="checkbox" data-flt="lossStreakCooldown60m" checked class="accent-[#D97706] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="lossStreakCooldown60m" class="accent-[#D97706] w-3.5 h-3.5" />
           <span class="font-bold text-[#92400E]">❄️ 3-Loss / -$15 Auto Cool-Down (60m Pause)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border-2 border-[#059669] cursor-pointer" title="v180 Tight Payoff Shield: Moves SL to Breakeven (+ fee buffer) right after TP1 and enforces tight SL discipline">
-          <input type="checkbox" data-flt="tp1BeTightSl" checked class="accent-[#059669] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="tp1BeTightSl" class="accent-[#059669] w-3.5 h-3.5" />
           <span class="font-bold text-[#065F46]">🎯 TP1→Breakeven SL + Tight Payoff Shield</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#EF4444] cursor-pointer" title="Blocks new entries 15m before to 15m after scheduled US CPI, FOMC Rate Decision, and NFP Jobs releases">
@@ -7909,7 +7909,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v188';
+    const DT_CONFIG_VERSION = 'v190';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -7922,7 +7922,7 @@
           gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, ultimateSessionShield: true, sameSideCorrCap: true, lossStreakCooldown60m: true, tp1BeTightSl: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, ultimateSessionShield: true, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: false,
         },
         tp1R: 1.0, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
@@ -11318,7 +11318,7 @@
           pill.title = `Today Real Profit = Realized ${_fmtSigned(tReal)} + Open uPnL ${_fmtSigned(upl)} (CoinSwitch Transactions Exact Sync)`;
           pill.className = `text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${tActual >= 0 ? 'bg-[#ECFDF5] text-[#15803D] border-[#86EFAC] hover:bg-[#DCFCE7]' : 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA] hover:bg-[#FEE2E2]'}`;
         }
-        // v188: Sync Top Hero Card (Actual Overall Profit + Fixed-Height Live 12h % Growth Curve) 1:1 with CoinSwitch HFT
+        // v190: Sync Top Hero Card (Actual Overall Profit + Fixed-Height Live 12h % Growth Curve) 1:1 with CoinSwitch HFT
         try {
           const _ovNet = Number(tot.overall_net !== undefined ? tot.overall_net : (Number(tot.realized_net || 0) + upl));
           const _eqNow = Number(data.wallet_equity || 0);
