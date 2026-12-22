@@ -8016,7 +8016,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v191"
+DESK_CONFIG_VERSION = "v192"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -10593,21 +10593,24 @@ def _get_index_15m_chg(yahoo_sym):
 _DYNAMIC_IST_SHIELD_CACHE = {"ts": 0.0, "blocked": {3, 4, 5, 6, 7, 8, 9, 21}}
 
 
-def _get_dynamic_blocked_ist_hours_7d():
-    """v191 Auto-Rolling 7-Day IST Red-Window Shield:
+def _get_dynamic_blocked_ist_hours_7d(trades_override=None):
+    """v192 Auto-Rolling 7-Day IST Red-Window Shield:
     Dynamically blocks any IST hour (0..23) with >=3 closed trades AND net_pnl < 0 over the rolling last 7 days
     of live CoinSwitch PRO trades (cached 60s). Falls back to {3,4,5,6,7,8,9,21} on cold start (<20 trades).
     """
     now_t = time.time()
-    if (now_t - float(_DYNAMIC_IST_SHIELD_CACHE.get("ts") or 0.0)) < 60.0:
+    if trades_override is None and (now_t - float(_DYNAMIC_IST_SHIELD_CACHE.get("ts") or 0.0)) < 60.0:
         return set(_DYNAMIC_IST_SHIELD_CACHE.get("blocked") or {3, 4, 5, 6, 7, 8, 9, 21})
     fallback = {3, 4, 5, 6, 7, 8, 9, 21}
     try:
-        cached = _CS_RECENT_TRADES_CACHE.get("payload") if isinstance(_CS_RECENT_TRADES_CACHE, dict) else None
-        trades = (cached or {}).get("trades") or []
-        if not trades:
-            _, _p = get_coinswitch_recent_trades(days=0, force=False)
-            trades = (_p or {}).get("trades") or []
+        if trades_override is not None:
+            trades = trades_override
+        else:
+            cached = _CS_RECENT_TRADES_CACHE.get("payload") if isinstance(_CS_RECENT_TRADES_CACHE, dict) else None
+            trades = (cached or {}).get("trades") or []
+            if not trades:
+                _, _p = get_coinswitch_recent_trades(days=0, force=False)
+                trades = (_p or {}).get("trades") or []
         cutoff_ms = int((now_t - 7 * 86400) * 1000)
         hr_pnl = {}
         hr_cnt = {}
@@ -10635,6 +10638,28 @@ def _get_dynamic_blocked_ist_hours_7d():
         return set(blocked)
     except Exception:
         return set(fallback)
+
+
+def _get_ist_7d_shield_status(trades_override=None):
+    """Returns live Auto-Rolling 7-Day IST Shield status payload for Desk Header & Trade Notifications."""
+    try:
+        _blk = sorted(_get_dynamic_blocked_ist_hours_7d(trades_override=trades_override))
+    except Exception:
+        _blk = [3, 4, 5, 6, 7, 8, 9, 21]
+    _blk_set = set(_blk)
+    _open = [h for h in range(24) if h not in _blk_set]
+    _hr_now = datetime.now(IST_TZ).hour
+    try:
+        _enabled = bool((get_user_defaults().get("filters") or {}).get("ultimateSessionShield", True))
+    except Exception:
+        _enabled = True
+    return {
+        "ist_shield_enabled": _enabled,
+        "ist_blocked_hours_7d": _blk,
+        "ist_open_hours_7d": _open,
+        "ist_hour_now": _hr_now,
+        "ist_now_blocked": bool(_enabled and (_hr_now in _blk_set)),
+    }
 
 
 def _ap_verify_institutional_aplus(sym, side, interval="15m"):
@@ -12479,6 +12504,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
         out["blocked_tfs"] = _eb
         out["tf_mode"] = _em
         out["auto_paused"] = len(_ea) == 0
+        out.update(_get_ist_7d_shield_status())
         return 200, out
 
     now_dt = datetime.now(IST_TZ)
@@ -12884,6 +12910,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
         "htf_align_rule": "4h+1d STRICT",
         "tf_mode": _eff_mode,
         "auto_paused": len(_eff_act) == 0,
+        **_get_ist_7d_shield_status(trades_override=trades),
         "ok": True,
         "days": days,
         "from_ist": start_dt.strftime("%d %b %I:%M %p"),

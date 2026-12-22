@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v191)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v192)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,10 +148,11 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v191</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v192</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
+            <span id="topIst7dShieldPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]" title="Auto-Rolling 7-Day IST Red-Window Shield (Live CoinSwitch PRO)">🛡️ 7d Auto-Rolling IST: Syncing...</span>
             <span id="topMarketRegimePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]" title="Live BTC/ETH ADX(14) + Choppiness(14) + Wick Ratio auto-toggles Early Catch">🚀 REGIME: Syncing...</span>
             <button id="topCsPnlPill" type="button" onclick="openCsPnlDrawer()" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC] hover:bg-[#DCFCE7] transition-colors cursor-pointer" title="Open Right-Corner CoinSwitch PRO Real P&amp;L Ledger (05 Nov 2026 → Live)">📊 CoinSwitch PRO: LIVE</button>
           </div>
@@ -636,7 +637,7 @@
           <span class="font-semibold text-[#9D174D]">Funding-Rate &amp; 8h Settlement Guard</span>
         </label>
         <!-- v180 ULTIMATE LOSS-PREVENTION & PROFIT-MAXIMIZATION SHIELD TOGGLES -->
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border-2 border-[#DC2626] cursor-pointer" title="v191 Auto-Rolling 7-Day IST Red-Window Shield: Automatically blocks any IST hour with net-negative P&L over the last 7 days of live CoinSwitch PRO trades (hard block, zero bypasses) while continuing to manage open TP/SLs">
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border-2 border-[#DC2626] cursor-pointer" title="v192 Auto-Rolling 7-Day IST Red-Window Shield: Automatically blocks any IST hour with net-negative P&L over the last 7 days of live CoinSwitch PRO trades (hard block, zero bypasses) while continuing to manage open TP/SLs">
           <input type="checkbox" data-flt="ultimateSessionShield" checked class="accent-[#DC2626] w-3.5 h-3.5" />
           <span class="font-bold text-[#991B1B]">🛡️ IST Red-Window Shield (Auto 7d Rolling)</span>
         </label>
@@ -1521,6 +1522,9 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-[11px] font-mono-num font-bold uppercase tracking-wider text-[#4C4570]">Timeframe Win % Breakdown (5m · 15m · 30m · 1h · 2h · 4h · 1d)</span>
             <span id="intelBestTfBanner" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]">Winning TF: Calculating…</span>
+          </div>
+          <div id="intelIst7dRollingStrip" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DDD4FA] bg-[#FAF8FF] px-2.5 py-1.5 text-[11px] font-mono-num">
+            <span class="font-bold text-[#4C4570]">🛡️ 7-DAY AUTO-ROLLING IST SHIELD: Syncing live 7d CoinSwitch PRO hours…</span>
           </div>
           <div id="intelTfWinStrip" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-xs font-mono-num">
             <div class="rounded-lg bg-[#FAF8FF] border border-[#DDD4FA] px-2.5 py-2 text-center text-[11px] text-[#635B85]">Loading timeframes…</div>
@@ -7589,6 +7593,61 @@
       const activeTfs = Array.isArray(d.active_tfs) ? d.active_tfs : getActiveTop2Timeframes();
       state.activeTop2Tfs = activeTfs;
       if (typeof syncTopBarTimeframeLabel === 'function') syncTopBarTimeframeLabel(activeTfs, isAutoPaused);
+      // Render v192 Auto-Rolling 7-Day IST Shield in Top Desk Header & Trade Notifications
+      (function renderIst7dAutoRollingShield() {
+        const fmtIstRanges = (hrs) => {
+          if (!Array.isArray(hrs) || hrs.length === 0) return 'None';
+          const sorted = [...hrs].map(Number).filter(n => !Number.isNaN(n)).sort((a, b) => a - b);
+          const pad = (n) => String(n).padStart(2, '0');
+          const parts = [];
+          let start = sorted[0], prev = sorted[0];
+          for (let i = 1; i < sorted.length; i++) {
+            if (sorted[i] === prev + 1) {
+              prev = sorted[i];
+            } else {
+              parts.push(start === prev ? `${pad(start)}` : `${pad(start)}–${pad(prev)}`);
+              start = prev = sorted[i];
+            }
+          }
+          parts.push(start === prev ? `${pad(start)}` : `${pad(start)}–${pad(prev)}`);
+          return parts.join(', ');
+        };
+        const shieldOn = d.ist_shield_enabled !== false;
+        const blkHrs = Array.isArray(d.ist_blocked_hours_7d) ? d.ist_blocked_hours_7d : [];
+        const openHrs = Array.isArray(d.ist_open_hours_7d) ? d.ist_open_hours_7d : [];
+        const hrNow = Number.isFinite(Number(d.ist_hour_now)) ? Number(d.ist_hour_now) : new Date().getHours();
+        const padHr = String(hrNow).padStart(2, '0');
+        const nowBlocked = Boolean(d.ist_now_blocked);
+        const blkText = blkHrs.length ? `${fmtIstRanges(blkHrs)} IST` : 'None (24/24h Open)';
+        const openCount = openHrs.length || (24 - blkHrs.length);
+        const topPill = document.getElementById('topIst7dShieldPill');
+        if (topPill) {
+          if (!shieldOn) {
+            topPill.textContent = `🛡️ 7d Auto-Rolling IST: OFF (${padHr}h IST · 24/24h Open)`;
+            topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#F3F4F6] text-[#4B5563] border border-[#D1D5DB]';
+          } else if (nowBlocked) {
+            topPill.textContent = `🛡️ 7d Auto-Rolling IST: PAUSED (${padHr}h IST) · Blocked ${blkText}`;
+            topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]';
+          } else {
+            topPill.textContent = `🛡️ 7d Auto-Rolling IST: OPEN (${padHr}h IST) · ${openCount}/24h Active`;
+            topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]';
+          }
+          topPill.title = `Auto-Rolling 7-Day IST Shield (Live CoinSwitch PRO) | Open: ${openCount}/24h | Blocked (${blkHrs.length}h): ${blkText}`;
+        }
+        const strip = document.getElementById('intelIst7dRollingStrip');
+        if (strip) {
+          if (!shieldOn) {
+            strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-1.5 text-[11px] font-mono-num';
+            strip.innerHTML = `<span class="font-bold text-[#4B5563]">🛡️ 7-DAY AUTO-ROLLING IST SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#E5E7EB] text-[#374151]">OFF (24/24h Trading)</span></span><span class="text-[#6B7280]">Now: ${padHr}:00 IST · 7d Red Hours: ${blkText}</span>`;
+          } else if (nowBlocked) {
+            strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1.5 text-[11px] font-mono-num';
+            strip.innerHTML = `<span class="font-bold text-[#991B1B]">🛡️ 7-DAY AUTO-ROLLING IST SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white">PAUSED NOW (${padHr}:00 IST)</span></span><span class="text-[#991B1B] font-semibold">Open: ${openCount}/24h · Blocked (${blkHrs.length}h): ${blkText}</span>`;
+          } else {
+            strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#86EFAC] bg-[#ECFDF5] px-2.5 py-1.5 text-[11px] font-mono-num';
+            strip.innerHTML = `<span class="font-bold text-[#166534]">🛡️ 7-DAY AUTO-ROLLING IST SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#15803D] text-white">OPEN NOW (${padHr}:00 IST)</span></span><span class="text-[#166534] font-semibold">Open: ${openCount}/24h · Blocked (${blkHrs.length}h): ${blkText}</span>`;
+          }
+        }
+      })();
       const signalOnlyTfs = Array.isArray(d.signal_only_tfs) ? d.signal_only_tfs : [];
       const blockedTfs = ALL_11_TFS.filter(t => !activeTfs.includes(t) && !signalOnlyTfs.includes(t));
       if (bestBanner) {
@@ -7909,7 +7968,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v191';
+    const DT_CONFIG_VERSION = 'v192';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -11318,7 +11377,7 @@
           pill.title = `Today Real Profit = Realized ${_fmtSigned(tReal)} + Open uPnL ${_fmtSigned(upl)} (CoinSwitch Transactions Exact Sync)`;
           pill.className = `text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${tActual >= 0 ? 'bg-[#ECFDF5] text-[#15803D] border-[#86EFAC] hover:bg-[#DCFCE7]' : 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA] hover:bg-[#FEE2E2]'}`;
         }
-        // v191: Sync Top Hero Card (Actual Overall Profit + Fixed-Height Live 12h % Growth Curve) 1:1 with CoinSwitch HFT
+        // v192: Sync Top Hero Card (Actual Overall Profit + Fixed-Height Live 12h % Growth Curve) 1:1 with CoinSwitch HFT
         try {
           const _ovNet = Number(tot.overall_net !== undefined ? tot.overall_net : (Number(tot.realized_net || 0) + upl));
           const _eqNow = Number(data.wallet_equity || 0);
