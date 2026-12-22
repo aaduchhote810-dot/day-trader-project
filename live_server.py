@@ -1964,7 +1964,7 @@ def send_desk_telegram_document(filename, file_bytes, caption="", chat_id=None, 
         return False, {"error": str(e)}
 
 
-def send_desk_telegram(text, chat_id=None, parse_mode="HTML", async_send=True):
+def send_desk_telegram(text, chat_id=None, parse_mode="HTML", async_send=True, reply_markup=None):
     """Send a Telegram message directly from Adarsh Vibranium Desk (clean multi-chunk HTML splitting)."""
     cid = str(chat_id or DESK_TG_ADMIN_CHAT_ID or "").strip()
     if not (DESK_TG_BOT_TOKEN and cid and text):
@@ -1972,15 +1972,19 @@ def send_desk_telegram(text, chat_id=None, parse_mode="HTML", async_send=True):
 
     def _do_send():
         last_ok, last_res = True, {}
-        for chunk in _split_tg_chunks(text, max_len=3800):
+        chunks = _split_tg_chunks(text, max_len=3800)
+        for idx_c, chunk in enumerate(chunks):
+            payload_m = {
+                "chat_id": cid,
+                "text": chunk,
+                "parse_mode": parse_mode,
+                "disable_web_page_preview": True,
+            }
+            if reply_markup and idx_c == len(chunks) - 1:
+                payload_m["reply_markup"] = reply_markup
             ok, res = _tg_api_call(
                 "sendMessage",
-                {
-                    "chat_id": cid,
-                    "text": chunk,
-                    "parse_mode": parse_mode,
-                    "disable_web_page_preview": True,
-                },
+                payload_m,
                 timeout=10,
             )
             if not ok and parse_mode:
@@ -2024,6 +2028,19 @@ def _init_desk_telegram_bot():
             )
             _TG_BOT_INFO["webhook_ok"] = bool(ok_w)
             _TG_BOT_INFO["webhook_url"] = wh_url
+            _tg_api_call(
+                "setMyCommands",
+                {
+                    "commands": [
+                        {"command": "mybalance", "description": "Live 24/7 Balance, Open uPnL & Last 10 Days P&L"},
+                        {"command": "passbook", "description": "Official Last 10 Days Investment & P&L Passbook"},
+                        {"command": "deposit", "description": "Deposit / Top-Up via UPI QR"},
+                        {"command": "withdraw", "description": "Withdrawal Request & FIFO Rules"},
+                        {"command": "help", "description": "Show All Commands"},
+                    ]
+                },
+                timeout=8,
+            )
     except Exception:
         pass
 
@@ -2074,7 +2091,7 @@ def _totp_otpauth_uri(secret_b32, account="Owner", issuer="AdarshVibraniumDesk")
 
 
 # ==============================================================================
-# v195 UNIFIED INVESTOR POOL BOT & PORTAL API (MERGED FROM TRADING-BRIDGE)
+# v197 UNIFIED INVESTOR POOL BOT & PORTAL API (MERGED FROM TRADING-BRIDGE)
 # ==============================================================================
 WEB_APP_PUBLIC_URL = os.environ.get("WEB_APP_PUBLIC_URL", "https://alphatradehft.com").rstrip("/")
 POOL_PASSBOOK_DAYS = int(os.environ.get("PASSBOOK_DAYS_WINDOW", "10") or "10")
@@ -2091,14 +2108,110 @@ def _pool_ist_date_str():
     return datetime.now(ist).strftime("%Y-%m-%d")
 
 
-def _pool_sheet_post(payload, timeout=20):
-    url = _get_gsheet_webhook_url()
-    if not url:
+POOL_FALLBACK_SHEET_URL = (
+    "https://script.google.com/macros/s/"
+    "AKfycbwcFZ4Jf2YO-KGxhQ29LtO63txCgATKKNQCFWYzHwCoK0ofr3vHVHuJwIJv-B43MuX7/exec"
+)
+
+
+def _get_pool_sheet_urls():
+    """Returns ordered deduplicated candidate Apps Script Web App URLs for Investor Pool lookups."""
+    urls = []
+    for raw in (
+        os.environ.get("POOL_SHEET_WEBHOOK_URL", ""),
+        _load_desk_sheet_config().get("pool_sheet_webhook_url", ""),
+        _get_gsheet_webhook_url(),
+        POOL_FALLBACK_SHEET_URL,
+    ):
+        u = re.sub(r"[<>\"'\s]", "", str(raw or "").strip())
+        if u.startswith("http") and u not in urls:
+            urls.append(u)
+    return urls
+
+
+def _save_pool_sheet_webhook_url(url_str):
+    clean = re.sub(r"[<>\"'\s]", "", str(url_str or "").strip())
+    cfg = _load_desk_sheet_config()
+    cfg["pool_sheet_webhook_url"] = clean
+    try:
+        with open(os.path.join(PARENT_DIR, "desk_sheet_config.json"), "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2)
+    except Exception:
+        pass
+    return clean
+
+
+def _pool_is_valid_investor_record(obj):
+    if not isinstance(obj, dict):
+        return False
+    if str(obj.get("status") or "").lower() != "ok":
+        return False
+    inv_id = str(obj.get("inv_id") or "").strip()
+    name = str(obj.get("name") or "").strip()
+    # Must contain a real investor ID (e.g. INV001..INV100) or non-placeholder name + numeric balance keys
+    if inv_id and inv_id.upper().startswith("INV"):
+        return True
+    if name and ("invested_inr" in obj or "closing_usdt" in obj or "payoff_inr" in obj):
+        return True
+    return False
+
+
+def _pool_sheet_post(payload, timeout=20, url_override=None):
+    urls = [url_override] if url_override else _get_pool_sheet_urls()
+    if not urls:
         return False, {"status": "error", "message": "Google Sheet webhook URL is not configured."}
-    code, res = _http_json(url, method="POST", payload=payload, timeout=timeout)
-    if code == 200 and isinstance(res, dict):
-        return True, res
-    return False, {"status": "error", "message": f"Google Sheet returned HTTP {code}", "raw": res}
+    last_err = {"status": "error", "message": "No response from Google Sheet"}
+    for u in urls:
+        code, res = _http_json(u, method="POST", payload=payload, timeout=timeout)
+        if code == 200 and isinstance(res, dict) and str(res.get("status") or "").lower() in ("ok", "not_found"):
+            # For list_investors, ensure linked_investors actually exists before accepting
+            if payload.get("action") in ("list_investors", "get_all_investors") and "linked_investors" not in res:
+                last_err = res
+                continue
+            return True, res
+        last_err = res if isinstance(res, dict) else {"status": "error", "message": f"HTTP {code}"}
+    return False, last_err
+
+
+def _pool_sheet_get_investor(clean_id, timeout=20):
+    """Tries GET ?telegram_id=... first (avoids Apps Script POST 302 redirect issues), then POST, then list_investors scan."""
+    urls = _get_pool_sheet_urls()
+    last_diag = "No Pool Sheet URL configured"
+    is_owner_id = (clean_id == re.sub(r"[^\d\-]", "", str(DESK_TG_ADMIN_CHAT_ID or "").strip()))
+
+    for u in urls:
+        sep = "&" if "?" in u else "?"
+        # 1) Direct GET ?telegram_id=<id> (handled natively by doGet in Apps Script V17/V18)
+        code_g, res_g = _http_json(f"{u}{sep}telegram_id={urllib.parse.quote(clean_id)}", method="GET", timeout=timeout)
+        if code_g == 200 and _pool_is_valid_investor_record(res_g):
+            return True, res_g
+
+        # 2) Direct POST action=get_investor_by_tg
+        code_p, res_p = _http_json(u, method="POST", payload={"action": "get_investor_by_tg", "telegram_id": clean_id}, timeout=timeout)
+        if code_p == 200 and _pool_is_valid_investor_record(res_p):
+            return True, res_p
+
+        # 3) Fallback: list_investors scan (also handles Owner INV001 if Col D Telegram ID cell is blank)
+        code_l, res_l = _http_json(u, method="POST", payload={"action": "list_investors"}, timeout=timeout)
+        if code_l == 200 and isinstance(res_l, dict) and isinstance(res_l.get("linked_investors"), list):
+            invs = res_l.get("linked_investors") or []
+            for item in invs:
+                it_tg = re.sub(r"[^\d\-]", "", str(item.get("telegram_id") or "").strip())
+                if it_tg and it_tg == clean_id:
+                    item_copy = dict(item)
+                    item_copy["status"] = "ok"
+                    return True, item_copy
+            if is_owner_id:
+                for item in invs:
+                    if item.get("is_owner") or str(item.get("inv_id") or "").upper() == "INV001":
+                        item_copy = dict(item)
+                        item_copy["status"] = "ok"
+                        return True, item_copy
+            last_diag = f"Telegram ID {clean_id} not found among {len(invs)} linked investors in sheet"
+        else:
+            last_diag = f"Sheet returned HTTP {code_g}/{code_p} without investor payload"
+
+    return False, {"status": "not_found", "message": last_diag}
 
 
 def _pool_get_live_hft_snapshot():
@@ -2120,8 +2233,8 @@ def _pool_fetch_investor_live(tg_id):
     clean_id = re.sub(r"[^\d\-]", "", str(tg_id or "").strip())
     if not clean_id:
         return False, {"status": "not_found", "message": "Empty Telegram ID"}
-    ok, res = _pool_sheet_post({"action": "get_investor_by_tg", "telegram_id": clean_id}, timeout=20)
-    if not ok or not isinstance(res, dict) or res.get("status") != "ok":
+    ok, res = _pool_sheet_get_investor(clean_id, timeout=22)
+    if not ok or not _pool_is_valid_investor_record(res):
         return False, res if isinstance(res, dict) else {"status": "not_found"}
 
     snap = _pool_get_live_hft_snapshot()
@@ -2158,11 +2271,50 @@ def _pool_fmt_usd(v, dec=2, plus=False):
     return f"{sign}${abs(n):,.{dec}f}"
 
 
+_POOL_INVESTOR_KEYBOARD = {
+    "keyboard": [
+        [{"text": "💰 My Live Balance"}, {"text": "📘 Last 10 Days P&L"}],
+        [{"text": "💳 Deposit"}, {"text": "💸 Withdraw"}],
+    ],
+    "resize_keyboard": True,
+    "is_persistent": True,
+}
+
+
+def _pool_format_last10_lines(inv, days_window=10):
+    rate = float(inv.get("rate") or POOL_DEFAULT_USDT_INR)
+    dlog = inv.get("investor_daily_log") or []
+    recent = list(dlog)[-days_window:] if isinstance(dlog, list) else []
+    recent.reverse()
+    if not recent:
+        return "<i>No closed daily P&amp;L entries in the last 10 days yet.</i>"
+    lines = []
+    sum_net_u = 0.0
+    for d in recent:
+        dt = str(d.get("date") or "")
+        nu = float(d.get("net_pnl_usdt") or 0.0)
+        ni = nu * rate
+        sum_net_u += nu
+        ic = "🟢" if nu >= 0 else "🔴"
+        s_u = "+" if nu >= 0 else "-"
+        s_i = "+" if ni >= 0 else "-"
+        lines.append(f"{ic} <code>{dt}</code>: <b>{s_u}${abs(nu):.2f}</b> ({s_i}₹{abs(ni):,.0f})")
+    sum_i = sum_net_u * rate
+    ts_u = "+" if sum_net_u >= 0 else "-"
+    ts_i = "+" if sum_i >= 0 else "-"
+    lines.append(f"<b>10-Day Net Total: {ts_u}${abs(sum_net_u):.2f} ({ts_i}₹{abs(sum_i):,.2f})</b>")
+    return "\n".join(lines)
+
+
 def _pool_format_balance_card(inv):
     name = str(inv.get("name") or "Investor").replace("<", "&lt;").replace(">", "&gt;")
     inv_id = str(inv.get("inv_id") or "").upper()
     rate = float(inv.get("rate") or POOL_DEFAULT_USDT_INR)
     inv_inr = float(inv.get("invested_inr") or 0.0)
+    tot_dep = float(inv.get("total_deposited_inr") or inv_inr)
+    tot_wdr = float(inv.get("total_withdrawn_inr") or 0.0)
+    inv_date = str(inv.get("invested_date") or "").strip()
+    inv_days = int(inv.get("invested_days") or 0)
     inv_usdt = float(inv.get("invested_usdt") or 0.0)
     gross_u = float(inv.get("gross_pnl_usdt") or 0.0)
     fee_u = float(inv.get("fees_usdt") or 0.0)
@@ -2183,12 +2335,16 @@ def _pool_format_balance_card(inv):
     dot = "🟢" if net_u >= 0 else "🔴"
     upnl_sign = "+" if upnl_u >= 0 else "-"
     upnl_inr_sign = "+" if upnl_inr >= 0 else "-"
+    join_line = f"📅 <b>Joined:</b> {inv_date} ({inv_days}d active)\n" if inv_date else ""
+    wdr_line = f"🏦 <b>Deposited / Withdrawn:</b> {_pool_fmt_inr(tot_dep)} / {_pool_fmt_inr(tot_wdr)}\n" if tot_wdr > 0 else f"🏦 <b>Total Deposited:</b> {_pool_fmt_inr(tot_dep)}\n"
+    last10_block = _pool_format_last10_lines(inv, days_window=POOL_PASSBOOK_DAYS)
 
     return (
         f"💎 <b>LIVE INVESTOR BALANCE — {name} ({inv_id})</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"💰 <b>Active Capital:</b> {_pool_fmt_inr(inv_inr)} ({_pool_fmt_usd(inv_usdt)} USDT)\n"
-        f"📊 <b>Pool Share:</b> {share_pct:.2f}%\n"
+        f"{join_line}"
+        f"{wdr_line}"
+        f"💰 <b>Active Capital:</b> {_pool_fmt_inr(inv_inr)} ({_pool_fmt_usd(inv_usdt)} USDT) | <b>Share:</b> {share_pct:.2f}%\n"
         f"📈 <b>Gross P&amp;L Share:</b> {_pool_fmt_usd(gross_u, 2, plus=True)} USDT\n"
         f"⚡ <b>HFT Fee Deducted (Exact):</b> -{_pool_fmt_inr(abs(fee_inr))} (-{_pool_fmt_usd(abs(fee_u), 4)} USDT)\n"
         f"{dot} <b>Net Realized P&amp;L:</b> {_pool_fmt_inr(net_inr)} ({_pool_fmt_usd(net_u, 2, plus=True)} USDT)\n"
@@ -2197,9 +2353,13 @@ def _pool_format_balance_card(inv):
         f"💼 <b>Realized Closing Value:</b> {_pool_fmt_inr(payoff_inr)} ({_pool_fmt_usd(closing_u)} USDT)\n"
         f"📡 <b>Live Open HFT uPnL Share:</b> {upnl_sign}{abs(upnl_u):.4f} USDT ({upnl_inr_sign}₹{abs(upnl_inr):,.2f})\n"
         f"💎 <b>LIVE CURRENT BALANCE (HFT SYNCED):</b> <b>{_pool_fmt_inr(live_inr)} ({_pool_fmt_usd(live_u)} USDT)</b>\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"📆 <b>Last {POOL_PASSBOOK_DAYS} Days Past P&amp;L:</b>\n"
+        f"{last10_block}\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━\n"
         f"🕒 <b>Exact Live Sync:</b> {sync_ist}\n"
-        f"<i>(Rate: ₹{rate:.2f}/USDT | Live CoinSwitch PRO HFT &amp; Google Sheet 100% Synced ✅)</i>\n\n"
-        f"🌐 Portal: {WEB_APP_PUBLIC_URL}  |  Send /passbook for 10-day HTML statement."
+        f"<i>(Rate: ₹{rate:.2f}/USDT | Live CoinSwitch PRO HFT &amp; Google Sheet 100% Synced ✅)</i>\n"
+        f"🌐 Portal: {WEB_APP_PUBLIC_URL}"
     )
 
 
@@ -2298,7 +2458,7 @@ def _pool_handle_investor_command(cmd, parts, chat_id, first_name="Investor"):
                         async_send=False,
                     )
                     return
-                send_desk_telegram(_pool_format_balance_card(inv), chat_id=chat_id, async_send=False)
+                send_desk_telegram(_pool_format_balance_card(inv), chat_id=chat_id, async_send=False, reply_markup=_POOL_INVESTOR_KEYBOARD)
                 return
 
             if cmd in ("/passbook", "/history", "/statement", "/report"):
@@ -2323,6 +2483,17 @@ def _pool_handle_investor_command(cmd, parts, chat_id, first_name="Investor"):
                     f"📘 <b>Official Last {POOL_PASSBOOK_DAYS} Days Passbook (Live HFT &amp; Google Sheet Synced)</b> — {name} ({inv_id})\n"
                     f"⚡ <b>HFT Fee Deducted:</b> -₹{abs(fee_u * rate):,.2f} (-${abs(fee_u):.4f} USDT)\n"
                     f"💎 <b>Live Current Balance:</b> ₹{live_inr:,.2f} (${live_u:,.2f} USDT)"
+                )
+                send_desk_telegram(
+                    f"📘 <b>LAST {POOL_PASSBOOK_DAYS} DAYS P&amp;L &amp; INVESTMENT DATA — {name} ({inv_id})</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                    f"💰 <b>Active Capital:</b> {_pool_fmt_inr(inv.get('invested_inr') or 0)} ({float(inv.get('share_pct') or 0):.2f}% share)\n"
+                    f"💎 <b>Live Current Balance:</b> <b>{_pool_fmt_inr(live_inr)} ({_pool_fmt_usd(live_u)} USDT)</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                    f"{_pool_format_last10_lines(inv, days_window=POOL_PASSBOOK_DAYS)}",
+                    chat_id=chat_id,
+                    async_send=False,
+                    reply_markup=_POOL_INVESTOR_KEYBOARD,
                 )
                 send_desk_telegram_document(fname, html_bytes, caption=caption, chat_id=chat_id, parse_mode="HTML")
                 return
@@ -2396,12 +2567,28 @@ def _handle_desk_telegram_webhook(update):
     if not (chat_id and text):
         return {"ok": True}
     is_admin = (chat_id == DESK_TG_ADMIN_CHAT_ID)
+    _btn_map = {
+        "💰 my live balance": "/mybalance",
+        "my live balance": "/mybalance",
+        "my balance": "/mybalance",
+        "balance": "/mybalance",
+        "📘 last 10 days p&l": "/passbook",
+        "last 10 days p&l": "/passbook",
+        "passbook": "/passbook",
+        "💳 deposit": "/deposit",
+        "deposit": "/deposit",
+        "💸 withdraw": "/withdraw",
+        "withdraw": "/withdraw",
+    }
+    _mapped = _btn_map.get(text.strip().lower())
+    if _mapped:
+        text = _mapped
     parts = text.split()
     cmd = parts[0].split("@")[0].lower()
 
     first_name = str((msg.get("from") or {}).get("first_name") or chat.get("first_name") or "Investor").strip()
 
-    # v195: Open 24/7 Investor Self-Service Commands (available to ALL investors & owner)
+    # v197: Open 24/7 Investor Self-Service Commands (available to ALL investors & owner)
     if cmd in ("/mybalance", "/mybal", "/bal", "/portfolio", "/me", "/passbook", "/history", "/statement", "/report", "/deposit", "/topup", "/withdraw", "/withdrawal", "/register"):
         _pool_handle_investor_command(cmd, parts, chat_id, first_name=first_name)
         return {"ok": True}
@@ -2409,7 +2596,7 @@ def _handle_desk_telegram_webhook(update):
     if cmd in ("/start", "/myid"):
         role_lbl = "👑 Owner (Admin)" if is_admin else "💎 Investor"
         send_desk_telegram(
-            f"🛡️ <b>Adarsh Vibranium Desk &amp; AlphaTrade Pool (v195)</b>\n"
+            f"🛡️ <b>Adarsh Vibranium Desk &amp; AlphaTrade Pool (v197)</b>\n"
             f"Role: <b>{role_lbl}</b>\n"
             f"Your Telegram ID: <code>{chat_id}</code>\n\n"
             f"💎 <b>24/7 Investor Commands</b>\n"
@@ -2422,13 +2609,14 @@ def _handle_desk_telegram_webhook(update):
             f"Send /help for full command list.",
             chat_id=chat_id,
             async_send=True,
+            reply_markup=_POOL_INVESTOR_KEYBOARD,
         )
         return {"ok": True}
 
     if cmd == "/help":
         if is_admin:
             send_desk_telegram(
-                "🤖 <b>Adarsh Vibranium Desk v195 — Unified Owner &amp; Pool Commands</b>\n\n"
+                "🤖 <b>Adarsh Vibranium Desk v197 — Unified Owner &amp; Pool Commands</b>\n\n"
                 "💎 <b>Investor &amp; Pool Admin</b>\n"
                 "• /mybalance — Your own live investor balance\n"
                 "• /passbook — Your 10-day HTML passbook\n"
@@ -2937,7 +3125,7 @@ def _handle_desk_telegram_webhook(update):
                         else:
                             _AUTH_STATE["denied_devices"][matched_id] = time.time()
                 if not matched_req:
-                    # v195: Route DEP-/WDR-/UTR approvals & rejections directly to Google Sheet Pool Engine
+                    # v197: Route DEP-/WDR-/UTR approvals & rejections directly to Google Sheet Pool Engine
                     if cmd == "/approve":
                         act = "approve_withdrawal_request" if target_tok.startswith("WDR-") else "approve_deposit_request"
                         ok_a, res_a = _pool_sheet_post({"action": act, "query": target_tok, "request_id": target_tok}, timeout=25)
@@ -2965,6 +3153,25 @@ def _handle_desk_telegram_webhook(update):
                         chat_id=notify_tg,
                         async_send=False,
                     )
+                return
+
+            if cmd == "/setpoolsheet":
+                _toks = (text or "").strip().split()
+                if len(_toks) < 2 or not _toks[1].strip().startswith("http"):
+                    send_desk_telegram(
+                        "⚠️ Usage: <code>/setpoolsheet https://script.google.com/macros/s/.../exec</code>",
+                        chat_id=chat_id,
+                        async_send=False,
+                    )
+                    return
+                saved_u = _save_pool_sheet_webhook_url(_toks[1].strip())
+                send_desk_telegram(
+                    f"✅ <b>Investor Pool Sheet URL Updated!</b>\n"
+                    f"Now send /mybalance or /investors to verify live balances.\n"
+                    f"🔒 Tip: Also save this in Render → Environment Variables → <code>POOL_SHEET_WEBHOOK_URL</code>.",
+                    chat_id=chat_id,
+                    async_send=False,
+                )
                 return
 
             if cmd == "/reject" and len(parts) >= 2:
@@ -4438,7 +4645,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             snap = _pool_get_live_hft_snapshot()
             self._send_json({
                 "status": "ok",
-                "version": "v195-unified",
+                "version": "v197-unified",
                 "usdt_inr_rate": POOL_DEFAULT_USDT_INR,
                 "live_hft_equity_usdt": snap.get("equity_usdt", 0.0),
                 "live_open_upnl_usdt": snap.get("open_upnl_usdt", 0.0),
@@ -4813,7 +5020,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json(res, status=200)
             return
 
-        # v195 Unified Public Investor Portal API (replaces trading-bridge-uwr4)
+        # v197 Unified Public Investor Portal API (replaces trading-bridge-uwr4)
         if parsed.path in ("/api/pool/deposit-request", "/api/pool/withdrawal-request", "/api/pool/register"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -7049,7 +7256,7 @@ def _trigger_gsheet_async_sync(reason="activity"):
 DEFAULT_GSHEET_WEBHOOK_URL = (
     "https://script.google.com/macros/s/"
     "AKfycbwcFZ4Jf2YO-KGxhQ29LtO63txCgATKKNQCFWYzHwCoK0ofr3vHVHuJwIJv-B43MuX7/exec"
-)  # v195 Unified Master Server fallback (overridden by GOOGLE_SHEET_WEBHOOK_URL env or /setsheet)
+)  # v197 Unified Master Server fallback (overridden by GOOGLE_SHEET_WEBHOOK_URL env or /setsheet)
 DEFAULT_BRIDGE_BOT_URL = ""      # v180: Clean Desk-only Render — no dependency on external Render bot
 
 
@@ -8491,7 +8698,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v195"
+DESK_CONFIG_VERSION = "v197"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11068,7 +11275,7 @@ def _get_index_15m_chg(yahoo_sym):
 _DYNAMIC_IST_SHIELD_CACHE = {"ts": 0.0, "blocked": {3, 4, 5, 6, 7, 8, 9, 21}}
 
 def _get_dynamic_blocked_ist_hours_7d(trades_override=None):
-    """v195 Strict IST Red-Window Shield:
+    """v197 Strict IST Red-Window Shield:
     Strictly blocks ONLY 03:00-09:59 & 21:00-21:59 IST ({3, 4, 5, 6, 7, 8, 9, 21}) — never unblocks
     from rolling close-time noise and never adds extra hours.
     """
