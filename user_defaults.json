@@ -198,8 +198,8 @@
       "tp2QtyPct": 20.0,
       "tp3QtyPct": 20.0,
       "tp4QtyPct": 0.0,
-      "updated_at_ist": "22 Dec 06:46:28 PM IST",
-      "updated_at_ts": 1797945388397
+      "updated_at_ist": "22 Dec 06:46:29 PM IST",
+      "updated_at_ts": 1797945389069
     },
     "NSE": {
       "filters": {
@@ -236,7 +236,7 @@
       "htfAlign4h1d": true
     }
   },
-  "updated_at_ist": "22 Dec 06:46:28 PM IST",
-  "updated_at_ts": 1797945388397,
+  "updated_at_ist": "22 Dec 06:46:29 PM IST",
+  "updated_at_ts": 1797945389069,
   "github_synced": true
 }
