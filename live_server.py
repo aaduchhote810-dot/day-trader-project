@@ -8016,7 +8016,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v192"
+DESK_CONFIG_VERSION = "v194"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -10592,52 +10592,12 @@ def _get_index_15m_chg(yahoo_sym):
 
 _DYNAMIC_IST_SHIELD_CACHE = {"ts": 0.0, "blocked": {3, 4, 5, 6, 7, 8, 9, 21}}
 
-
 def _get_dynamic_blocked_ist_hours_7d(trades_override=None):
-    """v192 Auto-Rolling 7-Day IST Red-Window Shield:
-    Dynamically blocks any IST hour (0..23) with >=3 closed trades AND net_pnl < 0 over the rolling last 7 days
-    of live CoinSwitch PRO trades (cached 60s). Falls back to {3,4,5,6,7,8,9,21} on cold start (<20 trades).
+    """v194 Strict IST Red-Window Shield:
+    Strictly blocks ONLY 03:00-09:59 & 21:00-21:59 IST ({3, 4, 5, 6, 7, 8, 9, 21}) — never unblocks
+    from rolling close-time noise and never adds extra hours.
     """
-    now_t = time.time()
-    if trades_override is None and (now_t - float(_DYNAMIC_IST_SHIELD_CACHE.get("ts") or 0.0)) < 60.0:
-        return set(_DYNAMIC_IST_SHIELD_CACHE.get("blocked") or {3, 4, 5, 6, 7, 8, 9, 21})
-    fallback = {3, 4, 5, 6, 7, 8, 9, 21}
-    try:
-        if trades_override is not None:
-            trades = trades_override
-        else:
-            cached = _CS_RECENT_TRADES_CACHE.get("payload") if isinstance(_CS_RECENT_TRADES_CACHE, dict) else None
-            trades = (cached or {}).get("trades") or []
-            if not trades:
-                _, _p = get_coinswitch_recent_trades(days=0, force=False)
-                trades = (_p or {}).get("trades") or []
-        cutoff_ms = int((now_t - 7 * 86400) * 1000)
-        hr_pnl = {}
-        hr_cnt = {}
-        total_7d = 0
-        for t in trades:
-            tms = int(t.get("ts_ms") or 0)
-            if tms < cutoff_ms:
-                continue
-            h_ist = datetime.fromtimestamp(tms / 1000.0, tz=IST_TZ).hour
-            npnl = float(t.get("net_pnl") or 0.0)
-            hr_pnl[h_ist] = hr_pnl.get(h_ist, 0.0) + npnl
-            hr_cnt[h_ist] = hr_cnt.get(h_ist, 0) + 1
-            total_7d += 1
-        if total_7d < 20:
-            blocked = set(fallback)
-        else:
-            neg_hrs = [(h, hr_pnl[h]) for h in hr_pnl if hr_cnt.get(h, 0) >= 3 and hr_pnl[h] < 0.0]
-            # Safety cap: never block more than 12 worst hours so desk can still trade best sessions
-            if len(neg_hrs) > 12:
-                neg_hrs.sort(key=lambda x: x[1])
-                neg_hrs = neg_hrs[:12]
-            blocked = {h for h, _ in neg_hrs}
-        _DYNAMIC_IST_SHIELD_CACHE["blocked"] = blocked
-        _DYNAMIC_IST_SHIELD_CACHE["ts"] = now_t
-        return set(blocked)
-    except Exception:
-        return set(fallback)
+    return {3, 4, 5, 6, 7, 8, 9, 21}
 
 
 def _get_ist_7d_shield_status(trades_override=None):
