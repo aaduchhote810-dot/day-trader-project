@@ -2091,7 +2091,7 @@ def _totp_otpauth_uri(secret_b32, account="Owner", issuer="AdarshVibraniumDesk")
 
 
 # ==============================================================================
-# v201 UNIFIED INVESTOR POOL BOT & PORTAL API (MERGED FROM TRADING-BRIDGE)
+# v202 UNIFIED INVESTOR POOL BOT & PORTAL API (MERGED FROM TRADING-BRIDGE)
 # ==============================================================================
 WEB_APP_PUBLIC_URL = os.environ.get("WEB_APP_PUBLIC_URL", "https://alphatradehft.com").rstrip("/")
 POOL_PASSBOOK_DAYS = int(os.environ.get("PASSBOOK_DAYS_WINDOW", "10") or "10")
@@ -2215,7 +2215,7 @@ def _pool_sheet_get_investor(clean_id, timeout=20):
 
 
 def _pool_get_live_hft_snapshot():
-    """Fast non-blocking live CoinSwitch PRO equity & open uPnL snapshot from Desk (v201 tuple-safe)."""
+    """Fast non-blocking live CoinSwitch PRO equity & open uPnL snapshot from Desk (v202 tuple-safe)."""
     try:
         t_res = get_coinswitch_live_pnl_tick()
         tick = t_res[1] if (isinstance(t_res, tuple) and len(t_res) >= 2 and isinstance(t_res[1], dict)) else (t_res if isinstance(t_res, dict) else {})
@@ -2599,7 +2599,7 @@ def _handle_desk_telegram_webhook(update):
 
     first_name = str((msg.get("from") or {}).get("first_name") or chat.get("first_name") or "Investor").strip()
 
-    # v201: Open 24/7 Investor Self-Service Commands (available to ALL investors & owner)
+    # v202: Open 24/7 Investor Self-Service Commands (available to ALL investors & owner)
     if cmd in ("/mybalance", "/mybal", "/bal", "/portfolio", "/me", "/passbook", "/history", "/statement", "/report", "/deposit", "/topup", "/withdraw", "/withdrawal", "/register"):
         _pool_handle_investor_command(cmd, parts, chat_id, first_name=first_name)
         return {"ok": True}
@@ -2607,7 +2607,7 @@ def _handle_desk_telegram_webhook(update):
     if cmd in ("/start", "/myid"):
         role_lbl = "👑 Owner (Admin)" if is_admin else "💎 Investor"
         send_desk_telegram(
-            f"🛡️ <b>Adarsh Vibranium Desk &amp; AlphaTrade Pool (v201)</b>\n"
+            f"🛡️ <b>Adarsh Vibranium Desk &amp; AlphaTrade Pool (v202)</b>\n"
             f"Role: <b>{role_lbl}</b>\n"
             f"Your Telegram ID: <code>{chat_id}</code>\n\n"
             f"💎 <b>24/7 Investor Commands</b>\n"
@@ -2627,7 +2627,7 @@ def _handle_desk_telegram_webhook(update):
     if cmd == "/help":
         if is_admin:
             send_desk_telegram(
-                "🤖 <b>Adarsh Vibranium Desk v201 — Unified Owner &amp; Pool Commands</b>\n\n"
+                "🤖 <b>Adarsh Vibranium Desk v202 — Unified Owner &amp; Pool Commands</b>\n\n"
                 "💎 <b>Investor &amp; Pool Admin</b>\n"
                 "• /mybalance — Your own live investor balance\n"
                 "• /passbook — Your 10-day HTML passbook\n"
@@ -3136,7 +3136,7 @@ def _handle_desk_telegram_webhook(update):
                         else:
                             _AUTH_STATE["denied_devices"][matched_id] = time.time()
                 if not matched_req:
-                    # v201: Route DEP-/WDR-/UTR approvals & rejections directly to Google Sheet Pool Engine
+                    # v202: Route DEP-/WDR-/UTR approvals & rejections directly to Google Sheet Pool Engine
                     if cmd == "/approve":
                         act = "approve_withdrawal_request" if target_tok.startswith("WDR-") else "approve_deposit_request"
                         ok_a, res_a = _pool_sheet_post({"action": act, "query": target_tok, "request_id": target_tok}, timeout=25)
@@ -4656,7 +4656,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             snap = _pool_get_live_hft_snapshot()
             self._send_json({
                 "status": "ok",
-                "version": "v201-unified",
+                "version": "v202-unified",
                 "usdt_inr_rate": POOL_DEFAULT_USDT_INR,
                 "live_hft_equity_usdt": snap.get("equity_usdt", 0.0),
                 "live_open_upnl_usdt": snap.get("open_upnl_usdt", 0.0),
@@ -4713,7 +4713,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json({
                 "ok": True,
                 "status": "ok",
-                "source": "Desk v201 Live Sync",
+                "source": "Desk v202 Live Sync",
                 "today_ist": today_ist_ymd,
                 "actual_hft_balance_usdt": snap.get("wallet_usdt", 0.0),
                 "live_equity_usdt": snap.get("equity_usdt", 0.0),
@@ -5090,7 +5090,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json(res, status=200)
             return
 
-        # v201 Unified Public Investor Portal API (replaces trading-bridge-uwr4)
+        # v202 Unified Public Investor Portal API (replaces trading-bridge-uwr4)
         if parsed.path in ("/api/pool/deposit-request", "/api/pool/withdrawal-request", "/api/pool/register"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -7326,7 +7326,7 @@ def _trigger_gsheet_async_sync(reason="activity"):
 DEFAULT_GSHEET_WEBHOOK_URL = (
     "https://script.google.com/macros/s/"
     "AKfycbwcFZ4Jf2YO-KGxhQ29LtO63txCgATKKNQCFWYzHwCoK0ofr3vHVHuJwIJv-B43MuX7/exec"
-)  # v201 Unified Master Server fallback (overridden by GOOGLE_SHEET_WEBHOOK_URL env or /setsheet)
+)  # v202 Unified Master Server fallback (overridden by GOOGLE_SHEET_WEBHOOK_URL env or /setsheet)
 DEFAULT_BRIDGE_BOT_URL = ""      # v180: Clean Desk-only Render — no dependency on external Render bot
 
 
@@ -7535,9 +7535,13 @@ def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-05"):
         # v190 Full 3-Way Sync: Lock exact verified CSV days (2026-11-05..2026-12-21) + Live CoinSwitch API (>= 2026-12-22)
         req_start = start_date if (start_date and start_date >= "2026-11-05") else "2026-11-05"
         live_start = "2026-12-23" if req_start <= "2026-12-23" else req_start
-        api_by_date, src_used, _ = _fetch_coinswitch_hft_history_by_date(start_date=live_start)
+        # v202 Single Source of Truth: Use get_coinswitch_daily_pnl (exact same full-paginated CoinSwitch rollup
+        # used by Desk UI and /api/pool/desk-sync) so Desk and Google Sheet match 1:1 with zero 100-fill truncation!
+        _, pnl_truth = get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=bool(force), _skip_sheet_fetch=True)
+        truth_days = (pnl_truth or {}).get("days") if isinstance(pnl_truth, dict) else []
+        src_used = "desk_single_source_v202"
         merged_days = {}
-        # v201 Bandwidth-Smart: Skip re-sending 48+ locked audited days on routine pushes (Sheet already locks them)
+        # v202 Bandwidth-Smart: Skip re-sending 48+ locked audited days on routine pushes (Sheet already locks them)
         if force:
           for ymd, a_rec in _CS_AUDITED_CLOSED_DAYS.items():
             if ymd >= req_start:
@@ -7552,21 +7556,32 @@ def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-05"):
                     "trade_slices": [],
                     "closed_trades": [],
                 }
-        for ymd, rec in (api_by_date or {}).items():
-            if ymd < live_start or ymd < req_start:
+        for d in (truth_days or []):
+            ymd = str(d.get("date") or d.get("ymd") or "").strip()[:10]
+            if not ymd or ymd < live_start or ymd < req_start:
                 continue
+            net_v = float(
+                d.get("realized_net") if d.get("realized_net") is not None
+                else (d.get("net") if d.get("net") is not None else (d.get("net_pnl_usdt") or 0.0))
+            )
+            fee_v = abs(float(d.get("fees") if d.get("fees") is not None else (d.get("exact_fee_usdt") or 0.0)))
+            fills_tot = int(d.get("fills") or 0)
+            mk_c = int(d.get("maker_trades") or d.get("maker") or 0)
+            tk_c = int(d.get("taker_trades") or d.get("taker") or 0)
+            if (mk_c + tk_c) == 0 and fills_tot > 0:
+                tk_c = fills_tot
             merged_days[ymd] = {
                 "date": ymd,
-                "net_pnl_usdt": round(float(rec.get("net") or 0.0), 6),
-                "exact_fee_usdt": round(abs(float(rec.get("fees") or 0.0)), 6),
-                "maker_trades": int(rec.get("maker_trades") or 0),
-                "taker_trades": int(rec.get("taker_trades") or 0),
-                "wins": int(rec.get("wins") or 0),
-                "losses": int(rec.get("losses") or 0),
-                "trade_slices": rec.get("trade_slices") or [],
-                "closed_trades": rec.get("closed_trades") or [],
+                "net_pnl_usdt": round(net_v, 6),
+                "exact_fee_usdt": round(fee_v, 6),
+                "maker_trades": mk_c,
+                "taker_trades": tk_c,
+                "wins": int(d.get("wins") or 0),
+                "losses": int(d.get("losses") or 0),
+                "trade_slices": d.get("trade_slices") or [],
+                "closed_trades": [],
             }
-        # v201: Always include today's IST date row so Google Sheet Daily_Log stays live every calendar day
+        # v202: Always include today's IST date row so Google Sheet Daily_Log stays live every calendar day
         today_ist_ymd = datetime.now(IST_TZ).strftime("%Y-%m-%d")
         if today_ist_ymd >= req_start and today_ist_ymd not in merged_days:
             merged_days[today_ist_ymd] = {
@@ -8784,7 +8799,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v201"
+DESK_CONFIG_VERSION = "v202"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11361,7 +11376,7 @@ def _get_index_15m_chg(yahoo_sym):
 _DYNAMIC_IST_SHIELD_CACHE = {"ts": 0.0, "blocked": {3, 4, 5, 6, 7, 8, 9, 21}}
 
 def _get_dynamic_blocked_ist_hours_7d(trades_override=None):
-    """v201 Strict IST Red-Window Shield:
+    """v202 Strict IST Red-Window Shield:
     Strictly blocks ONLY 03:00-09:59 & 21:00-21:59 IST ({3, 4, 5, 6, 7, 8, 9, 21}) — never unblocks
     from rolling close-time noise and never adds extra hours.
     """
@@ -14453,7 +14468,7 @@ def _cloud_autopilot_loop():
 
 
 def _gsheet_live_sync_loop():
-    """v201 Paid-Render Turbo Sync:
+    """v202 Paid-Render Turbo Sync:
     - Monitors CoinSwitch PRO HFT every 3s for instant delta detection (open count, wallet balance, or IST day rollover).
     - Fires an IMMEDIATE Google Sheet push (<2s latency) whenever any trade opens/closes or balance changes (10s burst debounce).
     - Sends a guaranteed 45s heartbeat when idle (safely within Google Apps Script daily runtime quota).
@@ -14587,7 +14602,7 @@ def start_cloud_autopilot_thread():
 
 
 def _start_4way_autosync_daemon():
-    """v201 Paid-Render 24/7 4-Way Auto-Sync Backup Daemon (every 60s)."""
+    """v202 Paid-Render 24/7 4-Way Auto-Sync Backup Daemon (every 60s)."""
     def _loop():
         time.sleep(15)
         while True:
