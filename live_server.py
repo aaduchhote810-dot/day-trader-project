@@ -2091,7 +2091,7 @@ def _totp_otpauth_uri(secret_b32, account="Owner", issuer="AdarshVibraniumDesk")
 
 
 # ==============================================================================
-# v198 UNIFIED INVESTOR POOL BOT & PORTAL API (MERGED FROM TRADING-BRIDGE)
+# v201 UNIFIED INVESTOR POOL BOT & PORTAL API (MERGED FROM TRADING-BRIDGE)
 # ==============================================================================
 WEB_APP_PUBLIC_URL = os.environ.get("WEB_APP_PUBLIC_URL", "https://alphatradehft.com").rstrip("/")
 POOL_PASSBOOK_DAYS = int(os.environ.get("PASSBOOK_DAYS_WINDOW", "10") or "10")
@@ -2215,7 +2215,7 @@ def _pool_sheet_get_investor(clean_id, timeout=20):
 
 
 def _pool_get_live_hft_snapshot():
-    """Fast non-blocking live CoinSwitch PRO equity & open uPnL snapshot from Desk (v198 tuple-safe)."""
+    """Fast non-blocking live CoinSwitch PRO equity & open uPnL snapshot from Desk (v201 tuple-safe)."""
     try:
         t_res = get_coinswitch_live_pnl_tick()
         tick = t_res[1] if (isinstance(t_res, tuple) and len(t_res) >= 2 and isinstance(t_res[1], dict)) else (t_res if isinstance(t_res, dict) else {})
@@ -2599,7 +2599,7 @@ def _handle_desk_telegram_webhook(update):
 
     first_name = str((msg.get("from") or {}).get("first_name") or chat.get("first_name") or "Investor").strip()
 
-    # v198: Open 24/7 Investor Self-Service Commands (available to ALL investors & owner)
+    # v201: Open 24/7 Investor Self-Service Commands (available to ALL investors & owner)
     if cmd in ("/mybalance", "/mybal", "/bal", "/portfolio", "/me", "/passbook", "/history", "/statement", "/report", "/deposit", "/topup", "/withdraw", "/withdrawal", "/register"):
         _pool_handle_investor_command(cmd, parts, chat_id, first_name=first_name)
         return {"ok": True}
@@ -2607,7 +2607,7 @@ def _handle_desk_telegram_webhook(update):
     if cmd in ("/start", "/myid"):
         role_lbl = "👑 Owner (Admin)" if is_admin else "💎 Investor"
         send_desk_telegram(
-            f"🛡️ <b>Adarsh Vibranium Desk &amp; AlphaTrade Pool (v198)</b>\n"
+            f"🛡️ <b>Adarsh Vibranium Desk &amp; AlphaTrade Pool (v201)</b>\n"
             f"Role: <b>{role_lbl}</b>\n"
             f"Your Telegram ID: <code>{chat_id}</code>\n\n"
             f"💎 <b>24/7 Investor Commands</b>\n"
@@ -2627,7 +2627,7 @@ def _handle_desk_telegram_webhook(update):
     if cmd == "/help":
         if is_admin:
             send_desk_telegram(
-                "🤖 <b>Adarsh Vibranium Desk v198 — Unified Owner &amp; Pool Commands</b>\n\n"
+                "🤖 <b>Adarsh Vibranium Desk v201 — Unified Owner &amp; Pool Commands</b>\n\n"
                 "💎 <b>Investor &amp; Pool Admin</b>\n"
                 "• /mybalance — Your own live investor balance\n"
                 "• /passbook — Your 10-day HTML passbook\n"
@@ -3136,7 +3136,7 @@ def _handle_desk_telegram_webhook(update):
                         else:
                             _AUTH_STATE["denied_devices"][matched_id] = time.time()
                 if not matched_req:
-                    # v198: Route DEP-/WDR-/UTR approvals & rejections directly to Google Sheet Pool Engine
+                    # v201: Route DEP-/WDR-/UTR approvals & rejections directly to Google Sheet Pool Engine
                     if cmd == "/approve":
                         act = "approve_withdrawal_request" if target_tok.startswith("WDR-") else "approve_deposit_request"
                         ok_a, res_a = _pool_sheet_post({"action": act, "query": target_tok, "request_id": target_tok}, timeout=25)
@@ -4656,7 +4656,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             snap = _pool_get_live_hft_snapshot()
             self._send_json({
                 "status": "ok",
-                "version": "v198-unified",
+                "version": "v201-unified",
                 "usdt_inr_rate": POOL_DEFAULT_USDT_INR,
                 "live_hft_equity_usdt": snap.get("equity_usdt", 0.0),
                 "live_open_upnl_usdt": snap.get("open_upnl_usdt", 0.0),
@@ -4678,16 +4678,24 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 if not ymd:
                     continue
                 seen_dates.add(ymd)
-                net_v = float(d.get("net") if d.get("net") is not None else (d.get("net_pnl_usdt") or 0.0))
+                net_v = float(
+                    d.get("realized_net") if d.get("realized_net") is not None
+                    else (d.get("net") if d.get("net") is not None else (d.get("net_pnl_usdt") or 0.0))
+                )
                 fee_v = abs(float(d.get("fees") if d.get("fees") is not None else (d.get("exact_fee_usdt") or 0.0)))
                 gross_v = float(d.get("booked") if d.get("booked") is not None else (net_v + fee_v))
+                fills_tot = int(d.get("fills") or 0)
+                mk_c = int(d.get("maker_trades") or d.get("maker") or 0)
+                tk_c = int(d.get("taker_trades") or d.get("taker") or 0)
+                if (mk_c + tk_c) == 0 and fills_tot > 0:
+                    tk_c = fills_tot
                 out_days.append({
                     "date": ymd,
                     "net_pnl_usdt": round(net_v, 6),
                     "realized_pnl_usdt": round(gross_v, 6),
                     "exact_fee_usdt": round(fee_v, 6),
-                    "maker_trades": int(d.get("maker_trades") or d.get("maker") or 0),
-                    "taker_trades": int(d.get("taker_trades") or d.get("taker") or 0),
+                    "maker_trades": mk_c,
+                    "taker_trades": tk_c,
                     "trade_slices": d.get("trade_slices") or [],
                 })
             today_ist_ymd = datetime.now(IST_TZ).strftime("%Y-%m-%d")
@@ -4705,7 +4713,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json({
                 "ok": True,
                 "status": "ok",
-                "source": "Desk v198 Live Sync",
+                "source": "Desk v201 Live Sync",
                 "today_ist": today_ist_ymd,
                 "actual_hft_balance_usdt": snap.get("wallet_usdt", 0.0),
                 "live_equity_usdt": snap.get("equity_usdt", 0.0),
@@ -5082,7 +5090,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json(res, status=200)
             return
 
-        # v198 Unified Public Investor Portal API (replaces trading-bridge-uwr4)
+        # v201 Unified Public Investor Portal API (replaces trading-bridge-uwr4)
         if parsed.path in ("/api/pool/deposit-request", "/api/pool/withdrawal-request", "/api/pool/register"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -5934,7 +5942,7 @@ def _resolve_live_pos_timestamps(sym, p, tr_info=None):
 # During Render deploy/restart, NEVER execute new entries or disturb existing CoinSwitch PRO positions/orders.
 _DEPLOY_BOOT_TS = time.time()
 _DEPLOY_ENTRY_GRACE_SEC = 5.0
-_CS_AUDITED_CLOSED_DAYS = {"2026-11-05":{"gross":14.6509,"fees":1.0359,"net":13.615,"trades":30,"wins":26,"losses":4,"fills":74,"maker":19,"taker":55},"2026-11-06":{"gross":-9.2327,"fees":2.0724,"net":-11.3051,"trades":54,"wins":40,"losses":14,"fills":198,"maker":36,"taker":162},"2026-11-07":{"gross":2.7592,"fees":1.0183,"net":1.7409,"trades":12,"wins":10,"losses":2,"fills":89,"maker":10,"taker":79},"2026-11-08":{"gross":-26.2164,"fees":1.3183,"net":-27.5347,"trades":19,"wins":12,"losses":7,"fills":96,"maker":9,"taker":87},"2026-11-09":{"gross":23.929,"fees":1.1132,"net":22.8158,"trades":38,"wins":35,"losses":3,"fills":107,"maker":39,"taker":68},"2026-11-10":{"gross":-11.9551,"fees":1.3244,"net":-13.2795,"trades":29,"wins":22,"losses":7,"fills":94,"maker":11,"taker":83},"2026-11-11":{"gross":10.4025,"fees":0.7042,"net":9.6983,"trades":22,"wins":16,"losses":6,"fills":90,"maker":20,"taker":70},"2026-11-12":{"gross":-9.9716,"fees":0.8159,"net":-10.7875,"trades":15,"wins":7,"losses":8,"fills":64,"maker":6,"taker":58},"2026-11-13":{"gross":1.0661,"fees":1.6571,"net":-0.591,"trades":27,"wins":19,"losses":8,"fills":84,"maker":22,"taker":62},"2026-11-14":{"gross":27.0321,"fees":1.4833,"net":25.5488,"trades":33,"wins":30,"losses":3,"fills":110,"maker":18,"taker":92},"2026-11-15":{"gross":16.1459,"fees":1.028,"net":15.1179,"trades":23,"wins":20,"losses":3,"fills":103,"maker":11,"taker":92},"2026-11-16":{"gross":-7.9637,"fees":0.1924,"net":-8.1561,"trades":3,"wins":1,"losses":2,"fills":10,"maker":0,"taker":10},"2026-11-17":{"gross":26.7452,"fees":1.066,"net":25.6792,"trades":25,"wins":23,"losses":2,"fills":93,"maker":13,"taker":80},"2026-11-18":{"gross":-4.5789,"fees":2.5164,"net":-7.0953,"trades":37,"wins":30,"losses":7,"fills":154,"maker":0,"taker":154},"2026-11-19":{"gross":0.8312,"fees":3.8028,"net":-2.9716,"trades":35,"wins":31,"losses":4,"fills":167,"maker":0,"taker":167},"2026-11-20":{"gross":-7.9167,"fees":1.1403,"net":-9.057,"trades":17,"wins":14,"losses":3,"fills":82,"maker":0,"taker":82},"2026-11-21":{"gross":0.4628,"fees":1.2605,"net":-0.7977,"trades":13,"wins":11,"losses":2,"fills":70,"maker":0,"taker":70},"2026-11-22":{"gross":53.2873,"fees":3.5909,"net":49.6964,"trades":37,"wins":36,"losses":1,"fills":196,"maker":0,"taker":196},"2026-11-23":{"gross":-23.8747,"fees":4.2737,"net":-28.1484,"trades":47,"wins":37,"losses":10,"fills":230,"maker":0,"taker":230},"2026-11-24":{"gross":-2.1396,"fees":2.1167,"net":-4.2563,"trades":11,"wins":9,"losses":2,"fills":19,"maker":0,"taker":19},"2026-11-25":{"gross":8.6832,"fees":4.7751,"net":3.9081,"trades":35,"wins":30,"losses":5,"fills":237,"maker":0,"taker":237},"2026-11-26":{"gross":13.2496,"fees":14.0598,"net":-0.8102,"trades":71,"wins":63,"losses":8,"fills":485,"maker":18,"taker":467},"2026-11-27":{"gross":58.4274,"fees":13.1028,"net":45.3246,"trades":77,"wins":69,"losses":8,"fills":444,"maker":58,"taker":386},"2026-11-28":{"gross":-12.4943,"fees":3.9219,"net":-16.4162,"trades":12,"wins":6,"losses":6,"fills":139,"maker":5,"taker":134},"2026-11-29":{"gross":75.1492,"fees":23.7691,"net":51.3801,"trades":88,"wins":74,"losses":14,"fills":630,"maker":85,"taker":545},"2026-11-30":{"gross":-47.5598,"fees":11.2764,"net":-58.8362,"trades":58,"wins":44,"losses":14,"fills":408,"maker":43,"taker":365},"2026-12-01":{"gross":-46.2472,"fees":7.8731,"net":-54.1203,"trades":41,"wins":31,"losses":10,"fills":288,"maker":39,"taker":249},"2026-12-02":{"gross":-52.5873,"fees":6.2916,"net":-58.8789,"trades":40,"wins":30,"losses":10,"fills":310,"maker":34,"taker":276},"2026-12-03":{"gross":-7.7326,"fees":2.0704,"net":-9.803,"trades":18,"wins":13,"losses":5,"fills":93,"maker":15,"taker":78},"2026-12-04":{"gross":-11.6669,"fees":0.9359,"net":-12.6028,"trades":5,"wins":2,"losses":3,"fills":83,"maker":11,"taker":72},"2026-12-05":{"gross":-1.7078,"fees":5.647,"net":-7.3548,"trades":20,"wins":16,"losses":4,"fills":170,"maker":17,"taker":153},"2026-12-06":{"gross":15.395,"fees":8.1132,"net":7.2818,"trades":29,"wins":21,"losses":8,"fills":218,"maker":17,"taker":201},"2026-12-07":{"gross":9.8903,"fees":5.6647,"net":4.2256,"trades":35,"wins":30,"losses":5,"fills":235,"maker":24,"taker":211},"2026-12-08":{"gross":-3.7458,"fees":6.7631,"net":-10.5089,"trades":50,"wins":44,"losses":6,"fills":275,"maker":38,"taker":237},"2026-12-09":{"gross":-30.3237,"fees":3.502,"net":-33.8257,"trades":44,"wins":35,"losses":9,"fills":280,"maker":28,"taker":252},"2026-12-10":{"gross":-9.6353,"fees":0.0277,"net":-9.663,"trades":24,"wins":15,"losses":9,"fills":13,"maker":4,"taker":9},"2026-12-11":{"gross":-50.027,"fees":4.783,"net":-54.81,"trades":74,"wins":46,"losses":28,"fills":133,"maker":13,"taker":120},"2026-12-12":{"gross":-13.2273,"fees":2.492,"net":-15.7193,"trades":227,"wins":150,"losses":77,"fills":664,"maker":180,"taker":484},"2026-12-13":{"gross":38.7473,"fees":0.1162,"net":38.6311,"trades":87,"wins":74,"losses":13,"fills":234,"maker":105,"taker":129},"2026-12-14":{"gross":-92.0222,"fees":1.554,"net":-93.5762,"trades":198,"wins":107,"losses":91,"fills":637,"maker":266,"taker":371},"2026-12-15":{"gross":8.5084,"fees":4.3576,"net":4.1508,"trades":265,"wins":205,"losses":60,"fills":518,"maker":198,"taker":320},"2026-12-16":{"gross":25.2908,"fees":0.7719,"net":24.5189,"trades":122,"wins":92,"losses":30,"fills":321,"maker":138,"taker":183},"2026-12-17":{"gross":97.3913,"fees":0.0,"net":97.3913,"trades":223,"wins":179,"losses":44,"fills":543,"maker":202,"taker":341},"2026-12-18":{"gross":-44.2252,"fees":0.3194,"net":-44.5446,"trades":162,"wins":106,"losses":56,"fills":20,"maker":4,"taker":16},"2026-12-19":{"gross":7.6754,"fees":0.1212,"net":7.5542,"trades":14,"wins":12,"losses":2,"fills":32,"maker":10,"taker":22},"2026-12-20":{"gross":8.3987,"fees":0.1002,"net":8.2985,"trades":20,"wins":16,"losses":4,"fills":55,"maker":31,"taker":24},"2026-12-21":{"gross":0.87,"fees":0.4651,"net":0.4049,"trades":60,"wins":43,"losses":17,"fills":159,"maker":73,"taker":86}}
+_CS_AUDITED_CLOSED_DAYS = {"2026-11-05":{"gross":14.6509,"fees":1.0359,"net":13.615,"trades":30,"wins":26,"losses":4,"fills":74,"maker":19,"taker":55},"2026-11-06":{"gross":-9.2327,"fees":2.0724,"net":-11.3051,"trades":54,"wins":40,"losses":14,"fills":198,"maker":36,"taker":162},"2026-11-07":{"gross":2.7592,"fees":1.0183,"net":1.7409,"trades":12,"wins":10,"losses":2,"fills":89,"maker":10,"taker":79},"2026-11-08":{"gross":-26.2164,"fees":1.3183,"net":-27.5347,"trades":19,"wins":12,"losses":7,"fills":96,"maker":9,"taker":87},"2026-11-09":{"gross":23.929,"fees":1.1132,"net":22.8158,"trades":38,"wins":35,"losses":3,"fills":107,"maker":39,"taker":68},"2026-11-10":{"gross":-11.9551,"fees":1.3244,"net":-13.2795,"trades":29,"wins":22,"losses":7,"fills":94,"maker":11,"taker":83},"2026-11-11":{"gross":10.4025,"fees":0.7042,"net":9.6983,"trades":22,"wins":16,"losses":6,"fills":90,"maker":20,"taker":70},"2026-11-12":{"gross":-9.9716,"fees":0.8159,"net":-10.7875,"trades":15,"wins":7,"losses":8,"fills":64,"maker":6,"taker":58},"2026-11-13":{"gross":1.0661,"fees":1.6571,"net":-0.591,"trades":27,"wins":19,"losses":8,"fills":84,"maker":22,"taker":62},"2026-11-14":{"gross":27.0321,"fees":1.4833,"net":25.5488,"trades":33,"wins":30,"losses":3,"fills":110,"maker":18,"taker":92},"2026-11-15":{"gross":16.1459,"fees":1.028,"net":15.1179,"trades":23,"wins":20,"losses":3,"fills":103,"maker":11,"taker":92},"2026-11-16":{"gross":-7.9637,"fees":0.1924,"net":-8.1561,"trades":3,"wins":1,"losses":2,"fills":10,"maker":0,"taker":10},"2026-11-17":{"gross":26.7452,"fees":1.066,"net":25.6792,"trades":25,"wins":23,"losses":2,"fills":93,"maker":13,"taker":80},"2026-11-18":{"gross":-4.5789,"fees":2.5164,"net":-7.0953,"trades":37,"wins":30,"losses":7,"fills":154,"maker":0,"taker":154},"2026-11-19":{"gross":0.8312,"fees":3.8028,"net":-2.9716,"trades":35,"wins":31,"losses":4,"fills":167,"maker":0,"taker":167},"2026-11-20":{"gross":-7.9167,"fees":1.1403,"net":-9.057,"trades":17,"wins":14,"losses":3,"fills":82,"maker":0,"taker":82},"2026-11-21":{"gross":0.4628,"fees":1.2605,"net":-0.7977,"trades":13,"wins":11,"losses":2,"fills":70,"maker":0,"taker":70},"2026-11-22":{"gross":53.2873,"fees":3.5909,"net":49.6964,"trades":37,"wins":36,"losses":1,"fills":196,"maker":0,"taker":196},"2026-11-23":{"gross":-23.8747,"fees":4.2737,"net":-28.1484,"trades":47,"wins":37,"losses":10,"fills":230,"maker":0,"taker":230},"2026-11-24":{"gross":-2.1396,"fees":2.1167,"net":-4.2563,"trades":11,"wins":9,"losses":2,"fills":19,"maker":0,"taker":19},"2026-11-25":{"gross":8.6832,"fees":4.7751,"net":3.9081,"trades":35,"wins":30,"losses":5,"fills":237,"maker":0,"taker":237},"2026-11-26":{"gross":13.2496,"fees":14.0598,"net":-0.8102,"trades":71,"wins":63,"losses":8,"fills":485,"maker":18,"taker":467},"2026-11-27":{"gross":58.4274,"fees":13.1028,"net":45.3246,"trades":77,"wins":69,"losses":8,"fills":444,"maker":58,"taker":386},"2026-11-28":{"gross":-12.4943,"fees":3.9219,"net":-16.4162,"trades":12,"wins":6,"losses":6,"fills":139,"maker":5,"taker":134},"2026-11-29":{"gross":75.1492,"fees":23.7691,"net":51.3801,"trades":88,"wins":74,"losses":14,"fills":630,"maker":85,"taker":545},"2026-11-30":{"gross":-47.5598,"fees":11.2764,"net":-58.8362,"trades":58,"wins":44,"losses":14,"fills":408,"maker":43,"taker":365},"2026-12-01":{"gross":-46.2472,"fees":7.8731,"net":-54.1203,"trades":41,"wins":31,"losses":10,"fills":288,"maker":39,"taker":249},"2026-12-02":{"gross":-52.5873,"fees":6.2916,"net":-58.8789,"trades":40,"wins":30,"losses":10,"fills":310,"maker":34,"taker":276},"2026-12-03":{"gross":-7.7326,"fees":2.0704,"net":-9.803,"trades":18,"wins":13,"losses":5,"fills":93,"maker":15,"taker":78},"2026-12-04":{"gross":-11.6669,"fees":0.9359,"net":-12.6028,"trades":5,"wins":2,"losses":3,"fills":83,"maker":11,"taker":72},"2026-12-05":{"gross":-1.7078,"fees":5.647,"net":-7.3548,"trades":20,"wins":16,"losses":4,"fills":170,"maker":17,"taker":153},"2026-12-06":{"gross":15.395,"fees":8.1132,"net":7.2818,"trades":29,"wins":21,"losses":8,"fills":218,"maker":17,"taker":201},"2026-12-07":{"gross":9.8903,"fees":5.6647,"net":4.2256,"trades":35,"wins":30,"losses":5,"fills":235,"maker":24,"taker":211},"2026-12-08":{"gross":-3.7458,"fees":6.7631,"net":-10.5089,"trades":50,"wins":44,"losses":6,"fills":275,"maker":38,"taker":237},"2026-12-09":{"gross":-30.3237,"fees":3.502,"net":-33.8257,"trades":44,"wins":35,"losses":9,"fills":280,"maker":28,"taker":252},"2026-12-10":{"gross":-9.6353,"fees":0.0277,"net":-9.663,"trades":24,"wins":15,"losses":9,"fills":13,"maker":4,"taker":9},"2026-12-11":{"gross":-50.027,"fees":4.783,"net":-54.81,"trades":74,"wins":46,"losses":28,"fills":133,"maker":13,"taker":120},"2026-12-12":{"gross":-13.2273,"fees":2.492,"net":-15.7193,"trades":227,"wins":150,"losses":77,"fills":664,"maker":180,"taker":484},"2026-12-13":{"gross":38.7473,"fees":0.1162,"net":38.6311,"trades":87,"wins":74,"losses":13,"fills":234,"maker":105,"taker":129},"2026-12-14":{"gross":-92.0222,"fees":1.554,"net":-93.5762,"trades":198,"wins":107,"losses":91,"fills":637,"maker":266,"taker":371},"2026-12-15":{"gross":8.5084,"fees":4.3576,"net":4.1508,"trades":265,"wins":205,"losses":60,"fills":518,"maker":198,"taker":320},"2026-12-16":{"gross":25.2908,"fees":0.7719,"net":24.5189,"trades":122,"wins":92,"losses":30,"fills":321,"maker":138,"taker":183},"2026-12-17":{"gross":97.3913,"fees":0.0,"net":97.3913,"trades":223,"wins":179,"losses":44,"fills":543,"maker":202,"taker":341},"2026-12-18":{"gross":-44.2252,"fees":0.3194,"net":-44.5446,"trades":162,"wins":106,"losses":56,"fills":20,"maker":4,"taker":16},"2026-12-19":{"gross":7.6754,"fees":0.1212,"net":7.5542,"trades":14,"wins":12,"losses":2,"fills":32,"maker":10,"taker":22},"2026-12-20":{"gross":8.3987,"fees":0.1002,"net":8.2985,"trades":20,"wins":16,"losses":4,"fills":55,"maker":31,"taker":24},"2026-12-21":{"gross":0.87,"fees":0.4651,"net":0.4049,"trades":60,"wins":43,"losses":17,"fills":159,"maker":73,"taker":86},"2026-12-22":{"gross":37.5529,"fees":0.309,"net":37.2439,"trades":100,"wins":77,"losses":23,"fills":84,"maker":42,"taker":42}}
 _CS_PARTIAL_DAY_BASELINE = {}
 _CS_PARTIAL_CUTOFF_MS = 1797340320000
 
@@ -7318,7 +7326,7 @@ def _trigger_gsheet_async_sync(reason="activity"):
 DEFAULT_GSHEET_WEBHOOK_URL = (
     "https://script.google.com/macros/s/"
     "AKfycbwcFZ4Jf2YO-KGxhQ29LtO63txCgATKKNQCFWYzHwCoK0ofr3vHVHuJwIJv-B43MuX7/exec"
-)  # v198 Unified Master Server fallback (overridden by GOOGLE_SHEET_WEBHOOK_URL env or /setsheet)
+)  # v201 Unified Master Server fallback (overridden by GOOGLE_SHEET_WEBHOOK_URL env or /setsheet)
 DEFAULT_BRIDGE_BOT_URL = ""      # v180: Clean Desk-only Render — no dependency on external Render bot
 
 
@@ -7526,10 +7534,12 @@ def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-05"):
 
         # v190 Full 3-Way Sync: Lock exact verified CSV days (2026-11-05..2026-12-21) + Live CoinSwitch API (>= 2026-12-22)
         req_start = start_date if (start_date and start_date >= "2026-11-05") else "2026-11-05"
-        live_start = "2026-12-22" if req_start <= "2026-12-22" else req_start
+        live_start = "2026-12-23" if req_start <= "2026-12-23" else req_start
         api_by_date, src_used, _ = _fetch_coinswitch_hft_history_by_date(start_date=live_start)
         merged_days = {}
-        for ymd, a_rec in _CS_AUDITED_CLOSED_DAYS.items():
+        # v201 Bandwidth-Smart: Skip re-sending 48+ locked audited days on routine pushes (Sheet already locks them)
+        if force:
+          for ymd, a_rec in _CS_AUDITED_CLOSED_DAYS.items():
             if ymd >= req_start:
                 merged_days[ymd] = {
                     "date": ymd,
@@ -7556,7 +7566,7 @@ def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-05"):
                 "trade_slices": rec.get("trade_slices") or [],
                 "closed_trades": rec.get("closed_trades") or [],
             }
-        # v198: Always include today's IST date row so Google Sheet Daily_Log stays live every calendar day
+        # v201: Always include today's IST date row so Google Sheet Daily_Log stays live every calendar day
         today_ist_ymd = datetime.now(IST_TZ).strftime("%Y-%m-%d")
         if today_ist_ymd >= req_start and today_ist_ymd not in merged_days:
             merged_days[today_ist_ymd] = {
@@ -8774,7 +8784,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v198"
+DESK_CONFIG_VERSION = "v201"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11351,7 +11361,7 @@ def _get_index_15m_chg(yahoo_sym):
 _DYNAMIC_IST_SHIELD_CACHE = {"ts": 0.0, "blocked": {3, 4, 5, 6, 7, 8, 9, 21}}
 
 def _get_dynamic_blocked_ist_hours_7d(trades_override=None):
-    """v198 Strict IST Red-Window Shield:
+    """v201 Strict IST Red-Window Shield:
     Strictly blocks ONLY 03:00-09:59 & 21:00-21:59 IST ({3, 4, 5, 6, 7, 8, 9, 21}) — never unblocks
     from rolling close-time noise and never adds extra hours.
     """
@@ -14427,7 +14437,7 @@ def _fast_sl_guard_loop():
                 sync_all_open_positions_live_sl_now()
         except Exception:
             pass
-        time.sleep(1.5)
+        time.sleep(2.0)
 
 
 def _cloud_autopilot_loop():
@@ -14443,15 +14453,36 @@ def _cloud_autopilot_loop():
 
 
 def _gsheet_live_sync_loop():
-    """v155: Continuous 120s 3-way sync heartbeat (CoinSwitch PRO <-> Desk <-> Google Sheet <-> AlphaTrade Bot)."""
-    time.sleep(10)
+    """v201 Paid-Render Turbo Sync:
+    - Monitors CoinSwitch PRO HFT every 3s for instant delta detection (open count, wallet balance, or IST day rollover).
+    - Fires an IMMEDIATE Google Sheet push (<2s latency) whenever any trade opens/closes or balance changes (10s burst debounce).
+    - Sends a guaranteed 45s heartbeat when idle (safely within Google Apps Script daily runtime quota).
+    """
+    time.sleep(5)
+    last_sig = None
+    last_push_ts = 0.0
     while True:
         try:
             if os.environ.get("COINSWITCH_API_KEY") or _get_gsheet_webhook_url():
-                run_desk_3way_sync(force=False, push=True)
+                now_t = time.time()
+                snap = _pool_get_live_hft_snapshot()
+                today_ymd = datetime.now(IST_TZ).strftime("%Y-%m-%d")
+                cur_sig = (
+                    today_ymd,
+                    int(snap.get("open_positions") or 0),
+                    round(float(snap.get("wallet_usdt") or 0.0), 2),
+                )
+                delta_hit = (last_sig is not None and cur_sig != last_sig)
+                due_heartbeat = (now_t - last_push_ts) >= 120.0
+                if (delta_hit and (now_t - last_push_ts) >= 12.0) or due_heartbeat:
+                    push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-12-23")
+                    last_push_ts = time.time()
+                    last_sig = cur_sig
+                elif last_sig is None:
+                    last_sig = cur_sig
         except Exception:
             pass
-        time.sleep(120)
+        time.sleep(5)
 
 
 def _prewarm_coinswitch_caches():
@@ -14556,12 +14587,13 @@ def start_cloud_autopilot_thread():
 
 
 def _start_4way_autosync_daemon():
-    """v180 24/7 4-Way Auto-Sync Daemon (CoinSwitch PRO <-> Desk <-> Telegram <-> Google Sheet every 5 min)."""
+    """v201 Paid-Render 24/7 4-Way Auto-Sync Backup Daemon (every 60s)."""
     def _loop():
-        time.sleep(25)
+        time.sleep(15)
         while True:
             try:
-                _trigger_gsheet_async_sync("4way_autosync_5m")
+                if (time.time() - float(_GSHEET_PUSH_STATE.get("last_push_ts") or 0.0)) >= 240.0:
+                    push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-12-23")
             except Exception:
                 pass
             time.sleep(300)

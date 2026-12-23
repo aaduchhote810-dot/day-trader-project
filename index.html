@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v198)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v201)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,7 +148,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v198</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v201</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -637,7 +637,7 @@
           <span class="font-semibold text-[#9D174D]">Funding-Rate &amp; 8h Settlement Guard</span>
         </label>
         <!-- v180 ULTIMATE LOSS-PREVENTION & PROFIT-MAXIMIZATION SHIELD TOGGLES -->
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border-2 border-[#DC2626] cursor-pointer" title="v198 Auto-Rolling 7-Day IST Red-Window Shield: Automatically blocks any IST hour with net-negative P&L over the last 7 days of live CoinSwitch PRO trades (hard block, zero bypasses) while continuing to manage open TP/SLs">
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border-2 border-[#DC2626] cursor-pointer" title="v201 Auto-Rolling 7-Day IST Red-Window Shield: Automatically blocks any IST hour with net-negative P&L over the last 7 days of live CoinSwitch PRO trades (hard block, zero bypasses) while continuing to manage open TP/SLs">
           <input type="checkbox" data-flt="ultimateSessionShield" checked class="accent-[#DC2626] w-3.5 h-3.5" />
           <span class="font-bold text-[#991B1B]">🛡️ IST Red-Window Shield (Auto 7d Rolling)</span>
         </label>
@@ -7604,7 +7604,7 @@
       const activeTfs = Array.isArray(d.active_tfs) ? d.active_tfs : getActiveTop2Timeframes();
       state.activeTop2Tfs = activeTfs;
       if (typeof syncTopBarTimeframeLabel === 'function') syncTopBarTimeframeLabel(activeTfs, isAutoPaused);
-      // Render v198 Auto-Rolling 7-Day IST Shield in Top Desk Header & Trade Notifications
+      // Render v201 Auto-Rolling 7-Day IST Shield in Top Desk Header & Trade Notifications
       (function renderIst7dAutoRollingShield() {
         const fmtIstRanges = (hrs) => {
           if (!Array.isArray(hrs) || hrs.length === 0) return 'None';
@@ -7980,7 +7980,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v198';
+    const DT_CONFIG_VERSION = 'v201';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -11389,7 +11389,7 @@
           pill.title = `Today Real Profit = Realized ${_fmtSigned(tReal)} + Open uPnL ${_fmtSigned(upl)} (CoinSwitch Transactions Exact Sync)`;
           pill.className = `text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${tActual >= 0 ? 'bg-[#ECFDF5] text-[#15803D] border-[#86EFAC] hover:bg-[#DCFCE7]' : 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA] hover:bg-[#FEE2E2]'}`;
         }
-        // v198: Sync Top Hero Card (Actual Overall Profit + Fixed-Height Live 12h % Growth Curve) 1:1 with CoinSwitch HFT
+        // v201: Sync Top Hero Card (Actual Overall Profit + Fixed-Height Live 12h % Growth Curve) 1:1 with CoinSwitch HFT
         try {
           const _ovNet = Number(tot.overall_net !== undefined ? tot.overall_net : (Number(tot.realized_net || 0) + upl));
           const _eqNow = Number(data.wallet_equity || 0);
