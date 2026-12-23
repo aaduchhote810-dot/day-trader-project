@@ -7850,17 +7850,27 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
     seen_ex = set()
     total_rows = 0
 
-    # A0. Fetch CoinSwitch PRO HFT Transactions (/v5/account/transaction-log) in 7-day chunks up to max allowed window
+    # A0. v206: Fetch CoinSwitch PRO HFT Transactions (/v5/account/transaction-log) with time-sliding pagination fallback
+    # (CoinSwitch PRO DMA omits nextPageCursor after 50 rows; sliding page_end = oldest_ts - 1 fetches 100% of every day!)
+    # Only scan live non-audited window (from max audited date onward, min 3d) to keep Render bandwidth ultra-low & fast.
+    try:
+        _max_aud_ymd = max(_CS_AUDITED_CLOSED_DAYS.keys()) if _CS_AUDITED_CLOSED_DAYS else "2026-11-05"
+        _aud_cut_dt = datetime.strptime(_max_aud_ymd, "%Y-%m-%d").replace(tzinfo=IST_TZ)
+        _live_floor_ms = max(s_ms_all, int((_aud_cut_dt - timedelta(days=1)).timestamp() * 1000))
+    except Exception:
+        _live_floor_ms = s_ms_all
+
     c_end = e_ms_all
     empty_tx_chunks = 0
     for _chunk_i in range(13):
-        if c_end <= s_ms_all:
+        if c_end <= _live_floor_ms:
             break
-        c_start = max(s_ms_all, c_end - seven_d_ms + 1000)
+        c_start = max(_live_floor_ms, c_end - seven_d_ms + 1000)
         cursor = ""
+        page_end = c_end
         chunk_hits = 0
-        for _pg in range(20):
-            p = f"/v5/account/transaction-log?accountType=UNIFIED&limit=50&startTime={c_start}&endTime={c_end}"
+        for _pg in range(30):
+            p = f"/v5/account/transaction-log?accountType=UNIFIED&limit=50&startTime={c_start}&endTime={page_end}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
             code, res = _cs_dma_get(p)
@@ -7870,9 +7880,12 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
             rows = r_obj.get("list") or []
             if not rows:
                 break
+            page_min_ts = None
             for r in rows:
                 ts_ms = int(float(r.get("transactionTime") or 0))
-                if ts_ms < s_ms_all:
+                if ts_ms > 0 and (page_min_ts is None or ts_ms < page_min_ts):
+                    page_min_ts = ts_ms
+                if ts_ms < _live_floor_ms:
                     continue
                 t_type = str(r.get("type") or "").upper()
                 if any(skip_k in t_type for skip_k in ("TRANSFER", "DEPOSIT", "WITHDRAW")):
@@ -7886,14 +7899,17 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                     continue
                 trec = tx_by_date.setdefault(
                     dk,
-                    {"net": 0.0, "gross": 0.0, "fees": 0.0, "funding": 0.0, "tx_count": 0, "wins": 0, "losses": 0, "profit_booked": 0.0, "loss_booked": 0.0},
+                    {"net": 0.0, "gross": 0.0, "fees": 0.0, "funding": 0.0, "tx_count": 0, "wins": 0, "losses": 0, "profit_booked": 0.0, "loss_booked": 0.0, "min_ts": ts_ms, "max_ts": ts_ms},
                 )
+                if ts_ms < trec["min_ts"]:
+                    trec["min_ts"] = ts_ms
+                if ts_ms > trec["max_ts"]:
+                    trec["max_ts"] = ts_ms
                 chg = float(r.get("change") or 0.0)
                 fee_v = abs(float(r.get("fee") or 0.0))
                 fund_v = float(r.get("funding") or 0.0)
                 if "SETTLEMENT" in t_type and abs(fund_v) < 1e-12:
                     fund_v = chg
-                # Exact CoinSwitch Transactions identity: Gross = Net Realized Change + Fees (so Gross - Fees == Realized Net ALWAYS)
                 gross_v = chg + fee_v
                 trec["net"] += chg
                 trec["gross"] += gross_v
@@ -7909,9 +7925,13 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 chunk_hits += 1
                 total_rows += 1
             nxt = str(r_obj.get("nextPageCursor") or "").strip()
-            if not nxt or nxt == cursor:
+            if nxt and nxt != cursor:
+                cursor = nxt
+            elif len(rows) >= 50 and page_min_ts and page_min_ts > c_start and (page_min_ts - 1) < page_end:
+                page_end = page_min_ts - 1
+                cursor = ""
+            else:
                 break
-            cursor = nxt
         if chunk_hits == 0:
             empty_tx_chunks += 1
             if empty_tx_chunks >= 2:
@@ -7920,18 +7940,19 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
             empty_tx_chunks = 0
         c_end = c_start - 1
 
-    # A. Fetch 100% real closed-pnl in 7-day windows across BOTH Futures (linear) & Options (option) up to max allowed window
+    # A. v206: Fetch 100% real closed-pnl across BOTH Futures (linear) & Options (option) with time-sliding pagination fallback
     for _cat_cp in ("linear", "option"):
         c_end = e_ms_all
         empty_cp_chunks = 0
         for _ in range(13):
-            if c_end <= s_ms_all:
+            if c_end <= _live_floor_ms:
                 break
-            c_start = max(s_ms_all, c_end - seven_d_ms + 1000)
+            c_start = max(_live_floor_ms, c_end - seven_d_ms + 1000)
             cursor = ""
+            page_end = c_end
             chunk_hits = 0
-            for _pg in range(20):
-                p = f"/v5/position/closed-pnl?category={_cat_cp}&limit=100&startTime={c_start}&endTime={c_end}"
+            for _pg in range(30):
+                p = f"/v5/position/closed-pnl?category={_cat_cp}&limit=100&startTime={c_start}&endTime={page_end}"
                 if cursor:
                     p += f"&cursor={urllib.parse.quote(cursor)}"
                 code, res = _cs_dma_get(p)
@@ -7941,9 +7962,12 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 rows = r_obj.get("list") or []
                 if not rows:
                     break
+                page_min_ts = None
                 for r in rows:
                     ts_ms = int(float(r.get("updatedTime") or r.get("createdTime") or 0))
-                    if ts_ms < s_ms_all:
+                    if ts_ms > 0 and (page_min_ts is None or ts_ms < page_min_ts):
+                        page_min_ts = ts_ms
+                    if ts_ms < _live_floor_ms:
                         continue
                     tid = f"{r.get('orderId') or ts_ms}-{r.get('symbol')}-{r.get('closedPnl')}-{ts_ms}"
                     if tid in seen_cp:
@@ -7954,8 +7978,12 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                         continue
                     rec = by_date.setdefault(
                         dk,
-                        {"net": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0},
+                        {"net": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0, "min_ts": ts_ms, "max_ts": ts_ms},
                     )
+                    if ts_ms < rec.get("min_ts", ts_ms):
+                        rec["min_ts"] = ts_ms
+                    if ts_ms > rec.get("max_ts", ts_ms):
+                        rec["max_ts"] = ts_ms
                     cpnl = float(r.get("closedPnl") or 0.0)
                     rec["net"] += cpnl
                     rec["trades"] += 1
@@ -7968,9 +7996,13 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                     chunk_hits += 1
                     total_rows += 1
                 nxt = str(r_obj.get("nextPageCursor") or "").strip()
-                if not nxt or nxt == cursor:
+                if nxt and nxt != cursor:
+                    cursor = nxt
+                elif len(rows) >= 100 and page_min_ts and page_min_ts > c_start and (page_min_ts - 1) < page_end:
+                    page_end = page_min_ts - 1
+                    cursor = ""
+                else:
                     break
-                cursor = nxt
             if chunk_hits == 0:
                 empty_cp_chunks += 1
                 if empty_cp_chunks >= 2:
@@ -7979,18 +8011,19 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 empty_cp_chunks = 0
             c_end = c_start - 1
 
-    # B. Fetch 100% real execution fees in 7-day windows across BOTH Futures (linear) & Options (option)
+    # B. v206: Fetch 100% real execution fees across BOTH Futures (linear) & Options (option) with time-sliding pagination fallback
     for _cat_ex in ("linear", "option"):
         c_end = e_ms_all
         empty_ex_chunks = 0
         for _ in range(13):
-            if c_end <= s_ms_all:
+            if c_end <= _live_floor_ms:
                 break
-            c_start = max(s_ms_all, c_end - seven_d_ms + 1000)
+            c_start = max(_live_floor_ms, c_end - seven_d_ms + 1000)
             cursor = ""
+            page_end = c_end
             chunk_hits = 0
-            for _pg in range(20):
-                p = f"/v5/execution/list?category={_cat_ex}&limit=100&startTime={c_start}&endTime={c_end}"
+            for _pg in range(30):
+                p = f"/v5/execution/list?category={_cat_ex}&limit=100&startTime={c_start}&endTime={page_end}"
                 if cursor:
                     p += f"&cursor={urllib.parse.quote(cursor)}"
                 code, res = _cs_dma_get(p)
@@ -8000,9 +8033,12 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 rows = r_obj.get("list") or []
                 if not rows:
                     break
+                page_min_ts = None
                 for r in rows:
                     ts_ms = int(float(r.get("execTime") or 0))
-                    if ts_ms < s_ms_all:
+                    if ts_ms > 0 and (page_min_ts is None or ts_ms < page_min_ts):
+                        page_min_ts = ts_ms
+                    if ts_ms < _live_floor_ms:
                         continue
                     ex_id = str(r.get("execId") or f"{r.get('orderId')}-{ts_ms}-{r.get('execQty')}")
                     if ex_id in seen_ex:
@@ -8023,9 +8059,13 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                         rec["taker"] += 1
                     chunk_hits += 1
                 nxt = str(r_obj.get("nextPageCursor") or "").strip()
-                if not nxt or nxt == cursor:
+                if nxt and nxt != cursor:
+                    cursor = nxt
+                elif len(rows) >= 100 and page_min_ts and page_min_ts > c_start and (page_min_ts - 1) < page_end:
+                    page_end = page_min_ts - 1
+                    cursor = ""
+                else:
                     break
-                cursor = nxt
             if chunk_hits == 0:
                 empty_ex_chunks += 1
                 if empty_ex_chunks >= 2:
@@ -8034,26 +8074,40 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 empty_ex_chunks = 0
             c_end = c_start - 1
 
-    # C. v180: CoinSwitch PRO HFT Transactions (/v5/account/transaction-log) is the 100% AUTHORITATIVE Single Source of Truth!
-    # Every metric (Net Realized, Gross = Net + Fees, Fees, Funding, Profit Booked, Loss Booked) matches CoinSwitch Transactions 1:1.
+    # C. v206: Merge CoinSwitch PRO HFT Transactions (/v5/account/transaction-log) safely with /v5/position/closed-pnl.
+    # NEVER allow a truncated transaction-log slice to overwrite a fuller closed-pnl day (e.g., 50 tx overwriting 61 closed trades)!
     for dk, trec in tx_by_date.items():
         rec = by_date.setdefault(
             dk,
             {"net": 0.0, "gross": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "funding": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0},
         )
         if trec.get("tx_count", 0) > 0:
-            rec["net"] = round(float(trec["net"]), 6)
-            rec["fees"] = round(float(trec["fees"]), 6)
-            rec["gross"] = round(float(trec["net"]) + float(trec["fees"]), 6)
-            rec["funding"] = round(float(trec["funding"]), 6)
-            rec["profit_booked"] = round(float(trec["profit_booked"]), 6)
-            rec["loss_booked"] = round(float(trec["loss_booked"]), 6)
-            if int(rec.get("trades") or 0) == 0:
-                rec["trades"] = int(trec.get("wins", 0) + trec.get("losses", 0)) or int(trec["tx_count"])
-                rec["wins"] = int(trec.get("wins", 0))
-                rec["losses"] = int(trec.get("losses", 0))
-            rec["tx_count"] = int(trec["tx_count"])
-            rec["tx_synced"] = True
+            cp_trades = int(rec.get("trades") or 0)
+            cp_min_ts = int(rec.get("min_ts") or 0)
+            tx_min_ts = int(trec.get("min_ts") or 0)
+            tx_covers_full_day = (cp_trades == 0) or (
+                int(trec.get("tx_count", 0)) >= cp_trades
+                and (cp_min_ts == 0 or tx_min_ts <= cp_min_ts + 180_000)
+            )
+            if tx_covers_full_day:
+                rec["net"] = round(float(trec["net"]), 6)
+                rec["fees"] = round(max(float(trec["fees"]), float(rec.get("fees") or 0.0)), 6)
+                rec["gross"] = round(float(rec["net"]) + float(rec["fees"]), 6)
+                rec["funding"] = round(float(trec["funding"]), 6)
+                if cp_trades == 0:
+                    rec["profit_booked"] = round(float(trec["profit_booked"]), 6)
+                    rec["loss_booked"] = round(float(trec["loss_booked"]), 6)
+                    rec["trades"] = int(trec.get("wins", 0) + trec.get("losses", 0)) or int(trec["tx_count"])
+                    rec["wins"] = int(trec.get("wins", 0))
+                    rec["losses"] = int(trec.get("losses", 0))
+                rec["tx_count"] = int(trec["tx_count"])
+                rec["tx_synced"] = True
+            else:
+                rec["funding"] = round(float(trec["funding"]), 6)
+                rec["fees"] = round(max(float(rec.get("fees") or 0.0), float(trec["fees"])), 6)
+                rec["gross"] = round(float(rec["net"]) + float(rec["fees"]), 6)
+                rec["tx_count"] = int(trec["tx_count"])
+                rec["tx_synced"] = False
 
     if by_date:
         earliest = min(by_date.keys())
@@ -8261,40 +8315,11 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
         has_live_cs = bool(lp and (int(lp.get("trades") or 0) > 0 or abs(float(lp.get("net") or 0.0)) > 1e-6 or abs(float(lp.get("fees") or 0.0)) > 1e-6))
         sp_wl = (int(sp.get("wins") or 0) + int(sp.get("losses") or 0)) if sp else 0
         lp_wl = (int(lp.get("wins") or 0) + int(lp.get("losses") or 0)) if lp else 0
-        # v205: Live CoinSwitch PRO HFT is ALWAYS the single source of truth for TODAY (never let stale Sheet overwrite today!)
-        # For closed past days not in _CS_AUDITED_CLOSED_DAYS, Google Sheet backfill still applies.
-        use_sheet_truth = bool(sp) and (not is_today) and (ymd not in _CS_AUDITED_CLOSED_DAYS)
-        if use_sheet_truth:
-            n_v = round(float(sp.get("net") or sp.get("realized_net") or 0.0), 4)
-            f_v = round(abs(float(sp.get("fees") or 0.0)), 4)
-            fund_v = round(float(sp.get("funding") or 0.0), 4)
-            b_v = round(n_v + f_v, 4)
-            mk_c = int(sp.get("maker_trades") or 0)
-            tk_c = int(sp.get("taker_trades") or 0)
-            fl_c = int(sp.get("fills") or (mk_c + tk_c))
-            w_c = int(sp.get("wins") or 0)
-            l_c = int(sp.get("losses") or 0)
-            tr_c = (w_c + l_c) if (w_c + l_c) > 0 else int(sp.get("trades") or max(0, fl_c // 2))
-            pb_v = round(max(0.0, n_v), 4)
-            lb_v = round(abs(min(0.0, n_v)), 4)
-            sp_src = str(sp.get("source") or "").upper()
-            src_tag = "LIVE" if is_today else ("AUDITED" if "AUDITED" in sp_src else "SHEET_SYNCED")
-            sheet_backfilled_days += 1
-        elif has_live_cs:
-            n_v = round(float(lp.get("net") or 0.0), 4)
-            f_v = round(abs(float(lp.get("fees") or 0.0)), 4)
-            fund_v = round(float(lp.get("funding") or 0.0), 4)
-            b_v = round(n_v + f_v, 4)
-            tr_c = int(lp.get("trades") or 0)
-            w_c = int(lp.get("wins") or 0)
-            l_c = int(lp.get("losses") or 0)
-            fl_c = int(lp.get("fills") or (tr_c * 2))
-            mk_c = int(lp.get("maker") or 0)
-            tk_c = int(lp.get("taker") or max(0, fl_c - mk_c))
-            pb_v = round(float(lp.get("profit_booked") or max(0.0, n_v)), 4)
-            lb_v = round(abs(float(lp.get("loss_booked") or abs(min(0.0, n_v)))), 4)
-            src_tag = "LIVE" if is_today else ("CS-TX" if lp.get("tx_synced") else "CS-LIVE")
-        elif ymd in _CS_AUDITED_CLOSED_DAYS:
+        # v206: Strict 100% Truth Precedence:
+        # 1) CLOSED AUDITED DAYS (ymd in _CS_AUDITED_CLOSED_DAYS) -> ALWAYS Locked Audited Truth (never overwritten by partial API windows!).
+        # 2) TODAY (is_today) & NEW CLOSED DAYS -> 100% Live CoinSwitch PRO HFT (full time-sliding paginated API).
+        # 3) FALLBACK (older non-audited closed days) -> Google Sheet backfill.
+        if (not is_today) and (ymd in _CS_AUDITED_CLOSED_DAYS):
             a = _CS_AUDITED_CLOSED_DAYS[ymd]
             f_v = round(abs(float(a["fees"])), 4)
             n_v = round(float(a["net"]), 4)
@@ -8309,6 +8334,36 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
             pb_v = round(max(0.0, n_v), 4)
             lb_v = round(abs(min(0.0, n_v)), 4)
             src_tag = "AUDITED"
+        elif has_live_cs:
+            n_v = round(float(lp.get("net") or 0.0), 4)
+            f_v = round(abs(float(lp.get("fees") or 0.0)), 4)
+            fund_v = round(float(lp.get("funding") or 0.0), 4)
+            b_v = round(n_v + f_v, 4)
+            tr_c = int(lp.get("trades") or 0)
+            w_c = int(lp.get("wins") or 0)
+            l_c = int(lp.get("losses") or 0)
+            fl_c = int(lp.get("fills") or (tr_c * 2))
+            mk_c = int(lp.get("maker") or 0)
+            tk_c = int(lp.get("taker") or max(0, fl_c - mk_c))
+            pb_v = round(float(lp.get("profit_booked") or max(0.0, n_v)), 4)
+            lb_v = round(abs(float(lp.get("loss_booked") or abs(min(0.0, n_v)))), 4)
+            src_tag = "LIVE" if is_today else ("CS-TX" if lp.get("tx_synced") else "CS-LIVE")
+        elif bool(sp) and (not is_today):
+            n_v = round(float(sp.get("net") or sp.get("realized_net") or 0.0), 4)
+            f_v = round(abs(float(sp.get("fees") or 0.0)), 4)
+            fund_v = round(float(sp.get("funding") or 0.0), 4)
+            b_v = round(n_v + f_v, 4)
+            mk_c = int(sp.get("maker_trades") or 0)
+            tk_c = int(sp.get("taker_trades") or 0)
+            fl_c = int(sp.get("fills") or (mk_c + tk_c))
+            w_c = int(sp.get("wins") or 0)
+            l_c = int(sp.get("losses") or 0)
+            tr_c = (w_c + l_c) if (w_c + l_c) > 0 else int(sp.get("trades") or max(0, fl_c // 2))
+            pb_v = round(max(0.0, n_v), 4)
+            lb_v = round(abs(min(0.0, n_v)), 4)
+            sp_src = str(sp.get("source") or "").upper()
+            src_tag = "AUDITED" if "AUDITED" in sp_src else "SHEET_SYNCED"
+            sheet_backfilled_days += 1
         else:
             if False:
                 n_v = round(float(lp.get("net") or 0.0), 4)
@@ -8517,6 +8572,7 @@ def _fetch_cs_windowed_list(endpoint, categories, start_ms, end_ms, extra_params
     all_rows = []
     seen = set()
     cats = categories if categories else [""]
+    page_limit = 50 if "transaction-log" in str(endpoint) else 100
     for cat in cats:
         c_end = end_ms
         for _ in range(max_windows):
@@ -8524,8 +8580,9 @@ def _fetch_cs_windowed_list(endpoint, categories, start_ms, end_ms, extra_params
                 break
             c_start = max(start_ms, c_end - six_d_ms + 1000)
             cursor = ""
+            page_end = c_end
             for _pg in range(max_pages):
-                q = f"{endpoint}?limit=100&startTime={c_start}&endTime={c_end}"
+                q = f"{endpoint}?limit={page_limit}&startTime={c_start}&endTime={page_end}"
                 if cat:
                     q += f"&category={cat}"
                 if extra_params:
@@ -8539,7 +8596,15 @@ def _fetch_cs_windowed_list(endpoint, categories, start_ms, end_ms, extra_params
                 rows = r_obj.get("list") or []
                 if not rows:
                     break
+                page_min_ts = None
                 for r in rows:
+                    _ts_raw = r.get("execTime") or r.get("transactionTime") or r.get("updatedTime") or r.get("createdTime") or 0
+                    try:
+                        _ts_i = int(float(_ts_raw or 0))
+                        if _ts_i > 0 and (page_min_ts is None or _ts_i < page_min_ts):
+                            page_min_ts = _ts_i
+                    except Exception:
+                        pass
                     uid = str(
                         r.get("execId")
                         or r.get("id")
@@ -8551,9 +8616,13 @@ def _fetch_cs_windowed_list(endpoint, categories, start_ms, end_ms, extra_params
                     r["_category"] = cat or "account"
                     all_rows.append(r)
                 next_c = str(r_obj.get("nextPageCursor") or "").strip()
-                if not next_c or next_c == cursor:
+                if next_c and next_c != cursor:
+                    cursor = next_c
+                elif len(rows) >= page_limit and page_min_ts and page_min_ts > c_start and (page_min_ts - 1) < page_end:
+                    page_end = page_min_ts - 1
+                    cursor = ""
+                else:
                     break
-                cursor = next_c
             c_end = c_start - 1
     return all_rows
 
