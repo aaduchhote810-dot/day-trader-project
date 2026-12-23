@@ -2386,7 +2386,10 @@ def _pool_format_balance_card(inv):
     upnl_sign = "+" if upnl_u >= 0 else "-"
     upnl_inr_sign = "+" if upnl_inr >= 0 else "-"
     join_line = f"📅 <b>Joined:</b> {inv_date} ({inv_days}d active)\n" if inv_date else ""
-    wdr_line = f"🏦 <b>Deposited / Withdrawn:</b> {_pool_fmt_inr(tot_dep)} / {_pool_fmt_inr(tot_wdr)}\n" if tot_wdr > 0 else f"🏦 <b>Total Deposited:</b> {_pool_fmt_inr(tot_dep)}\n"
+    wdr_line = (
+        f"📥 <b>Total Deposited:</b> {_pool_fmt_inr(tot_dep)}\n"
+        f"📤 <b>Total Withdrawn:</b> {_pool_fmt_inr(tot_wdr)}\n"
+    )
     last10_block = _pool_format_last10_lines(inv, days_window=POOL_PASSBOOK_DAYS)
 
     return (
@@ -2549,29 +2552,177 @@ def _pool_handle_investor_command(cmd, parts, chat_id, first_name="Investor"):
                 return
 
             if cmd in ("/deposit", "/topup"):
+                if len(parts) >= 2:
+                    raw_amt = re.sub(r"[^0-9.]", "", parts[1] or "")
+                    try:
+                        dep_amt = float(raw_amt) if raw_amt else 0.0
+                    except Exception:
+                        dep_amt = 0.0
+                    if dep_amt <= 0:
+                        send_desk_telegram(
+                            "⚠️ Invalid deposit amount.\n"
+                            "Example: <code>/deposit 10000 435912345678</code> (Amount in ₹ + 12-digit UPI UTR)",
+                            chat_id=chat_id,
+                            async_send=False,
+                        )
+                        return
+                    utr_val = " ".join(parts[2:]).strip() if len(parts) >= 3 else f"TG-{int(time.time())}"
+                    ok_i, inv_d = _pool_fetch_investor_live(chat_id)
+                    inv_name = str((inv_d or {}).get("name") or first_name or "Investor").strip()
+                    dep_type = "TOPUP" if (ok_i and inv_d) else "NEW_DEPOSIT"
+                    ok_s, res_s = _pool_sheet_post(
+                        {
+                            "action": "submit_deposit_request",
+                            "name": inv_name,
+                            "telegram_id": chat_id,
+                            "amount_inr": round(dep_amt, 2),
+                            "utr": utr_val,
+                            "deposit_type": dep_type,
+                        },
+                        timeout=22,
+                    )
+                    if ok_s and isinstance(res_s, dict) and res_s.get("status") == "ok":
+                        req_id = str(res_s.get("request_id") or "DEP-PENDING")
+                        send_desk_telegram(
+                            f"✅ <b>Deposit Request Submitted (Pending Owner Approval)</b>\n"
+                            f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                            f"🔖 <b>Request ID:</b> <code>{req_id}</code>\n"
+                            f"👤 <b>Investor:</b> {inv_name}\n"
+                            f"💰 <b>Amount:</b> {_pool_fmt_inr(dep_amt)}\n"
+                            f"🧾 <b>UTR / Ref:</b> <code>{utr_val}</code>\n\n"
+                            f"Once Owner approves, your Google Sheet balance &amp; time-weighted P&amp;L will update automatically.",
+                            chat_id=chat_id,
+                            async_send=False,
+                            reply_markup=_POOL_INVESTOR_KEYBOARD,
+                        )
+                        if DESK_TG_ADMIN_CHAT_ID and str(chat_id) != str(DESK_TG_ADMIN_CHAT_ID):
+                            send_desk_telegram(
+                                f"🔔 <b>TELEGRAM DEPOSIT REQUEST — APPROVAL NEEDED</b>\n"
+                                f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                                f"🔖 <b>Request ID:</b> <code>{req_id}</code>\n"
+                                f"👤 <b>Investor:</b> {inv_name} (TG: <code>{chat_id}</code>)\n"
+                                f"💰 <b>Amount:</b> <b>{_pool_fmt_inr(dep_amt)}</b> ({dep_type})\n"
+                                f"🧾 <b>UTR / Ref:</b> <code>{utr_val}</code>\n\n"
+                                f"✅ Approve: <code>/approve {req_id}</code>\n"
+                                f"❌ Reject: <code>/reject {req_id}</code>",
+                                chat_id=DESK_TG_ADMIN_CHAT_ID,
+                                async_send=False,
+                            )
+                    else:
+                        send_desk_telegram(
+                            f"⚠️ Deposit request failed: {(res_s or {}).get('message', 'Sheet unreachable')}",
+                            chat_id=chat_id,
+                            async_send=False,
+                        )
+                    return
+
+                ok_i, inv_d = _pool_fetch_investor_live(chat_id)
+                dep_summary = ""
+                if ok_i and inv_d:
+                    dep_summary = (
+                        f"📥 <b>Total Deposited:</b> {_pool_fmt_inr(inv_d.get('total_deposited_inr') or inv_d.get('invested_inr') or 0)}\n"
+                        f"📤 <b>Total Withdrawn:</b> {_pool_fmt_inr(inv_d.get('total_withdrawn_inr') or 0)}\n"
+                        f"💰 <b>Active Capital:</b> {_pool_fmt_inr(inv_d.get('invested_inr') or 0)}\n"
+                        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                    )
                 send_desk_telegram(
-                    f"💳 <b>Deposit / Top-Up Instructions</b>\n"
+                    f"💳 <b>Deposit / Top-Up Request (Auto-Synced to Google Sheet)</b>\n"
                     f"━━━━━━━━━━━━━━━━━━━━━━\n"
-                    f"1. Open the official portal: {WEB_APP_PUBLIC_URL}\n"
-                    f"2. Go to <b>Deposit / Withdraw → Deposit / Top-Up (UPI QR)</b>\n"
-                    f"3. Pay via UPI QR &amp; submit your <b>12-digit UTR</b> with your Telegram ID: <code>{chat_id}</code>\n"
-                    f"4. Once Admin approves, your live balance &amp; passbook update immediately.",
+                    f"{dep_summary}"
+                    f"<b>Submit directly here on Telegram:</b>\n"
+                    f"<code>/deposit 10000 435912345678</code>\n"
+                    f"<i>(Format: /deposit Amount_INR UPI_UTR)</i>\n\n"
+                    f"• Your request goes straight to Owner for approval &amp; auto-syncs to Google Sheet.\n"
+                    f"• Or use the portal: {WEB_APP_PUBLIC_URL} (Telegram ID: <code>{chat_id}</code>)",
                     chat_id=chat_id,
                     async_send=False,
+                    reply_markup=_POOL_INVESTOR_KEYBOARD,
                 )
                 return
 
             if cmd in ("/withdraw", "/withdrawal"):
+                if len(parts) >= 2:
+                    raw_amt = re.sub(r"[^0-9.]", "", parts[1] or "")
+                    try:
+                        wdr_amt = float(raw_amt) if raw_amt else 0.0
+                    except Exception:
+                        wdr_amt = 0.0
+                    if wdr_amt <= 0:
+                        send_desk_telegram(
+                            "⚠️ Invalid withdrawal amount.\n"
+                            "Example: <code>/withdraw 5000 yourupi@okaxis</code>",
+                            chat_id=chat_id,
+                            async_send=False,
+                        )
+                        return
+                    upi_val = " ".join(parts[2:]).strip() if len(parts) >= 3 else "Registered UPI/Bank"
+                    ok_s, res_s = _pool_sheet_post(
+                        {
+                            "action": "submit_withdrawal_request",
+                            "telegram_id": chat_id,
+                            "amount_inr": round(wdr_amt, 2),
+                            "upi_id": upi_val,
+                        },
+                        timeout=22,
+                    )
+                    if ok_s and isinstance(res_s, dict) and res_s.get("status") == "ok":
+                        req_id = str(res_s.get("request_id") or "WDR-PENDING")
+                        inv_id_s = str(res_s.get("investor_id") or "").upper()
+                        send_desk_telegram(
+                            f"✅ <b>Withdrawal Request Submitted (Pending Owner Approval)</b>\n"
+                            f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                            f"🔖 <b>Request ID:</b> <code>{req_id}</code> ({inv_id_s})\n"
+                            f"💸 <b>Amount Requested:</b> {_pool_fmt_inr(wdr_amt)}\n"
+                            f"🏦 <b>Payout UPI/Bank:</b> <code>{upi_val}</code>\n\n"
+                            f"Once Owner approves, your Google Sheet balance &amp; P&amp;L timestamp will update automatically.",
+                            chat_id=chat_id,
+                            async_send=False,
+                            reply_markup=_POOL_INVESTOR_KEYBOARD,
+                        )
+                        if DESK_TG_ADMIN_CHAT_ID and str(chat_id) != str(DESK_TG_ADMIN_CHAT_ID):
+                            send_desk_telegram(
+                                f"💸 <b>TELEGRAM WITHDRAWAL REQUEST — APPROVAL NEEDED</b>\n"
+                                f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                                f"🔖 <b>Request ID:</b> <code>{req_id}</code> ({inv_id_s})\n"
+                                f"🆔 <b>Telegram ID:</b> <code>{chat_id}</code>\n"
+                                f"💰 <b>Amount Requested:</b> <b>{_pool_fmt_inr(wdr_amt)}</b>\n"
+                                f"🏦 <b>Payout UPI/Bank:</b> <code>{upi_val}</code>\n\n"
+                                f"✅ Approve (after paying): <code>/approve {req_id}</code>\n"
+                                f"❌ Reject: <code>/reject {req_id}</code>",
+                                chat_id=DESK_TG_ADMIN_CHAT_ID,
+                                async_send=False,
+                            )
+                    else:
+                        send_desk_telegram(
+                            f"⚠️ Withdrawal request failed: {(res_s or {}).get('message', 'Account not found or Sheet unreachable')}",
+                            chat_id=chat_id,
+                            async_send=False,
+                        )
+                    return
+
+                ok_i, inv_d = _pool_fetch_investor_live(chat_id)
+                wdr_summary = ""
+                if ok_i and inv_d:
+                    wdr_summary = (
+                        f"📥 <b>Total Deposited:</b> {_pool_fmt_inr(inv_d.get('total_deposited_inr') or inv_d.get('invested_inr') or 0)}\n"
+                        f"📤 <b>Total Withdrawn:</b> {_pool_fmt_inr(inv_d.get('total_withdrawn_inr') or 0)}\n"
+                        f"💎 <b>Live Current Balance:</b> {_pool_fmt_inr(inv_d.get('live_current_inr') or 0)}\n"
+                        f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                    )
                 send_desk_telegram(
                     f"💸 <b>Withdrawal Request &amp; FIFO Rules</b>\n"
                     f"━━━━━━━━━━━━━━━━━━━━━━\n"
-                    f"• <b>Days 1–7:</b> 0% Exit Fee (Free Trial Window)\n"
-                    f"• <b>Days 8–30:</b> 2.50% Early Exit Fee (only on positive profit ratio)\n"
-                    f"• <b>Day 31+:</b> 0% Exit Fee (Mature Tranche)\n\n"
-                    f"Submit your 1-to-1 UPI/Bank payout request at:\n"
-                    f"🌐 {WEB_APP_PUBLIC_URL} (use Telegram ID <code>{chat_id}</code>)",
+                    f"{wdr_summary}"
+                    f"<b>Submit directly here on Telegram:</b>\n"
+                    f"<code>/withdraw 5000 yourupi@okaxis</code>\n"
+                    f"<i>(Format: /withdraw Amount_INR UPI_ID)</i>\n\n"
+                    f"• <b>Days 1–7:</b> 0% Exit Fee (Free Trial)\n"
+                    f"• <b>Days 8–30:</b> 2.50% Early Exit Fee (profit ratio only)\n"
+                    f"• <b>Day 31+:</b> 0% Exit Fee (Mature)\n"
+                    f"🌐 Portal: {WEB_APP_PUBLIC_URL}",
                     chat_id=chat_id,
                     async_send=False,
+                    reply_markup=_POOL_INVESTOR_KEYBOARD,
                 )
                 return
 
@@ -2688,7 +2839,7 @@ def _handle_desk_telegram_webhook(update):
                 "• /close <code>SYM</code> | /closeall | /setsl <code>SYM PRICE</code>\n"
                 "• /pause | /resume | /status | /tp <code>30 30</code> | /rr <code>1.0 2.2 3.5</code> | /maxopen <code>N</code>",
                 chat_id=chat_id,
-                async_send=True,
+                async_send=False,
             )
         else:
             send_desk_telegram(
@@ -2696,8 +2847,8 @@ def _handle_desk_telegram_webhook(update):
                 f"Your Telegram ID: <code>{chat_id}</code>\n\n"
                 f"• /mybalance — Check live 24/7 HFT-synced balance &amp; P&amp;L\n"
                 f"• /passbook — Download official 10-day HTML passbook\n"
-                f"• /deposit — Deposit / Top-Up via UPI QR\n"
-                f"• /withdraw — Withdrawal rules &amp; payout portal\n"
+                f"• /deposit <code>AMOUNT UTR</code> — Submit deposit/top-up request (Owner approval → auto-synced)\n"
+                f"• /withdraw <code>AMOUNT UPI</code> — Submit withdrawal request (Owner approval → auto-synced)\n"
                 f"• /myid — View your Telegram ID\n\n"
                 f"🌐 Live Investor Portal: {WEB_APP_PUBLIC_URL}",
                 chat_id=chat_id,
@@ -3180,7 +3331,8 @@ def _handle_desk_telegram_webhook(update):
                         act = "approve_withdrawal_request" if target_tok.startswith("WDR-") else "approve_deposit_request"
                         ok_a, res_a = _pool_sheet_post({"action": act, "query": target_tok, "request_id": target_tok}, timeout=25)
                         if ok_a and isinstance(res_a, dict) and res_a.get("status") == "ok":
-                            send_desk_telegram(f"✅ <b>Pool Request Approved &amp; Synced:</b> <code>{target_tok}</code>", chat_id=chat_id, async_send=False)
+                            _GSHEET_POOL_CACHE["ts"] = 0.0
+                            send_desk_telegram(f"✅ <b>Pool Request Approved &amp; Auto-Synced to Google Sheet:</b> <code>{target_tok}</code>", chat_id=chat_id, async_send=False)
                             return
                         send_desk_telegram(f"⚠️ Approval failed for <code>{target_tok}</code>: {(res_a or {}).get('message', 'Not found')}", chat_id=chat_id, async_send=False)
                         return
