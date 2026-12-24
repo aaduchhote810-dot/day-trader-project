@@ -2215,6 +2215,16 @@ def _pool_sheet_post(payload, timeout=20, url_override=None):
                     return True, gres
                 last_err = res
                 continue
+            # For approve/reject actions, require verified sync confirmation or fall back to GET (immune to Apps Script POST 302)
+            if payload.get("action") in ("approve_deposit_request", "approve_withdrawal_request", "reject_pending_request"):
+                if not (res.get("synced") is True or res.get("rejected") or res.get("investor_id") or res.get("inv_id")):
+                    sep = "&" if "?" in u else "?"
+                    q_enc = urllib.parse.quote(str(payload.get("request_id") or payload.get("query") or ""))
+                    gc, gres = _http_json(f"{u}{sep}action={payload.get('action')}&request_id={q_enc}&query={q_enc}", method="GET", timeout=timeout)
+                    if gc == 200 and isinstance(gres, dict) and (gres.get("synced") is True or gres.get("rejected") or gres.get("investor_id") or gres.get("inv_id")):
+                        return True, gres
+                    last_err = res
+                    continue
             return True, res
         if payload.get("action") == "get_pending_requests":
             sep = "&" if "?" in u else "?"
