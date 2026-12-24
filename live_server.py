@@ -2755,6 +2755,95 @@ def _pool_handle_investor_command(cmd, parts, chat_id, first_name="Investor"):
     threading.Thread(target=_worker, name="pool-tg-investor", daemon=True).start()
 
 
+_PORTAL_ADMIN_2FA = {"otp": "", "exp": 0.0, "tokens": {}}
+_PORTAL_ADMIN_LOCK = threading.Lock()
+
+
+def _portal_admin_verify_token(req_handler, body=None):
+    tok = ""
+    if isinstance(body, dict):
+        tok = str(body.get("token") or body.get("admin_token") or "").strip()
+    if not tok:
+        auth_h = str(req_handler.headers.get("Authorization") or "").strip()
+        if auth_h.lower().startswith("bearer "):
+            tok = auth_h[7:].strip()
+    if not tok:
+        tok = str(req_handler.headers.get("X-Admin-Token") or "").strip()
+    if not tok:
+        try:
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(req_handler.path).query)
+            tok = str((q.get("token") or [""])[0]).strip()
+        except Exception:
+            pass
+    now = time.time()
+    with _PORTAL_ADMIN_LOCK:
+        for k in list(_PORTAL_ADMIN_2FA["tokens"].keys()):
+            if _PORTAL_ADMIN_2FA["tokens"][k] < now:
+                _PORTAL_ADMIN_2FA["tokens"].pop(k, None)
+        return bool(tok and tok in _PORTAL_ADMIN_2FA["tokens"])
+
+
+def _portal_admin_handle_post(path, body, req_handler):
+    p = path.replace("/api/pool/admin/", "/api/admin/")
+    now = time.time()
+    if p in ("/api/admin/request-otp", "/api/admin/send-otp", "/api/admin/otp"):
+        pin_in = str((body or {}).get("pin") or (body or {}).get("admin_pin") or (body or {}).get("password") or "").strip()
+        expected_pin = str(os.environ.get("ADMIN_DESK_PIN") or os.environ.get("DESK_AUTH_PIN") or "").strip()
+        if expected_pin and pin_in != expected_pin:
+            return 401, {"ok": False, "status": "error", "message": "Invalid Admin PIN."}
+        if not pin_in:
+            return 400, {"ok": False, "status": "error", "message": "Admin PIN is required."}
+        otp_code = f"{secrets.randbelow(900000) + 100000}"
+        with _PORTAL_ADMIN_LOCK:
+            _PORTAL_ADMIN_2FA["otp"] = otp_code
+            _PORTAL_ADMIN_2FA["exp"] = now + 300.0
+        send_desk_telegram(
+            f"🔐 <b>AlphaTrade Website Admin 2FA OTP</b>\n"
+            f"Code: <code>{otp_code}</code>\n"
+            f"Valid: 5 minutes\n"
+            f"Portal: {WEB_APP_PUBLIC_URL}\n\n"
+            f"⚠️ Do NOT share this code with anyone.",
+            chat_id=DESK_TG_ADMIN_CHAT_ID,
+            async_send=False,
+        )
+        return 200, {"ok": True, "status": "ok", "message": "6-digit OTP sent to Owner Telegram."}
+
+    if p in ("/api/admin/verify-otp", "/api/admin/login"):
+        otp_in = str((body or {}).get("otp") or (body or {}).get("code") or "").strip()
+        with _PORTAL_ADMIN_LOCK:
+            valid = bool(otp_in and _PORTAL_ADMIN_2FA["otp"] and otp_in == _PORTAL_ADMIN_2FA["otp"] and now <= _PORTAL_ADMIN_2FA["exp"])
+            if valid:
+                _PORTAL_ADMIN_2FA["otp"] = ""
+                tok = secrets.token_urlsafe(24)
+                _PORTAL_ADMIN_2FA["tokens"][tok] = now + 7200.0
+                return 200, {"ok": True, "status": "ok", "token": tok, "expires_in": 7200}
+        return 401, {"ok": False, "status": "error", "message": "Invalid or expired OTP."}
+
+    if not _portal_admin_verify_token(req_handler, body):
+        return 401, {"ok": False, "status": "error", "message": "Admin 2FA session expired. Please verify OTP again."}
+
+    if p == "/api/admin/pending":
+        ok_p, res_p = _pool_sheet_post({"action": "get_pending_requests"}, timeout=20)
+        return (200 if ok_p else 502), (res_p if isinstance(res_p, dict) else {"status": "error"})
+
+    if p in ("/api/admin/approve", "/api/admin/approve-deposit", "/api/admin/approve-withdrawal"):
+        req_id = str((body or {}).get("request_id") or (body or {}).get("query") or (body or {}).get("utr") or "").strip().upper()
+        req_type = str((body or {}).get("type") or "").strip().lower()
+        is_wdr = (p == "/api/admin/approve-withdrawal") or ("withdraw" in req_type) or req_id.startswith("WDR-")
+        act = "approve_withdrawal_request" if is_wdr else "approve_deposit_request"
+        ok_a, res_a = _pool_sheet_post({"action": act, "query": req_id, "request_id": req_id}, timeout=25)
+        if ok_a and isinstance(res_a, dict) and res_a.get("status") == "ok":
+            _GSHEET_POOL_CACHE["ts"] = 0.0
+        return (200 if ok_a else 502), (res_a if isinstance(res_a, dict) else {"status": "error"})
+
+    if p == "/api/admin/reject":
+        req_id = str((body or {}).get("request_id") or (body or {}).get("query") or (body or {}).get("utr") or "").strip().upper()
+        ok_r, res_r = _pool_sheet_post({"action": "reject_pending_request", "query": req_id, "request_id": req_id}, timeout=20)
+        return (200 if ok_r else 502), (res_r if isinstance(res_r, dict) else {"status": "error"})
+
+    return 404, {"ok": False, "status": "error", "message": "Unknown admin endpoint."}
+
+
 def _handle_desk_telegram_webhook(update):
     """Handles incoming Telegram Bot commands directly inside Adarsh Vibranium Desk."""
     if not isinstance(update, dict):
@@ -4715,7 +4804,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
 
         # v95 Server-Side Gate: Protect /, /index.html, and ALL /api/* routes (except /health & PWA icons)
-        _public_get = parsed.path in ("/health", "/manifest.json", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/icon.svg", "/sw.js", "/api/pool/investor", "/api/pool/stats", "/api/pool/desk-sync")
+        _public_get = parsed.path in ("/health", "/manifest.json", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/icon.svg", "/sw.js", "/api/pool/investor", "/api/pool/stats", "/api/pool/desk-sync", "/api/admin/pending", "/api/pool/admin/pending")
         if not _public_get:
             _chk = _auth_check_request(self)
             if not _chk.get("ok"):
@@ -4854,6 +4943,14 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "open_positions": snap.get("open_positions", 0),
                 "synced_ist": _pool_ist_now_str(),
             })
+            return
+
+        if parsed.path in ("/api/admin/pending", "/api/pool/admin/pending"):
+            if not _portal_admin_verify_token(self):
+                self._send_json({"ok": False, "status": "error", "message": "Admin 2FA required."}, status=401)
+                return
+            ok_p, res_p = _pool_sheet_post({"action": "get_pending_requests"}, timeout=20)
+            self._send_json(res_p if isinstance(res_p, dict) else {"status": "error"}, status=200 if ok_p else 502)
             return
 
         if parsed.path == "/api/pool/desk-sync":
@@ -5297,6 +5394,18 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             body["action"] = act_map[parsed.path]
             ok_p, res_p = _pool_sheet_post(body, timeout=20)
             self._send_json(res_p if isinstance(res_p, dict) else {"status": "error"}, status=200 if ok_p else 502)
+            return
+
+        # v208 Website Admin 2FA Approval Desk API (replaces suspended trading-bridge-uwr4 on other email)
+        if parsed.path.startswith("/api/admin/") or parsed.path.startswith("/api/pool/admin/"):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                body = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                body = {}
+            st_c, res_c = _portal_admin_handle_post(parsed.path, body, self)
+            self._send_json(res_c, status=st_c)
             return
 
         # v142 TradingView Webhook permanently removed (Desk executes directly on CoinSwitch PRO)
