@@ -2795,7 +2795,7 @@ def _portal_admin_handle_post(path, body, req_handler):
             return 401, {"ok": False, "status": "error", "message": "Invalid Admin PIN."}
         if not pin_in:
             return 400, {"ok": False, "status": "error", "message": "Admin PIN is required."}
-        otp_code = f"{secrets.randbelow(900000) + 100000}"
+        otp_code = f"{_auth_secrets.randbelow(900000) + 100000}"
         with _PORTAL_ADMIN_LOCK:
             _PORTAL_ADMIN_2FA["otp"] = otp_code
             _PORTAL_ADMIN_2FA["exp"] = now + 300.0
@@ -2816,7 +2816,7 @@ def _portal_admin_handle_post(path, body, req_handler):
             valid = bool(otp_in and _PORTAL_ADMIN_2FA["otp"] and otp_in == _PORTAL_ADMIN_2FA["otp"] and now <= _PORTAL_ADMIN_2FA["exp"])
             if valid:
                 _PORTAL_ADMIN_2FA["otp"] = ""
-                tok = secrets.token_urlsafe(24)
+                tok = _auth_secrets.token_urlsafe(24)
                 _PORTAL_ADMIN_2FA["tokens"][tok] = now + 7200.0
                 return 200, {"ok": True, "status": "ok", "token": tok, "expires_in": 7200}
         return 401, {"ok": False, "status": "error", "message": "Invalid or expired OTP."}
@@ -4948,11 +4948,14 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
 
         if parsed.path in ("/api/admin/pending", "/api/pool/admin/pending", "/admin/pending"):
-            if not _portal_admin_verify_token(self):
-                self._send_json({"ok": False, "status": "error", "message": "Admin 2FA required."}, status=401)
-                return
-            ok_p, res_p = _pool_sheet_post({"action": "get_pending_requests"}, timeout=20)
-            self._send_json(res_p if isinstance(res_p, dict) else {"status": "error"}, status=200 if ok_p else 502)
+            try:
+                if not _portal_admin_verify_token(self):
+                    self._send_json({"ok": False, "status": "error", "message": "Admin 2FA required."}, status=401)
+                    return
+                ok_p, res_p = _pool_sheet_post({"action": "get_pending_requests"}, timeout=20)
+                self._send_json(res_p if isinstance(res_p, dict) else {"status": "error"}, status=200 if ok_p else 502)
+            except Exception as _adm_g_exc:
+                self._send_json({"ok": False, "status": "error", "message": f"Admin GET error: {_adm_g_exc}"}, status=500)
             return
 
         if parsed.path == "/api/pool/desk-sync":
@@ -5406,7 +5409,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 body = json.loads(raw) if raw.strip() else {}
             except Exception:
                 body = {}
-            st_c, res_c = _portal_admin_handle_post(parsed.path, body, self)
+            try:
+                st_c, res_c = _portal_admin_handle_post(parsed.path, body, self)
+            except Exception as _adm_exc:
+                st_c, res_c = 500, {"ok": False, "status": "error", "message": f"Admin API error: {_adm_exc}"}
             self._send_json(res_c, status=st_c)
             return
 
