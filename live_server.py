@@ -2785,10 +2785,12 @@ def _portal_admin_verify_token(req_handler, body=None):
 
 def _portal_admin_handle_post(path, body, req_handler):
     p = path.replace("/api/pool/admin/", "/api/admin/")
+    if p.startswith("/admin/"):
+        p = "/api" + p
     now = time.time()
     if p in ("/api/admin/request-otp", "/api/admin/send-otp", "/api/admin/otp"):
-        pin_in = str((body or {}).get("pin") or (body or {}).get("admin_pin") or (body or {}).get("password") or "").strip()
-        expected_pin = str(os.environ.get("ADMIN_DESK_PIN") or os.environ.get("DESK_AUTH_PIN") or "").strip()
+        pin_in = str((body or {}).get("pin") or (body or {}).get("admin_pin") or (body or {}).get("password") or (body or {}).get("secret") or (body or {}).get("webhook_secret") or "").strip()
+        expected_pin = str(os.environ.get("ADMIN_DESK_PIN") or os.environ.get("DESK_AUTH_PIN") or os.environ.get("WEBHOOK_SECRET") or "").strip()
         if expected_pin and pin_in != expected_pin:
             return 401, {"ok": False, "status": "error", "message": "Invalid Admin PIN."}
         if not pin_in:
@@ -4723,7 +4725,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Admin-Token, X-Webhook-Secret, X-Requested-With")
         self.send_header("Access-Control-Max-Age", "86400")
         self.end_headers()
 
@@ -4804,7 +4806,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
 
         # v95 Server-Side Gate: Protect /, /index.html, and ALL /api/* routes (except /health & PWA icons)
-        _public_get = parsed.path in ("/health", "/manifest.json", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/icon.svg", "/sw.js", "/api/pool/investor", "/api/pool/stats", "/api/pool/desk-sync", "/api/admin/pending", "/api/pool/admin/pending")
+        _public_get = parsed.path in ("/health", "/manifest.json", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/icon.svg", "/sw.js", "/api/pool/investor", "/api/pool/stats", "/api/pool/desk-sync", "/api/admin/pending", "/api/pool/admin/pending", "/admin/pending")
         if not _public_get:
             _chk = _auth_check_request(self)
             if not _chk.get("ok"):
@@ -4945,7 +4947,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             })
             return
 
-        if parsed.path in ("/api/admin/pending", "/api/pool/admin/pending"):
+        if parsed.path in ("/api/admin/pending", "/api/pool/admin/pending", "/admin/pending"):
             if not _portal_admin_verify_token(self):
                 self._send_json({"ok": False, "status": "error", "message": "Admin 2FA required."}, status=401)
                 return
@@ -5397,7 +5399,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
 
         # v208 Website Admin 2FA Approval Desk API (replaces suspended trading-bridge-uwr4 on other email)
-        if parsed.path.startswith("/api/admin/") or parsed.path.startswith("/api/pool/admin/"):
+        if parsed.path.startswith("/api/admin/") or parsed.path.startswith("/api/pool/admin/") or parsed.path.startswith("/admin/"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 raw = self.rfile.read(length).decode("utf-8", errors="replace")
