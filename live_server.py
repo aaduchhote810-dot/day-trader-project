@@ -5308,15 +5308,18 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             sym = str((qs.get("symbol") or ["BTCUSDT"])[0] or "BTCUSDT").upper().replace(".P", "").replace("/", "")
             side = str((qs.get("side") or ["BUY"])[0] or "BUY").upper()
+            ob_mkt = str((qs.get("market") or ["CRYPTO"])[0] or "CRYPTO").upper().strip()
             try:
-                ob_data = get_real_institutional_orderblock(sym, side=side)
+                ob_data = get_real_institutional_orderblock(sym, side=side, market=ob_mkt)
                 self._send_json(ob_data, status=200)
             except Exception as exc:
                 self._send_json({"ok": False, "symbol": sym, "error": str(exc)}, status=500)
             return
         if parsed.path == "/api/market/coinswitch-universe":
+            qs = urllib.parse.parse_qs(parsed.query)
+            _u_mode = str((qs.get("mode") or qs.get("market") or ["CRYPTO"])[0] or "CRYPTO").upper().strip()
             try:
-                uni = get_all_coinswitch_multi_exchange_universe()
+                uni = get_all_coinswitch_multi_exchange_universe(mode=_u_mode)
                 self._send_json(uni)
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc), "items": []}, 500)
@@ -9262,7 +9265,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v214c"
+DESK_CONFIG_VERSION = "v215"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9596,7 +9599,7 @@ def _get_active_trading_timeframes(force_refresh=False):
 
 def _market_key_from_hint(market=None, symbol=None):
     m = str(market or "").upper().strip()
-    if m in ("CRYPTO", "NSE", "US"):
+    if m in ("CRYPTO", "CRYPTO_ETF", "NSE", "US"):
         return m
     s = str(symbol or "").upper().strip()
     if s.endswith(".NS") or s.endswith(".BO") or s.startswith("^NSE"):
@@ -9641,7 +9644,7 @@ def save_user_defaults(payload):
     if isinstance(payload.get("marketProfiles"), dict):
         for pm_k, pm_v in payload["marketProfiles"].items():
             pm_u = str(pm_k or "").upper().strip()
-            if pm_u in ("CRYPTO", "NSE", "US") and isinstance(pm_v, dict):
+            if pm_u in ("CRYPTO", "CRYPTO_ETF", "NSE", "US") and isinstance(pm_v, dict):
                 profs[pm_u] = pm_v
     prof = profs.setdefault(target_mkt, {})
     for k in ("filters", "budget", "autoExec", "topBar"):
@@ -9996,14 +9999,15 @@ def _fetch_multi_exchange_klines(sym, interval="15m", limit=60):
     return [], "Unavailable"
 
 
-def get_all_coinswitch_multi_exchange_universe():
-    """Returns 100% of ALL CoinSwitch PRO listed linear futures coins enriched with live 24h volume & order-flow
-    tickers from the highest-volume global platforms (Binance Futures -> Bybit Perps -> Binance Spot -> CoinSwitch HFT).
-    Cached 20 seconds so both the 24/7 Cloud Bot and live desk stay instant.
-    """
+def get_all_coinswitch_multi_exchange_universe(mode="CRYPTO"):
+    """v215 Isolated Universe: mode='CRYPTO' returns 100% Pure Crypto ONLY; mode='CRYPTO_ETF' returns CoinSwitch Tokenized Stock/ETF Perps ONLY."""
+    _mode_u = str(mode or "CRYPTO").upper().strip()
+    if _mode_u not in ("CRYPTO", "CRYPTO_ETF", "ALL"):
+        _mode_u = "CRYPTO"
     now = time.time()
-    if _MULTI_EXCH_UNI_CACHE["payload"] is not None and (now - _MULTI_EXCH_UNI_CACHE["ts"]) < 20.0:
-        return _MULTI_EXCH_UNI_CACHE["payload"]
+    _cache_k = f"payload_{_mode_u}"
+    if _MULTI_EXCH_UNI_CACHE.get(_cache_k) is not None and (now - float(_MULTI_EXCH_UNI_CACHE.get(f"ts_{_mode_u}", 0.0))) < 20.0:
+        return _MULTI_EXCH_UNI_CACHE[_cache_k]
 
     cs_listed = _ap_get_coinswitch_listed_symbols()
     stable_skip = {"USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT", "EURUSDT", "BUSDUSDT", "DAIUSDT"}
@@ -10124,6 +10128,15 @@ def get_all_coinswitch_multi_exchange_universe():
         bybit = f_bybit.result()
         bspot = f_bspot.result()
         cs_t = f_cs.result()
+    _b_all = set(bfut.keys()) | set(bspot.keys())
+    if len(_b_all) >= 150:
+        _BINANCE_PURE_CRYPTO_SET.clear()
+        for _bs in _b_all:
+            _clean_bs = str(_bs).upper().replace(".P", "").replace("/", "").replace("-", "").strip()
+            _BINANCE_PURE_CRYPTO_SET.add(_clean_bs)
+            for _pfx in ("1000000", "100000", "10000", "1000"):
+                if _clean_bs.startswith(_pfx) and len(_clean_bs) > len(_pfx) + 4:
+                    _BINANCE_PURE_CRYPTO_SET.add(_clean_bs[len(_pfx):])
 
     # Target universe: strictly ALL CoinSwitch PRO listed coins (if keys present); otherwise merged Binance Futures + Bybit
     target_syms = set(cs_listed) | set(cs_t.keys())
@@ -10135,6 +10148,11 @@ def get_all_coinswitch_multi_exchange_universe():
     src_counts = {"Binance Futures": 0, "Bybit Perps": 0, "Binance Spot": 0, "CoinSwitch HFT": 0}
     for sym in target_syms:
         if sym in stable_skip or not sym.endswith("USDT"):
+            continue
+        _is_stk = _is_v214_stock_perp(sym)
+        if _mode_u == "CRYPTO" and _is_stk:
+            continue
+        if _mode_u == "CRYPTO_ETF" and (not _is_stk):
             continue
         # Pick highest-volume institutional order-flow platform available for this CoinSwitch coin
         row = None
@@ -10180,8 +10198,11 @@ def get_all_coinswitch_multi_exchange_universe():
         "sources": src_counts,
         "items": merged,
     }
-    _MULTI_EXCH_UNI_CACHE["ts"] = now
-    _MULTI_EXCH_UNI_CACHE["payload"] = payload
+    _MULTI_EXCH_UNI_CACHE[f"ts_{_mode_u}"] = now
+    _MULTI_EXCH_UNI_CACHE[_cache_k] = payload
+    if _mode_u == "CRYPTO":
+        _MULTI_EXCH_UNI_CACHE["ts"] = now
+        _MULTI_EXCH_UNI_CACHE["payload"] = payload
     return payload
 
 
@@ -10814,7 +10835,7 @@ def get_global_all_exchange_volume_bias(force=False):
     return payload
 
 
-def get_real_institutional_orderblock(sym, side="BUY"):
+def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
     """Fetches 4 REAL institutional Order-Block & Order-Flow data feeds in parallel from the deepest global exchanges
     (Binance USDT-M Futures -> Bybit Linear Perps -> OKX Swap, zero API keys required, cached 15s):
       1. Level-2 Order Book Liquidity Walls & Bid/Ask Imbalance (±1.5% depth)
@@ -10822,6 +10843,20 @@ def get_real_institutional_orderblock(sym, side="BUY"):
       3. 5m Open Interest Δ% & Top-Trader Long/Short Positioning
       4. Live Funding Rate Crowd-Trap & Squeeze Detector
     """
+    _ob_m = str(market or "CRYPTO").upper().strip()
+    if _ob_m == "CRYPTO" and _is_v214_stock_perp(sym):
+        return {
+            "ok": False,
+            "symbol": str(sym or "").upper(),
+            "side": str(side or "BUY").upper(),
+            "confirmed": False,
+            "passed": 0,
+            "total": 4,
+            "whale_override": False,
+            "primary_source": "BLOCKED",
+            "blocked_reason": "Pure Crypto Only — US Stock/ETF Perp Blocked in Order-Block Flow",
+            "pillars": [],
+        }
     clean_sym = str(sym or "BTCUSDT").upper().replace(".P", "").replace("/", "").strip()
     is_buy = str(side or "BUY").upper() in ("BUY", "LONG")
     now = time.time()
@@ -11846,7 +11881,14 @@ _DYNAMIC_IST_SHIELD_CACHE = {"ts": 0.0, "blocked": {3, 4, 5, 6, 7, 8, 9, 21}}
 
 
 # v214 Pure Crypto Only Shield: blocks tokenized stock/ETF/equity perps (AvgLoss -$4.89 vs Pure Crypto +$53.25 net in 51d CSV)
+_BINANCE_PURE_CRYPTO_SET = set()
 _V214_STOCK_ETF_PERPS = {
+    "KORUUSDT","ZHONGJIUSDT","SOXLUSDT","SOXSUSDT","TQQQUSDT","SQQQUSDT","YINNUSDT","YANGUSDT","LABUUSDT",
+    "LABDUSDT","SPXLUSDT","SPXSUSDT","UPROUSDT","TSLLUSDT","TSLQUSDT","NVDUUSDT","NVDLUSDT",
+    "NVDSUSDT","MSTXUSDT","MSTZUSDT","CONLUSDT","EWYUSDT","EWJUSDT","FXIUSDT","EEMUSDT",
+    "IWMUSDT","DIAUSDT","TLTUSDT","UVXYUSDT","BOILUSDT","KOLDUSDT","GUSHUSDT","XLFUSDT",
+    "XLEUSDT","XLKUSDT","SMHUSDT","DFENUSDT","FNGUUSDT","TECLUSDT","FASUSDT","TNAUSDT",
+    "CUREUSDT","DPSTUSDT",
     "CRWVUSDT","SPCXUSDT","GOOGLUSDT","GOOGUSDT","QQQUSDT","SPYUSDT","CRMLUSDT","MPUSDT",
     "MSTRUSDT","MSTUUSDT","TSLAUSDT","METAUSDT","NVDAUSDT","DELLUSDT","TSMUSDT","IRENUSDT",
     "ANETUSDT","AXTIUSDT","SAMSUNGEMUSDT","CSOPSKHYNIX2LUSDT","WDCUSDT","SNDKUSDT","PLTRUSDT",
@@ -11861,10 +11903,19 @@ _V214_STOCK_ETF_PERPS = {
     "ROKUUSDT","RDDTUSDT","NBISUSDT","OKLOUSDT","IONQUSDT","RGTIUSDT","QBTSUSDT"
 }
 def _is_v214_stock_perp(sym):
-    s = str(sym or "").upper().replace(".P", "").replace("/", "").strip()
+    s = str(sym or "").upper().replace(".P", "").replace("/", "").replace("-", "").strip()
     if s in _V214_STOCK_ETF_PERPS:
         return True
     if s.startswith("CSOP") or s.endswith("2LUSDT") or s.endswith("2SUSDT") or s.endswith("3LUSDT") or s.endswith("3SUSDT"):
+        return True
+    # 100% Automatic Zero-Leak Pure Crypto Whitelist:
+    # Once Binance Spot + Futures universe (>=150 coins) is loaded, ANY CoinSwitch perp NOT listed on Binance is a tokenized stock/ETF/TradFi perp -> BLOCK!
+    if len(_BINANCE_PURE_CRYPTO_SET) >= 150:
+        if s in _BINANCE_PURE_CRYPTO_SET:
+            return False
+        for _pfx in ("1000000", "100000", "10000", "1000"):
+            if s.startswith(_pfx) and s[len(_pfx):] in _BINANCE_PURE_CRYPTO_SET:
+                return False
         return True
     return False
 
@@ -14237,9 +14288,12 @@ def run_2day_setup_audit():
         return 200, {"ok": True, "would_execute": [], "not_executed": [], "note": "Could not reach multi-exchange market feed."}
 
     cands = []
+    _audit_pure_crypto = bool((fl or {}).get("pureCryptoOnly", True))
     for t in tickers:
         sym = str(t.get("symbol") or "").upper()
         if not sym.endswith("USDT") or any(x in sym for x in ("UPUSDT", "DOWNUSDT", "USDC", "FDUSD", "TUSD", "BUSD", "USDP")):
+            continue
+        if _audit_pure_crypto and _is_v214_stock_perp(sym):
             continue
         qv = float(t.get("quoteVolume") or 0)
         chg = float(t.get("priceChangePercent") or 0)

@@ -164,6 +164,7 @@
         <!-- Market Switcher -->
         <div class="inline-flex rounded-lg border border-[#DDD4FA] bg-white p-0.5 text-xs font-medium">
           <button id="btnMarketCRYPTO" type="button" class="px-2.5 py-1.5 rounded-md transition-colors bg-[#1E1B4B] text-white">Crypto 24/7 ($)</button>
+          <button id="btnMarketCRYPTO_ETF" type="button" class="px-2.5 py-1.5 rounded-md transition-colors text-[#635B85] hover:text-[#1E1B4B]">Crypto ETF / Perps ($)</button>
           <button id="btnMarketNSE" type="button" class="px-2.5 py-1.5 rounded-md transition-colors text-[#635B85] hover:text-[#1E1B4B]">NSE India (₹)</button>
           <button id="btnMarketUS" type="button" class="px-2.5 py-1.5 rounded-md transition-colors text-[#635B85] hover:text-[#1E1B4B]">US Stocks ($)</button>
         </div>
@@ -2526,6 +2527,16 @@
         { symbol: 'ADAUSDT', cgId: 'cardano', name: 'Cardano / USDT', price: 1.0840, chg: 1.42, rvol: 1.52, atr: 0.022, setup: 'Bull Flag', score: 82, rev: '24/7 Spot', eps: 'Funding +0.01%', growth: 'Mid Beta', margin: 'Tier-1 Liq', spark: [1.068,1.070,1.072,1.071,1.074,1.077,1.079,1.081,1.083,1.084] },
         { symbol: 'AVAXUSDT', cgId: 'avalanche-2', name: 'Avalanche / USDT', price: 44.65, chg: -1.62, rvol: 1.74, atr: 0.85, setup: 'ORB Breakdown', score: 81, rev: '24/7 Spot', eps: 'Funding 0.00%', growth: 'High Beta', margin: 'Tier-1 Liq', spark: [45.4,45.2,45.1,45.0,44.9,44.8,44.75,44.7,44.68,44.65] }
       ],
+      CRYPTO_ETF: [
+        { symbol: 'TSLAUSDT', name: 'Tesla Stock Perp / USDT', price: 364.18, chg: 2.10, rvol: 1.85, atr: 7.4, setup: 'Stock Perp', score: 85, regime: 'ETF/Stock Perp', live: true },
+        { symbol: 'NVDAUSDT', name: 'NVIDIA Stock Perp / USDT', price: 142.65, chg: 1.94, rvol: 1.90, atr: 3.2, setup: 'Stock Perp', score: 86, regime: 'ETF/Stock Perp', live: true },
+        { symbol: 'QQQUSDT', name: 'Nasdaq 100 ETF Perp / USDT', price: 525.00, chg: 1.15, rvol: 1.50, atr: 6.1, setup: 'ETF Perp', score: 82, regime: 'ETF/Stock Perp', live: true },
+        { symbol: 'SPYUSDT', name: 'S&P 500 ETF Perp / USDT', price: 595.00, chg: 0.85, rvol: 1.40, atr: 4.8, setup: 'ETF Perp', score: 80, regime: 'ETF/Stock Perp', live: true },
+        { symbol: 'GOOGLUSDT', name: 'Alphabet Stock Perp / USDT', price: 192.50, chg: 1.42, rvol: 1.65, atr: 3.1, setup: 'Stock Perp', score: 83, regime: 'ETF/Stock Perp', live: true },
+        { symbol: 'SPCXUSDT', name: 'Space ETF Perp / USDT', price: 155.00, chg: -1.10, rvol: 1.45, atr: 2.9, setup: 'ETF Perp', score: 78, regime: 'ETF/Stock Perp', live: true },
+        { symbol: 'SOXLUSDT', name: '3x Semis ETF Perp / USDT', price: 38.20, chg: 2.80, rvol: 2.10, atr: 1.4, setup: '3x ETF Perp', score: 81, regime: 'ETF/Stock Perp', live: true },
+        { symbol: 'KORUUSDT', name: '3x Korea ETF Perp / USDT', price: 42.50, chg: 1.95, rvol: 1.70, atr: 1.6, setup: '3x ETF Perp', score: 79, regime: 'ETF/Stock Perp', live: true },
+      ],
       NSE: [
         { symbol: 'RELIANCE.NS', name: 'Reliance Industries', price: 1342.50, chg: 1.85, rvol: 1.92, atr: 14.2, setup: 'ORB Breakout', score: 92, rev: '₹2.36L Cr', eps: '₹28.4', growth: '+11.4%', margin: '16.8%', spark: [1318,1322,1320,1325,1328,1331,1329,1336,1340,1342.5] },
         { symbol: 'TCS.NS', name: 'Tata Consultancy Services', price: 4128.00, chg: 1.12, rvol: 1.45, atr: 36.5, setup: 'Bull Flag', score: 86, rev: '₹64,259 Cr', eps: '₹33.1', growth: '+7.6%', margin: '24.6%', spark: [4082,4090,4102,4115,4110,4112,4118,4122,4125,4128] },
@@ -3495,7 +3506,8 @@
       updateLiveBadge(`${mkt} · PREVIEW`, false);
     }
 
-    async function fetchLiveCryptoMarket(silent = false) {
+    async function fetchLiveCryptoMarket(silent = false, targetMode = null) {
+      const _fetchMode = String(targetMode || (state.market === 'CRYPTO_ETF' ? 'CRYPTO_ETF' : 'CRYPTO')).toUpperCase();
       if (state.market !== 'CRYPTO') {
         await fetchLiveStockMarket(state.market, silent);
         return;
@@ -3506,10 +3518,10 @@
         let allRows = [];
         let isCsMultiExch = false;
         try {
-          const uResp = await fetch('/api/market/coinswitch-universe');
+          const uResp = await fetch(`/api/market/coinswitch-universe?mode=${encodeURIComponent(_fetchMode)}`);
           if (uResp.ok) {
             const uData = await uResp.json();
-            if (uData && uData.ok && Array.isArray(uData.items) && uData.items.length >= 20) {
+            if (uData && uData.ok && Array.isArray(uData.items) && uData.items.length >= 1) {
               allRows = uData.items;
               isCsMultiExch = true;
             }
@@ -3591,7 +3603,7 @@
 
         if (ranked.length >= 4) {
           const combined = [...ranked, ...livePerps];
-          STOCK_DATA.CRYPTO = combined;
+          if (_fetchMode === 'CRYPTO_ETF') { STOCK_DATA.CRYPTO_ETF = combined; } else { STOCK_DATA.CRYPTO = combined; }
           if (!combined.some(x => x.symbol === state.symbol)) {
             state.symbol = combined[0].symbol;
           }
@@ -5415,7 +5427,7 @@
         return `$${n.toFixed(0)}`;
       };
       try {
-        const resp = await fetch(`/api/orderblock/live?symbol=${encodeURIComponent(sym)}&side=${encodeURIComponent(side)}`);
+        const resp = await fetch(`/api/orderblock/live?market=${encodeURIComponent(state.market || 'CRYPTO')}&symbol=${encodeURIComponent(sym)}&side=${encodeURIComponent(side)}`);
         if (!resp.ok) return;
         const d = await resp.json();
         if (!d || !d.ok) return;
@@ -5562,8 +5574,9 @@
     });
 
     function setMarketButtons(active) {
-      ['CRYPTO', 'NSE', 'US'].forEach(m => {
+      ['CRYPTO', 'CRYPTO_ETF', 'NSE', 'US'].forEach(m => {
         const el = document.getElementById(`btnMarket${m}`);
+        if (!el) return;
         el.className = m === active
           ? 'px-2.5 py-1.5 rounded-md transition-colors bg-[#1E1B4B] text-white'
           : 'px-2.5 py-1.5 rounded-md transition-colors text-[#635B85] hover:text-[#1E1B4B]';
@@ -5584,7 +5597,16 @@
       if (typeof loadMarketProfileDefaults === 'function') loadMarketProfileDefaults('CRYPTO');
       loadStock(STOCK_DATA.CRYPTO[0].symbol);
       refreshMarketIsolatedViews();
-      fetchLiveCryptoMarket(false);
+      fetchLiveCryptoMarket(false, 'CRYPTO');
+    });
+
+    document.getElementById('btnMarketCRYPTO_ETF').addEventListener('click', () => {
+      state.market = 'CRYPTO_ETF';
+      setMarketButtons('CRYPTO_ETF');
+      if (typeof loadMarketProfileDefaults === 'function') loadMarketProfileDefaults('CRYPTO_ETF');
+      loadStock(STOCK_DATA.CRYPTO_ETF[0].symbol);
+      refreshMarketIsolatedViews();
+      fetchLiveCryptoMarket(false, 'CRYPTO_ETF');
     });
 
     document.getElementById('btnMarketNSE').addEventListener('click', () => {
@@ -7984,7 +8006,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v214c';
+    const DT_CONFIG_VERSION = 'v215';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -7997,7 +8019,7 @@
           gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: false, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: true, ultimateSessionShield: true, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: false, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: (m === 'CRYPTO'), ultimateSessionShield: true, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
         },
         tp1R: 1.0, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
@@ -8342,6 +8364,18 @@
       bind('btnResetBudgetDefault', () => restoreSavedDeskDefaults('Budget Manager'));
       bind('btnResetAutoExecDefault', () => restoreSavedDeskDefaults('Auto-Execute'));
       bind('btnFactoryResetPrefs', () => factoryResetDeskDefaults());
+      // v215 Strict Per-Market Filter Isolation: any checkbox toggle saves ONLY to the active market tab (CRYPTO, CRYPTO_ETF, NSE, or US)
+      const _fltGridEl = document.getElementById('filterCheckboxesGrid');
+      if (_fltGridEl) {
+        _fltGridEl.addEventListener('change', () => {
+          try {
+            const mktNow = String(state.market || 'CRYPTO').toUpperCase();
+            const snapCfg = collectCurrentDeskSettings();
+            localStorage.setItem(getMarketStorageKey(mktNow), JSON.stringify(snapCfg));
+            if (mktNow === 'CRYPTO') localStorage.setItem(DT_V45_DEFAULTS_KEY, JSON.stringify(snapCfg));
+          } catch (_) {}
+        });
+      }
 
       // v49: Sync Green Grade Box label dynamically (A+ Only / A & A+ / B, A & A+ / All Signals) + Top TF <-> Cloud TF sync
       function syncGradePillLabel(gradeVal) {
@@ -11083,7 +11117,7 @@
         } catch (_) {}
       }
       window.syncMarketRegimeNow = syncMarketRegime;
-      ['btnMarketCRYPTO', 'btnMarketNSE', 'btnMarketUS'].forEach(id => {
+      ['btnMarketCRYPTO', 'btnMarketCRYPTO_ETF', 'btnMarketNSE', 'btnMarketUS'].forEach(id => {
         const b = document.getElementById(id);
         if (b) b.addEventListener('click', () => setTimeout(syncMarketRegime, 120));
       });
