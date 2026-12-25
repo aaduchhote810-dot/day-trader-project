@@ -531,8 +531,8 @@
           <span class="font-semibold text-[#15803D]">Order-Block Zone Confirm</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF5FF] border border-[#FCD34D] cursor-pointer">
-          <input type="checkbox" data-flt="preSweepBE" class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#6D28D9]">Pre-Sweep BE (03:55/07:55 IST)</span>
+          <input type="checkbox" data-flt="preSweepBE" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#6D28D9]">🛡️ Pre-Sweep BE (22:55/03:55/07:55 IST)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#FCA5A5] cursor-pointer">
           <input type="checkbox" data-flt="dailyBreaker" class="accent-[#DC2626] w-3.5 h-3.5" />
@@ -639,7 +639,7 @@
         <!-- v180 ULTIMATE LOSS-PREVENTION & PROFIT-MAXIMIZATION SHIELD TOGGLES -->
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border-2 border-[#DC2626] cursor-pointer" title="v205 Auto-Rolling 7-Day IST Red-Window Shield: Automatically blocks any IST hour with net-negative P&L over the last 7 days of live CoinSwitch PRO trades (hard block, zero bypasses) while continuing to manage open TP/SLs">
           <input type="checkbox" data-flt="ultimateSessionShield" checked class="accent-[#DC2626] w-3.5 h-3.5" />
-          <span class="font-bold text-[#991B1B]">🛡️ IST Red-Window Shield (Auto 7d Rolling)</span>
+          <span class="font-bold text-[#991B1B]">🛡️ IST Shield (Block 03–09, 21 · Sniper 23–02, 10 IST)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border-2 border-[#4F46E5] cursor-pointer" title="v180 Same-Side Correlation Cap: Limits concurrent positions to max 8 Longs or 8 Shorts so one BTC dip cannot stop out 20+ correlated positions together">
           <input type="checkbox" data-flt="sameSideCorrCap" class="accent-[#4F46E5] w-3.5 h-3.5" />
@@ -650,7 +650,7 @@
           <span class="font-bold text-[#92400E]">❄️ 3-Loss / -$15 Auto Cool-Down (60m Pause)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border-2 border-[#059669] cursor-pointer" title="v180 Tight Payoff Shield: Moves SL to Breakeven (+ fee buffer) right after TP1 and enforces tight SL discipline">
-          <input type="checkbox" data-flt="tp1BeTightSl" class="accent-[#059669] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="tp1BeTightSl" checked class="accent-[#059669] w-3.5 h-3.5" />
           <span class="font-bold text-[#065F46]">🎯 TP1→Breakeven SL + Tight Payoff Shield</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#EF4444] cursor-pointer" title="Blocks new entries 15m before to 15m after scheduled US CPI, FOMC Rate Decision, and NFP Jobs releases">
@@ -659,7 +659,7 @@
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#10B981] cursor-pointer" title="Auto-closes dead/sideways trades that have not hit TP1 or SL after 20 candles while hovering near breakeven (±0.15R)">
           <input type="checkbox" data-flt="staleTimeStop" checked class="accent-[#059669] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#065F46]">Stale-Trade Time-Stop (20 Bars BE)</span>
+          <span class="font-semibold text-[#065F46]">⏱️ Stale-Trade Time-Stop (20 Bars BE + 24h Zombie Exit)</span>
         </label>
       </div>
     </section>
@@ -4860,7 +4860,7 @@
         const blkSet7d = new Set(blkArr7d.map(Number));
         const ok7d = !blkSet7d.has(istHr7d);
         checks.push({
-          rule: 'Strict IST Red-Window Shield (03–09, 21 IST)',
+          rule: 'Strict IST Shield (Block 03–09, 21 · Sniper 23–02, 10 IST)',
           ok: ok7d,
           detail: ok7d ? `OPEN (${String(istHr7d).padStart(2, '0')}:00 IST)` : `BLOCKED (${String(istHr7d).padStart(2, '0')}:00 IST · Strict Blocked 03–09, 21 IST)`
         });
@@ -6397,7 +6397,7 @@
     function runPreSweepBreakevenGuard() {
       if (!state.filters || !state.filters.preSweepBE) return;
       const { hour, min } = getIstClock();
-      if (!((hour === 3 || hour === 7) && min >= 55)) return;
+      if (!((hour === 22 || hour === 3 || hour === 7) && min >= 55)) return;
       let moved = 0;
       (state.orders || []).forEach(ord => {
         if (ord.status !== 'OPEN' || ord.tp1Hit || ord.sweepBeApplied) return;
@@ -7980,7 +7980,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v205';
+    const DT_CONFIG_VERSION = 'v212b';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -7989,11 +7989,11 @@
         filters: {
           orb: false, obv: false, rvol: true, supertrend: true,
           adx: true, squeeze: false, minSl: true, minRR: true,
-          istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
+          istGuard: false, obZone: true, preSweepBE: true, dailyBreaker: false,
           gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, ultimateSessionShield: true, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: false,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, ultimateSessionShield: true, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true,
         },
         tp1R: 1.0, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),

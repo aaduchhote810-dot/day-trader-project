@@ -9250,18 +9250,18 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v205"
+DESK_CONFIG_VERSION = "v212b"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
     "filters": {
         "orb": False, "obv": False, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
-        "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
+        "istGuard": False, "obZone": True, "preSweepBE": True, "dailyBreaker": False,
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": False,
+        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
     "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
@@ -10182,8 +10182,9 @@ def _ap_wallet_margin_tier(wallet_usd):
     ud = get_user_defaults()
     ae = ud.get("autoExec") or {}
     base_m = max(10.0, float(ae.get("marginUsd") or 30.0))
+    _sniper_half = 0.5 if (bool((ud.get("filters") or {}).get("ultimateSessionShield", True)) and datetime.now(IST_TZ).hour in (23, 0, 1, 2, 10)) else 1.0
     if not bool(ae.get("autoCompound", True)):
-        return round(base_m, 2)
+        return round(max(10.0, base_m * _sniper_half), 2)
     cap_m = max(base_m, float(ae.get("compoundMaxUsd") or 250.0))
     w = float(wallet_usd or 0.0)
     if w <= 0.0:
@@ -10204,10 +10205,15 @@ def _ap_wallet_margin_tier(wallet_usd):
             return round(min(base_m, 35.0), 2)
         steps = int((w - base_bal) // step_bal)
         scaled = max(40.0, base_m) + (steps * step_usd)
-        return round(min(cap_m, max(40.0, scaled)), 2)
-    pct = max(2.0, min(25.0, float(ae.get("compoundPct") or 10.0))) / 100.0
-    scaled = round(w * pct, 2)
-    return round(min(cap_m, max(base_m, scaled)), 2)
+        _final_m = round(min(cap_m, max(40.0, scaled)), 2)
+    else:
+        pct = max(2.0, min(25.0, float(ae.get("compoundPct") or 10.0))) / 100.0
+        scaled = round(w * pct, 2)
+        _final_m = round(min(cap_m, max(base_m, scaled)), 2)
+    # v212b Sniper Mode: 50% margin during 23:00-02:59 & 10:00 IST when IST Shield is ON
+    if bool((ud.get("filters") or {}).get("ultimateSessionShield", True)) and datetime.now(IST_TZ).hour in (23, 0, 1, 2, 10):
+        return round(max(10.0, _final_m * 0.5), 2)
+    return _final_m
 
 
 def _ap_ema_series(vals, period):
@@ -11827,9 +11833,9 @@ def _get_index_15m_chg(yahoo_sym):
 _DYNAMIC_IST_SHIELD_CACHE = {"ts": 0.0, "blocked": {3, 4, 5, 6, 7, 8, 9, 21}}
 
 def _get_dynamic_blocked_ist_hours_7d(trades_override=None):
-    """v205 Strict IST Red-Window Shield:
-    Strictly blocks ONLY 03:00-09:59 & 21:00-21:59 IST ({3, 4, 5, 6, 7, 8, 9, 21}) — never unblocks
-    from rolling close-time noise and never adds extra hours.
+    """v212b Strict IST Red-Window Shield:
+    Hard-blocks ONLY 03:00-09:59 & 21:00-21:59 IST ({3, 4, 5, 6, 7, 8, 9, 21}).
+    23:00-02:59 & 10:00 IST ({23, 0, 1, 2, 10}) stay OPEN in 50% Margin Sniper Mode (RVOL >= 1.7x).
     """
     return {3, 4, 5, 6, 7, 8, 9, 21}
 
@@ -12019,7 +12025,10 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         _ult_hr = datetime.now(IST_TZ).hour
         _ult_blocked = _get_dynamic_blocked_ist_hours_7d()
         _ult_ok = _ult_hr not in _ult_blocked
-        all_checks.append(("ultimateSessionShield", f"IST Auto-7d Red Window ({_ult_hr:02d}:00 IST)", _ult_ok))
+        all_checks.append(("ultimateSessionShield", f"IST Strict Shield ({_ult_hr:02d}:00 IST)", _ult_ok))
+        if _ult_ok and _ult_hr in (23, 0, 1, 2, 10):
+            _sniper_rvol_ok = float(rel_vol or 0.0) >= 1.7
+            all_checks.append(("sniperRvolGate", f"Sniper Mode ({_ult_hr:02d}:00 IST · Vol {rel_vol:.1f}x>=1.7x · 50% Margin)", _sniper_rvol_ok))
     # v118 Major Market Open Settling Block (Asia/Tokyo, HK, India/NSE, London, New York/US — Mon-Fri DST-safe)
     if bool(fl.get("openSettleBlock", True)):
         _settle_mins = max(5, min(60, int(float(ud.get("openSettleMins", 20) or 20))))
@@ -12073,7 +12082,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     min_grade = str(ud.get("minGrade") or ("A+" if fl.get("gradeAPlusOnly", True) else "A")).upper()
     max_misses = 0 if min_grade == "A+" else (1 if min_grade == "A" else (2 if min_grade == "B" else 99))
     # v190 Hard Time/Session Shields: NEVER bypassable by Whale Order-Flow Override or grade misses!
-    _hard_block_keys = ("ultimateSessionShield", "istGuard", "openSettleBlock", "macroEventLock")
+    _hard_block_keys = ("ultimateSessionShield", "sniperRvolGate", "istGuard", "openSettleBlock", "macroEventLock")
     _hard_failed = [name for key, name, ok in all_checks if key in _hard_block_keys and fl.get(key, True) and not ok]
     if _hard_failed:
         return None, passed_cnt, _hard_failed
@@ -13252,6 +13261,31 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
         except Exception:
             pass
 
+        # v212b Pre-Sweep Profit Lock (22:55 / 03:55 / 07:55 IST): Move SL to Fee-BE on profitable open trades right before sweep windows
+        try:
+            if bool((_ud.get("filters") or {}).get("preSweepBE", True)) and (not tr.get("tp1_hit")) and (not tr.get("sweep_be_applied")):
+                _ps_now = datetime.now(IST_TZ)
+                if _ps_now.hour in (22, 3, 7) and _ps_now.minute >= 55:
+                    _ps_in_profit = (mark > entry * 1.002) if is_buy else (mark < entry * 0.998)
+                    if _ps_in_profit:
+                        _ps_be = (entry * 1.0016) if is_buy else (entry * 0.9984)
+                        _ps_better = (ex_sl <= 0) or (is_buy and _ps_be > ex_sl) or ((not is_buy) and _ps_be < ex_sl)
+                        _ps_valid = (is_buy and _ps_be < mark * 0.999) or ((not is_buy) and _ps_be > mark * 1.001)
+                        if _ps_better and _ps_valid:
+                            ok_ps, err_ps = _cs_set_trading_stop(sym, _ps_be, side=side, clear_tp=False, trigger_by="LastPrice")
+                            if ok_ps:
+                                tr["current_sl"] = float(_cs_fmt_sl_price(_ps_be, symbol=sym) or _ps_be)
+                                tr["sweep_be_applied"] = True
+                                ex_sl = tr["current_sl"]
+                                updates_made.append({"symbol": sym, "action": f"PRE-SWEEP BE ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)", "new_sl": round(ex_sl, 6), "ok": True})
+                                _ap_record_event(
+                                    "TP", sym, side,
+                                    f"🛡️ PRE-SWEEP BE · {sym} SL → ${ex_sl:.6g} ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)",
+                                    f"Locked profitable trade to Fee-Adjusted Breakeven before {_ps_now.hour+1:02d}:00 IST liquidity sweep.",
+                                )
+        except Exception:
+            pass
+
         # v119 Institutional Gate 4: Stale-Trade Time-Stop Cleaner (~20 candles near breakeven without TP1/SL)
         try:
             if bool((_ud.get("filters") or {}).get("staleTimeStop", True)) and (not tr.get("tp1_hit")) and (not tr.get("tp2_hit")):
@@ -13262,17 +13296,20 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 _held_sec = time.time() - float(tr.get("opened_ts") or time.time())
                 _risk_u = max(1e-9, abs(entry - float(tr.get("init_sl") or ex_sl or entry * 0.99)))
                 _r_now = ((mark - entry) if is_buy else (entry - mark)) / _risk_u
-                if _held_sec >= _max_hold_sec and abs(_r_now) <= 0.15:
+                _is_zombie_24h = (_held_sec >= (24 * 3600) and upl < 0)
+                if (_held_sec >= _max_hold_sec and abs(_r_now) <= 0.15) or _is_zombie_24h:
                     ok_st, err_st = _cs_close_position_market(sym, side=side, qty=sz)
                     if ok_st:
                         _cs_sweep_closed_symbol_orders(sym)
                         _CS_LIVE_TICK_CACHE["ts"] = 0.0
                         _hrs = _held_sec / 3600.0
-                        updates_made.append({"symbol": sym, "action": "STALE TIME-STOP EXIT", "reason": f"≥20 bars ({_hrs:.1f}h) near BE ({_r_now:+.2f}R)", "ok": True})
+                        _st_tag = "24H ZOMBIE EXIT" if _is_zombie_24h else "STALE TIME-STOP EXIT"
+                        _st_rsn = f"≥24h underwater ({_hrs:.1f}h · {_r_now:+.2f}R)" if _is_zombie_24h else f"≥20 bars ({_hrs:.1f}h) near BE ({_r_now:+.2f}R)"
+                        updates_made.append({"symbol": sym, "action": _st_tag, "reason": _st_rsn, "ok": True})
                         _ap_record_event(
                             "SL", sym, side,
-                            f"⏱️ STALE TIME-STOP · {sym} Closed Near BE ({_r_now:+.2f}R)",
-                            f"Held {_hrs:.1f}h (≥20 {_pos_tf} bars) without hitting TP1/SL · Closed via Market reduceOnly to free margin · UPL {'+' if upl >= 0 else '-'}${abs(upl):.2f}",
+                            f"⏱️ {_st_tag} · {sym} Closed ({_r_now:+.2f}R)",
+                            f"Held {_hrs:.1f}h ({_st_rsn}) · Closed via Market reduceOnly to prevent multi-day zombie drawdown · UPL {'+' if upl >= 0 else '-'}${abs(upl):.2f}",
                         )
                         continue
         except Exception:
