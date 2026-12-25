@@ -9250,7 +9250,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v213"
+DESK_CONFIG_VERSION = "v214c"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9261,7 +9261,7 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": True, "lossStreakCooldown60m": True, "tp1BeTightSl": True,
+        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
     "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
@@ -9518,8 +9518,8 @@ def _compute_top2_from_tf_stats(tf_stats):
 def _compute_top3_from_tf_stats(tf_stats):
     """v180 ALL-QUALIFIED TIMEFRAMES (>=80% ACCURACY AND OVERALL NET P&L > $0 — NO 3-TF CAP):
     Evaluates ALL 7 allowed timeframes (5m, 15m, 30m, 1h, 2h, 4h, 1d) for the selected date range.
-    - Opens EVERY timeframe that satisfies BOTH win_rate >= 80.0% AND net_pnl > 0.0 (can be 1..7 TFs, not capped at 3).
-    - Blocks any timeframe with accuracy < 80.0% OR net_pnl <= 0.0 (no further trades on losing/weak TFs).
+    - Opens EVERY timeframe that satisfies BOTH win_rate >= 75.0% AND net_pnl > 0.0 (can be 1..7 TFs, not capped at 3).
+    - Blocks any timeframe with accuracy < 75.0% OR net_pnl <= 0.0 (no further trades on losing/weak TFs).
     - Auto-pauses if zero timeframes satisfy >= 80% AND net_pnl > 0 once closed trades exist."""
     exec_pool = list(_ALL_TFS_ORDER)
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []) if b.get("tf") in exec_pool)
@@ -9529,7 +9529,7 @@ def _compute_top3_from_tf_stats(tf_stats):
     elite_tfs = [
         b for b in (tf_stats or [])
         if b.get("tf") in exec_pool
-        and float(b.get("win_rate", 0.0)) >= 80.0
+        and float(b.get("win_rate", 0.0)) >= 75.0
         and float(b.get("net_pnl", 0.0)) > 0.0
         and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
     ]
@@ -11832,12 +11832,36 @@ def _get_index_15m_chg(yahoo_sym):
 
 _DYNAMIC_IST_SHIELD_CACHE = {"ts": 0.0, "blocked": {3, 4, 5, 6, 7, 8, 9, 21}}
 
+
+# v214 Pure Crypto Only Shield: blocks tokenized stock/ETF/equity perps (AvgLoss -$4.89 vs Pure Crypto +$53.25 net in 51d CSV)
+_V214_STOCK_ETF_PERPS = {
+    "CRWVUSDT","SPCXUSDT","GOOGLUSDT","GOOGUSDT","QQQUSDT","SPYUSDT","CRMLUSDT","MPUSDT",
+    "MSTRUSDT","MSTUUSDT","TSLAUSDT","METAUSDT","NVDAUSDT","DELLUSDT","TSMUSDT","IRENUSDT",
+    "ANETUSDT","AXTIUSDT","SAMSUNGEMUSDT","CSOPSKHYNIX2LUSDT","WDCUSDT","SNDKUSDT","PLTRUSDT",
+    "AVGOUSDT","MUUUSDT","CHIPUSDT","AAPLUSDT","AMZNUSDT","MSFTUSDT","NFLXUSDT","AMDUSDT",
+    "INTCUSDT","COINUSDT","HOODUSDT","ORCLUSDT","SMCIUSDT","APPUSDT","CLUSDT","USARUSDT",
+    "BMNRUSDT","GLDUSDT","SLVUSDT","XAUUSDT","XPTUSDT","IBITUSDT","ARKKUSDT","MARAUSDT",
+    "RIOTUSDT","CLSKUSDT","SOFIUSDT","ARMUSDT","MUUSDT","QCOMUSDT","UBERUSDT","BABAUSDT",
+    "NIOUSDT","RIVNUSDT","LCIDUSDT","GMEUSDT","AMCUSDT","MCDUSDT","JPMUSDT","VUSDT",
+    "UNHUSDT","LLYUSDT","BRKUSDT","XOMUSDT","CVXUSDT","BAUSDT","DISUSDT","PYPLUSDT",
+    "ABBVUSDT","COSTUSDT","WMTUSDT","HDUSDT","KOUSDT","PEPUSDT","PFEUSDT","MRKUSDT",
+    "CRMUSDT","ADBEUSDT","CSCOUSDT","IBMUSDT","NOWUSDT","SNOWUSDT","SHOPUSDT","SPOTUSDT",
+    "ROKUUSDT","RDDTUSDT","NBISUSDT","OKLOUSDT","IONQUSDT","RGTIUSDT","QBTSUSDT"
+}
+def _is_v214_stock_perp(sym):
+    s = str(sym or "").upper().replace(".P", "").replace("/", "").strip()
+    if s in _V214_STOCK_ETF_PERPS:
+        return True
+    if s.startswith("CSOP") or s.endswith("2LUSDT") or s.endswith("2SUSDT") or s.endswith("3LUSDT") or s.endswith("3SUSDT"):
+        return True
+    return False
+
 def _get_dynamic_blocked_ist_hours_7d(trades_override=None):
-    """v212b Strict IST Red-Window Shield:
-    Hard-blocks ONLY 03:00-09:59 & 21:00-21:59 IST ({3, 4, 5, 6, 7, 8, 9, 21}).
-    23:00-02:59 & 10:00 IST ({23, 0, 1, 2, 10}) stay OPEN in 50% Margin Sniper Mode (RVOL >= 1.7x).
+    """v214c Peak Pure-Crypto IST Shield (Combo #9):
+    Hard-blocks 23:00-10:59 & 21:00-21:59 IST ({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 21, 23}).
+    ONLY Peak Pure-Crypto Hours (11:00-20:59 & 22:00 IST) stay OPEN for full-size execution.
     """
-    return {3, 4, 5, 6, 7, 8, 9, 21}
+    return {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 21, 23}
 
 
 def _get_ist_7d_shield_status(trades_override=None):
@@ -11845,7 +11869,7 @@ def _get_ist_7d_shield_status(trades_override=None):
     try:
         _blk = sorted(_get_dynamic_blocked_ist_hours_7d(trades_override=trades_override))
     except Exception:
-        _blk = [3, 4, 5, 6, 7, 8, 9, 21]
+        _blk = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 21, 23]
     _blk_set = set(_blk)
     _open = [h for h in range(24) if h not in _blk_set]
     _hr_now = datetime.now(IST_TZ).hour
@@ -12082,6 +12106,8 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     min_grade = str(ud.get("minGrade") or ("A+" if fl.get("gradeAPlusOnly", True) else "A")).upper()
     max_misses = 0 if min_grade == "A+" else (1 if min_grade == "A" else (2 if min_grade == "B" else 99))
     # v190 Hard Time/Session Shields: NEVER bypassable by Whale Order-Flow Override or grade misses!
+    if bool(fl.get("pureCryptoOnly", True)) and _is_v214_stock_perp(sym):
+        return None, 0, ["Pure Crypto Only (Stock/ETF Perp Blocked)"]
     _hard_block_keys = ("ultimateSessionShield", "sniperRvolGate", "istGuard", "openSettleBlock", "macroEventLock")
     _hard_failed = [name for key, name, ok in all_checks if key in _hard_block_keys and fl.get(key, True) and not ok]
     if _hard_failed:
@@ -14726,6 +14752,8 @@ def _run_cloud_autopilot_once():
         sym = str(t.get("symbol", "")).upper()
         if not sym.endswith("USDT") or sym in stable_skip:
             continue
+        if bool((_ud_ws.get("filters") or {}).get("pureCryptoOnly", True)) and _is_v214_stock_perp(sym):
+            continue
         if cs_listed and sym not in cs_listed:
             continue
         try:
@@ -14756,12 +14784,12 @@ def _run_cloud_autopilot_once():
 
     _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes()
     if not _act_tfs_now:
-        CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe ≥80% accuracy & Net +ve (5m–1d)"
+        CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe ≥75% accuracy & Net +ve (5m–1d)"
         return
 
     # v180 3-Consecutive-Loss / -$15 (2h) Auto Cool-Down Circuit Breaker (60 min pause on new entries)
     _fl_bot = (_ud_ws.get("filters") or {})
-    if bool(_fl_bot.get("lossStreakCooldown60m", True)):
+    if bool(_fl_bot.get("lossStreakCooldown60m", False)):
         _now_cb = time.time()
         _cb_until = float(CLOUD_AUTOPILOT.get("loss_cooldown_until", 0.0) or 0.0)
         if _now_cb < _cb_until:
