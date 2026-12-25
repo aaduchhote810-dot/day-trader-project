@@ -5015,6 +5015,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                     "trade_slices": d.get("trade_slices") or [],
                 })
             today_ist_ymd = datetime.now(IST_TZ).strftime("%Y-%m-%d")
+            _live_upnl = round(float(snap.get("open_upnl_usdt", 0.0) or 0.0), 6)
             if today_ist_ymd not in seen_dates:
                 out_days.append({
                     "date": today_ist_ymd,
@@ -5025,15 +5026,26 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                     "taker_trades": 0,
                     "trade_slices": [],
                 })
+            # v214c 11:59 PM IST Day-Lock Contract:
+            # Past dates (< today_ist_ymd) are strictly locked realized-only (0 open uPnL).
+            # Only today_ist_ymd carries live_net_usdt = realized_net + live open uPnL.
+            for _row in out_days:
+                _is_today = (_row["date"] == today_ist_ymd)
+                _rnet = round(float(_row.get("net_pnl_usdt") or 0.0), 6)
+                _row["realized_net_usdt"] = _rnet
+                _row["open_upnl_usdt"] = _live_upnl if _is_today else 0.0
+                _row["live_net_usdt"] = round(_rnet + _live_upnl, 6) if _is_today else _rnet
+                _row["is_live_today"] = _is_today
+                _row["locked"] = (not _is_today)
             out_days.sort(key=lambda x: x["date"])
             self._send_json({
                 "ok": True,
                 "status": "ok",
-                "source": "Desk v205 Live Sync",
+                "source": "Desk v214c Live Sync",
                 "today_ist": today_ist_ymd,
                 "actual_hft_balance_usdt": snap.get("wallet_usdt", 0.0),
                 "live_equity_usdt": snap.get("equity_usdt", 0.0),
-                "open_upnl_usdt": snap.get("open_upnl_usdt", 0.0),
+                "open_upnl_usdt": _live_upnl,
                 "open_positions_count": snap.get("open_positions", 0),
                 "synced_ist": _pool_ist_now_str(),
                 "days": out_days,
