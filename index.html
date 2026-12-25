@@ -574,11 +574,11 @@
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#F87171] cursor-pointer" title="v129/v130 Anti-Chase (skip >10% 24h stretched coins) + Rejection-Wick Filter (reject >35% opposite wick)">
           <input type="checkbox" data-flt="antiChaseWick" checked class="accent-[#DC2626] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#B91C1C]">Anti-Chase (≤10%) + Wick ≤35%</span>
+          <span class="font-semibold text-[#B91C1C]">Anti-Chase (≤10%) + Wick ≤48%</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#6366F1] cursor-pointer" title="v129/v130 Dual-HTF Alignment: Requires 4h &amp; 1d trends to align with intraday trade direction (uncheck to allow counter-HTF setups)">
           <input type="checkbox" data-flt="htfAlign4h1d" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#3730A3]">HTF 4h / 1d Trend Align</span>
+          <span class="font-semibold text-[#3730A3]">Smart HTF 4h/1d (Allow 1d:NEUTRAL)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#EF4444] cursor-pointer" title="v135 Per-Coin 3-Consecutive-Loss Guard: If a coin makes 3 losses in a row (L→L→L), pause ONLY that coin for 24 hours. Any winning trade resets the streak to 0 so it keeps trading.">
           <input type="checkbox" data-flt="coin3LossCooldown24h" checked class="accent-[#DC2626] w-3.5 h-3.5" />
@@ -642,11 +642,11 @@
           <span class="font-bold text-[#991B1B]">🛡️ IST Shield (Block 03–09, 21 · Sniper 23–02, 10 IST)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border-2 border-[#4F46E5] cursor-pointer" title="v180 Same-Side Correlation Cap: Limits concurrent positions to max 8 Longs or 8 Shorts so one BTC dip cannot stop out 20+ correlated positions together">
-          <input type="checkbox" data-flt="sameSideCorrCap" class="accent-[#4F46E5] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="sameSideCorrCap" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
           <span class="font-bold text-[#3730A3]">⚖️ Same-Side Cap (Max 8 Longs / 8 Shorts)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border-2 border-[#D97706] cursor-pointer" title="v180 Auto Cool-Down Circuit Breaker: Auto-pauses new entries for 60 minutes if 3 consecutive losses or -$15 realized loss occur within 2 hours">
-          <input type="checkbox" data-flt="lossStreakCooldown60m" class="accent-[#D97706] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="lossStreakCooldown60m" checked class="accent-[#D97706] w-3.5 h-3.5" />
           <span class="font-bold text-[#92400E]">❄️ 3-Loss / -$15 Auto Cool-Down (60m Pause)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border-2 border-[#059669] cursor-pointer" title="v180 Tight Payoff Shield: Moves SL to Breakeven (+ fee buffer) right after TP1 and enforces tight SL discipline">
@@ -7980,7 +7980,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v212b';
+    const DT_CONFIG_VERSION = 'v213';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -7993,7 +7993,7 @@
           gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, ultimateSessionShield: true, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, ultimateSessionShield: true, sameSideCorrCap: true, lossStreakCooldown60m: true, tp1BeTightSl: true,
         },
         tp1R: 1.0, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),

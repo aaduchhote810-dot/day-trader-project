@@ -9250,7 +9250,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v212b"
+DESK_CONFIG_VERSION = "v213"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9261,7 +9261,7 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
+        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": True, "lossStreakCooldown60m": True, "tp1BeTightSl": True,
     },
     "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
@@ -11250,10 +11250,10 @@ def _get_htf_4h_trend_bias(sym, entry_iv="15m"):
     - Mixed / Neutral   -> UNALIGNED (4h/1d)    -> Intraday trade skipped"""
     b4h = _eval_single_htf_system(sym, "4h")
     b1d = _eval_single_htf_system(sym, "1d")
-    if b4h == "BULL" and b1d == "BULL":
-        return "ALIGNED_BULL (4h+1d)"
-    if b4h == "BEAR" and b1d == "BEAR":
-        return "ALIGNED_BEAR (4h+1d)"
+    if b4h == "BULL" and b1d in ("BULL", "NEUTRAL"):
+        return "ALIGNED_BULL (4h+1d)" if b1d == "BULL" else "ALIGNED_BULL (4h:BULL, 1d:NEUTRAL)"
+    if b4h == "BEAR" and b1d in ("BEAR", "NEUTRAL"):
+        return "ALIGNED_BEAR (4h+1d)" if b1d == "BEAR" else "ALIGNED_BEAR (4h:BEAR, 1d:NEUTRAL)"
     return f"UNALIGNED (4h:{b4h}, 1d:{b1d})"
 
 
@@ -12056,7 +12056,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     if bool(fl.get("antiChaseWick", True)):
         opp_wick = (h_bar - max(o_bar, c_bar)) if is_buy else (min(o_bar, c_bar) - l_bar)
         wick_ratio = opp_wick / max(1e-10, bar_rng)
-        all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>35%", wick_ratio <= 0.35))
+        all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>48%", wick_ratio <= 0.48))
     # v129/v130 Dual-HTF 4h + 1d Trend Alignment (checked ON by default; user toggleable on Desk)
     if bool(fl.get("htfAlign4h1d", ud.get("htfAlign4h1d", True))) and str(interval or "15m").lower() not in ("4h", "6h", "12h", "1d"):
         _htf_bias = _get_htf_4h_trend_bias(sym, interval)
@@ -12094,8 +12094,11 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     real_ob_info = None
     if fl.get("obZone", True):
         real_ob_info = get_real_institutional_orderblock(sym, side)
-        if real_ob_info and real_ob_info.get("total", 0) >= 2 and not real_ob_info.get("confirmed", True):
-            failed.append(f"Real OB Flow {real_ob_info['passed']}/{real_ob_info['total']}")
+        _ob_passed = int((real_ob_info or {}).get("passed", 0))
+        _ob_total = int((real_ob_info or {}).get("total", 0))
+        _ob_ok_v213 = bool((real_ob_info or {}).get("confirmed", True)) or (len(failed) == 0 and _ob_passed >= 2)
+        if real_ob_info and _ob_total >= 2 and not _ob_ok_v213:
+            failed.append(f"Real OB Flow {_ob_passed}/{_ob_total}")
             return None, passed_cnt, failed
     if len(failed) > max_misses:
         # Only allow a 1-miss candle setup through if REAL L2 Order Book Wall + Live Whale CVD BOTH strongly confirm!
