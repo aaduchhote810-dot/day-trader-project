@@ -9265,7 +9265,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v216"
+DESK_CONFIG_VERSION = "v216b"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9278,10 +9278,10 @@ DEFAULT_USER_SETTINGS = {
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
         "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
-    "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
+    "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
-    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 20, "tp3QtyPct": 20, "tp4QtyPct": 0,
+    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 40, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
