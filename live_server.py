@@ -2911,7 +2911,7 @@ def _handle_desk_telegram_webhook(update):
     if cmd in ("/start", "/myid"):
         role_lbl = "👑 Owner (Admin)" if is_admin else "💎 Investor"
         send_desk_telegram(
-            f"🛡️ <b>Adarsh Vibranium Desk &amp; AlphaTrade Pool (v205)</b>\n"
+            f"🛡️ <b>Adarsh Vibranium Desk &amp; AlphaTrade Pool (v216)</b>\n"
             f"Role: <b>{role_lbl}</b>\n"
             f"Your Telegram ID: <code>{chat_id}</code>\n\n"
             f"💎 <b>24/7 Investor Commands</b>\n"
@@ -2931,7 +2931,7 @@ def _handle_desk_telegram_webhook(update):
     if cmd == "/help":
         if is_admin:
             send_desk_telegram(
-                "🤖 <b>Adarsh Vibranium Desk v205 — Unified Owner &amp; Pool Commands</b>\n\n"
+                "🤖 <b>Adarsh Vibranium Desk v216 — Unified Owner &amp; Pool Commands</b>\n\n"
                 "💎 <b>Investor &amp; Pool Admin</b>\n"
                 "• /mybalance — Your own live investor balance\n"
                 "• /passbook — Your 10-day HTML passbook\n"
@@ -4961,7 +4961,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             snap = _pool_get_live_hft_snapshot()
             self._send_json({
                 "status": "ok",
-                "version": "v205-unified",
+                "version": "v216-unified",
                 "usdt_inr_rate": POOL_DEFAULT_USDT_INR,
                 "live_hft_equity_usdt": snap.get("equity_usdt", 0.0),
                 "live_open_upnl_usdt": snap.get("open_upnl_usdt", 0.0),
@@ -5041,7 +5041,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json({
                 "ok": True,
                 "status": "ok",
-                "source": "Desk v214c Live Sync",
+                "source": "Desk v216 Live Sync",
                 "today_ist": today_ist_ymd,
                 "actual_hft_balance_usdt": snap.get("wallet_usdt", 0.0),
                 "live_equity_usdt": snap.get("equity_usdt", 0.0),
@@ -9265,7 +9265,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v215"
+DESK_CONFIG_VERSION = "v216"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -10206,6 +10206,44 @@ def get_all_coinswitch_multi_exchange_universe(mode="CRYPTO"):
     return payload
 
 
+def _is_global_market_holiday_ist(dt_ist=None):
+    """v216 Global Holiday Safe-Mode detector:
+    Detects dead-liquidity global market holidays (Christmas, New Year's Day, Eves >=18:00 IST,
+    US Thanksgiving 4th Thu Nov, US Independence Day Jul 4, Good Friday) so Autopilot drops
+    Max Open to 3 and margin to 50% automatically."""
+    now_i = dt_ist if dt_ist is not None else datetime.now(IST_TZ)
+    m, d, h, wd = now_i.month, now_i.day, now_i.hour, now_i.weekday()
+    if (m, d) == (1, 1):
+        return True, "New Year's Day (Jan 1)"
+    if (m, d) == (12, 25):
+        return True, "Christmas Day (Dec 25)"
+    if (m, d) == (12, 24) and h >= 18:
+        return True, "Christmas Eve (Dec 24)"
+    if (m, d) == (12, 31) and h >= 18:
+        return True, "New Year's Eve (Dec 31)"
+    if (m, d) == (7, 4):
+        return True, "US Independence Day (Jul 4)"
+    # US Thanksgiving: 4th Thursday of November (wd == 3 and 22 <= d <= 28)
+    if m == 11 and wd == 3 and 22 <= d <= 28:
+        return True, "US Thanksgiving"
+    # Good Friday (Anonymous Gregorian Easter algorithm minus 2 days)
+    try:
+        y = now_i.year
+        a = y % 19; b = y // 100; c = y % 100
+        d1 = b // 4; e1 = b % 4; f1 = (b + 8) // 25; g1 = (b - f1 + 1) // 3
+        h1 = (19 * a + b - d1 - g1 + 15) % 30; i1 = c // 4; k1 = c % 4
+        l1 = (32 + 2 * e1 + 2 * i1 - h1 - k1) % 7
+        m1 = (a + 11 * h1 + 22 * l1) // 451
+        e_mon = (h1 + l1 - 7 * m1 + 114) // 31
+        e_day = ((h1 + l1 - 7 * m1 + 114) % 31) + 1
+        gf = datetime(y, e_mon, e_day) - timedelta(days=2)
+        if (m, d) == (gf.month, gf.day):
+            return True, "Good Friday"
+    except Exception:
+        pass
+    return False, ""
+
+
 def _ap_wallet_margin_tier(wallet_usd):
     """v109 Step-Compounding Ladder (Adarsh Vibranium Desk):
     - Balance <= $1,000 (up to $1,499.99) -> $30/trade (base marginUsd)
@@ -10215,7 +10253,8 @@ def _ap_wallet_margin_tier(wallet_usd):
     ud = get_user_defaults()
     ae = ud.get("autoExec") or {}
     base_m = max(10.0, float(ae.get("marginUsd") or 30.0))
-    _sniper_half = 0.5 if (bool((ud.get("filters") or {}).get("ultimateSessionShield", True)) and datetime.now(IST_TZ).hour in (23, 0, 1, 2, 10)) else 1.0
+    _is_hol_m, _ = _is_global_market_holiday_ist()
+    _sniper_half = 0.5 if (_is_hol_m or (bool((ud.get("filters") or {}).get("ultimateSessionShield", True)) and datetime.now(IST_TZ).hour in (23, 0, 1, 2, 10))) else 1.0
     if not bool(ae.get("autoCompound", True)):
         return round(max(10.0, base_m * _sniper_half), 2)
     cap_m = max(base_m, float(ae.get("compoundMaxUsd") or 250.0))
@@ -14886,8 +14925,11 @@ def _run_cloud_autopilot_once():
     _open_shorts_cnt = sum(1 for p in live_pos if str(p.get("side") or "").upper() in ("SELL", "SHORT"))
     _use_same_side_cap = bool(_fl_bot.get("sameSideCorrCap", True))
 
-    if len(live_pos) >= CLOUD_AUTOPILOT["max_open"]:
-        CLOUD_AUTOPILOT["last_status"] = f"At max open cap ({len(live_pos)}/{CLOUD_AUTOPILOT['max_open']}) · Monitoring {len(cs_listed) or len(cands)} CoinSwitch coins"
+    _is_hol_now, _hol_name = _is_global_market_holiday_ist()
+    _eff_max_open = min(3, CLOUD_AUTOPILOT["max_open"]) if _is_hol_now else CLOUD_AUTOPILOT["max_open"]
+    if len(live_pos) >= _eff_max_open:
+        _hol_tag = f"🎄 Holiday Safe-Mode ({_hol_name} · Max 3 Open · 50% Size) · " if _is_hol_now else ""
+        CLOUD_AUTOPILOT["last_status"] = f"{_hol_tag}At max open cap ({len(live_pos)}/{_eff_max_open}) · Monitoring {len(cs_listed) or len(cands)} CoinSwitch coins"
         if top_cands:
             _, top_s, top_side, _ = top_cands[0]
             _ap_record_event("SKIP", top_s, top_side, f"{top_s} Not Executed (Max Open Cap)", f"Skipped: Max Open Trades limit reached ({len(live_pos)}/{CLOUD_AUTOPILOT['max_open']} open on CoinSwitch PRO)")
