@@ -84,7 +84,7 @@
     "marginUsd": 40,
     "maxLossPct": 10,
     "maxOpen": 50,
-    "minVolUsd": 18000000,
+    "minVolUsd": 20000000,
     "entryOrderType": "MAKER_POST_ONLY",
     "autoCompound": true,
     "compoundMode": "STEP_LADDER",
@@ -155,7 +155,7 @@
         "compoundPct": 10,
         "compoundMaxUsd": 250,
         "maxOpen": 50,
-        "minVolUsd": 18000000,
+        "minVolUsd": 20000000,
         "entryOrderType": "MAKER_POST_ONLY"
       },
       "maxSlPct": 2.5,
@@ -198,8 +198,8 @@
       "tp2QtyPct": 20.0,
       "tp3QtyPct": 20.0,
       "tp4QtyPct": 0.0,
-      "updated_at_ist": "25 Dec 03:20:50 PM IST",
-      "updated_at_ts": 1798192250505
+      "updated_at_ist": "25 Dec 03:20:54 PM IST",
+      "updated_at_ts": 1798192254166
     },
     "NSE": {
       "filters": {
@@ -244,7 +244,7 @@
       "htfAlign4h1d": true
     }
   },
-  "updated_at_ist": "25 Dec 03:20:50 PM IST",
-  "updated_at_ts": 1798192250505,
+  "updated_at_ist": "25 Dec 03:20:54 PM IST",
+  "updated_at_ts": 1798192254166,
   "github_synced": true
 }
