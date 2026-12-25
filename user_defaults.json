@@ -199,7 +199,7 @@
       "tp3QtyPct": 20.0,
       "tp4QtyPct": 0.0,
       "updated_at_ist": "25 Dec 02:25:40 PM IST",
-      "updated_at_ts": 1798188940409
+      "updated_at_ts": 1798188940578
     },
     "NSE": {
       "filters": {
@@ -245,6 +245,6 @@
     }
   },
   "updated_at_ist": "25 Dec 02:25:40 PM IST",
-  "updated_at_ts": 1798188940409,
+  "updated_at_ts": 1798188940578,
   "github_synced": true
 }
