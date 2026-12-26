@@ -1886,39 +1886,54 @@
           </div>
         </div>
 
-        <!-- 3-Column Machine Grid: Left Flow Canvas | Center Bull/Bear Heatmap | Right Top Featured OB Cards -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-          <!-- Left: Liquidity Flow Sankey-Tree Canvas -->
-          <div class="lg:col-span-4 rounded-xl bg-[#070B10] border border-[#1F2937] p-3 flex flex-col">
-            <div class="flex items-center justify-between text-[11px] font-mono-num text-[#9CA3AF] mb-2">
-              <span>LIVE LIQUIDITY FLOW</span>
-              <span id="obBiasLabel" class="font-bold text-[#4ADE80]">NET BULLISH</span>
+        <!-- v217f LIVE BUY-SIDE vs SELL-SIDE MONEY FLOW SANKEY STREAM (Replaces legacy dark LIVE LIQUIDITY FLOW panel) -->
+        <style>
+          @keyframes v217SankeyFast { from { stroke-dashoffset: 36; } to { stroke-dashoffset: 0; } }
+          @keyframes v217SankeyMed  { from { stroke-dashoffset: 36; } to { stroke-dashoffset: 0; } }
+          .v217-sk-fast { stroke-dasharray: 2 10; stroke-linecap: round; animation: v217SankeyFast 0.85s linear infinite; }
+          .v217-sk-med  { stroke-dasharray: 2 12; stroke-linecap: round; animation: v217SankeyMed 1.55s linear infinite; }
+          .v217-sk-paused .v217-sk-fast, .v217-sk-paused .v217-sk-med { animation-play-state: paused !important; }
+        </style>
+        <div id="v217BuySellSankeyCard" class="rounded-2xl border border-[#E2E8F0] bg-white p-4 sm:p-5 space-y-3 shadow-sm text-[#0F172A] relative">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1F5F9] pb-3">
+            <div class="flex flex-wrap items-center gap-2.5">
+              <h3 class="text-xl font-normal tracking-tight text-[#0F172A]" style="font-family: Georgia, serif;">Money <span class="text-[#6D28D9] italic">flow</span></h3>
+              <span id="v217SkSessionPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EEF2FF] text-[#4338CA] border border-[#C7D2FE]">Session Live · Syncing...</span>
+              <span class="text-[11px] text-[#64748B]">More lines = more $ · Dot speed = volume vs normal · Glow = surge</span>
             </div>
-            <canvas id="obFlowCanvas" class="w-full flex-1 min-h-[360px]"></canvas>
-          </div>
-
-          <!-- Center: Bullish Buying & Bearish Selling Compact Grids -->
-          <div class="lg:col-span-4 space-y-3">
-            <div class="rounded-xl bg-[#070B10] border border-[#14532D] p-3">
-              <div class="flex items-center justify-between text-[11px] font-mono-num mb-2">
-                <span class="text-[#4ADE80] font-bold">TOP BULLISH BUYING</span>
-                <span class="text-[#6B7280]">Click to inspect OB</span>
-              </div>
-              <div id="obBullGrid" class="grid grid-cols-2 gap-1.5 max-h-[175px] overflow-y-auto pr-0.5"></div>
-            </div>
-            <div class="rounded-xl bg-[#070B10] border border-[#7F1D1D] p-3">
-              <div class="flex items-center justify-between text-[11px] font-mono-num mb-2">
-                <span class="text-[#F87171] font-bold">TOP BEARISH SELLING</span>
-                <span class="text-[#6B7280]">Click to inspect OB</span>
-              </div>
-              <div id="obBearGrid" class="grid grid-cols-2 gap-1.5 max-h-[175px] overflow-y-auto pr-0.5"></div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="v217SkPauseBtn" type="button" onclick="window.toggleV217SkMotion && window.toggleV217SkMotion();" class="text-[11px] font-mono-num font-bold px-3 py-1 rounded-full bg-[#F8FAFC] text-[#4338CA] border border-[#CBD5E1] hover:bg-[#EEF2FF]">⏸ Pause motion</button>
+              <button id="v217SkHoverBtn" type="button" onclick="window.toggleV217SkHover && window.toggleV217SkHover();" class="text-[11px] font-mono-num font-bold px-3 py-1 rounded-full bg-[#EEF2FF] text-[#4338CA] border border-[#C7D2FE]">Hover cards: On</button>
             </div>
           </div>
 
-          <!-- Right: Featured Top 3 Bullish + Top 2 Bearish Order-Block Cards -->
-          <div class="lg:col-span-4 space-y-2.5">
-            <div class="text-[11px] font-mono-num text-[#9CA3AF] uppercase tracking-wide">Top Conviction Order-Block Movers</div>
-            <div id="obFeaturedCards" class="space-y-2.5 max-h-[390px] overflow-y-auto pr-0.5"></div>
+          <!-- Buy vs Sell Flow Ratio & Desk Execution Verdict Strip -->
+          <div class="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono-num text-xs">
+            <div class="flex items-center gap-3 flex-1 min-w-[260px]">
+              <span id="v217SkBuyPctLbl" class="font-extrabold text-[#15803D] whitespace-nowrap">BUY FLOW: --%</span>
+              <div class="flex-1 h-2.5 rounded-full bg-[#FEE2E2] overflow-hidden flex">
+                <div id="v217SkBuyBar" class="h-full bg-[#16A34A] transition-all duration-500" style="width:50%"></div>
+              </div>
+              <span id="v217SkSellPctLbl" class="font-extrabold text-[#DC2626] whitespace-nowrap">SELL FLOW: --%</span>
+            </div>
+            <span id="v217SkVerdictPill" class="text-[11px] font-bold px-3 py-1 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]">⚡ DESK VERDICT: Calculating Buy/Sell Flow...</span>
+          </div>
+
+          <!-- Full-Width Multi-Strand Buy/Sell Sankey SVG -->
+          <div id="v217BuySellSankeyStage" class="w-full overflow-x-auto relative">
+            <div id="v217BuySellSankeyHost" class="min-w-[880px] w-full">
+              <div class="text-xs text-[#64748B] py-12 text-center font-mono-num">Loading live Sector Buy-Side vs Sell-Side Money Flow streams...</div>
+            </div>
+            <div id="v217SkTooltip" class="hidden pointer-events-none fixed z-50 max-w-xs p-2.5 rounded-xl bg-[#0F172A]/95 text-white text-[11px] font-mono-num shadow-xl border border-[#334155]"></div>
+          </div>
+
+          <!-- Hidden legacy anchors so existing Order-Block JS stays 100% error-free -->
+          <div class="hidden">
+            <span id="obBiasLabel"></span>
+            <canvas id="obFlowCanvas" width="10" height="10"></canvas>
+            <div id="obBullGrid"></div>
+            <div id="obBearGrid"></div>
+            <div id="obFeaturedCards"></div>
           </div>
         </div>
       </div>
@@ -8142,7 +8157,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v217e';
+    const DT_CONFIG_VERSION = 'v217f';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -12229,6 +12244,197 @@
             try { loadSymbol(sym); } catch (_) {}
           }
         };
+        // v217f: Render Phoenix-Style Full-Width Buy-Side vs Sell-Side Multi-Strand Sankey Stream
+        try {
+          if (typeof window._v217SkHoverEnabled === 'undefined') window._v217SkHoverEnabled = true;
+          const buyPct = Number.isFinite(Number(d.buy_flow_pct)) ? Number(d.buy_flow_pct) : 50;
+          const sellPct = Number.isFinite(Number(d.sell_flow_pct)) ? Number(d.sell_flow_pct) : (100 - buyPct);
+          setTxt('v217SkSessionPill', `${d.session_label || mkt} · ${d.total_scanned || 0} ${mkt === 'CRYPTO' ? 'coins' : 'stocks'}`);
+          setTxt('v217SkBuyPctLbl', `BUY INFLOW: ${buyPct.toFixed(1)}% (${_fmtCurrFlow(d.inflow_total, false)})`);
+          setTxt('v217SkSellPctLbl', `SELL OUTFLOW: ${sellPct.toFixed(1)}% (${_fmtCurrFlow(d.outflow_total, false)})`);
+          const buyBarEl = document.getElementById('v217SkBuyBar');
+          if (buyBarEl) buyBarEl.style.width = `${Math.max(4, Math.min(96, buyPct))}%`;
+          const verdEl = document.getElementById('v217SkVerdictPill');
+          if (verdEl) {
+            if (buyPct >= 60) {
+              verdEl.textContent = `🟢 BUY FLOW DOMINANT (${buyPct.toFixed(0)}%) → EXECUTE LONGS · BLOCK COUNTER-SHORTS`;
+              verdEl.className = 'text-[11px] font-bold px-3 py-1 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
+            } else if (buyPct <= 40) {
+              verdEl.textContent = `🔴 SELL FLOW DOMINANT (${sellPct.toFixed(0)}%) → EXECUTE SHORTS · BLOCK COUNTER-LONGS`;
+              verdEl.className = 'text-[11px] font-bold px-3 py-1 rounded-full bg-[#FEE2E2] text-[#B91C1C] border border-[#FCA5A5]';
+            } else {
+              verdEl.textContent = `⚖️ MIXED BUY/SELL FLOW (${buyPct.toFixed(0)}% Buy) → STRICT SECTOR-MATCH EXECUTION ONLY`;
+              verdEl.className = 'text-[11px] font-bold px-3 py-1 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]';
+            }
+          }
+          const skHost = document.getElementById('v217BuySellSankeyHost');
+          const secs = (d.sectors || []).slice(0, 10);
+          const topIn8 = (d.top_inflows || []).slice(0, 8);
+          const topOut8 = (d.top_outflows || []).slice(0, 8);
+          if (skHost && secs.length) {
+            const escS = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const svgW = 1040;
+            const rowStep = 44;
+            const topPad = 24;
+            const leftH = topPad + secs.length * rowStep + 20;
+            const rightH = topPad + (Math.max(1, topIn8.length) + Math.max(1, topOut8.length) + 2) * 30 + 30;
+            const svgH = Math.max(460, leftH, rightH);
+            const barX = 626;
+            const barW = 8;
+            const usableBarH = svgH - 70;
+            const greenBarH = Math.max(90, Math.min(usableBarH - 110, Math.round(usableBarH * (buyPct / 100))));
+            const redBarH = Math.max(90, usableBarH - greenBarH - 28);
+            const greenBarY = 26;
+            const redBarY = greenBarY + greenBarH + 28;
+            const maxSecIn = Math.max(1, ...secs.map(s => Number(s.inflow || 0)));
+            const maxSecOut = Math.max(1, ...secs.map(s => Number(s.outflow || 0)));
+            const maxSecEither = Math.max(maxSecIn, maxSecOut);
+
+            let leftMarkup = '';
+            let strandMarkup = '';
+            let rightMarkup = '';
+
+            secs.forEach((s, idx) => {
+              const y = topPad + idx * rowStep + 14;
+              const inVal = Number(s.inflow || 0);
+              const outVal = Number(s.outflow || 0);
+              const inBarW = Math.max(3, Math.round((inVal / maxSecEither) * 44));
+              const outBarW = Math.max(3, Math.round((outVal / maxSecEither) * 44));
+              const chg = Number(s.avg_chg || 0);
+              const sBuyPct = Number.isFinite(Number(s.buy_pct)) ? Number(s.buy_pct) : 50;
+              const verdictTxt = sBuyPct >= 50 ? 'EXECUTE LONG ✓ / SELL BLOCKED' : 'EXECUTE SHORT ✓ / BUY BLOCKED';
+              const tipData = escS(`${s.name} (${chg>=0?'+':''}${chg.toFixed(2)}%) | Buy: ${_fmtCurrFlow(inVal,false)} (${sBuyPct.toFixed(0)}%) · Sell: ${_fmtCurrFlow(outVal,false)} (${(100-sBuyPct).toFixed(0)}%) | ${verdictTxt}`);
+              const surgeCls = Number(s.vol_surge_x || 1) >= 1.6 ? 'v217-sk-fast' : 'v217-sk-med';
+              const glowAttr = Number(s.vol_surge_x || 1) >= 1.6 ? 'filter="url(#v217SkGlow)"' : '';
+
+              leftMarkup += `
+                <g class="cursor-pointer" onmousemove="window.showV217SkTip && window.showV217SkTip(event, '${tipData}')" onmouseleave="window.hideV217SkTip && window.hideV217SkTip()" onclick="window.openV217FtmSector && window.openV217FtmSector(${Math.min(idx, 5)})">
+                  <text x="10" y="${y}" font-size="12" font-weight="800" fill="#0F172A" font-family="Inter, system-ui, sans-serif">${escS(s.name)}</text>
+                  <text x="10" y="${y + 13}" font-size="10" font-weight="700" fill="${chg >= 0 ? '#15803D' : '#DC2626'}" font-family="ui-monospace, monospace">${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%</text>
+                  <rect x="122" y="${y - 9}" width="${inBarW}" height="5" rx="2.5" fill="#16A34A" />
+                  <rect x="122" y="${y + 2}" width="${outBarW}" height="5" rx="2.5" fill="#DC2626" />
+                  <text x="228" y="${y - 4}" text-anchor="end" font-size="10" font-weight="700" fill="#15803D" font-family="ui-monospace, monospace">${_fmtCurrFlow(inVal, false)}</text>
+                  <text x="228" y="${y + 9}" text-anchor="end" font-size="10" font-weight="700" fill="#DC2626" font-family="ui-monospace, monospace">${_fmtCurrFlow(outVal, false)}</text>
+                </g>
+              `;
+
+              // Green Buy-Side Strands (1..3 strands proportional to Buy Inflow)
+              const nGreen = inVal > 0 ? Math.max(1, Math.min(3, Math.ceil((inVal / maxSecIn) * 3))) : 0;
+              for (let k = 0; k < nGreen; k++) {
+                const sy = y - 6 + k * 2.2;
+                const ty = greenBarY + 8 + ((idx + (k * 0.28)) / Math.max(1, secs.length)) * (greenBarH - 16);
+                const dPath = `M 238 ${sy} C 380 ${sy}, 480 ${ty}, ${barX} ${ty}`;
+                strandMarkup += `
+                  <path d="${dPath}" fill="none" stroke="rgba(22,163,74,0.18)" stroke-width="${k===0?3.2:1.6}" />
+                  <path d="${dPath}" fill="none" stroke="#15803D" stroke-width="1.8" class="${surgeCls}" ${glowAttr} />
+                `;
+              }
+              // Red Sell-Side Strands (1..3 strands proportional to Sell Outflow)
+              const nRed = outVal > 0 ? Math.max(1, Math.min(3, Math.ceil((outVal / maxSecOut) * 3))) : 0;
+              for (let k = 0; k < nRed; k++) {
+                const sy = y + 6 + k * 2.2;
+                const ty = redBarY + 8 + ((idx + (k * 0.28)) / Math.max(1, secs.length)) * (redBarH - 16);
+                const dPath = `M 238 ${sy} C 390 ${sy}, 470 ${ty}, ${barX} ${ty}`;
+                strandMarkup += `
+                  <path d="${dPath}" fill="none" stroke="rgba(220,38,38,0.18)" stroke-width="${k===0?3.2:1.6}" />
+                  <path d="${dPath}" fill="none" stroke="#DC2626" stroke-width="1.8" class="${surgeCls}" ${glowAttr} />
+                `;
+              }
+            });
+
+            // Right side: INFLOW est. + Top 8 Buy Leaders
+            rightMarkup += `
+              <circle cx="746" cy="24" r="3" fill="#16A34A" />
+              <text x="756" y="28" font-size="10.5" font-weight="800" fill="#15803D" font-family="ui-monospace, monospace">INFLOW est.</text>
+              <text x="840" y="29" font-size="17" font-weight="900" fill="#15803D" font-family="ui-monospace, monospace">${_fmtCurrFlow(d.inflow_total, false)}</text>
+            `;
+            topIn8.forEach((item, idx) => {
+              const ry = 54 + idx * 27;
+              const sy = greenBarY + 12 + (idx / Math.max(1, topIn8.length)) * (greenBarH - 24);
+              const dOut = `M ${barX + barW} ${sy} C ${barX + 55} ${sy}, 698 ${ry}, 742 ${ry}`;
+              const tip = escS(`${item.symbol} (${item.sector}) | BUY INFLOW ${_fmtCurrFlow(item.net_flow, true)} · ${item.chg_pct>=0?'+':''}${item.chg_pct}% · ${item.oi_tag} | ✅ LONG LEADER BOOST (+2)`);
+              strandMarkup += `
+                <path d="${dOut}" fill="none" stroke="rgba(22,163,74,0.22)" stroke-width="2" />
+                <path d="${dOut}" fill="none" stroke="#15803D" stroke-width="1.8" class="v217-sk-fast" />
+              `;
+              rightMarkup += `
+                <g class="cursor-pointer" onmousemove="window.showV217SkTip && window.showV217SkTip(event, '${tip}')" onmouseleave="window.hideV217SkTip && window.hideV217SkTip()" onclick="window.selectV217FtmLeader && window.selectV217FtmLeader('${escS(item.raw_symbol || item.symbol)}')">
+                  <circle cx="746" cy="${ry}" r="3.2" fill="#16A34A" />
+                  <text x="756" y="${ry + 4}" font-size="12" font-weight="800" fill="#0F172A" font-family="Inter, system-ui, sans-serif">${escS(item.symbol)}</text>
+                  <text x="1028" y="${ry + 4}" text-anchor="end" font-size="11.5" font-weight="800" fill="#15803D" font-family="ui-monospace, monospace">${_fmtCurrFlow(item.net_flow, false)}</text>
+                </g>
+              `;
+            });
+
+            // Right side: OUTFLOW est. + Top 8 Sell Leaders
+            const outHeaderY = Math.max(redBarY + 4, 54 + topIn8.length * 27 + 26);
+            rightMarkup += `
+              <circle cx="746" cy="${outHeaderY - 4}" r="3" fill="#DC2626" />
+              <text x="756" y="${outHeaderY}" font-size="10.5" font-weight="800" fill="#DC2626" font-family="ui-monospace, monospace">OUTFLOW est.</text>
+              <text x="846" y="${outHeaderY + 1}" font-size="17" font-weight="900" fill="#DC2626" font-family="ui-monospace, monospace">${_fmtCurrFlow(d.outflow_total, false)}</text>
+            `;
+            topOut8.forEach((item, idx) => {
+              const ry = outHeaderY + 26 + idx * 27;
+              const sy = redBarY + 12 + (idx / Math.max(1, topOut8.length)) * (redBarH - 24);
+              const dOut = `M ${barX + barW} ${sy} C ${barX + 55} ${sy}, 698 ${ry}, 742 ${ry}`;
+              const tip = escS(`${item.symbol} (${item.sector}) | SELL OUTFLOW ${_fmtCurrFlow(item.net_flow, true)} · ${item.chg_pct>=0?'+':''}${item.chg_pct}% · ${item.oi_tag} | ✅ SHORT LEADER BOOST (+2)`);
+              strandMarkup += `
+                <path d="${dOut}" fill="none" stroke="rgba(220,38,38,0.22)" stroke-width="2" />
+                <path d="${dOut}" fill="none" stroke="#DC2626" stroke-width="1.8" class="v217-sk-fast" />
+              `;
+              rightMarkup += `
+                <g class="cursor-pointer" onmousemove="window.showV217SkTip && window.showV217SkTip(event, '${tip}')" onmouseleave="window.hideV217SkTip && window.hideV217SkTip()" onclick="window.selectV217FtmLeader && window.selectV217FtmLeader('${escS(item.raw_symbol || item.symbol)}')">
+                  <circle cx="746" cy="${ry}" r="3.2" fill="#DC2626" />
+                  <text x="756" y="${ry + 4}" font-size="12" font-weight="800" fill="#0F172A" font-family="Inter, system-ui, sans-serif">${escS(item.symbol)}</text>
+                  <text x="1028" y="${ry + 4}" text-anchor="end" font-size="11.5" font-weight="800" fill="#DC2626" font-family="ui-monospace, monospace">${_fmtCurrFlow(Math.abs(item.net_flow), false)}</text>
+                </g>
+              `;
+            });
+
+            const finalH = Math.max(svgH, outHeaderY + 26 + topOut8.length * 27 + 16);
+            skHost.innerHTML = `
+              <svg viewBox="0 0 ${svgW} ${finalH}" class="w-full h-auto select-none" role="img" aria-label="Buy-side vs Sell-side Money Flow Sankey">
+                <defs>
+                  <filter id="v217SkGlow" x="-20%" y="-20%" width="140%" height="140%">
+                    <feGaussianBlur stdDeviation="1.4" result="blur" />
+                    <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+                  </filter>
+                </defs>
+                ${strandMarkup}
+                <rect x="${barX}" y="${greenBarY}" width="${barW}" height="${greenBarH}" rx="4" fill="#16A34A" />
+                <rect x="${barX}" y="${redBarY}" width="${barW}" height="${redBarH}" rx="4" fill="#DC2626" />
+                ${leftMarkup}
+                ${rightMarkup}
+              </svg>
+            `;
+          }
+          window.toggleV217SkMotion = function() {
+            const st = document.getElementById('v217BuySellSankeyStage');
+            const btn = document.getElementById('v217SkPauseBtn');
+            if (!st) return;
+            const p = st.classList.toggle('v217-sk-paused');
+            if (btn) btn.textContent = p ? '▶ Resume motion' : '⏸ Pause motion';
+          };
+          window.toggleV217SkHover = function() {
+            window._v217SkHoverEnabled = !window._v217SkHoverEnabled;
+            const btn = document.getElementById('v217SkHoverBtn');
+            if (btn) btn.textContent = window._v217SkHoverEnabled ? 'Hover cards: On' : 'Hover cards: Off';
+            if (!window._v217SkHoverEnabled) window.hideV217SkTip();
+          };
+          window.showV217SkTip = function(ev, txt) {
+            if (!window._v217SkHoverEnabled) return;
+            const tip = document.getElementById('v217SkTooltip');
+            if (!tip) return;
+            tip.textContent = txt;
+            tip.classList.remove('hidden');
+            tip.style.left = Math.min(window.innerWidth - 310, (ev.clientX || 0) + 14) + 'px';
+            tip.style.top = Math.max(12, (ev.clientY || 0) - 36) + 'px';
+          };
+          window.hideV217SkTip = function() {
+            const tip = document.getElementById('v217SkTooltip');
+            if (tip) tip.classList.add('hidden');
+          };
+        } catch (_) {}
         const renderList = (id, arr, showRs) => {
           const el = document.getElementById(id);
           if (!el) return;

@@ -9282,7 +9282,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v217e"
+DESK_CONFIG_VERSION = "v217f"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -10512,6 +10512,9 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
         bias = "INFLOW" if d["net_flow"] >= 0 else "OUTFLOW"
         sector_bias_map[s] = bias
         _sec_members = sorted(d["items"], key=lambda z: abs(z["net_flow"]), reverse=True)[:6]
+        _sec_tot_flow = max(1.0, d["inflow"] + d["outflow"])
+        _sec_buy_pct = round((d["inflow"] / _sec_tot_flow) * 100.0, 1)
+        _sec_surge = round(sum(float(m.get("vol_surge_x") or 1.0) for m in d["items"]) / max(1, len(d["items"])), 2)
         sectors_out.append({
             "name": s,
             "count": len(d["items"]),
@@ -10519,6 +10522,9 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
             "inflow": round(d["inflow"], 2),
             "outflow": round(d["outflow"], 2),
             "net_flow": round(d["net_flow"], 2),
+            "buy_pct": _sec_buy_pct,
+            "sell_pct": round(100.0 - _sec_buy_pct, 1),
+            "vol_surge_x": _sec_surge,
             "bias": bias,
             "leader": {
                 "symbol": leader["symbol"],
@@ -10607,7 +10613,10 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
         "session_label": ("NSE · 9:15–3:30 IST" if mkt == "NSE" else ("US · 9:30–4:00 EST" if mkt == "US" else ("ETF Perps · 24/7" if mkt == "CRYPTO_ETF" else "Crypto · 24/7 Live"))),
         "buy_pressure": sum(1 for x in items if x["net_flow"] > 0),
         "sell_pressure": sum(1 for x in items if x["net_flow"] < 0),
-        "sectors": sectors_out[:8],
+        "buy_flow_pct": round((inflow_total / max(1.0, inflow_total + outflow_total)) * 100.0, 1),
+        "sell_flow_pct": round((outflow_total / max(1.0, inflow_total + outflow_total)) * 100.0, 1),
+        "flow_verdict": ("BUY_DOMINANT" if (inflow_total / max(1.0, inflow_total + outflow_total)) >= 0.60 else ("SELL_DOMINANT" if (inflow_total / max(1.0, inflow_total + outflow_total)) <= 0.40 else "BALANCED")),
+        "sectors": sectors_out[:12],
         "top_inflows": top_in,
         "top_outflows": top_out,
         "rs_leaders": rs_leaders,
@@ -10644,15 +10653,29 @@ def _v217_evaluate_money_flow_influence(symbol, side, market=None, fl_cfg=None):
         if not sec_name and mkt == "CRYPTO":
             sec_name = _v217_classify_crypto_sector(clean_sym)
         sec_bias = (mf.get("sector_bias_map") or {}).get(sec_name)
+        sec_obj = next((s for s in (mf.get("sectors") or []) if s.get("name") == sec_name), None) or {}
+        sec_buy_pct = float(sec_obj.get("buy_pct", 50.0))
+        mkt_buy_pct = float(mf.get("buy_flow_pct", 50.0))
         brd_v = (mf.get("components") or {}).get("breadth", 50)
-        is_leader = clean_sym in (mf.get("leader_symbols") or [])
+        top_in_syms = {str(x.get("symbol") or "").upper() for x in (mf.get("top_inflows") or [])[:8]}
+        top_out_syms = {str(x.get("symbol") or "").upper() for x in (mf.get("top_outflows") or [])[:8]}
+        is_leader = clean_sym in (mf.get("leader_symbols") or []) or clean_sym in top_in_syms or clean_sym in top_out_syms
         s_u = str(side or "BUY").upper().strip()
-        meta = {"market": mkt, "sector": sec_name or "Market", "bias": sec_bias or "NEUTRAL", "breadth": brd_v, "is_leader": is_leader, "gate_active": sf_active}
+        meta = {
+            "market": mkt, "sector": sec_name or "Market", "bias": sec_bias or "NEUTRAL",
+            "sector_buy_pct": sec_buy_pct, "market_buy_pct": mkt_buy_pct,
+            "breadth": brd_v, "is_leader": is_leader, "gate_active": sf_active,
+        }
+        # Block counter-flow trades when Sector Flow Gate is active OR when market-wide Buy/Sell flow strongly opposes (>=65%)
         if sf_active and sec_bias:
             if s_u == "BUY" and sec_bias == "OUTFLOW":
-                return False, 0, f"Money Flow Gate ({mkt} · Breadth {brd_v}%): {sec_name} is Net OUTFLOW (Long blocked)", meta
+                return False, 0, f"Money Flow Gate ({mkt} · {sec_name} {sec_buy_pct:.0f}% Buy / {100-sec_buy_pct:.0f}% Sell): Net OUTFLOW (Long blocked)", meta
             if s_u == "SELL" and sec_bias == "INFLOW":
-                return False, 0, f"Money Flow Gate ({mkt} · Breadth {brd_v}%): {sec_name} is Net INFLOW (Short blocked)", meta
+                return False, 0, f"Money Flow Gate ({mkt} · {sec_name} {sec_buy_pct:.0f}% Buy / {100-sec_buy_pct:.0f}% Sell): Net INFLOW (Short blocked)", meta
+        if s_u == "BUY" and mkt_buy_pct <= 35.0 and clean_sym not in top_in_syms:
+            return False, 0, f"Money Flow Dominance ({mkt} · {100-mkt_buy_pct:.0f}% Sell Flow): Strong Sell-Side Flow (Long blocked)", meta
+        if s_u == "SELL" and mkt_buy_pct >= 65.0 and clean_sym not in top_out_syms:
+            return False, 0, f"Money Flow Dominance ({mkt} · {mkt_buy_pct:.0f}% Buy Flow): Strong Buy-Side Flow (Short blocked)", meta
         flow_aligned = (s_u == "BUY" and sec_bias == "INFLOW") or (s_u == "SELL" and sec_bias == "OUTFLOW")
         boost = (2 if is_leader else 1) if flow_aligned else 0
         return True, boost, "", meta
