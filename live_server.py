@@ -5315,6 +5315,15 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             except Exception as exc:
                 self._send_json({"ok": False, "symbol": sym, "error": str(exc)}, status=500)
             return
+        if parsed.path == "/api/market/money-flow":
+            qs = urllib.parse.parse_qs(parsed.query)
+            _mf_mkt = str((qs.get("market") or ["CRYPTO"])[0] or "CRYPTO").upper().strip()
+            _mf_force = str((qs.get("force") or ["0"])[0]).lower() in ("1", "true", "yes")
+            try:
+                self._send_json(get_v217_money_flow_payload(market=_mf_mkt, force=_mf_force), status=200)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=500)
+            return
         if parsed.path == "/api/market/coinswitch-universe":
             qs = urllib.parse.parse_qs(parsed.query)
             _u_mode = str((qs.get("mode") or qs.get("market") or ["CRYPTO"])[0] or "CRYPTO").upper().strip()
@@ -9265,7 +9274,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v216b"
+DESK_CONFIG_VERSION = "v217"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9276,7 +9285,7 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
+        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
@@ -10206,6 +10215,292 @@ def get_all_coinswitch_multi_exchange_universe(mode="CRYPTO"):
     return payload
 
 
+
+# ==============================================================================
+# v217 LIVE SECTOR MONEY FLOW (CLV x VOLUME), 4-PART REGIME & OI BUILD-UP ENGINE
+# ==============================================================================
+_V217_MF_CACHE = {}
+
+_V217_CRYPTO_SECTORS = {
+    "Majors": {"BTC", "ETH", "BNB", "SOL", "XRP", "ADA", "TRX", "LTC", "BCH", "DOT"},
+    "Layer-1": {"AVAX", "SUI", "NEAR", "APT", "SEI", "TON", "ATOM", "INJ", "TIA", "HBAR", "ALGO", "ICP", "FTM", "S", "KAS", "EGLD", "KAVA", "FLOW", "NEO", "XTZ", "EOS", "VET", "MINA", "CFX", "ROSE"},
+    "Layer-2": {"ARB", "OP", "MATIC", "POL", "STRK", "ZK", "MANTA", "METIS", "IMX", "STX", "BLAST", "SCROLL", "SCR", "LINEA", "TAIKO", "CELO", "LRC"},
+    "AI & Data": {"TAO", "FET", "RENDER", "RNDR", "NEAR", "WLD", "AKT", "ARKM", "IO", "VIRTUAL", "AI16Z", "GRT", "OCEAN", "AGIX", "NMR", "PHA", "RLC", "TRB", "LINK", "PYTH", "API3", "BAND"},
+    "DeFi": {"AAVE", "UNI", "MKR", "LDO", "ENA", "PENDLE", "JUP", "RAY", "CRV", "COMP", "SNX", "SUSHI", "DYDX", "GMX", "CAKE", "1INCH", "RUNE", "KNC", "LQTY", "MORPHO", "EIGEN", "ETHFI", "ONDO", "AERO"},
+    "Meme": {"DOGE", "SHIB", "PEPE", "WIF", "BONK", "FLOKI", "BOME", "POPCAT", "PNUT", "NEIRO", "MEME", "TURBO", "BRETT", "MOG", "MYRO", "PENGU", "TRUMP", "FARTCOIN", "MOODENG", "GOAT", "SPX", "NOT", "DOGS", "CATI", "HMSTR"},
+    "Gaming": {"AXS", "SAND", "MANA", "GALA", "BEAM", "BEAMX", "PIXEL", "PORTAL", "ACE", "XAI", "RON", "RONIN", "ILV", "BIGTIME", "SUPER", "YGG", "MAGIC", "ENJ", "CHZ", "ESPORTS", "GMT", "STEPN"},
+    "RWA & Infra": {"ONDO", "OM", "PENDLE", "POLYX", "TRU", "RSR", "FIL", "AR", "THETA", "HNT", "JASMY", "IOTA", "QNT", "ENS", "LPT", "ANKR", "STORJ", "BTT", "IOTX"},
+}
+
+def _v217_classify_crypto_sector(sym):
+    s = str(sym or "").upper().replace(".P", "").replace("/", "")
+    if s.endswith("USDT"):
+        s = s[:-4]
+    for pfx in ("1000000", "100000", "10000", "1000"):
+        if s.startswith(pfx) and len(s) > len(pfx):
+            s = s[len(pfx):]
+            break
+    for sec, members in _V217_CRYPTO_SECTORS.items():
+        if s in members:
+            return sec
+    return "Altcoins"
+
+
+def _v217_fetch_binance_24h_tickers():
+    urls = [
+        "https://fapi.binance.com/fapi/v1/ticker/24hr",
+        "https://api.binance.com/api/v3/ticker/24hr",
+    ]
+    for u in urls:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                if isinstance(data, list) and len(data) > 20:
+                    return data
+        except Exception:
+            continue
+    return []
+
+
+def get_v217_money_flow_payload(market="CRYPTO", force=False):
+    """v217 Live Sector Money Flow (CLV x Quote Volume), 4-Part Market Regime,
+    Breadth, OI Build-Up Classification & RS 90+ / 2x Vol Surge Leaders."""
+    mkt = str(market or "CRYPTO").upper().strip()
+    if mkt not in ("CRYPTO", "CRYPTO_ETF", "NSE", "US"):
+        mkt = "CRYPTO"
+    now_ts = time.time()
+    cached = _V217_MF_CACHE.get(mkt)
+    if (not force) and cached and (now_ts - cached.get("ts", 0.0)) < 45.0:
+        return cached["payload"]
+
+    items = []
+    if mkt == "CRYPTO":
+        raw = _v217_fetch_binance_24h_tickers()
+        for t in raw:
+            sym = str(t.get("symbol") or "").upper()
+            if not sym.endswith("USDT"):
+                continue
+            if _is_v214_stock_perp(sym):
+                continue
+            try:
+                last_px = float(t.get("lastPrice") or 0)
+                hi = float(t.get("highPrice") or 0)
+                lo = float(t.get("lowPrice") or 0)
+                qvol = float(t.get("quoteVolume") or 0)
+                chg = float(t.get("priceChangePercent") or 0)
+            except Exception:
+                continue
+            if last_px <= 0 or qvol < 1_500_000:
+                continue
+            rng = max(hi - lo, last_px * 1e-6)
+            clv = ((last_px - lo) - (hi - last_px)) / rng  # -1.0 to +1.0
+            net_flow = clv * qvol
+            sec = _v217_classify_crypto_sector(sym)
+            # OI Build-Up proxy: combine price momentum + CLV conviction + volume intensity
+            if chg > 0.6 and clv > 0.15:
+                oi_tag = "Long Build-Up"
+            elif chg > 0.3 and clv <= 0.15:
+                oi_tag = "Short Covering"
+            elif chg < -0.6 and clv < -0.15:
+                oi_tag = "Short Build-Up"
+            elif chg < -0.3 and clv >= -0.15:
+                oi_tag = "Long Unwinding"
+            else:
+                oi_tag = "Neutral"
+            items.append({
+                "symbol": sym,
+                "sector": sec,
+                "price": last_px,
+                "chg_pct": round(chg, 2),
+                "qvol": qvol,
+                "clv": round(clv, 3),
+                "net_flow": net_flow,
+                "hi_pos": (last_px - lo) / rng,
+                "oi_tag": oi_tag,
+            })
+    else:
+        # Build from multi-exchange universe cache for CRYPTO_ETF or static/live quotes for NSE / US
+        try:
+            if mkt == "CRYPTO_ETF":
+                uni = get_all_coinswitch_multi_exchange_universe(mode="CRYPTO_ETF")
+                for row in (uni.get("items") or []):
+                    sym = str(row.get("symbol") or "").upper()
+                    chg = float(row.get("change_24h") or row.get("chg") or 0)
+                    qvol = float(row.get("vol_usd") or row.get("quoteVolume") or 5_000_000)
+                    clv = max(-1.0, min(1.0, chg / 4.0))
+                    sec = "Tech & Semis" if any(k in sym for k in ("NVDA","AMD","SOXL","SMCI","AAPL","MSFT","GOOG","META","QQQ","TSM","ARM","AVGO","SKHY")) else ("Indices & Gold" if any(k in sym for k in ("SPY","XAU","XAG","PAXG","NAS","SPX","GLD")) else "Stock Perps")
+                    oi_tag = "Long Build-Up" if chg > 0.8 else ("Short Build-Up" if chg < -0.8 else ("Short Covering" if chg > 0 else "Long Unwinding"))
+                    items.append({
+                        "symbol": sym, "sector": sec, "price": float(row.get("price") or 0),
+                        "chg_pct": round(chg, 2), "qvol": qvol, "clv": round(clv, 3),
+                        "net_flow": clv * qvol, "hi_pos": max(0.0, min(1.0, 0.5 + clv * 0.45)),
+                        "oi_tag": oi_tag,
+                    })
+        except Exception:
+            pass
+
+    if not items:
+        # Clean non-blocking fallback so UI always renders gracefully
+        payload = {
+            "ok": True,
+            "market": mkt,
+            "updated_ist": datetime.now(IST_TZ).strftime("%I:%M:%S %p IST"),
+            "total_scanned": 0,
+            "inflow_total": 0.0,
+            "outflow_total": 0.0,
+            "net_flow": 0.0,
+            "advancers": 0,
+            "decliners": 0,
+            "unchanged": 0,
+            "mood_score": 50,
+            "mood_label": "Neutral",
+            "regime_headline": f"{mkt}: Waiting for live market feed...",
+            "components": {"momentum": 50, "volatility": 50, "breadth": 50, "highs_lows": 50},
+            "sectors": [],
+            "top_inflows": [],
+            "top_outflows": [],
+            "rs_leaders": [],
+            "sector_bias_map": {},
+        }
+        _V217_MF_CACHE[mkt] = {"ts": now_ts, "payload": payload}
+        return payload
+
+    # Compute RS percentile (0-99) and median volume for surge ratio
+    sorted_chgs = sorted(x["chg_pct"] for x in items)
+    med_vol = sorted(x["qvol"] for x in items)[len(items) // 2] or 1.0
+    n_tot = len(items)
+    for x in items:
+        # rank by chg_pct
+        lo_i = 0
+        hi_i = n_tot
+        c = x["chg_pct"]
+        while lo_i < hi_i:
+            mid = (lo_i + hi_i) // 2
+            if sorted_chgs[mid] < c:
+                lo_i = mid + 1
+            else:
+                hi_i = mid
+        x["rs"] = int(min(99, max(1, round(lo_i / max(1, n_tot - 1) * 99))))
+        x["vol_surge_x"] = round(min(25.0, x["qvol"] / max(med_vol, 1.0)), 1)
+
+    adv = sum(1 for x in items if x["chg_pct"] > 0.15)
+    dec = sum(1 for x in items if x["chg_pct"] < -0.15)
+    unch = n_tot - adv - dec
+    inflow_total = sum(x["net_flow"] for x in items if x["net_flow"] > 0)
+    outflow_total = abs(sum(x["net_flow"] for x in items if x["net_flow"] < 0))
+    net_flow_total = inflow_total - outflow_total
+
+    # Sector aggregation
+    sec_map = {}
+    for x in items:
+        s = x["sector"]
+        if s not in sec_map:
+            sec_map[s] = {"name": s, "inflow": 0.0, "outflow": 0.0, "net_flow": 0.0, "chgs": [], "items": []}
+        if x["net_flow"] >= 0:
+            sec_map[s]["inflow"] += x["net_flow"]
+        else:
+            sec_map[s]["outflow"] += abs(x["net_flow"])
+        sec_map[s]["net_flow"] += x["net_flow"]
+        sec_map[s]["chgs"].append(x["chg_pct"])
+        sec_map[s]["items"].append(x)
+
+    sectors_out = []
+    sector_bias_map = {}
+    for s, d in sec_map.items():
+        avg_chg = sum(d["chgs"]) / max(1, len(d["chgs"]))
+        leader = max(d["items"], key=lambda z: abs(z["net_flow"]))
+        bias = "INFLOW" if d["net_flow"] >= 0 else "OUTFLOW"
+        sector_bias_map[s] = bias
+        sectors_out.append({
+            "name": s,
+            "count": len(d["items"]),
+            "avg_chg": round(avg_chg, 2),
+            "inflow": round(d["inflow"], 2),
+            "outflow": round(d["outflow"], 2),
+            "net_flow": round(d["net_flow"], 2),
+            "bias": bias,
+            "leader": {
+                "symbol": leader["symbol"],
+                "chg_pct": leader["chg_pct"],
+                "net_flow": round(leader["net_flow"], 2),
+                "oi_tag": leader["oi_tag"],
+                "rs": leader["rs"],
+            },
+        })
+    sectors_out.sort(key=lambda z: abs(z["net_flow"]), reverse=True)
+
+    # 4-Part Market Regime Components (0-100)
+    breadth_score = int(round((adv / max(1, adv + dec)) * 100))
+    avg_chg_all = sum(x["chg_pct"] for x in items) / max(1, n_tot)
+    momentum_score = int(max(5, min(95, round(50 + avg_chg_all * 10))))
+    avg_abs_chg = sum(abs(x["chg_pct"]) for x in items) / max(1, n_tot)
+    volatility_score = int(max(10, min(98, round(avg_abs_chg * 14))))
+    highs_lows_score = int(round((sum(x["hi_pos"] for x in items) / max(1, n_tot)) * 100))
+    mood_score = int(round(0.35 * momentum_score + 0.35 * breadth_score + 0.20 * highs_lows_score + 0.10 * (100 - abs(volatility_score - 55))))
+    mood_score = max(1, min(99, mood_score))
+    if mood_score >= 70:
+        mood_label = "Extreme Greed"
+    elif mood_score >= 56:
+        mood_label = "Greed"
+    elif mood_score >= 45:
+        mood_label = "Neutral"
+    elif mood_score >= 30:
+        mood_label = "Fear"
+    else:
+        mood_label = "Extreme Fear"
+
+    lead_in = next((s for s in sectors_out if s["net_flow"] > 0), None)
+    lead_out = next((s for s in sectors_out if s["net_flow"] < 0), None)
+    if breadth_score >= 58 and net_flow_total > 0:
+        hl_verb = "Risk-On Accumulation"
+    elif breadth_score <= 42 and net_flow_total < 0:
+        hl_verb = "Risk-Off Distribution"
+    elif volatility_score >= 72:
+        hl_verb = "High-Volatility Chop"
+    else:
+        hl_verb = "Selective Rotation"
+    sec_note = ""
+    if lead_in:
+        sec_note += f" · {lead_in['name']} leading inflow"
+    if lead_out:
+        sec_note += f" · {lead_out['name']} seeing outflow"
+    regime_headline = f"{mkt}: {hl_verb} ({mood_label} {mood_score}/100){sec_note}"
+
+    top_in = sorted([x for x in items if x["net_flow"] > 0], key=lambda z: z["net_flow"], reverse=True)[:8]
+    top_out = sorted([x for x in items if x["net_flow"] < 0], key=lambda z: z["net_flow"])[:8]
+    rs_leaders = sorted([x for x in items if x["rs"] >= 88 and x["vol_surge_x"] >= 1.8], key=lambda z: (z["rs"], z["vol_surge_x"]), reverse=True)[:8]
+
+    payload = {
+        "ok": True,
+        "market": mkt,
+        "updated_ist": datetime.now(IST_TZ).strftime("%I:%M:%S %p IST"),
+        "total_scanned": n_tot,
+        "inflow_total": round(inflow_total, 2),
+        "outflow_total": round(outflow_total, 2),
+        "net_flow": round(net_flow_total, 2),
+        "advancers": adv,
+        "decliners": dec,
+        "unchanged": unch,
+        "mood_score": mood_score,
+        "mood_label": mood_label,
+        "regime_headline": regime_headline,
+        "components": {
+            "momentum": momentum_score,
+            "volatility": volatility_score,
+            "breadth": breadth_score,
+            "highs_lows": highs_lows_score,
+        },
+        "sectors": sectors_out[:8],
+        "top_inflows": top_in,
+        "top_outflows": top_out,
+        "rs_leaders": rs_leaders,
+        "sector_bias_map": sector_bias_map,
+    }
+    _V217_MF_CACHE[mkt] = {"ts": now_ts, "payload": payload}
+    return payload
+
+
 def _is_global_market_holiday_ist(dt_ist=None):
     """v216 Global Holiday Safe-Mode detector:
     Detects dead-liquidity global market holidays (Christmas, New Year's Day, Eves >=18:00 IST,
@@ -10254,7 +10549,7 @@ def _ap_wallet_margin_tier(wallet_usd):
     ae = ud.get("autoExec") or {}
     base_m = max(10.0, float(ae.get("marginUsd") or 30.0))
     _is_hol_m, _ = _is_global_market_holiday_ist()
-    _sniper_half = 0.5 if (_is_hol_m or (bool((ud.get("filters") or {}).get("ultimateSessionShield", True)) and datetime.now(IST_TZ).hour in (23, 0, 1, 2, 10))) else 1.0
+    _sniper_half = 0.5 if (_is_hol_m or (bool((ud.get("filters") or {}).get("ultimateSessionShield", True)) and datetime.now(IST_TZ).hour in (19, 20))) else 1.0
     if not bool(ae.get("autoCompound", True)):
         return round(max(10.0, base_m * _sniper_half), 2)
     cap_m = max(base_m, float(ae.get("compoundMaxUsd") or 250.0))
@@ -11959,19 +12254,21 @@ def _is_v214_stock_perp(sym):
     return False
 
 def _get_dynamic_blocked_ist_hours_7d(trades_override=None):
-    """v214c Peak Pure-Crypto IST Shield (Combo #9):
-    Hard-blocks 23:00-10:59 & 21:00-21:59 IST ({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 21, 23}).
-    ONLY Peak Pure-Crypto Hours (11:00-20:59 & 22:00 IST) stay OPEN for full-size execution.
+    """v217 Combo D Smart IST Session Engine (15h/day High-Volume High-Accuracy):
+    Full Size (100%): 04-06, 09-17, 22 IST (13h)
+    US-Open Safe-Size (50%): 19-20 IST (2h)
+    Blocked Dead/Trap Hours: 00-03, 07-08, 18, 21, 23 IST (9h)
     """
-    return {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 21, 23}
+    return {0, 1, 2, 3, 7, 8, 18, 21, 23}
 
 
 def _get_ist_7d_shield_status(trades_override=None):
-    """Returns live Auto-Rolling 7-Day IST Shield status payload for Desk Header & Trade Notifications."""
+    """Returns live v217 Combo D IST Shield status payload for Desk Header & Trade Notifications."""
     try:
         _blk = sorted(_get_dynamic_blocked_ist_hours_7d(trades_override=trades_override))
     except Exception:
-        _blk = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 21, 23]
+        _blk = [0, 1, 2, 3, 7, 8, 18, 21, 23]
+    _half = [19, 20]
     _blk_set = set(_blk)
     _open = [h for h in range(24) if h not in _blk_set]
     _hr_now = datetime.now(IST_TZ).hour
@@ -11979,12 +12276,20 @@ def _get_ist_7d_shield_status(trades_override=None):
         _enabled = bool((get_user_defaults().get("filters") or {}).get("ultimateSessionShield", True))
     except Exception:
         _enabled = True
+    _is_hol_now, _hol_name = _is_global_market_holiday_ist()
+    _now_blk = bool(_enabled and (_hr_now in _blk_set))
+    _now_half = bool((_enabled and (_hr_now in _half)) or _is_hol_now)
     return {
         "ist_shield_enabled": _enabled,
         "ist_blocked_hours_7d": _blk,
+        "ist_half_hours_7d": _half,
         "ist_open_hours_7d": _open,
         "ist_hour_now": _hr_now,
-        "ist_now_blocked": bool(_enabled and (_hr_now in _blk_set)),
+        "ist_now_blocked": _now_blk,
+        "ist_now_half_size": _now_half,
+        "ist_holiday_active": _is_hol_now,
+        "ist_holiday_name": _hol_name,
+        "ist_session_mode": "PAUSED" if _now_blk else ("HOLIDAY_50" if _is_hol_now else ("US_OPEN_50" if (_enabled and _hr_now in _half) else "FULL_100")),
     }
 
 
@@ -14941,6 +15246,17 @@ def _run_cloud_autopilot_once():
         _, sym, side, _tf_hint = item
         if sym in open_syms:
             return (sym, side, None, 10, ["Already open on CoinSwitch PRO (1-order guard)"])
+        if bool(_fl_bot.get("sectorFlowGate", False)):
+            try:
+                _mf_now = get_v217_money_flow_payload(market="CRYPTO", force=False)
+                _sec_n = _v217_classify_crypto_sector(sym)
+                _sec_b = (_mf_now.get("sector_bias_map") or {}).get(_sec_n)
+                if side == "BUY" and _sec_b == "OUTFLOW":
+                    return (sym, side, None, 0, [f"Sector Flow Gate: {_sec_n} is Net OUTFLOW (Long blocked)"])
+                if side == "SELL" and _sec_b == "INFLOW":
+                    return (sym, side, None, 0, [f"Sector Flow Gate: {_sec_n} is Net INFLOW (Short blocked)"])
+            except Exception:
+                pass
         if _use_same_side_cap:
             if side == "BUY" and _open_longs_cnt >= 8:
                 return (sym, side, None, 0, [f"Same-Side Cap: {_open_longs_cnt}/8 Longs already open"])

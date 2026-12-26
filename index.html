@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v216)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v217)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,7 +148,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v216</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v217</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥75%): Syncing...</span>
@@ -310,6 +310,40 @@
       <div id="readyTradeChips" class="flex flex-wrap gap-2"></div>
     </section>
 
+    <!-- v217 CLEAN 1-ROW MARKET PULSE · 4-PART REGIME · CAPITAL STEP-LADDER STRIP -->
+    <section id="v217MarketPulseBar" class="card px-4 py-2.5 bg-gradient-to-r from-[#FAF8FF] via-white to-[#F0FDF4] border border-[#DDD4FA] space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="inline-flex h-2 w-2 rounded-full bg-[#6D28D9] animate-pulse shrink-0"></span>
+          <span id="v217RegimeHeadline" class="text-xs font-bold text-[#1E1B4B] truncate">Crypto: Syncing live Sector Money Flow &amp; 4-Part Regime...</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono-num">
+          <span id="v217MoodBadge" class="px-2 py-0.5 rounded-full bg-[#F3EEFF] text-[#6D28D9] font-bold border border-[#DDD4FA]">Mood: --/100</span>
+          <span id="v217BreadthBadge" class="px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] font-bold border border-[#86EFAC]">Breadth: -- : --</span>
+          <span id="v217LadderBadge" class="px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] font-bold border border-[#BFDBFE]" title="Auto Capital Step-Ladder (Step 1: $1.25k -> Step 2: $2.5k -> Step 3: $5k)">🪜 Ladder Step 1 ($1.25k)</span>
+          <button type="button" onclick="if(typeof activateTab==='function') activateTab('orderblock');" class="px-2 py-0.5 rounded-lg bg-[#1E1B4B] text-white font-semibold hover:bg-[#312E81]">Money Flow →</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] font-mono-num">
+        <div class="space-y-0.5">
+          <div class="flex justify-between text-[#4C4570]"><span>Momentum</span><b id="v217CompMom">--</b></div>
+          <div class="h-1.5 rounded-full bg-[#EDE9FE] overflow-hidden"><div id="v217BarMom" class="h-full bg-[#6D28D9] rounded-full transition-all" style="width:50%"></div></div>
+        </div>
+        <div class="space-y-0.5">
+          <div class="flex justify-between text-[#4C4570]"><span>Volatility</span><b id="v217CompVol">--</b></div>
+          <div class="h-1.5 rounded-full bg-[#FEF3C7] overflow-hidden"><div id="v217BarVol" class="h-full bg-[#D97706] rounded-full transition-all" style="width:50%"></div></div>
+        </div>
+        <div class="space-y-0.5">
+          <div class="flex justify-between text-[#4C4570]"><span>Breadth</span><b id="v217CompBrd">--</b></div>
+          <div class="h-1.5 rounded-full bg-[#DCFCE7] overflow-hidden"><div id="v217BarBrd" class="h-full bg-[#15803D] rounded-full transition-all" style="width:50%"></div></div>
+        </div>
+        <div class="space-y-0.5">
+          <div class="flex justify-between text-[#4C4570]"><span>Highs / Lows</span><b id="v217CompHL">--</b></div>
+          <div class="h-1.5 rounded-full bg-[#DBEAFE] overflow-hidden"><div id="v217BarHL" class="h-full bg-[#2563EB] rounded-full transition-all" style="width:50%"></div></div>
+        </div>
+      </div>
+    </section>
+
     <!-- Actual Overall Profit Strip (CoinSwitch HFT 1:1 Sync · Clean No-Graph Layout) -->
     <section id="activeTradeSummaryStrip" class="card px-4 py-2.5 bg-[#FCFBFD] transition-all overflow-hidden">
       <div class="flex flex-wrap items-center justify-between gap-3">
@@ -353,13 +387,24 @@
       </div>
     </section>
 
-    <!-- CUSTOM RISK:REWARD & CHECK/UNCHECK COIN SELECTION FILTERS (MTF v12 + INSTITUTIONAL A+ SNIPER) -->
-    <section class="card p-4 space-y-3 bg-[#FCFBFD]">
+    <!-- v217 PURE-CLEAN COLLAPSIBLE FILTER DRAWER (100% of v216b controls preserved inside) -->
+    <section class="card p-3.5 space-y-2.5 bg-[#FCFBFD]">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 class="text-xs font-bold uppercase tracking-wide text-[#6D28D9]">Custom Risk:Reward &amp; Institutional A+ Selection Filters (Check / Uncheck)</h3>
-          <p class="text-[11px] text-[#635B85]">Applies to ALL 7 Timeframes 5m / 15m / 30m / 1h / 2h / 4h / 1d (Opens EVERY TF with ≥75% Accuracy &amp; Net +ve P&amp;L — No 3-TF Cap) — Toggle any MTF v12.7 or Institutional A+ indicator (EMA, VWAP, RSI, MACD) live</p>
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="text-xs font-bold uppercase tracking-wide text-[#6D28D9]">Strategy Profile</h3>
+          <span id="v217FilterSummaryPill" class="text-[11px] font-mono-num font-semibold px-2.5 py-0.5 rounded-full bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]">TP 0.8/1.5/2.4/3.5R (40/25/20/15%) · MinSL 0.75% · MaxSL 2.5% · A+ · ADX≥19 · RVOL≥1.35</span>
         </div>
+        <div class="flex items-center gap-2">
+          <label class="inline-flex items-center gap-1.5 text-[11px] font-mono-num font-semibold px-2.5 py-1 rounded-lg bg-[#FAF8FF] border border-[#DDD4FA] cursor-pointer" title="Optional: Hard-block Longs in Net-Outflow sectors and Shorts in Net-Inflow sectors">
+            <input id="v217SectorGateChk" type="checkbox" class="accent-[#6D28D9]" />
+            <span>Sector Flow Gate</span>
+          </label>
+          <button id="btnToggleV217Filters" type="button" onclick="const b=document.getElementById('v217FilterDrawerBody'); if(b){b.classList.toggle('hidden'); this.textContent=b.classList.contains('hidden')?'⚙️ Edit Filters':'▲ Hide Filters';}" class="text-[11px] font-bold px-3 py-1 rounded-lg bg-[#1E1B4B] text-white hover:bg-[#312E81] transition-colors">⚙️ Edit Filters</button>
+        </div>
+      </div>
+      <div id="v217FilterDrawerBody" class="hidden space-y-3 pt-2.5 border-t border-[#EDE9FE]">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-[11px] text-[#635B85]">Applies to ALL 7 Timeframes 5m–1d (Opens EVERY TF with ≥75% Accuracy &amp; Net +ve P&amp;L) — Toggle any indicator live</p>
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
             <span class="text-[#635B85]">TP1 R:</span>
@@ -371,11 +416,11 @@
           </label>
           <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
             <span class="text-[#635B85]">TP3 R:</span>
-            <input id="prefTp3R" type="number" step="0.1" min="1.2" max="20" value="2.8" class="w-11 font-mono-num font-bold bg-transparent text-[#166534] focus:outline-none" />
+            <input id="prefTp3R" type="number" step="0.1" min="1.2" max="20" value="2.4" class="w-11 font-mono-num font-bold bg-transparent text-[#166534] focus:outline-none" />
           </label>
           <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
             <span class="text-[#635B85]">TP4 R:</span>
-            <input id="prefTp4R" type="number" step="0.1" min="1.8" max="25" value="4.0" class="w-11 font-mono-num font-bold bg-transparent text-[#047857] focus:outline-none" />
+            <input id="prefTp4R" type="number" step="0.1" min="1.8" max="25" value="3.5" class="w-11 font-mono-num font-bold bg-transparent text-[#047857] focus:outline-none" />
           </label>
           <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
             <span class="text-[#635B85]">Min R:R:</span>
@@ -666,6 +711,7 @@
           <input type="checkbox" data-flt="pureCryptoOnly" checked class="accent-[#059669] w-3.5 h-3.5" />
           <span class="font-bold text-[#065F46]">🪙 Pure Crypto Only (Block Stock/ETF Perps)</span>
         </label>
+      </div>
       </div>
     </section>
 
@@ -1587,6 +1633,63 @@
 
     <!-- VIEW 8: ORDER-BLOCK LIQUIDITY FLOW MACHINE -->
     <section id="view-orderblock" class="hidden space-y-4">
+      <!-- v217 LIVE SECTOR MONEY FLOW (MARKET -> SECTOR -> LEADER) + OI BUILD-UP & RS 90+ LEADERS -->
+      <div id="v217MoneyFlowCard" class="rounded-2xl border border-[#DDD4FA] bg-white p-4 sm:p-5 space-y-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#EDE9FE] pb-3">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex h-2 w-2 rounded-full bg-[#15803D] animate-pulse"></span>
+              <h3 class="text-sm font-bold text-[#1E1B4B]">Live Sector Money Flow · Follow the Money</h3>
+              <span id="v217MfScopeTag" class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#EDE9FE] text-[#5B21B6]">CRYPTO</span>
+            </div>
+            <p class="text-[11px] text-[#635B85] mt-0.5">CLV × Quote Volume flow across sectors · Market → Top Sectors → Leading Coin + Futures OI Build-Up &amp; RS 90+ Surge</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="v217MfUpdated" class="text-[10px] font-mono-num text-[#635B85]">Syncing...</span>
+            <button type="button" onclick="if(typeof refreshV217MoneyFlow==='function') refreshV217MoneyFlow(true);" class="text-[11px] font-mono-num font-bold px-2.5 py-1 rounded-lg bg-[#6D28D9] text-white hover:bg-[#5B21B6]">Refresh Flow</button>
+          </div>
+        </div>
+
+        <!-- 4 Money Flow KPI Cards -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 font-mono-num">
+          <div class="p-2.5 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0]">
+            <span class="text-[10px] uppercase text-[#15803D] font-bold block">Inflow Est.</span>
+            <span id="v217MfInflow" class="text-base font-extrabold text-[#15803D]">--</span>
+          </div>
+          <div class="p-2.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA]">
+            <span class="text-[10px] uppercase text-[#B91C1C] font-bold block">Outflow Est.</span>
+            <span id="v217MfOutflow" class="text-base font-extrabold text-[#B91C1C]">--</span>
+          </div>
+          <div class="p-2.5 rounded-xl bg-[#FAF8FF] border border-[#DDD4FA]">
+            <span class="text-[10px] uppercase text-[#5B21B6] font-bold block">Net Money Flow</span>
+            <span id="v217MfNet" class="text-base font-extrabold text-[#1E1B4B]">--</span>
+          </div>
+          <div class="p-2.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE]">
+            <span class="text-[10px] uppercase text-[#1D4ED8] font-bold block">Breadth (Adv : Dec)</span>
+            <span id="v217MfBreadth" class="text-base font-extrabold text-[#1D4ED8]">-- : --</span>
+          </div>
+        </div>
+
+        <!-- 3-Tier Follow-the-Money Tree (Sector Bars + Leading Coin + OI Build-Up) -->
+        <div id="v217SectorTreeGrid" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs"></div>
+
+        <!-- Top Inflow / Outflow & RS 90+ Surge Leaders -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
+          <div class="rounded-xl border border-[#BBF7D0] bg-[#F0FDF4]/50 p-3 space-y-1.5">
+            <div class="text-[11px] font-bold text-[#15803D] uppercase">Top Inflow Leaders</div>
+            <div id="v217TopInflowList" class="space-y-1 font-mono-num text-[11px]"></div>
+          </div>
+          <div class="rounded-xl border border-[#FECACA] bg-[#FEF2F2]/50 p-3 space-y-1.5">
+            <div class="text-[11px] font-bold text-[#B91C1C] uppercase">Top Outflow Leaders</div>
+            <div id="v217TopOutflowList" class="space-y-1 font-mono-num text-[11px]"></div>
+          </div>
+          <div class="rounded-xl border border-[#DDD4FA] bg-[#FAF8FF] p-3 space-y-1.5">
+            <div class="text-[11px] font-bold text-[#6D28D9] uppercase">RS 90+ &amp; 2× Vol Surge</div>
+            <div id="v217RsLeaderList" class="space-y-1 font-mono-num text-[11px]"></div>
+          </div>
+        </div>
+      </div>
+
       <!-- v93 READ-ONLY LIVE ALL-EXCHANGE OVERALL VOLUME BIAS SPEEDOMETER (FEAR & GREED STYLE · ZERO TRADE IMPACT) -->
       <div class="rounded-2xl border border-[#1E293B] bg-[#0B1220] text-white p-4 sm:p-5 space-y-4 shadow-lg">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
@@ -3276,7 +3379,7 @@
             <div class="flex items-center justify-between gap-1">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${isBuy ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}">${side}</span>
-                <span class="font-mono-num font-bold text-xs text-[#1E1B4B]">${p.symbol}</span>
+                <span class="font-mono-num font-bold text-xs text-[#1E1B4B]">${p.symbol}</span>${(typeof classifyItemMarket === "function" && classifyItemMarket(p.symbol, "CRYPTO", "COINSWITCH") === "CRYPTO_ETF") ? `<span class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]">LEGACY ETF/STK</span>` : ""}
                 <span class="text-[9px] font-mono-num font-semibold px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1D4ED8]">${p.leverage || 10}x HFT</span>
                 <span class="text-[9px] font-mono-num font-bold px-1.5 py-0.5 rounded bg-[#EDE9FE] text-[#6D28D9]">${p.tf || '15m'}</span>
               </div>
@@ -4872,7 +4975,7 @@
       }
       if (f.ultimateSessionShield !== false && state.market === 'CRYPTO') {
         const istHr7d = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
-        const blkArr7d = Array.isArray(state.istBlockedHours7d) && state.istBlockedHours7d.length ? state.istBlockedHours7d : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 21, 23];
+        const blkArr7d = Array.isArray(state.istBlockedHours7d) && state.istBlockedHours7d.length ? state.istBlockedHours7d : [0, 1, 2, 3, 7, 8, 18, 21, 23];
         const blkSet7d = new Set(blkArr7d.map(Number));
         const ok7d = !blkSet7d.has(istHr7d);
         checks.push({
@@ -5075,12 +5178,15 @@
       const chipsEl = document.getElementById('readyTradeChips');
       if (!banner || state.bannerDismissed) return;
 
-      const allSigs = [
-        ...(state.recentSignals.OPTIONS || []).slice(0, 3),
-        ...(state.recentSignals.CRYPTO || []),
-        ...(state.recentSignals.NSE || []),
-        ...(state.recentSignals.US || [])
-      ].filter(s => {
+      const _activeScope = (typeof getActiveMarketScope === 'function') ? getActiveMarketScope() : (state.market || 'CRYPTO');
+      const _rawPool = (_activeScope === 'CRYPTO')
+        ? (state.recentSignals.CRYPTO || []).filter(s => !s.isOption && ((typeof classifyItemMarket !== 'function') || classifyItemMarket(s.symbol, 'CRYPTO', '') === 'CRYPTO'))
+        : (_activeScope === 'CRYPTO_ETF')
+          ? (state.recentSignals.CRYPTO_ETF || []).concat((state.recentSignals.CRYPTO || []).filter(s => (typeof classifyItemMarket === 'function') && classifyItemMarket(s.symbol, 'CRYPTO', '') === 'CRYPTO_ETF'))
+          : (_activeScope === 'NSE')
+            ? (state.recentSignals.NSE || [])
+            : (state.recentSignals.US || []);
+      const allSigs = _rawPool.filter(s => {
         if (state.directionFilter === 'LONG_ONLY') return s.side === 'BUY' || s.side === 'BUY CE' || s.side === 'BUY CALL';
         if (state.directionFilter === 'SHORT_ONLY') return s.side === 'SELL' || s.side === 'BUY PE' || s.side === 'BUY PUT';
         return true;
@@ -7650,7 +7756,7 @@
           return parts.join(', ');
         };
         const shieldOn = d.ist_shield_enabled !== false;
-        const blkHrs = Array.isArray(d.ist_blocked_hours_7d) ? d.ist_blocked_hours_7d : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 21, 23];
+        const blkHrs = Array.isArray(d.ist_blocked_hours_7d) ? d.ist_blocked_hours_7d : [0, 1, 2, 3, 7, 8, 18, 21, 23];
         state.istBlockedHours7d = blkHrs;
         const openHrs = Array.isArray(d.ist_open_hours_7d) ? d.ist_open_hours_7d : [];
         const hrNow = Number.isFinite(Number(d.ist_hour_now)) ? Number(d.ist_hour_now) : new Date().getHours();
@@ -7666,8 +7772,14 @@
           } else if (nowBlocked) {
             topPill.textContent = `🛡️ Strict IST Shield: PAUSED (${padHr}h IST) · Blocked ${blkText}`;
             topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]';
+          } else if (d.ist_holiday_active) {
+            topPill.textContent = `🎄 Holiday Safe-Mode: 50% Size · Max 3 (${d.ist_holiday_name || 'Holiday'})`;
+            topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]';
+          } else if (d.ist_now_half_size) {
+            topPill.textContent = `⚡ Combo D IST: US-OPEN 50% SIZE (${padHr}h IST) · 15/24h Active`;
+            topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]';
           } else {
-            topPill.textContent = `🛡️ Strict IST Shield: OPEN (${padHr}h IST) · ${openCount}/24h Active`;
+            topPill.textContent = `🛡️ Combo D IST: OPEN 100% (${padHr}h IST) · ${openCount}/24h Active`;
             topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]';
           }
           topPill.title = `Auto-Rolling 7-Day IST Shield (Live CoinSwitch PRO) | Open: ${openCount}/24h | Blocked (${blkHrs.length}h): ${blkText}`;
@@ -8006,7 +8118,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v216b';
+    const DT_CONFIG_VERSION = 'v217';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -11835,6 +11947,140 @@
         }, 20000);
       });
     })();
+  </script>
+
+  <script>
+  (function initV217Engine() {
+    function _fmtFlow(v) {
+      const a = Math.abs(Number(v || 0));
+      const s = v < 0 ? '-' : '';
+      if (a >= 1e9) return s + '$' + (a / 1e9).toFixed(2) + 'B';
+      if (a >= 1e6) return s + '$' + (a / 1e6).toFixed(1) + 'M';
+      if (a >= 1e3) return s + '$' + (a / 1e3).toFixed(0) + 'K';
+      return s + '$' + a.toFixed(0);
+    }
+    function _oiBadge(tag) {
+      const t = String(tag || 'Neutral');
+      if (t === 'Long Build-Up') return '<span class="px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#15803D] text-[9px] font-bold">Long Build-Up</span>';
+      if (t === 'Short Build-Up') return '<span class="px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#B91C1C] text-[9px] font-bold">Short Build-Up</span>';
+      if (t === 'Short Covering') return '<span class="px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] text-[9px] font-bold">Short Cover</span>';
+      if (t === 'Long Unwinding') return '<span class="px-1.5 py-0.5 rounded bg-[#FFEDD5] text-[#C2410C] text-[9px] font-bold">Long Unwind</span>';
+      return '<span class="px-1.5 py-0.5 rounded bg-[#F3F4F6] text-[#4B5563] text-[9px]">Neutral</span>';
+    }
+    function _updateLadderBadge() {
+      const el = document.getElementById('v217LadderBadge');
+      if (!el) return;
+      const eq = Number((window.state && (window.state.csWalletBalance || window.state.budget)) || 1253);
+      const rungs = [
+        [1, 0, '$1.25k', '$2.5k'],
+        [2, 2500, '$2.5k', '$5k'],
+        [3, 5000, '$5k', '$10k'],
+        [4, 10000, '$10k', '$20k'],
+        [5, 20000, '$18k', '$35k'],
+      ];
+      let cur = rungs[0];
+      for (const r of rungs) { if (eq >= r[1]) cur = r; }
+      el.textContent = `🪜 Step ${cur[0]} (Size ${cur[2]} → Next ${cur[3]})`;
+    }
+    function _syncFilterSummary() {
+      const pill = document.getElementById('v217FilterSummaryPill');
+      if (!pill) return;
+      const g = (id, fb) => { const e = document.getElementById(id); return e && e.value ? e.value : fb; };
+      pill.textContent = `TP ${g('prefTp1R','0.8')}/${g('prefTp2R','1.5')}/${g('prefTp3R','2.4')}/${g('prefTp4R','3.5')}R (40/25/20/15%) · MinSL ${g('prefMinSlPct','0.75')}% · MaxSL ${g('prefMaxSlPct','2.5')}% · ADX≥${g('prefMinAdx','19')} · RVOL≥${g('prefMinRvol','1.35')}`;
+    }
+    window.refreshV217MoneyFlow = async function(force) {
+      try {
+        const mkt = (typeof getActiveMarketScope === 'function') ? getActiveMarketScope() : ((window.state && window.state.market) || 'CRYPTO');
+        const res = await fetch(`/api/market/money-flow?market=${encodeURIComponent(mkt)}&force=${force ? '1' : '0'}`);
+        const d = await res.json();
+        if (!d || !d.ok) return;
+        const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+        setTxt('v217RegimeHeadline', d.regime_headline || `${mkt}: Live Money Flow active`);
+        setTxt('v217MoodBadge', `Mood: ${d.mood_score}/100 · ${d.mood_label}`);
+        setTxt('v217BreadthBadge', `Breadth: ${d.advancers} : ${d.decliners}`);
+        setTxt('v217MfScopeTag', mkt);
+        setTxt('v217MfUpdated', d.updated_ist || 'Live');
+        setTxt('v217MfInflow', _fmtFlow(d.inflow_total));
+        setTxt('v217MfOutflow', _fmtFlow(d.outflow_total));
+        setTxt('v217MfNet', (d.net_flow >= 0 ? '+' : '') + _fmtFlow(d.net_flow));
+        setTxt('v217MfBreadth', `${d.advancers} ↑ : ${d.decliners} ↓`);
+        const c = d.components || {};
+        [['Mom', c.momentum], ['Vol', c.volatility], ['Brd', c.breadth], ['HL', c.highs_lows]].forEach(([k, val]) => {
+          const v = Number.isFinite(Number(val)) ? Number(val) : 50;
+          setTxt('v217Comp' + k, v);
+          const bar = document.getElementById('v217Bar' + k);
+          if (bar) bar.style.width = `${Math.max(4, Math.min(100, v))}%`;
+        });
+        const treeEl = document.getElementById('v217SectorTreeGrid');
+        if (treeEl && Array.isArray(d.sectors)) {
+          const maxAbs = Math.max(1, ...d.sectors.map(s => Math.abs(Number(s.net_flow || 0))));
+          treeEl.innerHTML = d.sectors.slice(0, 6).map(s => {
+            const isPos = Number(s.net_flow) >= 0;
+            const pct = Math.max(8, Math.round(Math.abs(Number(s.net_flow)) / maxAbs * 100));
+            const ld = s.leader || {};
+            return `
+              <div class="p-2.5 rounded-xl border ${isPos ? 'border-[#BBF7D0] bg-[#F0FDF4]/60' : 'border-[#FECACA] bg-[#FEF2F2]/60'} space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5">
+                    <span class="font-bold text-[#1E1B4B]">${s.name}</span>
+                    <span class="text-[10px] font-mono-num text-[#635B85]">(${s.count})</span>
+                    <span class="text-[10px] font-mono-num font-bold ${Number(s.avg_chg)>=0?'text-[#15803D]':'text-[#DC2626]'}">${Number(s.avg_chg)>=0?'+':''}${s.avg_chg}%</span>
+                  </div>
+                  <span class="font-mono-num font-extrabold text-[11px] ${isPos?'text-[#15803D]':'text-[#B91C1C]'}">${isPos?'+':''}${_fmtFlow(s.net_flow)}</span>
+                </div>
+                <div class="h-1.5 rounded-full bg-white/80 overflow-hidden"><div class="h-full rounded-full ${isPos?'bg-[#15803D]':'bg-[#DC2626]'}" style="width:${pct}%"></div></div>
+                <div class="flex items-center justify-between text-[10px] font-mono-num text-[#4C4570]">
+                  <span>Leader: <b class="text-[#1E1B4B]">${ld.symbol || '--'}</b> (${Number(ld.chg_pct||0)>=0?'+':''}${ld.chg_pct||0}%)</span>
+                  ${_oiBadge(ld.oi_tag)}
+                </div>
+              </div>
+            `;
+          }).join('') || '<div class="text-xs text-[#635B85] col-span-2">Waiting for live sector data...</div>';
+        }
+        const renderList = (id, arr, showRs) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.innerHTML = (arr || []).slice(0, 6).map(x => `
+            <div class="flex items-center justify-between gap-1 py-0.5 border-b border-black/5 last:border-0">
+              <span class="font-bold text-[#1E1B4B]">${x.symbol}</span>
+              <div class="flex items-center gap-1.5">
+                ${showRs ? `<span class="px-1 py-0.2 rounded bg-[#EDE9FE] text-[#6D28D9] text-[9px] font-bold">RS ${x.rs} · ${x.vol_surge_x}×</span>` : _oiBadge(x.oi_tag)}
+                <span class="font-bold ${Number(x.net_flow)>=0?'text-[#15803D]':'text-[#B91C1C]'}">${showRs ? ((Number(x.chg_pct)>=0?'+':'')+x.chg_pct+'%') : _fmtFlow(x.net_flow)}</span>
+              </div>
+            </div>
+          `).join('') || '<div class="text-[#635B85]">None right now</div>';
+        };
+        renderList('v217TopInflowList', d.top_inflows, false);
+        renderList('v217TopOutflowList', d.top_outflows, false);
+        renderList('v217RsLeaderList', d.rs_leaders, true);
+        _updateLadderBadge();
+        _syncFilterSummary();
+      } catch (e) {}
+    };
+
+    // Wire Sector Flow Gate checkbox to user defaults API
+    const gateChk = document.getElementById('v217SectorGateChk');
+    if (gateChk) {
+      gateChk.addEventListener('change', async () => {
+        try {
+          if (window.state && window.state.filters) window.state.filters.sectorFlowGate = gateChk.checked;
+          await fetch('/api/user-defaults', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filters: { sectorFlowGate: gateChk.checked } }),
+          });
+        } catch (e) {}
+      });
+    }
+
+    // Auto-refresh on market tab clicks & every 60s
+    ['btnMarketCRYPTO', 'btnMarketCRYPTO_ETF', 'btnMarketNSE', 'btnMarketUS'].forEach(id => {
+      const b = document.getElementById(id);
+      if (b) b.addEventListener('click', () => setTimeout(() => window.refreshV217MoneyFlow(false), 250));
+    });
+    setTimeout(() => { window.refreshV217MoneyFlow(false); _syncFilterSummary(); _updateLadderBadge(); }, 1200);
+    setInterval(() => window.refreshV217MoneyFlow(false), 60000);
+  })();
   </script>
 </body>
 </html>
