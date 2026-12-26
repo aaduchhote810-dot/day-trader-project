@@ -9289,20 +9289,20 @@ DEFAULT_USER_SETTINGS = {
     "filters": {
         "orb": False, "obv": False, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
-        "istGuard": False, "obZone": True, "preSweepBE": True, "dailyBreaker": False,
+        "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
         "gradeAPlusOnly": False, "instEma": False, "instVwap": False, "instRsiMacd": False,
         "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
+        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": False,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
-    "minGrade": "A", "maxSlPct": 2.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
+    "minGrade": "A", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 40, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
-        "marginUsd": 35, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
+        "marginUsd": 40, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
         "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 100.0,
         "compoundStepUsd": 5.0, "compoundPct": 10.0, "compoundMaxUsd": 250.0,
@@ -9505,67 +9505,27 @@ _TOP2_TF_STATE = {"active": ["15m", "30m", "2h"], "blocked": [t for t in _ALL_TF
 _INTRADAY_TFS_ORDER = list(_ALL_TFS_ORDER)
 
 
-_EXEC_INTRADAY_TFS = ("5m", "15m", "30m")  # v217d: Strict intraday execution pool (1h-1d display-only)
-_TF_GATE_ROLLING_DAYS = 10
-_TF_GATE_MIN_WR = 75.0
-
-
-def _pick_tier2_antideadlock_tf(tf_stats, exec_pool):
-    """v217h Tier-2 Anti-Deadlock Fallback:
-    When 0 intraday TFs pass BOTH (WR >= 75% AND Net > $0), pick the #1 intraday TF passing
-    EITHER WR >= 75% (preferred, e.g. 30m at 77.3% WR) OR Net > $0 (e.g. 15m at +$4.84).
-    Dual-failing TFs (<75% AND Net <= $0) remain strictly blocked."""
-    cands = [
-        b for b in (tf_stats or [])
-        if b.get("tf") in exec_pool
-        and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
-        and (float(b.get("win_rate", 0.0)) >= _TF_GATE_MIN_WR or float(b.get("net_pnl", 0.0)) > 0.0)
-    ]
-    if not cands:
-        return []
-    cands.sort(
-        key=lambda x: (
-            1 if float(x.get("win_rate", 0.0)) >= _TF_GATE_MIN_WR else 0,
-            float(x.get("win_rate", 0.0)),
-            float(x.get("net_pnl", 0.0)),
-            int(x.get("trades", 0)),
-        ),
-        reverse=True,
-    )
-    return [cands[0]["tf"]]
-
-
 def _compute_best_positive_tf(tf_stats):
-    """v217h: Auto-selects the #1 Highest-Accuracy Intraday TF (5m/15m/30m) on rolling last 10 days
-    with win_rate >= 75.0% and net_pnl > $0 (plus Tier-2 anti-deadlock fallback). 1h-1d remain display-only."""
-    exec_pool = list(_EXEC_INTRADAY_TFS)
+    """v211: Auto-selects the #1 Highest-Accuracy Timeframe across all 7 TFs (5m–1d) with >= 50% win rate.
+    If NO timeframe has >= 50% accuracy (once closed trades exist), returns ([], all_7, True) to AUTO-PAUSE!"""
     valid = [
         b for b in (tf_stats or [])
-        if b.get("tf") in exec_pool and (int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0
+        if b.get("tf") in _INTRADAY_TFS_ORDER and (int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0
     ]
     if not valid:
-        active = ["15m"]
-        return active, [tf for tf in _ALL_TFS_ORDER if tf not in active], False
-    qual = [
-        b for b in valid
-        if float(b.get("win_rate", 0.0)) >= _TF_GATE_MIN_WR
-        and float(b.get("net_pnl", 0.0)) > 0.0
-        and int(b.get("wins", 0)) >= 1
-    ]
-    if qual:
-        qual.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
-        active = [qual[0]["tf"]]
-    else:
-        active = _pick_tier2_antideadlock_tf(tf_stats, exec_pool)
-    if not active:
+        return ["5m"], ["15m", "30m", "1h", "2h", "4h", "1d"], False
+    qual = [b for b in valid if float(b.get("win_rate", 0.0)) >= 50.0 and int(b.get("wins", 0)) >= 1]
+    if not qual:
         return [], list(_ALL_TFS_ORDER), True
+    qual.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
+    active = [qual[0]["tf"]]
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked, False
 
 
 def _compute_top2_from_tf_stats(tf_stats):
-    """v217h TOP-2 QUALIFIED (>=75% WIN RATE & NET P&L > $0 strictly on rolling last 10 days, 5m/15m/30m only + Tier-2 fallback)."""
-    exec_pool = list(_EXEC_INTRADAY_TFS)
+    """v211 TOP-2 QUALIFIED (>=80% WIN RATE & NET P&L > $0 across all 7 TFs 5m–1d)."""
+    exec_pool = list(_ALL_TFS_ORDER)
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []) if b.get("tf") in exec_pool)
     if not has_any:
         active = ["15m", "5m"]
@@ -9573,48 +9533,42 @@ def _compute_top2_from_tf_stats(tf_stats):
     elite_tfs = [
         b for b in (tf_stats or [])
         if b.get("tf") in exec_pool
-        and float(b.get("win_rate", 0.0)) >= _TF_GATE_MIN_WR
+        and float(b.get("win_rate", 0.0)) >= 80.0
         and float(b.get("net_pnl", 0.0)) > 0.0
         and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
     ]
     elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
     active = [b["tf"] for b in elite_tfs[:2]]
-    if not active:
-        active = _pick_tier2_antideadlock_tf(tf_stats, exec_pool)
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
 
 
 def _compute_top3_from_tf_stats(tf_stats):
-    """v217h ALL-QUALIFIED INTRADAY TIMEFRAMES (>=75% WR AND NET P&L > $0 ON ROLLING LAST 10 DAYS + TIER-2 ANTI-DEADLOCK):
-    Evaluates ONLY intraday execution timeframes (5m, 15m, 30m) strictly over the rolling last 10 days.
-    1h, 2h, 4h, 1d remain display-only (always blocked from auto-execution).
-    - Tier 1 (Primary): Opens EVERY intraday TF (5m/15m/30m) with win_rate >= 75.0% AND net_pnl > 0.0.
-    - Tier 2 (Anti-Deadlock Fallback): If 0 TFs pass Tier 1, opens the #1 intraday TF with win_rate >= 75.0% OR net_pnl > 0.0
-      (preferring >=75% WR first, so e.g. 30m at 77.3% never freezes at 0/3).
-    - Auto-pauses only if ALL 3 intraday TFs fail BOTH (<75% WR AND Net <= $0)."""
-    exec_pool = list(_EXEC_INTRADAY_TFS)
+    """v211 ALL-QUALIFIED TIMEFRAMES (>=80% ACCURACY AND OVERALL NET P&L > $0 — NO 3-TF CAP):
+    Evaluates ALL 7 allowed timeframes (5m, 15m, 30m, 1h, 2h, 4h, 1d) on full synced history.
+    - Opens EVERY timeframe that satisfies BOTH win_rate >= 80.0% AND net_pnl > 0.0 (can be 1..7 TFs).
+    - Blocks any timeframe with accuracy < 80.0% OR net_pnl <= 0.0.
+    - Auto-pauses if zero timeframes satisfy >= 80% AND net_pnl > 0 once closed trades exist (zero fallback)."""
+    exec_pool = list(_ALL_TFS_ORDER)
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []) if b.get("tf") in exec_pool)
     if not has_any:
         active = list(exec_pool)
-        return active, [tf for tf in _ALL_TFS_ORDER if tf not in active]
+        return active, []
     elite_tfs = [
         b for b in (tf_stats or [])
         if b.get("tf") in exec_pool
-        and float(b.get("win_rate", 0.0)) >= _TF_GATE_MIN_WR
+        and float(b.get("win_rate", 0.0)) >= 80.0
         and float(b.get("net_pnl", 0.0)) > 0.0
         and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
     ]
     elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
     active = [b["tf"] for b in elite_tfs]
-    if not active:
-        active = _pick_tier2_antideadlock_tf(tf_stats, exec_pool)
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
 
+
 def _get_active_trading_timeframes(force_refresh=False):
-    """Returns (active_tfs, blocked_tfs, mode_label) respecting user's Cloud TF mode.
-    v217d: Auto qualification modes strictly evaluate 5m/15m/30m on the rolling last 10 days (tf_stats_10d) at >=70% WR & Net > $0."""
+    """v211: Returns (active_tfs, blocked_tfs, mode_label) respecting user's Cloud TF mode across ALL 7 TFs (5m–1d) on full history."""
     cfg_tf = str(get_user_defaults().get("cloudTf") or "TOP3_AUTO").strip().upper()
     if cfg_tf == "30M_2H":
         return ["30m", "2h"], ["5m", "15m", "1h", "4h", "1d"], "30M_2H"
@@ -9628,23 +9582,17 @@ def _get_active_trading_timeframes(force_refresh=False):
     if force_refresh or (now - _TOP2_TF_STATE["ts"]) >= 12.0 or _TOP2_TF_STATE.get("mode") != cfg_tf:
         try:
             cached = _CS_RECENT_TRADES_CACHE.get("payload")
-            if cached and isinstance(cached.get("tf_stats_10d"), list):
-                tfs_src = cached["tf_stats_10d"]
-            elif cached and isinstance(cached.get("tf_stats"), list):
+            if cached and isinstance(cached.get("tf_stats"), list):
                 tfs_src = cached["tf_stats"]
             else:
                 _st, _p = get_coinswitch_recent_trades(days=0, force=False)
-                tfs_src = (_p or {}).get("tf_stats_10d") or (_p or {}).get("tf_stats") or []
-            _has_intraday_10d = any(
-                (int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0
-                for b in tfs_src if b.get("tf") in _EXEC_INTRADAY_TFS
-            )
+                tfs_src = (_p or {}).get("tf_stats") or []
             if cfg_tf == "TOP3_AUTO":
                 act, blk = _compute_top3_from_tf_stats(tfs_src)
-                paused = len(act) == 0 and _has_intraday_10d
+                paused = len(act) == 0 and any(int(b.get("trades", 0)) > 0 for b in tfs_src)
             elif cfg_tf == "TOP2_AUTO":
                 act, blk = _compute_top2_from_tf_stats(tfs_src)
-                paused = len(act) == 0 and _has_intraday_10d
+                paused = len(act) == 0 and any(int(b.get("trades", 0)) > 0 for b in tfs_src)
             else:
                 act, blk, paused = _compute_best_positive_tf(tfs_src)
             _TOP2_TF_STATE["active"] = act
@@ -12755,7 +12703,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
             return None, passed_cnt, failed
 
     min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.55) / 100.0) if fl.get("minSl", True) else 0.002
-    max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.0) / 100.0)
+    max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.5) / 100.0)
     sl_swing = max(2, min(15, int(float(ud.get("slSwing") or 5))))
     sl_atr_m = max(0.0, min(3.0, float(ud.get("slAtrMult") if ud.get("slAtrMult") is not None else 0.25)))
     sl_fb_atr = max(1.0, min(4.0, float(ud.get("slFallbackAtrMult") or 2.25)))
@@ -13915,7 +13863,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
 
         # v212b Pre-Sweep Profit Lock (22:55 / 03:55 / 07:55 IST): Move SL to Fee-BE on profitable open trades right before sweep windows
         try:
-            if bool((_ud.get("filters") or {}).get("preSweepBE", True)) and (not tr.get("tp1_hit")) and (not tr.get("sweep_be_applied")):
+            if bool((_ud.get("filters") or {}).get("preSweepBE", False)) and (not tr.get("tp1_hit")) and (not tr.get("sweep_be_applied")):
                 _ps_now = datetime.now(IST_TZ)
                 if _ps_now.hour in (22, 3, 7) and _ps_now.minute >= 55:
                     _ps_in_profit = (mark > entry * 1.002) if is_buy else (mark < entry * 0.998)
@@ -13944,12 +13892,12 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 _tf_mins_map = {"5m": 5, "15m": 15, "30m": 30, "1h": 60, "2h": 120, "4h": 240, "1d": 1440}
                 _pos_tf = str(tr.get("tf") or p.get("tf") or "15m").lower()
                 _bar_mins = _tf_mins_map.get(_pos_tf, 15)
-                _max_hold_sec = 5400  # v217c: Strict 90-minute Stale-Trade Exit if TP1 not hit
+                _max_hold_sec = max(3600, min(72 * 3600, _bar_mins * 20 * 60))  # v211: 20 candles per TF (5m=100m, 15m=5h, 30m=10h)
                 _held_sec = time.time() - float(tr.get("opened_ts") or time.time())
                 _risk_u = max(1e-9, abs(entry - float(tr.get("init_sl") or ex_sl or entry * 0.99)))
                 _r_now = ((mark - entry) if is_buy else (entry - mark)) / _risk_u
-                _is_zombie_24h = (_held_sec >= (24 * 3600) and upl < 0)
-                if (_held_sec >= _max_hold_sec and _r_now <= 0.25) or _is_zombie_24h:
+                _is_zombie_24h = False
+                if _held_sec >= _max_hold_sec and abs(_r_now) <= 0.15:
                     ok_st, err_st = _cs_close_position_market(sym, side=side, qty=sz)
                     if ok_st:
                         _cs_sweep_closed_symbol_orders(sym)
@@ -14015,7 +13963,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             _u_flts_live = (get_user_defaults() or {}).get("filters") or {}
             _fast_profit_sl = bool(_u_flts_live.get("fastContinuousProfitSl", True))
             _mtf_st_flip = bool(_u_flts_live.get("mtfSupertrendFlipTrail", True))
-            _tp1_be_shield = bool(_u_flts_live.get("tp1BeTightSl", True))
+            _tp1_be_shield = bool(_u_flts_live.get("tp1BeTightSl", False))
             if _tp1_confirmed and (not _tp1_be_shield) and (_trail_mode in ("FOUR_TP_STAIRCASE", "FIVE_TP_STAIRCASE", "MODE3_ST_RUNNER")):
                 if _can_notify_tp1:
                     tr["tp1_notified"] = True
@@ -14687,42 +14635,6 @@ def get_coinswitch_recent_trades(days=0, force=False):
             b["profit_factor"] = 0.0
         tf_stats.append(b)
 
-    # v217h: Rolling last 10 days TF stats (Pure-SL Win/Loss rule + Net P&L > $0)
-    _cutoff_10d_ms = int(e_ms - (_TF_GATE_ROLLING_DAYS * 86400 * 1000))
-    tf_buckets_10d = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "be_exits": 0, "win_rate": 0.0, "net_pnl": 0.0, "gross_win": 0.0, "gross_loss": 0.0, "profit_factor": 0.0} for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d")}
-    for t in trades:
-        if int(t.get("ts_ms") or 0) < _cutoff_10d_ms:
-            continue
-        tf_val_10 = t.get("tf") or "15m"
-        if tf_val_10 not in tf_buckets_10d:
-            tf_val_10 = "15m"
-        b10 = tf_buckets_10d[tf_val_10]
-        b10["trades"] += 1
-        npnl_10 = float(t.get("net_pnl", 0))
-        b10["net_pnl"] = round(b10["net_pnl"] + npnl_10, 2)
-        _oc10 = t.get("outcome_class")
-        if _oc10 == "WIN":
-            b10["wins"] += 1
-            b10["gross_win"] = round(b10["gross_win"] + npnl_10, 4)
-        elif _oc10 == "PURE_SL_LOSS":
-            b10["losses"] += 1
-            b10["gross_loss"] = round(b10["gross_loss"] + abs(npnl_10), 4)
-        else:
-            b10["be_exits"] += 1
-            if npnl_10 < 0:
-                b10["gross_loss"] = round(b10["gross_loss"] + abs(npnl_10), 4)
-    tf_stats_10d = []
-    for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
-        b10 = tf_buckets_10d[tf]
-        dec_10 = b10["wins"] + b10["losses"]
-        b10["win_rate"] = round((b10["wins"] / dec_10) * 100.0, 1) if dec_10 > 0 else 0.0
-        if b10["gross_loss"] > 0:
-            b10["profit_factor"] = round(b10["gross_win"] / b10["gross_loss"], 2)
-        elif b10["gross_win"] > 0:
-            b10["profit_factor"] = 99.99
-        else:
-            b10["profit_factor"] = 0.0
-        tf_stats_10d.append(b10)
     active_tfs = [b for b in tf_stats if (b["wins"] + b["losses"]) > 0]
     best_tf_obj = max(active_tfs, key=lambda x: (x["win_rate"], x["net_pnl"], x["trades"])) if active_tfs else None
 
@@ -14785,18 +14697,14 @@ def get_coinswitch_recent_trades(days=0, force=False):
         })
 
     _cfg_mode_now = str(get_user_defaults().get("cloudTf") or "TOP3_AUTO").strip().upper()
-    _has_intraday_10d_now = any(
-        (int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0
-        for b in tf_stats_10d if b.get("tf") in _EXEC_INTRADAY_TFS
-    )
     if _cfg_mode_now == "TOP3_AUTO":
-        _act_tfs, _blk_tfs = _compute_top3_from_tf_stats(tf_stats_10d)
-        _is_paused = len(_act_tfs) == 0 and _has_intraday_10d_now
+        _act_tfs, _blk_tfs = _compute_top3_from_tf_stats(tf_stats)
+        _is_paused = len(_act_tfs) == 0 and any(int(b.get("trades", 0)) > 0 for b in tf_stats)
     elif _cfg_mode_now == "TOP2_AUTO":
-        _act_tfs, _blk_tfs = _compute_top2_from_tf_stats(tf_stats_10d)
-        _is_paused = len(_act_tfs) == 0 and _has_intraday_10d_now
+        _act_tfs, _blk_tfs = _compute_top2_from_tf_stats(tf_stats)
+        _is_paused = len(_act_tfs) == 0 and any(int(b.get("trades", 0)) > 0 for b in tf_stats)
     else:
-        _act_tfs, _blk_tfs, _is_paused = _compute_best_positive_tf(tf_stats_10d)
+        _act_tfs, _blk_tfs, _is_paused = _compute_best_positive_tf(tf_stats)
     _TOP2_TF_STATE["active"] = _act_tfs
     _TOP2_TF_STATE["blocked"] = _blk_tfs
     _TOP2_TF_STATE["paused"] = _is_paused
@@ -14853,13 +14761,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
             _merged_trades.append(_tr_item)
     trades = _merged_trades
     payload = {
-        "tf_stats": tf_stats_10d,
-        "tf_stats_all": tf_stats,
-        "tf_stats_20d": tf_stats_10d,
-        "tf_stats_10d": tf_stats_10d,
-        "tf_gate_window_days": _TF_GATE_ROLLING_DAYS,
-        "tf_gate_min_wr": _TF_GATE_MIN_WR,
-        "tf_exec_pool": list(_EXEC_INTRADAY_TFS),
+        "tf_stats": tf_stats,
         "cs_sync_window_days": int(_CS_LIVE_DAILY_ROLLUP_CACHE.get("window_days") or 7),
         "cs_sync_earliest_date": (min(datetime.fromtimestamp(int(t["ts_ms"])/1000.0, tz=IST_TZ).strftime("%Y-%m-%d") for t in trades if int(t.get("ts_ms") or 0) > 0) if trades else str(_CS_LIVE_DAILY_ROLLUP_CACHE.get("earliest_date") or "")),
         "symbol_stats": _sym_map,
@@ -14913,7 +14815,7 @@ def run_2day_setup_audit():
     min_grade = str(ud.get("minGrade") or ("A+" if fl.get("gradeAPlusOnly", True) else "A")).upper()
     max_misses = 0 if min_grade == "A+" else (1 if min_grade == "A" else (2 if min_grade == "B" else 99))
     min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.45) / 100.0) if fl.get("minSl", True) else 0.002
-    max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.0) / 100.0)
+    max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.5) / 100.0)
     tp1_r = max(0.5, float(ud.get("tp1R") or 1.0))
     tp2_r = max(1.0, float(ud.get("tp2R") or 2.2))
     tp3_r = max(1.5, float(ud.get("tp3R") or 3.5))
@@ -15487,7 +15389,7 @@ def _run_cloud_autopilot_once():
 
     _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes()
     if not _act_tfs_now:
-        CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe ≥75% accuracy & Net +ve (5m–1d)"
+        CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe ≥80% accuracy & Net +ve (5m–1d)"
         return
 
     # v180 3-Consecutive-Loss / -$15 (2h) Auto Cool-Down Circuit Breaker (60 min pause on new entries)
@@ -15521,7 +15423,7 @@ def _run_cloud_autopilot_once():
     # v180 Same-Side Correlation Cap (Max 8 concurrent Longs or 8 concurrent Shorts)
     _open_longs_cnt = sum(1 for p in live_pos if str(p.get("side") or "").upper() in ("BUY", "LONG"))
     _open_shorts_cnt = sum(1 for p in live_pos if str(p.get("side") or "").upper() in ("SELL", "SHORT"))
-    _use_same_side_cap = bool(_fl_bot.get("sameSideCorrCap", True))
+    _use_same_side_cap = bool(_fl_bot.get("sameSideCorrCap", False))
 
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
     _eff_max_open = min(3, CLOUD_AUTOPILOT["max_open"]) if _is_hol_now else CLOUD_AUTOPILOT["max_open"]
@@ -15543,10 +15445,10 @@ def _run_cloud_autopilot_once():
         if not _mf_ok:
             return (sym, side, None, 0, [_mf_reason])
         if _use_same_side_cap:
-            if side == "BUY" and _open_longs_cnt >= 3:
-                return (sym, side, None, 0, [f"Same-Side Cap: {_open_longs_cnt}/3 Longs already open"])
-            if side == "SELL" and _open_shorts_cnt >= 3:
-                return (sym, side, None, 0, [f"Same-Side Cap: {_open_shorts_cnt}/3 Shorts already open"])
+            if side == "BUY" and _open_longs_cnt >= 8:
+                return (sym, side, None, 0, [f"Same-Side Cap: {_open_longs_cnt}/8 Longs already open"])
+            if side == "SELL" and _open_shorts_cnt >= 8:
+                return (sym, side, None, 0, [f"Same-Side Cap: {_open_shorts_cnt}/8 Shorts already open"])
         tf_list, _blocked_tfs, _tf_mode = _get_active_trading_timeframes()
         best_pts = -1
         best_failed = []
