@@ -9334,21 +9334,21 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v217i"
+DESK_CONFIG_VERSION = "v218"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
     "filters": {
         "orb": False, "obv": False, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
-        "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": False, "instEma": False, "instVwap": False, "instRsiMacd": False,
-        "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": False,
-        "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": False,
+        "istGuard": False, "obZone": True, "preSweepBE": True, "dailyBreaker": False,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
+        "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True,
+        "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
+        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": True, "autoSectorFlowGate": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
-    "minGrade": "A", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
+    "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.0, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 40, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
@@ -9356,8 +9356,8 @@ DEFAULT_USER_SETTINGS = {
     "autoExec": {
         "marginUsd": 40, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
-        "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 100.0,
-        "compoundStepUsd": 5.0, "compoundPct": 10.0, "compoundMaxUsd": 250.0,
+        "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 250.0,
+        "compoundStepUsd": 10.0, "compoundBelowBaseUsd": 30.0, "compoundPct": 10.0, "compoundMaxUsd": 250.0,
     },
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "marketProfiles": {},
@@ -10800,24 +10800,21 @@ def _ap_wallet_margin_tier(wallet_usd):
     cap_m = max(base_m, float(ae.get("compoundMaxUsd") or 250.0))
     w = float(wallet_usd or 0.0)
     if w <= 0.0:
-        return round(base_m, 2)
+        return round(max(10.0, float(ae.get("compoundBelowBaseUsd") or 30.0)), 2)
     mode = str(ae.get("compoundMode") or "STEP_LADDER").upper()
     if mode == "STEP_LADDER":
         base_bal = max(100.0, float(ae.get("compoundBaseBal") or 1000.0))
-        step_bal = max(50.0, float(ae.get("compoundStepBal") or 100.0))
-        step_usd = max(1.0, float(ae.get("compoundStepUsd") or 5.0))
-        # v180 auto-upgrade: migrate legacy ($500 step / +$10 / $30-35 base) to $40 @ $1000+, +$5 per +$100
-        if abs(base_bal - 1000.0) < 1e-6 and abs(step_bal - 500.0) < 1e-6 and abs(step_usd - 10.0) < 1e-6:
-            step_bal = 100.0
-            step_usd = 5.0
-            if base_m < 40.0:
-                base_m = 40.0
+        step_bal = max(50.0, float(ae.get("compoundStepBal") or 250.0))
+        step_usd = max(1.0, float(ae.get("compoundStepUsd") or 10.0))
+        below_base_m = max(10.0, float(ae.get("compoundBelowBaseUsd") or 30.0))
         if w < base_bal:
-            # Below $1,000 wallet: keep safe reduced floor ($35 max) until wallet crosses $1,000+
-            return round(min(base_m, 35.0), 2)
-        steps = int((w - base_bal) // step_bal)
-        scaled = max(40.0, base_m) + (steps * step_usd)
-        _final_m = round(min(cap_m, max(40.0, scaled)), 2)
+            # Below $1,000 wallet: $30 margin per trade
+            _final_m = round(min(cap_m, below_base_m), 2)
+        else:
+            # $1,000-$1,249.99 -> $40 | $1,250-$1,499.99 -> $50 | +$10 per +$250 up to cap
+            steps = int((w - base_bal) // step_bal)
+            scaled = max(40.0, base_m) + (steps * step_usd)
+            _final_m = round(min(cap_m, max(40.0, scaled)), 2)
     else:
         pct = max(2.0, min(25.0, float(ae.get("compoundPct") or 10.0))) / 100.0
         scaled = round(w * pct, 2)
@@ -12427,7 +12424,7 @@ def _get_market_sl_buffer_frac(sym, ud=None):
     - US Stocks:          0.10%"""
     s = str(sym or "").upper()
     if s.endswith("USDT") or s.endswith("USDC") or s.endswith("BUSD"):
-        cfg_pct = float((ud or {}).get("slBufferPct") or 0.18)
+        cfg_pct = float((ud or {}).get("slBufferPct") or 0.20)
         return max(0.0, min(0.005, cfg_pct / 100.0))
     if s.endswith(".NS") or s.startswith("^NSE"):
         return 0.0012
@@ -12810,16 +12807,30 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
             if _v > c_now and all(_v >= highs[_k] for _k in range(_p - sl_swing, _p + sl_swing + 1)):
                 confirmed_swing = _v
                 break
+    # v217k Initial SL: Latest Swing Low - 0.20% (LONG) or Latest Swing High + 0.20% (SHORT)
+    sl_buf_frac = _get_market_sl_buffer_frac(sym, ud)
+    if confirmed_swing is None and _use_confirmed_swing:
+        # Fallback to latest local 10-bar swing low (LONG) / swing high (SHORT) on protective side of entry
+        _loc_start = max(0, i_last - 10)
+        if is_buy:
+            _loc_low = min(lows[_loc_start:i_last + 1])
+            if _loc_low < c_now:
+                confirmed_swing = _loc_low
+        else:
+            _loc_high = max(highs[_loc_start:i_last + 1])
+            if _loc_high > c_now:
+                confirmed_swing = _loc_high
     if confirmed_swing is not None:
-        raw_sl = (confirmed_swing - atr14 * sl_atr_m) if is_buy else (confirmed_swing + atr14 * sl_atr_m)
-        sl_method = f"Swing({sl_swing},{sl_swing})+{sl_atr_m:.2f}ATR"
+        raw_sl = (confirmed_swing * (1.0 - sl_buf_frac)) if is_buy else (confirmed_swing * (1.0 + sl_buf_frac))
+        if sl_atr_m > 0.0:
+            raw_sl = (raw_sl - atr14 * sl_atr_m) if is_buy else (raw_sl + atr14 * sl_atr_m)
+        sl_method = f"Swing({sl_swing},{sl_swing}){'-' if is_buy else '+'}{sl_buf_frac*100:.2f}%"
     else:
         raw_sl = (c_now - atr14 * sl_fb_atr) if is_buy else (c_now + atr14 * sl_fb_atr)
-        sl_method = f"Fallback {sl_fb_atr:.2f}ATR"
-    base_dist = min(c_now * max_sl_frac, max(c_now * min_sl_frac, abs(c_now - raw_sl)))
-    # Institutional Anti-Sweep SL Buffer (+0.18% Crypto / +0.12% NSE / +0.10% US) capped at max_sl_frac
-    sl_buf_frac = _get_market_sl_buffer_frac(sym, ud)
-    buffered_sl_dist = min(c_now * max_sl_frac, base_dist + (c_now * sl_buf_frac))
+        raw_sl = (raw_sl * (1.0 - sl_buf_frac)) if is_buy else (raw_sl * (1.0 + sl_buf_frac))
+        sl_method = f"Fallback {sl_fb_atr:.2f}ATR{'-' if is_buy else '+'}{sl_buf_frac*100:.2f}%"
+    buffered_sl_dist = min(c_now * max_sl_frac, max(c_now * min_sl_frac, abs(c_now - raw_sl)))
+    base_dist = buffered_sl_dist
     sign = 1.0 if is_buy else -1.0
     sl_px = c_now - sign * buffered_sl_dist
     tp1_px = c_now + sign * base_dist * tp1_r
@@ -13691,7 +13702,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             _record_coin_trade_outcome(sym, realized)
             is_win = realized >= 0
             kind = "TP" if is_win else "SL"
-            stage_lbl = "SUPERTREND TRAIL SL" if tr.get("tp3_hit") else ("TRAIL SL (TP1)" if tr.get("tp2_hit") else ("BREAK-EVEN SL" if tr.get("tp1_hit") else "SL HIT"))
+            stage_lbl = "SUPERTREND TRAIL SL (TP4+)" if tr.get("tp4_hit") else ("TRAIL SL (TP2)" if tr.get("tp3_hit") else ("TRAIL SL (TP1)" if tr.get("tp2_hit") else ("BREAK-EVEN SL" if tr.get("tp1_hit") else "SL HIT")))
             pnl_txt = f"Profit Booked +${abs(realized):.2f}" if is_win else f"Loss Booked -${abs(realized):.2f}"
             _ap_record_event(
                 kind, sym, tr.get("side", ""),
@@ -14042,9 +14053,9 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 tr["tp1_hit"] = True
             _can_notify_tp1 = _tp1_confirmed and (not tr.get("tp1_notified")) and (_k_tp1_noti not in _TP_NOTIFIED_POS_KEYS)
             _u_flts_live = (get_user_defaults() or {}).get("filters") or {}
-            _fast_profit_sl = bool(_u_flts_live.get("fastContinuousProfitSl", True))
+            _fast_profit_sl = bool(_u_flts_live.get("fastContinuousProfitSl", False))
             _mtf_st_flip = bool(_u_flts_live.get("mtfSupertrendFlipTrail", True))
-            _tp1_be_shield = bool(_u_flts_live.get("tp1BeTightSl", False))
+            _tp1_be_shield = bool(_u_flts_live.get("tp1BeTightSl", True))
             if _tp1_confirmed and (not _tp1_be_shield) and (_trail_mode in ("FOUR_TP_STAIRCASE", "FIVE_TP_STAIRCASE", "MODE3_ST_RUNNER")):
                 if _can_notify_tp1:
                     tr["tp1_notified"] = True
@@ -14059,7 +14070,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp1_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (Qty {_booked_q1:g}) · Initial SL kept untouched until TP2 (then SL shifts to TP1)!",
                     )
             elif _tp1_confirmed:
-                be_pad = abs(tp1 - entry) * 0.10
+                be_pad = entry * 0.0012
                 be_sl = (entry + be_pad) if is_buy else (entry - be_pad)
                 if not _is_sl_already_at_or_better(ex_sl, be_sl):
                     safe_be = min(be_sl, mark * 0.998) if is_buy else max(be_sl, mark * 1.002)
@@ -14132,7 +14143,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         _ap_record_event(
                             "TP", sym, side,
                             f"TP2 HIT · {sym} {_tp2_pct:.0f}% Booked +${est_p2:.2f} · Live SL → TP1",
-                            f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL shifted to TP1 (${_cs_fmt_sl_price(safe_sl, symbol=sym)}) · Remaining {_run_pct:.0f}% now trailing Supertrend ({_st_p},{_st_m})!",
+                            f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL shifted to TP1 (${_cs_fmt_sl_price(safe_sl, symbol=sym)}) · Next: TP3 → SL to TP2, TP4 → Supertrend ({_st_p},{_st_m}) follow!",
                         )
                 else:
                     updates_made.append({"symbol": sym, "action": "SL -> TP1 FAILED", "error": err_sl, "ok": False})
@@ -14147,7 +14158,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     _ap_record_event(
                         "TP", sym, side,
                         f"TP2 HIT · {sym} {_tp2_pct:.0f}% Booked +${est_p2:.2f} · Live SL → TP1",
-                        f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL locked at TP1 · Remaining {_run_pct:.0f}% now trailing Supertrend ({_st_p},{_st_m})!",
+                        f"{_tp2_pct:.0f}% booked @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${est_p2:.2f}) · Live CoinSwitch SL locked at TP1 · Next: TP3 → SL to TP2, TP4 → Supertrend ({_st_p},{_st_m}) follow!",
                     )
 
         # v180 Strict 4-TP Staircase (NO TP5):
@@ -14236,7 +14247,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
 
         # Stage 3b (v180): Fast Continuous Profit-Lock + Instant SL Shift (2s tick) when fastContinuousProfitSl is ON
         _u_flts_st = (get_user_defaults() or {}).get("filters") or {}
-        _fast_profit_sl_on = bool(_u_flts_st.get("fastContinuousProfitSl", True))
+        _fast_profit_sl_on = bool(_u_flts_st.get("fastContinuousProfitSl", False))
         _mtf_st_flip_on = bool(_u_flts_st.get("mtfSupertrendFlipTrail", True))
         if _fast_profit_sl_on and entry > 0 and mark > 0:
             _init_sl_ref = float(tr.get("init_sl") or ex_sl or 0.0)
@@ -14270,10 +14281,8 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
         # Stage 4 (v180): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
         # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
         _st_stage_active = (
-            tr["tp2_hit"]
-            or tr["tp3_hit"]
+            bool(tr.get("tp4_hit"))
             or _trail_mode == "ST_IMMEDIATE"
-            or (_mtf_st_flip_on and tr["tp1_hit"])
         )
         if _st_stage_active:
             _raw_tf = str(tr.get("tf") or p.get("tf") or _resolve_trade_tf(sym, entry, mark) or "15m").strip().lower()
@@ -14283,7 +14292,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             target_st_sl = 0.0
             st_reason = f"Supertrend({_st_p},{_st_m} · {_st_tf})"
             _st_flipped_against = (is_buy and st_dir == -1) or ((not is_buy) and st_dir == 1)
-            if _mtf_st_flip_on and _st_flipped_against and (tr["tp1_hit"] or tr["tp2_hit"] or tr["tp3_hit"]) and sz > 0:
+            if _mtf_st_flip_on and _st_flipped_against and bool(tr.get("tp4_hit")) and sz > 0:
                 # Exact MTF v12.7 Pine Script Supertrend Flip Exit: immediately close remaining position at Market!
                 try:
                     ok_fc, res_fc = _cs_close_position_market(sym, side=side, qty=sz)
@@ -14309,7 +14318,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         cand_sl = min(float(st_px), mark * 0.9975)
                         if cand_sl > cur_sl * 1.0005:
                             target_st_sl = cand_sl
-                    elif tr["tp3_hit"] and mark > cur_sl * 1.006:
+                    elif bool(tr.get("tp4_hit")) and mark > cur_sl * 1.006:
                         target_st_sl = mark * 0.996
                         st_reason = f"Supertrend({_st_p},{_st_m}) Flip Profit Lock"
                 else:
@@ -14317,11 +14326,11 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         cand_sl = max(float(st_px), mark * 1.0025)
                         if cur_sl <= 0 or cand_sl < cur_sl * 0.9995:
                             target_st_sl = cand_sl
-                    elif tr["tp3_hit"] and (cur_sl <= 0 or mark < cur_sl * 0.994):
+                    elif bool(tr.get("tp4_hit")) and (cur_sl <= 0 or mark < cur_sl * 0.994):
                         target_st_sl = mark * 1.004
                         st_reason = f"Supertrend({_st_p},{_st_m}) Flip Profit Lock"
             # v133 Guaranteed Deep-Profit Dynamic Trailing Floor (protects runaway TP3 runners if Supertrend lags >3.5% or kline unavailable)
-            if tr["tp3_hit"] and mark > 0:
+            if bool(tr.get("tp4_hit")) and mark > 0:
                 if is_buy:
                     dyn_floor = mark * 0.975  # Never give back more than 2.5% from peak once past TP3
                     best_buy_sl = max(target_st_sl, dyn_floor)
@@ -14338,7 +14347,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             st_reason = f"Supertrend({_st_p},{_st_m}) + Deep Profit Trail"
                         target_st_sl = best_sell_sl
             if target_st_sl > 0:
-                ok_st, err_st = _cs_set_trading_stop(sym, target_st_sl, side=side, clear_tp=bool(tr["tp3_hit"]), trigger_by="LastPrice")
+                ok_st, err_st = _cs_set_trading_stop(sym, target_st_sl, side=side, clear_tp=bool(tr.get("tp4_hit")), trigger_by="LastPrice")
                 if ok_st:
                     tr["current_sl"] = target_st_sl
                     ex_sl = target_st_sl

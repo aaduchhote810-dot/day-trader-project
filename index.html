@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v217)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v218)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,7 +148,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v217</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v218</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -867,8 +867,8 @@
             <span class="text-xs font-medium text-[#635B85]">5-Minute Session Candles &amp; 15-Min Opening Range</span>
             <span id="entryStatusBadge" class="text-xs font-mono-num font-semibold px-2.5 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9]">WAITING</span>
           </div>
-          <div class="relative h-72 w-full">
-            <canvas id="entryCanvas" height="288"></canvas>
+          <div class="relative h-[340px] w-full rounded-xl overflow-hidden border border-[#1F2937] bg-[#131722]">
+            <canvas id="entryCanvas" height="340"></canvas>
           </div>
         </div>
         <div class="card p-4 space-y-3 flex flex-col justify-between">
@@ -1077,7 +1077,7 @@
             <span id="exitTicketBadge" class="text-xs font-mono-num font-semibold px-2.5 py-0.5 rounded bg-[#F3EEFF]">LIVE CHART SYNC</span>
           </div>
           <div class="relative h-72 w-full">
-            <canvas id="exitCanvas" height="288"></canvas>
+            <canvas id="exitCanvas" height="360" class="w-full rounded-xl border border-[#1F2937] bg-[#131722]"></canvas>
           </div>
           <div id="exitTotalSummary" class="mt-2 pt-2 border-t border-[#DDD4FA] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num text-[#4C4570]">
             <span>All-TP Total Profit: <b id="exitTotalTpProfit" class="text-[#15803D]">—</b></span>
@@ -1373,7 +1373,7 @@
               <span>⚡ Step-Compounding Auto-Scaling (All Markets)</span>
             </label>
             <select id="autoCompoundMode" class="text-[11px] font-mono-num font-bold bg-white border border-[#C4B5FD] rounded-lg px-2 py-1 text-[#5B21B6] focus:outline-none">
-              <option value="STEP_LADDER" selected>Step Ladder ($40 @ $1,000+, +$5 per +$100)</option>
+              <option value="STEP_LADDER" selected>Step Ladder (&lt;$1,000 → $30 | $1k–$1.25k → $40 | +$10 per +$250)</option>
               <option value="WALLET_PCT">10% Wallet Equity (Capped)</option>
               <option value="FIXED">Fixed Base Margin Only</option>
             </select>
@@ -1385,11 +1385,11 @@
             </label>
             <label class="space-y-0.5">
               <span class="text-[10px] text-[#635B85]">Step Every (+$)</span>
-              <input id="autoCompoundStepBal" type="number" min="50" step="50" value="100" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#1E1B4B]" />
+              <input id="autoCompoundStepBal" type="number" min="50" step="50" value="250" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#1E1B4B]" />
             </label>
             <label class="space-y-0.5">
               <span class="text-[10px] text-[#635B85]">Add Margin (+$/tr)</span>
-              <input id="autoCompoundStepUsd" type="number" min="1" step="5" value="5" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#6D28D9]" />
+              <input id="autoCompoundStepUsd" type="number" min="1" step="5" value="10" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#6D28D9]" />
             </label>
             <label class="space-y-0.5">
               <span class="text-[10px] text-[#635B85]">Max Margin Cap ($)</span>
@@ -1397,7 +1397,14 @@
             </label>
           </div>
           <div id="autoMarginTierInfo" class="text-[11px] font-mono-num px-3 py-1.5 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] font-medium">
-            Step Ladder Active: $30/tr (≤$1,000) · $40/tr ($1,500) · $50/tr ($2,000) · +$10/+$500 (Cap $250) · Strict 10% Max Loss per trade
+            Step Ladder Active: &lt;$1,000 → $30/tr · $1,000–$1,250 → $40/tr · $1,250–$1,500 → $50/tr · +$10 per +$250 (Cap $250) · Strict 10% Max Loss
+          </div>
+          <div id="autoMarginLadderGrid" class="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[10px] font-mono-num">
+            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">&lt; $1,000</div><div class="font-bold text-[#4C1D95]">$30 / trade</div></div>
+            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">$1,000–$1,250</div><div class="font-bold text-[#4C1D95]">$40 / trade</div></div>
+            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">$1,250–$1,500</div><div class="font-bold text-[#4C1D95]">$50 / trade</div></div>
+            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">$1,500–$1,750</div><div class="font-bold text-[#4C1D95]">$60 / trade</div></div>
+            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">$1,750–$2,000+</div><div class="font-bold text-[#059669]">$70+ (+$10/$250)</div></div>
           </div>
         </div>
       </div>
@@ -4143,89 +4150,148 @@
       if (!canvas) return;
       const rect = canvas.parentElement.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
-      const w = Math.max(300, rect.width || 560);
-      const h = 312;
+      const w = Math.max(320, rect.width || 620);
+      const h = 340;
       canvas.width = w * dpr;
       canvas.height = h * dpr;
       const ctx = canvas.getContext('2d');
       ctx.scale(dpr, dpr);
-      ctx.clearRect(0, 0, w, h);
 
-      const visible = state.entryBars.slice(0, state.entryStep);
-      const orbBars = state.entryBars.slice(0, 3);
+      // Dark institutional chart canvas
+      ctx.fillStyle = '#131722';
+      ctx.fillRect(0, 0, w, h);
+
+      const visible = (state.entryBars || []).slice(0, Math.max(4, state.entryStep || (state.entryBars || []).length));
+      if (!visible.length) return;
+      const orbBars = (state.entryBars || []).slice(0, Math.min(3, visible.length));
       const orbHigh = Math.max(...orbBars.map(b => b.h));
       const orbLow = Math.min(...orbBars.map(b => b.l));
 
-      const allH = Math.max(...state.entryBars.map(b => b.h), orbHigh);
-      const allL = Math.min(...state.entryBars.map(b => b.l), orbLow);
-      const padTop = 24, padBot = 24, padL = 16, padR = 64;
-      const yMap = (v) => padTop + ((allH - v) / (allH - allL || 1)) * (h - padTop - padBot);
+      evaluateStrictSignal();
+      const info = typeof getExitPlanContext === 'function' ? getExitPlanContext() : null;
+      const isLong = info ? info.isBuy : (state.signalStatus !== 'SHORT');
+      const entryPx = (info && info.entry > 0) ? info.entry : visible[visible.length - 1].c;
+      const slPx = (info && info.sl > 0) ? info.sl : (isLong ? entryPx * 0.988 : entryPx * 1.012);
+      const tp1Px = (info && info.tp1 > 0) ? info.tp1 : (entryPx + (isLong ? 1 : -1) * Math.abs(entryPx - slPx) * 0.8);
+      const tp2Px = (info && info.tp2 > 0) ? info.tp2 : (entryPx + (isLong ? 1 : -1) * Math.abs(entryPx - slPx) * 1.5);
+      const tp3Px = (info && info.tp3 > 0) ? info.tp3 : (entryPx + (isLong ? 1 : -1) * Math.abs(entryPx - slPx) * 2.4);
+      const tp4Px = (info && info.tp4 > 0) ? info.tp4 : (entryPx + (isLong ? 1 : -1) * Math.abs(entryPx - slPx) * 3.5);
 
-      // Opening Range Shaded Band
-      const yOrbH = yMap(orbHigh), yOrbL = yMap(orbLow);
-      ctx.fillStyle = 'rgba(200, 75, 40, 0.09)';
-      ctx.fillRect(padL, yOrbH, w - padL - padR, yOrbL - yOrbH);
-      ctx.strokeStyle = '#6D28D9';
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(padL, yOrbH); ctx.lineTo(w - padR, yOrbH);
-      ctx.moveTo(padL, yOrbL); ctx.lineTo(w - padR, yOrbL);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      // Latest Swing Low (LONG) or Swing High (SHORT) across visible bars
+      let swingIdx = 0;
+      let swingPx = isLong ? visible[0].l : visible[0].h;
+      visible.forEach((b, idx) => {
+        if (isLong ? (b.l < swingPx) : (b.h > swingPx)) {
+          swingPx = isLong ? b.l : b.h;
+          swingIdx = idx;
+        }
+      });
+      const swingBufSl = isLong ? swingPx * 0.998 : swingPx * 1.002;
 
-      ctx.fillStyle = '#6D28D9';
-      ctx.font = '10px JetBrains Mono, monospace';
-      ctx.fillText('ORB HI', w - padR + 6, yOrbH + 3);
-      ctx.fillText('ORB LO', w - padR + 6, yOrbL + 3);
+      const scaleVals = [
+        ...visible.map(b => b.h), ...visible.map(b => b.l),
+        orbHigh, orbLow, entryPx, slPx, swingPx, swingBufSl, tp1Px, tp2Px, tp3Px, tp4Px
+      ].filter(v => Number.isFinite(v) && v > 0);
+      const rawHi = Math.max(...scaleVals);
+      const rawLo = Math.min(...scaleVals);
+      const span = Math.max(1e-9, rawHi - rawLo);
+      const allH = rawHi + span * 0.10;
+      const allL = rawLo - span * 0.12;
+      const padTop = 30, padBot = 24, padL = 14, padR = 148;
+      const plotW = Math.max(120, w - padL - padR);
+      const yMap = (v) => padTop + ((allH - v) / Math.max(1e-9, allH - allL)) * (h - padTop - padBot);
+
+      // Subtle dark grid
+      ctx.strokeStyle = '#1F2937';
+      ctx.lineWidth = 0.6;
+      for (let g = 0; g <= 4; g++) {
+        const gy = padTop + (g / 4) * (h - padTop - padBot);
+        ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
+      }
+
+      // Shaded 0.20% Anti-Sweep Buffer Zone between Swing Pivot and SL
+      const ySwing = yMap(swingPx), ySl = yMap(slPx), yEntry = yMap(entryPx);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
+      ctx.fillRect(padL, Math.min(ySwing, ySl), plotW, Math.max(2, Math.abs(ySl - ySwing)));
+
+      // Shaded Risk Zone (Entry <-> SL)
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.08)';
+      ctx.fillRect(padL, Math.min(yEntry, ySl), plotW, Math.abs(ySl - yEntry));
 
       // Candlesticks
-      const slotW = (w - padL - padR) / 24;
+      const slotW = plotW / Math.max(12, visible.length);
       let triggeredIdx = -1;
       visible.forEach((b, i) => {
         const cx = padL + i * slotW + slotW / 2;
         const up = b.c >= b.o;
-        const color = up ? '#15803D' : '#DC2626';
+        const color = up ? '#10B981' : '#EF4444';
         ctx.strokeStyle = color;
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.moveTo(cx, yMap(b.h));
         ctx.lineTo(cx, yMap(b.l));
         ctx.stroke();
-
         const top = yMap(Math.max(b.o, b.c));
         const bot = yMap(Math.min(b.o, b.c));
         ctx.fillStyle = color;
-        ctx.fillRect(cx - slotW * 0.3, top, slotW * 0.6, Math.max(2, bot - top));
-
-        if (triggeredIdx === -1 && i >= 3 && (b.c > orbHigh || b.c < orbLow)) {
-          triggeredIdx = i;
-        }
+        ctx.fillRect(cx - slotW * 0.30, top, Math.max(2, slotW * 0.60), Math.max(2, bot - top));
+        if (triggeredIdx === -1 && i >= 3 && (b.c > orbHigh || b.c < orbLow)) triggeredIdx = i;
       });
+
+      // Helper for right-aligned level tags
+      const drawLvl = (px, color, tag, dashed = true, lw = 1.4) => {
+        const yv = Math.max(padTop, Math.min(h - padBot, yMap(px)));
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lw;
+        ctx.setLineDash(dashed ? [4, 4] : []);
+        ctx.beginPath(); ctx.moveTo(padL, yv); ctx.lineTo(w - padR, yv); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = color;
+        ctx.font = 'bold 9.5px JetBrains Mono, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(tag, w - padR + 6, yv + 3);
+      };
+
+      const cSym = cur();
+      const usdTag = (v) => `${v >= 0 ? '+' : '-'}${cSym}${Math.abs(Number(v || 0)).toFixed(2)}`;
+
+      // Swing Pivot dot & dashed amber line
+      const sx = padL + swingIdx * slotW + slotW / 2;
+      drawLvl(swingPx, '#F59E0B', `${isLong ? 'SWING LO' : 'SWING HI'} ${fmt(swingPx)}`, true, 1.3);
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath(); ctx.arc(sx, ySwing, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1; ctx.stroke();
+
+      // SL, Entry, TP1-TP4 lines
+      drawLvl(slPx, '#EF4444', `SL (${isLong ? '-0.2%' : '+0.2%'}) ${fmt(slPx)}`, false, 2.0);
+      drawLvl(entryPx, '#38BDF8', `ENTRY ${fmt(entryPx)}`, true, 1.5);
+      drawLvl(tp1Px, '#10B981', `TP1 ${fmt(tp1Px)} → BE`, true, 1.1);
+      drawLvl(tp2Px, '#10B981', `TP2 ${fmt(tp2Px)} → TP1`, true, 1.1);
+      drawLvl(tp3Px, '#34D399', `TP3 ${fmt(tp3Px)} → TP2`, true, 1.1);
+      drawLvl(tp4Px, '#A855F7', `TP4 ${fmt(tp4Px)} → ST`, true, 1.2);
+
+      // Top HUD bar showing Booked & Projected Net P&L
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.fillRect(padL, 4, w - padL - 10, 20);
+      ctx.font = 'bold 9.5px JetBrains Mono, monospace';
+      ctx.fillStyle = '#E2E8F0';
+      ctx.textAlign = 'left';
+      const bookedTxt = info ? `Booked: ${usdTag(info.bookedNet)} · SL Net: ${usdTag(info.overallSlNowNet)} · All-TP: ${usdTag(info.allTpNet)}` : `${state.symbol} · Swing ±0.20% SL`;
+      ctx.fillText(`${state.symbol} (${isLong ? 'LONG' : 'SHORT'}) · ${bookedTxt}`, padL + 6, 17);
 
       const last = visible[visible.length - 1];
       const badge = document.getElementById('entryStatusBadge');
       const comm = document.getElementById('entryCommentary');
       document.getElementById('entryTickerTitle').textContent = state.symbol;
       document.getElementById('entryLivePrice').textContent = fmt(last.c);
-      document.getElementById('entryBarCount').textContent = `${state.entryStep} / 24`;
+      document.getElementById('entryBarCount').textContent = `${visible.length} / ${Math.max(24, visible.length)}`;
       document.getElementById('entryOrbHigh').textContent = fmt(orbHigh);
       document.getElementById('entryOrbLow').textContent = fmt(orbLow);
 
-      evaluateStrictSignal();
       if (state.signalStatus === 'LONG' || state.signalStatus === 'SHORT') {
-        const isLong = state.signalStatus === 'LONG';
-        const markerIdx = triggeredIdx !== -1 ? triggeredIdx : visible.length - 1;
-        const tb = visible[markerIdx];
-        const tx = padL + markerIdx * slotW + slotW / 2;
-        const ty = yMap(tb.h) - 10;
-        ctx.fillStyle = isLong ? '#15803D' : '#DC2626';
-        ctx.fillRect(Math.max(padL, tx - 52), Math.max(4, ty - 14), 104, 18);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 10px Inter, sans-serif';
-        ctx.fillText(isLong ? 'ENTRY · LONG' : 'ENTRY · SHORT', Math.max(padL + 8, tx - 44), Math.max(16, ty - 2));
-
-        badge.textContent = isLong ? 'TRIGGERED · BUY' : 'TRIGGERED · SELL';
-        badge.className = `text-xs font-mono-num font-semibold px-2.5 py-0.5 rounded-full ${isLong ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}`;
+        const sigLong = state.signalStatus === 'LONG';
+        badge.textContent = sigLong ? 'TRIGGERED · BUY' : 'TRIGGERED · SELL';
+        badge.className = `text-xs font-mono-num font-semibold px-2.5 py-0.5 rounded-full ${sigLong ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEE2E2] text-[#DC2626]'}`;
         comm.textContent = state.signalReason;
       } else {
         badge.textContent = 'NO SIGNAL · WAIT';
@@ -4596,10 +4662,10 @@
         }
       };
 
-      paintTpCard(1, ctxInfo.tp1Hit, ctxInfo.tp1Net, ctxInfo.tp1Fee, ctxInfo.p1, ctxInfo.r1, ctxInfo.tp1, 'Keep Initial SL');
+      paintTpCard(1, ctxInfo.tp1Hit, ctxInfo.tp1Net, ctxInfo.tp1Fee, ctxInfo.p1, ctxInfo.r1, ctxInfo.tp1, 'SL→BE');
       paintTpCard(2, ctxInfo.tp2Hit, ctxInfo.tp2Net, ctxInfo.tp2Fee, ctxInfo.p2, ctxInfo.r2, ctxInfo.tp2, 'SL→TP1');
       paintTpCard(3, ctxInfo.tp3Hit, ctxInfo.tp3Net, ctxInfo.tp3Fee, ctxInfo.p3, ctxInfo.r3, ctxInfo.tp3, 'SL→TP2');
-      paintTpCard(4, ctxInfo.tp4Hit, ctxInfo.tp4Net, ctxInfo.tp4Fee, ctxInfo.p4 > 0 ? ctxInfo.p4 : ctxInfo.pRun, ctxInfo.r4, ctxInfo.tp4, ctxInfo.p4 > 0 ? `SL→TP3 + ${ctxInfo.pRun}% ST(${ctxInfo.stAtrLen},${ctxInfo.stMult})` : `0% Book · SL→TP3 + ${ctxInfo.pRun}% ST(${ctxInfo.stAtrLen},${ctxInfo.stMult})`);
+      paintTpCard(4, ctxInfo.tp4Hit, ctxInfo.tp4Net, ctxInfo.tp4Fee, ctxInfo.p4 > 0 ? ctxInfo.p4 : ctxInfo.pRun, ctxInfo.r4, ctxInfo.tp4, `SL→Supertrend(${ctxInfo.stAtrLen},${ctxInfo.stMult})`);
 
       // STOP LOSS Card: Actual Cumulative Net P&L if SL triggers right now (Booked + Remaining SL - HFT Fees)
       const slCard = document.getElementById('exitCardSl');
@@ -4709,108 +4775,188 @@
       const info = ctxInfo || getExitPlanContext();
       const rect = canvas.parentElement.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
-      const w = Math.max(280, rect.width || 440);
-      const h = 288;
+      const w = Math.max(320, rect.width || 520);
+      const h = 360;
       canvas.width = w * dpr;
       canvas.height = h * dpr;
       const ctx = canvas.getContext('2d');
       ctx.scale(dpr, dpr);
-      ctx.clearRect(0, 0, w, h);
 
-      const prices = [info.entry, info.sl, info.tp1, info.tp2, info.tp3, info.tp4].filter(v => Number(v) > 0);
+      // Dark institutional candlestick canvas
+      ctx.fillStyle = '#131722';
+      ctx.fillRect(0, 0, w, h);
+
+      const rawBars = Array.isArray(state.entryBars) && state.entryBars.length ? state.entryBars.slice(-28) : [];
+      const isBuy = Boolean(info.isBuy);
+
+      // Determine latest swing low (BUY) or swing high (SELL) from live candles
+      let swingIdx = -1;
+      let swingPx = 0;
+      if (rawBars.length >= 3) {
+        swingIdx = 0;
+        swingPx = isBuy ? rawBars[0].l : rawBars[0].h;
+        rawBars.forEach((b, idx) => {
+          if (isBuy ? (b.l < swingPx) : (b.h > swingPx)) {
+            swingPx = isBuy ? b.l : b.h;
+            swingIdx = idx;
+          }
+        });
+      } else if (info.sl > 0) {
+        swingPx = isBuy ? (info.sl / 0.998) : (info.sl / 1.002);
+      }
+
+      const prices = [info.entry, info.sl, info.tp1, info.tp2, info.tp3, info.tp4, swingPx].filter(v => Number(v) > 0);
       if (info.livePx > 0) prices.push(info.livePx);
+      rawBars.forEach(b => { if (b.h > 0) prices.push(b.h); if (b.l > 0) prices.push(b.l); });
+
       const hi = Math.max(...prices);
       const lo = Math.min(...prices);
       const span = Math.max(1e-9, hi - lo);
-      const margin = span * 0.16;
-      const topV = hi + margin, botV = lo - margin;
-      const y = (v) => 20 + ((topV - v) / Math.max(1e-9, topV - botV)) * (h - 40);
+      const topV = hi + span * 0.13;
+      const botV = lo - span * 0.13;
+      const padTop = 32, padBot = 24, padL = 14, padR = 165;
+      const plotW = Math.max(120, w - padL - padR);
+      const y = (v) => padTop + ((topV - v) / Math.max(1e-9, topV - botV)) * (h - padTop - padBot);
+
+      // Subtle dark grid
+      ctx.strokeStyle = '#1F2937';
+      ctx.lineWidth = 0.6;
+      for (let g = 0; g <= 4; g++) {
+        const gy = padTop + (g / 4) * (h - padTop - padBot);
+        ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
+      }
 
       const yE = y(info.entry), yT1 = y(info.tp1), yT2 = y(info.tp2), yT3 = y(info.tp3), yT4 = y(info.tp4), yS = y(info.sl);
-      ctx.fillStyle = 'rgba(21, 128, 61, 0.11)';
-      ctx.fillRect(14, Math.min(yE, yT4), w - 28, Math.abs(yT4 - yE));
-      ctx.fillStyle = 'rgba(220, 38, 38, 0.13)';
-      ctx.fillRect(14, Math.min(yE, yS), w - 28, Math.abs(yS - yE));
+      const ySw = swingPx > 0 ? y(swingPx) : yS;
+
+      // Reward zone (Entry -> TP4) & Risk zone (Entry -> SL) & 0.20% Swing Buffer zone
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.07)';
+      ctx.fillRect(padL, Math.min(yE, yT4), plotW, Math.abs(yT4 - yE));
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.07)';
+      ctx.fillRect(padL, Math.min(yE, yS), plotW, Math.abs(yS - yE));
+      if (swingPx > 0) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+        ctx.fillRect(padL, Math.min(ySw, yS), plotW, Math.max(2, Math.abs(yS - ySw)));
+      }
+
+      // Draw Live OHLC Candlesticks
+      if (rawBars.length) {
+        const slotW = plotW / Math.max(14, rawBars.length);
+        rawBars.forEach((b, i) => {
+          const cx = padL + i * slotW + slotW / 2;
+          const up = b.c >= b.o;
+          const col = up ? '#10B981' : '#EF4444';
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(cx, y(b.h));
+          ctx.lineTo(cx, y(b.l));
+          ctx.stroke();
+          const topB = y(Math.max(b.o, b.c));
+          const botB = y(Math.min(b.o, b.c));
+          ctx.fillStyle = col;
+          ctx.fillRect(cx - slotW * 0.30, topB, Math.max(2, slotW * 0.60), Math.max(2, botB - topB));
+        });
+        if (swingIdx >= 0) {
+          const sx = padL + swingIdx * slotW + slotW / 2;
+          ctx.fillStyle = '#F59E0B';
+          ctx.beginPath(); ctx.arc(sx, ySw, 4.5, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1.1; ctx.stroke();
+        }
+      }
+
+      // Draw purple Supertrend(10, 2.9) follow segment near TP4
+      ctx.strokeStyle = '#A855F7';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      const stStartX = padL + plotW * 0.72;
+      ctx.moveTo(stStartX, yT3);
+      ctx.lineTo(padL + plotW * 0.86, (yT3 + yT4) / 2);
+      ctx.lineTo(padL + plotW, yT4);
+      ctx.stroke();
 
       const cSym = cur();
-      const usdTag = (v) => `${v >= 0 ? '+' : '-'}${cSym}${Math.abs(v).toFixed(2)}`;
+      const usdTag = (v) => `${v >= 0 ? '+' : '-'}${cSym}${Math.abs(Number(v || 0)).toFixed(2)}`;
 
-      const drawLine = (yv, color, leftLbl, rightLbl = '', dashed = false, bookedPill = false) => {
+      const drawLine = (yv, color, leftLbl, rightLbl = '', dashed = false, bookedPill = false, lw = 1.6) => {
+        const yc = Math.max(padTop, Math.min(h - padBot, yv));
         ctx.strokeStyle = color;
-        ctx.lineWidth = bookedPill ? 2.6 : (dashed ? 1.5 : 2);
+        ctx.lineWidth = bookedPill ? 2.2 : lw;
         ctx.setLineDash(dashed ? [4, 4] : []);
         ctx.beginPath();
-        ctx.moveTo(14, yv); ctx.lineTo(w - 14, yv);
+        ctx.moveTo(padL, yc); ctx.lineTo(w - padR, yc);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = color;
-        ctx.font = 'bold 10px JetBrains Mono, monospace';
+        ctx.font = 'bold 9.5px JetBrains Mono, monospace';
         ctx.textAlign = 'left';
-        ctx.fillText(leftLbl, 18, Math.max(12, Math.min(h - 6, yv - 4)));
+        ctx.fillStyle = color;
+        if (leftLbl) ctx.fillText(leftLbl, padL + 4, Math.max(padTop + 10, yc - 3));
         if (rightLbl) {
+          const rx = w - padR + 6;
           if (bookedPill) {
-            const pw = ctx.measureText(rightLbl).width + 12;
-            const px = w - pw - 16;
-            const py = Math.max(4, Math.min(h - 20, yv - 15));
-            ctx.fillStyle = '#15803D';
-            ctx.fillRect(px, py, pw, 15);
-            ctx.fillStyle = '#FFFFFF';
-            ctx.textAlign = 'left';
-            ctx.fillText(rightLbl, px + 6, py + 11);
+            const pw = Math.min(padR - 10, ctx.measureText(rightLbl).width + 10);
+            ctx.fillStyle = '#065F46';
+            ctx.fillRect(rx - 2, yc - 8, pw, 15);
+            ctx.fillStyle = '#A7F3D0';
+            ctx.fillText(rightLbl, rx + 3, yc + 3);
           } else {
-            ctx.textAlign = 'right';
-            ctx.fillText(rightLbl, w - 18, Math.max(12, Math.min(h - 6, yv - 4)));
-            ctx.textAlign = 'left';
+            ctx.fillStyle = color;
+            ctx.fillText(rightLbl, rx, yc + 3);
           }
         }
       };
 
-      drawLine(yT4, '#065F46', `TP4 (${info.p4 > 0 ? info.p4 + '%' : '0% Book'} · SL→TP3 + ${info.pRun}% ST · ${info.r4.toFixed(1)}R) ${fmt(info.tp4)}`, info.tp4Hit ? (info.p4 > 0 ? `✓ BOOKED ${usdTag(info.tp4Net)}` : `✓ SL→TP3 + ${info.pRun}% ST`) : `${usdTag(info.tp4Net)} run`, !info.tp4Hit, Boolean(info.tp4Hit));
-      drawLine(yT3, '#166534', `TP3 (${info.p3}% · ${info.r3.toFixed(1)}R) ${fmt(info.tp3)}`, info.tp3Hit ? `✓ BOOKED ${usdTag(info.tp3Net)}` : `${usdTag(info.tp3Net)} net`, !info.tp3Hit, Boolean(info.tp3Hit));
-      drawLine(yT2, '#15803D', `TP2 (${info.p2}% · ${info.r2.toFixed(1)}R) ${fmt(info.tp2)}`, info.tp2Hit ? `✓ BOOKED ${usdTag(info.tp2Net)}` : `${usdTag(info.tp2Net)} net`, !info.tp2Hit, Boolean(info.tp2Hit));
-      drawLine(yT1, '#16A34A', `TP1 (${info.p1}% · ${info.r1.toFixed(1)}R) ${fmt(info.tp1)}`, info.tp1Hit ? `✓ BOOKED ${usdTag(info.tp1Net)}` : `${usdTag(info.tp1Net)} net`, !info.tp1Hit, Boolean(info.tp1Hit));
+      // Swing pivot dashed amber line
+      if (swingPx > 0) {
+        drawLine(ySw, '#F59E0B', `${isBuy ? 'SWING LO' : 'SWING HI'} ${fmt(swingPx)}`, `${isBuy ? '-0.20%' : '+0.20%'} buf`, true, false, 1.2);
+      }
 
-      // Top-left bold summary banner over the graph whenever any TP is confirmed booked on CoinSwitch PRO
+      // TP4, TP3, TP2, TP1 with exact staircase & booked/projected P&L
+      drawLine(yT4, '#A855F7', `TP4 (${info.r4.toFixed(1)}R · SL→ST)`, info.tp4Hit ? `✓ ST TRAIL ${usdTag(info.tp4Net)}` : `${fmt(info.tp4)} ${usdTag(info.tp4Net)}`, !info.tp4Hit, Boolean(info.tp4Hit), 1.4);
+      drawLine(yT3, '#34D399', `TP3 (${info.p3}% · SL→TP2)`, info.tp3Hit ? `✓ BOOKED ${usdTag(info.tp3Net)}` : `${fmt(info.tp3)} ${usdTag(info.tp3Net)}`, !info.tp3Hit, Boolean(info.tp3Hit), 1.3);
+      drawLine(yT2, '#10B981', `TP2 (${info.p2}% · SL→TP1)`, info.tp2Hit ? `✓ BOOKED ${usdTag(info.tp2Net)}` : `${fmt(info.tp2)} ${usdTag(info.tp2Net)}`, !info.tp2Hit, Boolean(info.tp2Hit), 1.3);
+      drawLine(yT1, '#10B981', `TP1 (${info.p1}% · SL→BE)`, info.tp1Hit ? `✓ BOOKED ${usdTag(info.tp1Net)}` : `${fmt(info.tp1)} ${usdTag(info.tp1Net)}`, !info.tp1Hit, Boolean(info.tp1Hit), 1.3);
+
+      // Entry & SL lines
+      drawLine(yE, '#38BDF8', `ENTRY (${info.side}) ${fmt(info.entry)}`, info.isLivePos ? `${info.leverage}x LIVE` : `Margin ${cSym}${info.margin}`, true, false, 1.5);
+      const slColor = info.overallSlNowNet >= 0 && info.tp1Hit ? '#10B981' : '#EF4444';
+      const slRight = info.slHit
+        ? `✓ HIT ${usdTag(info.overallSlNowNet)}`
+        : (info.overallSlNowNet > 0.01 ? `✓ LOCK ${usdTag(info.overallSlNowNet)}` : `${fmt(info.sl)} ${usdTag(info.overallSlNowNet)}`);
+      drawLine(yS, slColor, `INITIAL SL (${isBuy ? '-0.2%' : '+0.2%'})`, slRight, false, false, 2.0);
+
+      // Live Price line
+      if (info.livePx > 0) {
+        const yL = Math.max(padTop, Math.min(h - padBot, y(info.livePx)));
+        ctx.strokeStyle = '#60A5FA';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(padL, yL); ctx.lineTo(w - padR, yL); ctx.stroke();
+        ctx.setLineDash([]);
+        const liveTxt = `LIVE ${fmt(info.livePx)}`;
+        ctx.font = 'bold 9.5px JetBrains Mono, monospace';
+        const tw = Math.min(padR - 10, ctx.measureText(liveTxt).width + 10);
+        ctx.fillStyle = '#2563EB';
+        ctx.fillRect(w - padR + 4, yL - 8, tw, 15);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(liveTxt, w - padR + 9, yL + 3);
+      }
+
+      // Top HUD Banner: Booked + Live Open + Total Net P&L
       const _hitList = [];
       if (info.tp1Hit) _hitList.push('TP1');
       if (info.tp2Hit) _hitList.push('TP2');
       if (info.tp3Hit) _hitList.push('TP3');
       if (info.tp4Hit) _hitList.push('TP4');
-      if (_hitList.length > 0) {
-        const bTxt = `✓ ${_hitList.join('+')} BOOKED ON COINSWITCH · ${usdTag(info.bookedNet)} LOCKED`;
-        ctx.font = 'bold 10px JetBrains Mono, monospace';
-        const bw = ctx.measureText(bTxt).width + 14;
-        ctx.fillStyle = '#15803D';
-        ctx.fillRect(14, 4, bw, 17);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.textAlign = 'left';
-        ctx.fillText(bTxt, 21, 16);
-      }
-      drawLine(yE, '#1E1B4B', `ENTRY (${info.side}) ${fmt(info.entry)}`, info.isLivePos ? `${info.leverage}x LIVE` : '');
-      const slRight = info.slHit
-        ? `✓ HIT (${usdTag(info.overallSlNowNet)} net)`
-        : (info.overallSlNowNet > 0.01 ? `✓ LOCK ${usdTag(info.overallSlNowNet)} net` : `${usdTag(info.overallSlNowNet)} net`);
-      drawLine(yS, info.overallSlNowNet >= 0 && info.tp1Hit ? '#15803D' : '#DC2626', `STOP LOSS ${fmt(info.sl)}`, slRight);
-
-      if (info.livePx > 0) {
-        const yL = Math.max(14, Math.min(h - 14, y(info.livePx)));
-        ctx.strokeStyle = '#2563EB';
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.moveTo(14, yL); ctx.lineTo(w - 14, yL);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        const liveTxt = `LIVE ${fmt(info.livePx)}`;
-        ctx.font = 'bold 10px JetBrains Mono, monospace';
-        const tw = ctx.measureText(liveTxt).width + 12;
-        const bx = w - tw - 16;
-        const by = Math.max(4, Math.min(h - 20, yL - 9));
-        ctx.fillStyle = '#2563EB';
-        ctx.fillRect(bx, by, tw, 17);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(liveTxt, bx + 6, by + 12);
-      }
+      const liveUplVal = info.liveUpl !== null ? info.liveUpl : ((isBuy ? 1 : -1) * (info.livePx - info.entry) * info.qty);
+      const totNetVal = Number(info.bookedNet || 0) + Number(liveUplVal || 0);
+      ctx.fillStyle = _hitList.length > 0 ? 'rgba(6, 78, 59, 0.92)' : 'rgba(15, 23, 42, 0.92)';
+      ctx.fillRect(padL, 4, w - padL - 10, 21);
+      ctx.font = 'bold 9.5px JetBrains Mono, monospace';
+      ctx.fillStyle = '#F8FAFC';
+      ctx.textAlign = 'left';
+      const hitTag = _hitList.length > 0 ? `✓ ${_hitList.join('+')} BOOKED (${usdTag(info.bookedNet)})` : `Booked: ${usdTag(info.bookedNet)}`;
+      ctx.fillText(`${info.sym} · ${hitTag} · Open: ${usdTag(liveUplVal)} · Net P&L: ${usdTag(totNetVal)}`, padL + 6, 18);
     }
 
     // --- 5. Time Machine (Real 10,000-path Monte Carlo) ---
@@ -6124,7 +6270,7 @@
           if (mInp) mInp.value = String(tierMargin);
           const tierEl = document.getElementById('autoMarginTierInfo');
           if (tierEl) {
-            const _sBase = Number((document.getElementById('autoStepBaseUsd') || {}).value || 1000); const _sEv = Math.max(1, Number((document.getElementById('autoStepEveryUsd') || {}).value || 100)); const nextThreshold = liveEq < _sBase ? _sBase : (_sBase + (Math.floor((liveEq - _sBase) / _sEv) + 1) * _sEv);
+            const _sBase = Number((document.getElementById('autoCompoundBaseBal') || {}).value || 1000); const _sEv = Math.max(50, Number((document.getElementById('autoCompoundStepBal') || {}).value || 250)); const nextThreshold = liveEq < _sBase ? _sBase : (_sBase + (Math.floor((liveEq - _sBase) / _sEv) + 1) * _sEv);
             const nextMargin = computeWalletMarginTier(nextThreshold);
             const curMaxLossPct = Number((document.getElementById('autoMaxLossPct') || {}).value || 10);
             const maxLossUsd = (tierMargin * curMaxLossPct / 100).toFixed(2);
@@ -6732,10 +6878,15 @@
     state.hftPositions = [];
     function computeWalletMarginTier(walletUsd) {
       // Auto-Compounding Wallet Tier Ladder (Strict 10% Max Loss in EVERY tier):
-      // <$1,000 -> $30 | $1,000-$1,499 -> $35 | $1,500-$1,999 -> $40 | +$5 per +$500
+      // <$1,000 -> $30 | $1,000-$1,249.99 -> $40 | $1,250-$1,499.99 -> $50 | +$10 per +$250 (up to Cap)
       const w = Number(walletUsd || 0);
-      if (!Number.isFinite(w) || w < 1000) return 30;
-      return 30 + (Math.floor((w - 1000) / 500) + 1) * 5;
+      const baseB = Math.max(100, Number((document.getElementById('autoCompoundBaseBal') || {}).value || 1000));
+      const stepB = Math.max(50, Number((document.getElementById('autoCompoundStepBal') || {}).value || 250));
+      const stepU = Math.max(1, Number((document.getElementById('autoCompoundStepUsd') || {}).value || 10));
+      const capM = Math.max(40, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 250));
+      if (!Number.isFinite(w) || w < baseB) return 30;
+      const steps = Math.floor((w - baseB) / stepB);
+      return Math.min(capM, 40 + steps * stepU);
     }
     state.hftEquity = null;
     state.optionsWalletBal = null;
@@ -8162,7 +8313,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v217i';
+    const DT_CONFIG_VERSION = 'v218';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8171,18 +8322,18 @@
         filters: {
           orb: false, obv: false, rvol: true, supertrend: true,
           adx: true, squeeze: false, minSl: true, minRR: true,
-          istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
-          gradeAPlusOnly: false, instEma: false, instVwap: false, instRsiMacd: false,
-          instLiqSweep: false, instFvg: false, instWhaleSelect: false, newsMacroGuard: false,
-          antiChaseWick: true, htfAlign4h1d: false, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: false, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: (m === 'CRYPTO'), ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: false,
+          istGuard: false, obZone: true, preSweepBE: true, dailyBreaker: false,
+          gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
+          instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true,
+          antiChaseWick: true, htfAlign4h1d: false, coin3LossCooldown24h: true, earlyEntryGuard: true, autoRegimeEarlyCatch: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: (m === 'CRYPTO'), ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
         },
         tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
-        minAdx: 19, minGrade: 'A',
+        minAdx: 19, minGrade: 'A+',
         maxSlPct: m === 'CRYPTO' ? 2.5 : (m === 'NSE' ? 1.8 : 1.6),
-        slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
-        slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
+        slSwing: 5, slAtrMult: 0.0, slFallbackAtrMult: 2.25,
+        slBufferPct: m === 'CRYPTO' ? 0.20 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
         stPeriod: 10, stMult: 2.9, tp1QtyPct: 40, tp2QtyPct: 25, tp3QtyPct: 20, tp4QtyPct: 0,
         trailMode: 'FOUR_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
@@ -8197,8 +8348,9 @@
           entryOrderType: 'MAKER_POST_ONLY', autoCompound: true,
           compoundMode: 'STEP_LADDER',
           compoundBaseBal: m === 'NSE' ? 100000 : 1000,
-          compoundStepBal: m === 'NSE' ? 50000 : 100,
-          compoundStepUsd: m === 'NSE' ? 1000 : 5,
+          compoundStepBal: m === 'NSE' ? 50000 : 250,
+          compoundStepUsd: m === 'NSE' ? 1000 : 10,
+          compoundBelowBaseUsd: m === 'NSE' ? 3000 : 30,
           compoundPct: 10,
           compoundMaxUsd: m === 'NSE' ? 25000 : 250,
         },
@@ -8229,17 +8381,36 @@
       const curSym = state.market === 'NSE' ? '₹' : '$';
       const on = Boolean((document.getElementById('autoCompoundEnabled') || {}).checked);
       const mode = String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER');
-      const baseM = Math.max(5, parseFloat((document.getElementById('autoTradeUsd') || {}).value) || 40);
+      const baseM = 40;
+      const belowM = state.market === 'NSE' ? 3000 : 30;
       const baseB = Math.max(100, parseFloat((document.getElementById('autoCompoundBaseBal') || {}).value) || 1000);
-      const stepB = Math.max(100, parseFloat((document.getElementById('autoCompoundStepBal') || {}).value) || 100);
-      const stepU = Math.max(5, parseFloat((document.getElementById('autoCompoundStepUsd') || {}).value) || 5);
+      const stepB = Math.max(50, parseFloat((document.getElementById('autoCompoundStepBal') || {}).value) || 250);
+      const stepU = Math.max(1, parseFloat((document.getElementById('autoCompoundStepUsd') || {}).value) || 10);
       const capM = Math.max(baseM, parseFloat((document.getElementById('autoCompoundMaxUsd') || {}).value) || 250);
+      const gridEl = document.getElementById('autoMarginLadderGrid');
       if (!on || mode === 'FIXED') {
-        el.textContent = `Fixed Margin Mode (${state.market}): ${curSym}${baseM}/trade (Auto-Compounding OFF) · Strict 10% Max Loss per trade`;
+        const fixedM = Math.max(5, parseFloat((document.getElementById('autoTradeUsd') || {}).value) || 40);
+        el.textContent = `Fixed Margin Mode (${state.market}): ${curSym}${fixedM}/trade (Auto-Compounding OFF) · Strict 10% Max Loss per trade`;
+        if (gridEl) gridEl.style.display = 'none';
       } else if (mode === 'WALLET_PCT') {
-        el.textContent = `10% Equity Compounding (${state.market}): Floor ${curSym}${baseM}/tr → Cap ${curSym}${capM}/tr · Strict 10% Max Loss per trade`;
+        el.textContent = `10% Equity Compounding (${state.market}): Floor ${curSym}${belowM}/tr → Cap ${curSym}${capM}/tr · Strict 10% Max Loss per trade`;
+        if (gridEl) gridEl.style.display = 'none';
       } else {
-        el.textContent = `Step Ladder (${state.market}): ${curSym}${baseM}/tr (≤${curSym}${baseB.toLocaleString()}) · ${curSym}${Math.min(capM, baseM + stepU)}/tr (${curSym}${(baseB + stepB).toLocaleString()}) · ${curSym}${Math.min(capM, baseM + stepU * 2)}/tr (${curSym}${(baseB + stepB * 2).toLocaleString()}) · +${curSym}${stepU}/+${curSym}${stepB} (Cap ${curSym}${capM})`;
+        const t1 = Math.min(capM, baseM);
+        const t2 = Math.min(capM, baseM + stepU);
+        const t3 = Math.min(capM, baseM + stepU * 2);
+        const t4 = Math.min(capM, baseM + stepU * 3);
+        el.textContent = `Step Ladder (${state.market}): <${curSym}${baseB.toLocaleString()} → ${curSym}${belowM}/tr · ${curSym}${baseB.toLocaleString()}–${curSym}${(baseB + stepB).toLocaleString()} → ${curSym}${t1}/tr · ${curSym}${(baseB + stepB).toLocaleString()}–${curSym}${(baseB + stepB * 2).toLocaleString()} → ${curSym}${t2}/tr · +${curSym}${stepU}/+${curSym}${stepB} (Cap ${curSym}${capM})`;
+        if (gridEl) {
+          gridEl.style.display = '';
+          gridEl.innerHTML = [
+            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">&lt; ${curSym}${baseB.toLocaleString()}</div><div class="font-bold text-[#4C1D95]">${curSym}${belowM} / trade</div></div>`,
+            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${curSym}${baseB.toLocaleString()}–${curSym}${(baseB + stepB).toLocaleString()}</div><div class="font-bold text-[#4C1D95]">${curSym}${t1} / trade</div></div>`,
+            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${curSym}${(baseB + stepB).toLocaleString()}–${curSym}${(baseB + stepB * 2).toLocaleString()}</div><div class="font-bold text-[#4C1D95]">${curSym}${t2} / trade</div></div>`,
+            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${curSym}${(baseB + stepB * 2).toLocaleString()}–${curSym}${(baseB + stepB * 3).toLocaleString()}</div><div class="font-bold text-[#4C1D95]">${curSym}${t3} / trade</div></div>`,
+            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${curSym}${(baseB + stepB * 3).toLocaleString()}+</div><div class="font-bold text-[#059669]">${curSym}${t4}+ (+${curSym}${stepU}/${curSym}${stepB})</div></div>`
+          ].join('');
+        }
       }
     }
     window.loadMarketProfileDefaults = function(mkt) {
@@ -8313,8 +8484,8 @@
           autoCompound: Boolean((document.getElementById('autoCompoundEnabled') || { checked: true }).checked),
           compoundMode: String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER'),
           compoundBaseBal: numVal('autoCompoundBaseBal', 1000),
-          compoundStepBal: numVal('autoCompoundStepBal', 100),
-          compoundStepUsd: numVal('autoCompoundStepUsd', 5),
+          compoundStepBal: numVal('autoCompoundStepBal', 250),
+          compoundStepUsd: numVal('autoCompoundStepUsd', 10),
           compoundMaxUsd: numVal('autoCompoundMaxUsd', 250),
         },
         topBar: {
@@ -8432,8 +8603,8 @@
         if (_cbComp && cfg.autoExec.autoCompound !== undefined) _cbComp.checked = Boolean(cfg.autoExec.autoCompound);
         setV('autoCompoundMode', cfg.autoExec.compoundMode || 'STEP_LADDER');
         setV('autoCompoundBaseBal', cfg.autoExec.compoundBaseBal !== undefined ? cfg.autoExec.compoundBaseBal : 1000);
-        var _sb = (cfg.autoExec.compoundStepBal === 500 && cfg.autoExec.compoundStepUsd === 10) ? 100 : (cfg.autoExec.compoundStepBal !== undefined ? cfg.autoExec.compoundStepBal : 100);
-        var _su = (cfg.autoExec.compoundStepBal === 500 && cfg.autoExec.compoundStepUsd === 10) ? 5 : (cfg.autoExec.compoundStepUsd !== undefined ? cfg.autoExec.compoundStepUsd : 5);
+        var _sb = (cfg.autoExec.compoundStepBal !== undefined ? cfg.autoExec.compoundStepBal : 250);
+        var _su = (cfg.autoExec.compoundStepUsd !== undefined ? cfg.autoExec.compoundStepUsd : 10);
         setV('autoCompoundStepBal', _sb);
         setV('autoCompoundStepUsd', _su);
         setV('autoCompoundMaxUsd', cfg.autoExec.compoundMaxUsd !== undefined ? cfg.autoExec.compoundMaxUsd : 250);
