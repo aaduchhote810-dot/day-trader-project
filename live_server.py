@@ -9282,7 +9282,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v217f"
+DESK_CONFIG_VERSION = "v217g"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9290,13 +9290,13 @@ DEFAULT_USER_SETTINGS = {
         "orb": False, "obv": False, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": False, "obZone": True, "preSweepBE": True, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": False, "instRsiMacd": False,
+        "gradeAPlusOnly": False, "instEma": False, "instVwap": False, "instRsiMacd": False,
         "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
+        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
-    "minGrade": "A+", "maxSlPct": 2.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
+    "minGrade": "A", "maxSlPct": 2.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 40, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
@@ -10672,10 +10672,11 @@ def _v217_evaluate_money_flow_influence(symbol, side, market=None, fl_cfg=None):
                 return False, 0, f"Money Flow Gate ({mkt} · {sec_name} {sec_buy_pct:.0f}% Buy / {100-sec_buy_pct:.0f}% Sell): Net OUTFLOW (Long blocked)", meta
             if s_u == "SELL" and sec_bias == "INFLOW":
                 return False, 0, f"Money Flow Gate ({mkt} · {sec_name} {sec_buy_pct:.0f}% Buy / {100-sec_buy_pct:.0f}% Sell): Net INFLOW (Short blocked)", meta
-        if s_u == "BUY" and mkt_buy_pct <= 35.0 and clean_sym not in top_in_syms:
-            return False, 0, f"Money Flow Dominance ({mkt} · {100-mkt_buy_pct:.0f}% Sell Flow): Strong Sell-Side Flow (Long blocked)", meta
-        if s_u == "SELL" and mkt_buy_pct >= 65.0 and clean_sym not in top_out_syms:
-            return False, 0, f"Money Flow Dominance ({mkt} · {mkt_buy_pct:.0f}% Buy Flow): Strong Buy-Side Flow (Short blocked)", meta
+        # v217g STRICT ZERO-BYPASS DOMINANCE LOCK: When Sell Flow >=65% block ALL Longs; when Buy Flow >=65% block ALL Shorts
+        if s_u == "BUY" and mkt_buy_pct <= 35.0:
+            return False, 0, f"Money Flow Dominance HARD BLOCK ({mkt} · {100-mkt_buy_pct:.1f}% Sell Flow): All Longs Blocked", meta
+        if s_u == "SELL" and mkt_buy_pct >= 65.0:
+            return False, 0, f"Money Flow Dominance HARD BLOCK ({mkt} · {mkt_buy_pct:.1f}% Buy Flow): All Shorts Blocked", meta
         flow_aligned = (s_u == "BUY" and sec_bias == "INFLOW") or (s_u == "SELL" and sec_bias == "OUTFLOW")
         boost = (2 if is_leader else 1) if flow_aligned else 0
         return True, boost, "", meta

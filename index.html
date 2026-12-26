@@ -451,7 +451,7 @@
           <span class="text-[#166534] font-semibold">Grade:</span>
           <select id="prefMinGrade" class="font-mono-num font-bold bg-transparent text-[#15803D] focus:outline-none">
             <option value="A+">A+ Only</option>
-            <option value="A">A &amp; A+</option>
+            <option value="A" selected>A &amp; A+</option>
             <option value="B">B, A &amp; A+</option>
             <option value="ALL">All Signals</option>
           </select>
@@ -588,7 +588,7 @@
 
         <!-- Institutional A+ Sniper Toggle Controls -->
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#15803D] border border-[#166534] text-white cursor-pointer">
-          <input type="checkbox" data-flt="gradeAPlusOnly" checked class="accent-[#DCFCE7] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="gradeAPlusOnly" class="accent-[#DCFCE7] w-3.5 h-3.5" />
           <span id="lblGradePillText" class="font-bold">A+ Only (Institutional Sniper)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer">
@@ -676,7 +676,7 @@
           <span class="font-semibold text-[#B45309]">Major Open Settle Block (20m · Asia/IN/LDN/NY)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#6366F1] cursor-pointer" title="Blocks altcoin Longs while BTC 15m is flushing and blocks Shorts while BTC 15m is squeezing">
-          <input type="checkbox" data-flt="btcLeaderGate" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="btcLeaderGate" class="accent-[#4F46E5] w-3.5 h-3.5" />
           <span class="font-semibold text-[#3730A3]">BTC Leader / Macro Momentum Gate</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FDF2F8] border border-[#EC4899] cursor-pointer" title="Blocks Longs when Funding > +0.05%, blocks Shorts when Funding < -0.05%, and pauses ±10m around 8h funding settlement (05:30 / 13:30 / 21:30 IST)">
@@ -685,12 +685,12 @@
         </label>
         <!-- v180 ULTIMATE LOSS-PREVENTION & PROFIT-MAXIMIZATION SHIELD TOGGLES -->
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border-2 border-[#DC2626] cursor-pointer" title="v205 Auto-Rolling 7-Day IST Red-Window Shield: Automatically blocks any IST hour with net-negative P&L over the last 7 days of live CoinSwitch PRO trades (hard block, zero bypasses) while continuing to manage open TP/SLs">
-          <input type="checkbox" data-flt="ultimateSessionShield" checked class="accent-[#DC2626] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="ultimateSessionShield" class="accent-[#DC2626] w-3.5 h-3.5" />
           <span class="font-bold text-[#991B1B]">🛡️ IST Shield (Peak Only 11–20, 22 IST · Block 23–10, 21)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border-2 border-[#4F46E5] cursor-pointer" title="v180 Same-Side Correlation Cap: Limits concurrent positions to max 8 Longs or 8 Shorts so one BTC dip cannot stop out 20+ correlated positions together">
           <input type="checkbox" data-flt="sameSideCorrCap" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
-          <span class="font-bold text-[#3730A3]">⚖️ Same-Side Cap (Max 8 Longs / 8 Shorts)</span>
+          <span class="font-bold text-[#3730A3]">⚖️ Same-Side Cap (Max 3 Longs / 3 Shorts)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border-2 border-[#D97706] cursor-pointer" title="v180 Auto Cool-Down Circuit Breaker: Auto-pauses new entries for 60 minutes if 3 consecutive losses or -$15 realized loss occur within 2 hours">
           <input type="checkbox" data-flt="lossStreakCooldown60m" class="accent-[#D97706] w-3.5 h-3.5" />
@@ -2773,7 +2773,7 @@
       prefMinRvol: 1.35,
       prefMinSlPct: 0.75,
       prefMinAdx: 19,
-      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: false, instRsiMacd: false, instLiqSweep: false, instFvg: false, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
+      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: false, instEma: false, instVwap: false, instRsiMacd: false, instLiqSweep: false, instFvg: false, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
       dailyNetR: 0,
       dailyConsecLoss: 0,
       istDayKey: '',
@@ -8157,7 +8157,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v217f';
+    const DT_CONFIG_VERSION = 'v217g';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8167,14 +8167,14 @@
           orb: false, obv: false, rvol: true, supertrend: true,
           adx: true, squeeze: false, minSl: true, minRR: true,
           istGuard: false, obZone: true, preSweepBE: true, dailyBreaker: false,
-          gradeAPlusOnly: true, instEma: false, instVwap: false, instRsiMacd: false,
+          gradeAPlusOnly: false, instEma: false, instVwap: false, instRsiMacd: false,
           instLiqSweep: false, instFvg: false, instWhaleSelect: false, newsMacroGuard: false,
           antiChaseWick: true, htfAlign4h1d: false, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: false, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: (m === 'CRYPTO'), ultimateSessionShield: true, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: false, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: (m === 'CRYPTO'), ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
         },
         tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
-        minAdx: 19, minGrade: 'A+',
+        minAdx: 19, minGrade: 'A',
         maxSlPct: m === 'CRYPTO' ? 2.0 : (m === 'NSE' ? 1.8 : 1.6),
         slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
