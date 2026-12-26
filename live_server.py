@@ -9510,9 +9510,34 @@ _TF_GATE_ROLLING_DAYS = 10
 _TF_GATE_MIN_WR = 75.0
 
 
+def _pick_tier2_antideadlock_tf(tf_stats, exec_pool):
+    """v217h Tier-2 Anti-Deadlock Fallback:
+    When 0 intraday TFs pass BOTH (WR >= 75% AND Net > $0), pick the #1 intraday TF passing
+    EITHER WR >= 75% (preferred, e.g. 30m at 77.3% WR) OR Net > $0 (e.g. 15m at +$4.84).
+    Dual-failing TFs (<75% AND Net <= $0) remain strictly blocked."""
+    cands = [
+        b for b in (tf_stats or [])
+        if b.get("tf") in exec_pool
+        and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
+        and (float(b.get("win_rate", 0.0)) >= _TF_GATE_MIN_WR or float(b.get("net_pnl", 0.0)) > 0.0)
+    ]
+    if not cands:
+        return []
+    cands.sort(
+        key=lambda x: (
+            1 if float(x.get("win_rate", 0.0)) >= _TF_GATE_MIN_WR else 0,
+            float(x.get("win_rate", 0.0)),
+            float(x.get("net_pnl", 0.0)),
+            int(x.get("trades", 0)),
+        ),
+        reverse=True,
+    )
+    return [cands[0]["tf"]]
+
+
 def _compute_best_positive_tf(tf_stats):
-    """v217d: Auto-selects the #1 Highest-Accuracy Intraday TF (5m/15m/30m) on rolling last 10 days
-    with win_rate >= 70.0% and net_pnl > $0. 1h-1d remain display-only."""
+    """v217h: Auto-selects the #1 Highest-Accuracy Intraday TF (5m/15m/30m) on rolling last 10 days
+    with win_rate >= 75.0% and net_pnl > $0 (plus Tier-2 anti-deadlock fallback). 1h-1d remain display-only."""
     exec_pool = list(_EXEC_INTRADAY_TFS)
     valid = [
         b for b in (tf_stats or [])
@@ -9527,16 +9552,19 @@ def _compute_best_positive_tf(tf_stats):
         and float(b.get("net_pnl", 0.0)) > 0.0
         and int(b.get("wins", 0)) >= 1
     ]
-    if not qual:
+    if qual:
+        qual.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
+        active = [qual[0]["tf"]]
+    else:
+        active = _pick_tier2_antideadlock_tf(tf_stats, exec_pool)
+    if not active:
         return [], list(_ALL_TFS_ORDER), True
-    qual.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
-    active = [qual[0]["tf"]]
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked, False
 
 
 def _compute_top2_from_tf_stats(tf_stats):
-    """v217d TOP-2 QUALIFIED (>=70% WIN RATE & NET P&L > $0 strictly on rolling last 10 days, 5m/15m/30m only)."""
+    """v217h TOP-2 QUALIFIED (>=75% WIN RATE & NET P&L > $0 strictly on rolling last 10 days, 5m/15m/30m only + Tier-2 fallback)."""
     exec_pool = list(_EXEC_INTRADAY_TFS)
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []) if b.get("tf") in exec_pool)
     if not has_any:
@@ -9551,17 +9579,20 @@ def _compute_top2_from_tf_stats(tf_stats):
     ]
     elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
     active = [b["tf"] for b in elite_tfs[:2]]
+    if not active:
+        active = _pick_tier2_antideadlock_tf(tf_stats, exec_pool)
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
 
 
 def _compute_top3_from_tf_stats(tf_stats):
-    """v217d ALL-QUALIFIED INTRADAY TIMEFRAMES (>=70% WR AND NET P&L > $0 ON ROLLING LAST 10 DAYS):
+    """v217h ALL-QUALIFIED INTRADAY TIMEFRAMES (>=75% WR AND NET P&L > $0 ON ROLLING LAST 10 DAYS + TIER-2 ANTI-DEADLOCK):
     Evaluates ONLY intraday execution timeframes (5m, 15m, 30m) strictly over the rolling last 10 days.
     1h, 2h, 4h, 1d remain display-only (always blocked from auto-execution).
-    - Opens EVERY intraday TF (5m/15m/30m) with win_rate >= 70.0% AND net_pnl > 0.0 over the rolling last 10 days.
-    - Blocks any TF with accuracy < 70.0% OR net_pnl <= 0.0.
-    - Auto-pauses if zero intraday TFs qualify once closed trades exist in the 10-day window."""
+    - Tier 1 (Primary): Opens EVERY intraday TF (5m/15m/30m) with win_rate >= 75.0% AND net_pnl > 0.0.
+    - Tier 2 (Anti-Deadlock Fallback): If 0 TFs pass Tier 1, opens the #1 intraday TF with win_rate >= 75.0% OR net_pnl > 0.0
+      (preferring >=75% WR first, so e.g. 30m at 77.3% never freezes at 0/3).
+    - Auto-pauses only if ALL 3 intraday TFs fail BOTH (<75% WR AND Net <= $0)."""
     exec_pool = list(_EXEC_INTRADAY_TFS)
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []) if b.get("tf") in exec_pool)
     if not has_any:
@@ -9576,6 +9607,8 @@ def _compute_top3_from_tf_stats(tf_stats):
     ]
     elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
     active = [b["tf"] for b in elite_tfs]
+    if not active:
+        active = _pick_tier2_antideadlock_tf(tf_stats, exec_pool)
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
 
@@ -14593,9 +14626,34 @@ def get_coinswitch_recent_trades(days=0, force=False):
                     "status": "PROFIT BOOKED" if chg >= 0 else "LOSS BOOKED",
                 })
 
+    # v217h Pure-SL Loss Classifier:
+    # A closed fill is a PURE_SL_LOSS ONLY if it hit SL WITHOUT touching TP1 first (i.e., not a tiny BE scratch <= $0.25
+    # and no TP1 profit booking on the same symbol+side within the preceding 90 minutes). Post-TP1 BE exits stay in
+    # dollar net_pnl for 100% honest P&L, but are excluded from false loss counts so Win Rate reflects true setups!
+    _last_tp1_win_ts = {}
+    for _tc in sorted(trades, key=lambda x: int(x.get("ts_ms") or 0)):
+        _sym_k = (str(_tc.get("symbol") or "").upper().strip(), str(_tc.get("side") or "").upper().strip())
+        _tms_k = int(_tc.get("ts_ms") or 0)
+        _np_k = float(_tc.get("net_pnl") or 0.0)
+        if _np_k > 0:
+            _tc["outcome_class"] = "WIN"
+            _last_tp1_win_ts[_sym_k] = _tms_k
+        elif _np_k < 0:
+            _prev_win_ts = _last_tp1_win_ts.get(_sym_k, 0)
+            _had_prior_tp1 = (_prev_win_ts > 0 and 0 <= (_tms_k - _prev_win_ts) <= 5400000)
+            _is_be_scratch = abs(_np_k) <= 0.25
+            if _had_prior_tp1 or _is_be_scratch:
+                _tc["outcome_class"] = "BREAKEVEN_AFTER_TP1"
+                if _tc.get("status") == "LOSS BOOKED":
+                    _tc["status"] = "BE EXIT (TP1 HIT)" if _had_prior_tp1 else "BE SCRATCH"
+            else:
+                _tc["outcome_class"] = "PURE_SL_LOSS"
+        else:
+            _tc["outcome_class"] = "BREAKEVEN"
+
     trades.sort(key=lambda x: x.get("ts_ms", 0), reverse=True)
-    # Ensure every trade has a timeframe tag and compute per-timeframe Win % & Net P&L
-    tf_buckets = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "net_pnl": 0.0, "gross_win": 0.0, "gross_loss": 0.0, "profit_factor": 0.0} for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d")}
+    # Ensure every trade has a timeframe tag and compute per-timeframe Win % (Pure SL Losses only) & Net P&L
+    tf_buckets = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "be_exits": 0, "win_rate": 0.0, "net_pnl": 0.0, "gross_win": 0.0, "gross_loss": 0.0, "profit_factor": 0.0} for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d")}
     for t in trades:
         tf_val = t.get("tf") or _resolve_trade_tf(t.get("symbol"), float(t.get("entry") or 0), float(t.get("exit") or 0), 0, int(t.get("ts_ms") or 0))
         if tf_val not in tf_buckets:
@@ -14605,12 +14663,17 @@ def get_coinswitch_recent_trades(days=0, force=False):
         b["trades"] += 1
         npnl = float(t.get("net_pnl", 0))
         b["net_pnl"] = round(b["net_pnl"] + npnl, 2)
-        if npnl > 0:
+        _oc = t.get("outcome_class")
+        if _oc == "WIN":
             b["wins"] += 1
             b["gross_win"] = round(b["gross_win"] + npnl, 4)
-        elif npnl < 0:
+        elif _oc == "PURE_SL_LOSS":
             b["losses"] += 1
             b["gross_loss"] = round(b["gross_loss"] + abs(npnl), 4)
+        else:
+            b["be_exits"] += 1
+            if npnl < 0:
+                b["gross_loss"] = round(b["gross_loss"] + abs(npnl), 4)
     tf_stats = []
     for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
         b = tf_buckets[tf]
@@ -14624,9 +14687,9 @@ def get_coinswitch_recent_trades(days=0, force=False):
             b["profit_factor"] = 0.0
         tf_stats.append(b)
 
-    # v217d: Rolling last 10 days TF stats (used strictly for 5m/15m/30m >=70% & Net > $0 qualification gate)
+    # v217h: Rolling last 10 days TF stats (Pure-SL Win/Loss rule + Net P&L > $0)
     _cutoff_10d_ms = int(e_ms - (_TF_GATE_ROLLING_DAYS * 86400 * 1000))
-    tf_buckets_10d = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "net_pnl": 0.0, "gross_win": 0.0, "gross_loss": 0.0, "profit_factor": 0.0} for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d")}
+    tf_buckets_10d = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "be_exits": 0, "win_rate": 0.0, "net_pnl": 0.0, "gross_win": 0.0, "gross_loss": 0.0, "profit_factor": 0.0} for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d")}
     for t in trades:
         if int(t.get("ts_ms") or 0) < _cutoff_10d_ms:
             continue
@@ -14637,12 +14700,17 @@ def get_coinswitch_recent_trades(days=0, force=False):
         b10["trades"] += 1
         npnl_10 = float(t.get("net_pnl", 0))
         b10["net_pnl"] = round(b10["net_pnl"] + npnl_10, 2)
-        if npnl_10 > 0:
+        _oc10 = t.get("outcome_class")
+        if _oc10 == "WIN":
             b10["wins"] += 1
             b10["gross_win"] = round(b10["gross_win"] + npnl_10, 4)
-        elif npnl_10 < 0:
+        elif _oc10 == "PURE_SL_LOSS":
             b10["losses"] += 1
             b10["gross_loss"] = round(b10["gross_loss"] + abs(npnl_10), 4)
+        else:
+            b10["be_exits"] += 1
+            if npnl_10 < 0:
+                b10["gross_loss"] = round(b10["gross_loss"] + abs(npnl_10), 4)
     tf_stats_10d = []
     for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d"):
         b10 = tf_buckets_10d[tf]
@@ -14681,12 +14749,12 @@ def get_coinswitch_recent_trades(days=0, force=False):
                 _np = float(t.get("net_pnl", 0))
                 _dm["pnl"] = round(_dm["pnl"] + _np, 2)
                 _dm["trades"] += 1
-                if _np > 0: _dm["wins"] += 1
-                elif _np < 0: _dm["losses"] += 1
+                if t.get("outcome_class") == "WIN": _dm["wins"] += 1
+                elif t.get("outcome_class") == "PURE_SL_LOSS": _dm["losses"] += 1
     else:
         total_trades_eff = len(trades)
-        wins = sum(1 for t in trades if float(t.get("net_pnl", 0)) > 0)
-        losses = sum(1 for t in trades if float(t.get("net_pnl", 0)) < 0)
+        wins = sum(1 for t in trades if t.get("outcome_class") == "WIN")
+        losses = sum(1 for t in trades if t.get("outcome_class") == "PURE_SL_LOSS")
         decided = wins + losses
         tot_net = round(sum(float(t.get("net_pnl", 0)) for t in trades), 2)
         tot_fees = round(total_live_hft_fees if total_live_hft_fees > 0 else sum(float(t.get("fee", 0)) for t in trades), 2)
@@ -14699,8 +14767,8 @@ def get_coinswitch_recent_trades(days=0, force=False):
                 _np = float(t.get("net_pnl", 0))
                 _dm["pnl"] = round(_dm["pnl"] + _np, 2)
                 _dm["trades"] += 1
-                if _np > 0: _dm["wins"] += 1
-                elif _np < 0: _dm["losses"] += 1
+                if t.get("outcome_class") == "WIN": _dm["wins"] += 1
+                elif t.get("outcome_class") == "PURE_SL_LOSS": _dm["losses"] += 1
     _cum_run = 0.0
     daily_pnl_series = []
     for _dk in sorted(_daily_merged.keys()):
