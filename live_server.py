@@ -9391,18 +9391,18 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v218c"
+DESK_CONFIG_VERSION = "v218e"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
     "filters": {
         "orb": False, "obv": False, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
-        "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
+        "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": True,
         "gradeAPlusOnly": False, "instEma": False, "instVwap": False, "instRsiMacd": False,
         "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": True,
         "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": True, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
+        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": True, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": True, "tp1BeTightSl": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
     "minGrade": "A", "maxSlPct": 2.5, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.0, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
@@ -12745,10 +12745,10 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         ("instRsiMacd", f"RSI {rsi:.0f}", p9_rsi),
         ("instRsiMacd", "MACD", p10_macd),
     ]
-    # v101 Exact 4-Hour IST Sweep Guard (blocks ONLY 03:00-05:59 & 08:00-08:59 IST when istGuard is ON)
-    if bool(fl.get("istGuard", False)):
+    # v218e Last-15-Days Optimal IST Block (blocks 00-01, 04-08, 17, 23 IST; keeps 02-03, 09, 11-16, 18-21 IST open)
+    if bool(fl.get("istGuard", True)):
         _ist_hr_now = datetime.now(IST_TZ).hour
-        _ist_ok = _ist_hr_now not in (3, 4, 5, 8)
+        _ist_ok = _ist_hr_now not in (0, 1, 4, 5, 6, 7, 8, 17, 23)
         all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
     # v185 Ultimate Red-Window IST Shield (17-18 Dec verified: blocks 03-04 & 06-10 IST; 21:00-21:59 IST open for trading)
     if bool(fl.get("ultimateSessionShield", True)):
@@ -15159,7 +15159,7 @@ def run_2day_setup_audit():
                 if _cd3_on:
                     _sym_reasons.append(_cd3_msg)
                 # 3. Session / IST Dead-Hour reasons
-                if _dt_bar.hour in (3, 4, 5, 8):
+                if _dt_bar.hour in (0, 1, 4, 5, 6, 7, 8, 17, 23):
                     _sess_reasons.append(f"IST Dead Hour ({_dt_bar.strftime('%I:%M %p')} IST blocked)")
                 _all_parts = []
                 if _tf_reasons:
