@@ -204,7 +204,7 @@
 
         <!-- Screening Timeframe Switcher (AUTO Best 5m/15m, no 1h) -->
         <select id="timeframeSelect" aria-label="Screening Timeframe" class="text-xs font-mono-num font-semibold bg-white border border-[#DDD4FA] rounded-lg px-2.5 py-1.5 text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#6D28D9]/30">
-          <option value="AUTO" selected>TF: ALL-QUALIFIED (≥75% &amp; Net +ve · 5m–1d) → Syncing...</option>
+          <option value="AUTO" selected>TF: ALL-QUALIFIED (≥70% 10d &amp; +$ · 5m–30m) → Syncing...</option>
           <option value="5m">TF: 5m</option>
           <option value="15m">TF: 15m</option>
           <option value="30m">TF: 30m</option>
@@ -217,7 +217,7 @@
         <!-- All Coins Live Trade Popup Button -->
         <button id="btnOpenLiveTradesPopup" type="button" class="text-xs font-mono-num font-bold px-2.5 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white flex items-center gap-1.5 shadow-sm">
           <span class="inline-block w-2 h-2 rounded-full bg-[#86EFAC] animate-ping"></span>
-          <span>Live Trades (ALL ≥75% &amp; +$ · 5m–1d)</span>
+          <span>Live Trades (ALL ≥70% 10d &amp; +$ · 5m–30m)</span>
           <span id="livePopupCount" class="px-1.5 py-0.5 rounded bg-white/20 text-[10px]">0</span>
         </button>
 
@@ -392,7 +392,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="text-xs font-bold uppercase tracking-wide text-[#6D28D9]">Strategy Profile</h3>
-          <span id="v217FilterSummaryPill" class="text-[11px] font-mono-num font-semibold px-2.5 py-0.5 rounded-full bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]">TP 0.8/1.5/2.4/3.5R (40/25/20/15%) · MinSL 0.75% · MaxSL 2.5% · A+ · ADX≥19 · RVOL≥1.35</span>
+          <span id="v217FilterSummaryPill" class="text-[11px] font-mono-num font-semibold px-2.5 py-0.5 rounded-full bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]">TP 0.8/1.5/2.4/3.5R (40/25/20/15%) · MinSL 0.75% · MaxSL 2.0% · A+ · ADX≥19 · RVOL≥1.35</span>
         </div>
         <div class="flex items-center gap-2">
           <label class="inline-flex items-center gap-1.5 text-[11px] font-mono-num font-semibold px-2.5 py-1 rounded-lg bg-[#FAF8FF] border border-[#DDD4FA] cursor-pointer" title="Auto Sector Flow Gate: Auto-checks ON on mixed/weak breadth (35–55%), Auto-unchecks OFF on strong trend days (>55% or <35%) for max volume. Click to manually override.">
@@ -405,7 +405,7 @@
       </div>
       <div id="v217FilterDrawerBody" class="hidden space-y-3 pt-2.5 border-t border-[#EDE9FE]">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="text-[11px] text-[#635B85]">Applies to ALL 7 Timeframes 5m–1d (Opens EVERY TF with ≥75% Accuracy &amp; Net +ve P&amp;L) — Toggle any indicator live</p>
+        <p class="text-[11px] text-[#635B85]">Executes Intraday 5m / 15m / 30m (Opens EVERY TF with ≥70% Accuracy &amp; Net +ve P&amp;L over Rolling Last 10d; 1h–1d display-only) — Toggle any indicator live</p>
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
             <span class="text-[#635B85]">TP1 R:</span>
@@ -458,7 +458,7 @@
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">MaxSL%:</span>
-          <input id="prefMaxSlPct" type="number" step="0.1" min="0.6" max="10" value="2.5" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
+          <input id="prefMaxSlPct" type="number" step="0.1" min="0.6" max="10" value="2.0" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1" title="Confirmed pivotlow/pivothigh(N,N) swing bars (5 = 11-candle swing)">
           <span class="text-[#635B85]">SL Swing:</span>
@@ -516,8 +516,8 @@
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">Cloud TF:</span>
           <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#6D28D9] focus:outline-none">
-            <option value="TOP3_AUTO" selected>ALL-QUALIFIED ≥75% &amp; Net +ve (All 7 TFs 5m–1d · No 3-TF Cap)</option>
-            <option value="TOP2_AUTO">TOP-2 ≥75% &amp; Net +ve (5m–1d)</option>
+            <option value="TOP3_AUTO" selected>ALL-QUALIFIED ≥70% &amp; Net +ve (Rolling 10d · 5m/15m/30m Only)</option>
+            <option value="TOP2_AUTO">TOP-2 ≥70% &amp; Net +ve (Rolling 10d · 5m/15m/30m)</option>
             <option value="BEST_POS_AUTO">AUTO #1 Best Accuracy TF Only</option>
             <option value="30M_2H">30m &amp; 2h Only (Locked)</option>
             <option value="ALL">ALL 7 TFs (5m–1d)</option>
@@ -2680,7 +2680,7 @@
     ];
 
     // --- App State ---
-    const state = {
+    const state = window.state = {
       market: 'CRYPTO',
       activeView: 'scanner',
       symbol: 'BTCUSDT',
@@ -6275,22 +6275,22 @@
       const autoOpt = sel.querySelector('option[value="AUTO"]');
       if (autoOpt) {
         if (autoPaused || (Array.isArray(activeTfs) && activeTfs.length === 0)) {
-          autoOpt.textContent = 'TF: AUTO · ⛔ PAUSED (<80% Acc or Net ≤$0)';
+          autoOpt.textContent = 'TF: AUTO · ⛔ PAUSED (<70% 10d Acc or Net ≤$0)';
         } else if (Array.isArray(activeTfs) && activeTfs.length) {
           const _tfCnt = activeTfs.length;
           const _cloudMode = String((document.getElementById('prefCloudTf') || {}).value || state.prefCloudTf || 'TOP3_AUTO').toUpperCase();
           const _isTop3Mode = _cloudMode === 'TOP3_AUTO';
           const _modeLbl = _isTop3Mode
-            ? `ALL-QUALIFIED (≥75% & +$ · ${_tfCnt}/7)`
-            : (_tfCnt >= 3 ? 'Top-3 (≥75%)' : (_tfCnt === 2 ? 'Top-2 (≥75%)' : 'Best-1 (≥75%)'));
+            ? `ALL-QUALIFIED (≥70% 10d & +$ · ${_tfCnt}/3)`
+            : (_tfCnt >= 3 ? 'Top-3 (≥70% 10d)' : (_tfCnt === 2 ? 'Top-2 (≥70% 10d)' : 'Best-1 (≥70% 10d)'));
           autoOpt.textContent = `TF: ${_modeLbl} → ${activeTfs.join(' + ')}`;
           const _topPill = document.getElementById('topActiveTfsPill');
           if (_topPill) {
-            _topPill.textContent = `★ ${_modeLbl.toUpperCase()}: ${activeTfs.join(' · ')} (5m–1d)`;
+            _topPill.textContent = `★ ${_modeLbl.toUpperCase()}: ${activeTfs.join(' · ')} (5m–30m)`;
             _topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]';
           }
         } else {
-          autoOpt.textContent = 'TF: ALL-QUALIFIED ≥75% & Net +ve (5m–1d)';
+          autoOpt.textContent = 'TF: ALL-QUALIFIED ≥70% 10d & Net +ve (5m–30m)';
         }
       }
     }
@@ -6302,7 +6302,7 @@
       const lowerSel = cloudSel.toLowerCase();
       if (ALL_11_TFS.includes(lowerSel)) return [lowerSel];
       if (state.autoPausedNoPosTf) return [];
-      const srvAct = Array.isArray(state.activeTop2Tfs) && state.activeTop2Tfs.length ? state.activeTop2Tfs : ['15m', '30m', '2h'];
+      const srvAct = Array.isArray(state.activeTop2Tfs) && state.activeTop2Tfs.length ? state.activeTop2Tfs : ['5m', '15m', '30m'];
       return srvAct;
     }
 
@@ -7804,10 +7804,10 @@
       const blockedTfs = ALL_11_TFS.filter(t => !activeTfs.includes(t) && !signalOnlyTfs.includes(t));
       if (bestBanner) {
         if (isAutoPaused) {
-          bestBanner.textContent = '⛔ AUTO-PAUSED: No timeframe ≥75% accuracy & Net +ve across 5m–1d';
+          bestBanner.textContent = '⛔ AUTO-PAUSED: No intraday TF (5m/15m/30m) ≥70% accuracy & Net +ve over last 10d';
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] border border-[#FCA5A5]';
         } else {
-          const _bLbl = `QUALIFIED (${activeTfs.length}/${ALL_11_TFS.length} · ≥75% & +$)`;
+          const _bLbl = `QUALIFIED (${activeTfs.length}/3 · ≥70% 10d & +$)`;
           bestBanner.textContent = `★ ALL-TF ${_bLbl}: ${activeTfs.join(' + ')}  |  ⛔ BLOCKED (${blockedTfs.length}): ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
         }
@@ -8120,7 +8120,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v217b';
+    const DT_CONFIG_VERSION = 'v217d';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8138,7 +8138,7 @@
         tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
         minAdx: 19, minGrade: 'A+',
-        maxSlPct: m === 'CRYPTO' ? 2.5 : (m === 'NSE' ? 1.8 : 1.6),
+        maxSlPct: m === 'CRYPTO' ? 2.0 : (m === 'NSE' ? 1.8 : 1.6),
         slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
@@ -8236,7 +8236,7 @@
         minSlPct: numVal('prefMinSlPct', 0.55),
         minAdx: numVal('prefMinAdx', 20),
         minGrade: (document.getElementById('prefMinGrade') || {}).value || 'A+',
-        maxSlPct: numVal('prefMaxSlPct', 2.5),
+        maxSlPct: numVal('prefMaxSlPct', 2.0),
         market: String(state.market || 'CRYPTO').toUpperCase(),
         slSwing: numVal('prefSlSwing', 5),
         slAtrMult: numVal('prefSlAtrMult', 0.25),
@@ -11988,7 +11988,7 @@
       const pill = document.getElementById('v217FilterSummaryPill');
       if (!pill) return;
       const g = (id, fb) => { const e = document.getElementById(id); return e && e.value ? e.value : fb; };
-      pill.textContent = `TP ${g('prefTp1R','0.8')}/${g('prefTp2R','1.5')}/${g('prefTp3R','2.4')}/${g('prefTp4R','3.5')}R (40/25/20/15%) · MinSL ${g('prefMinSlPct','0.75')}% · MaxSL ${g('prefMaxSlPct','2.5')}% · ADX≥${g('prefMinAdx','19')} · RVOL≥${g('prefMinRvol','1.35')}`;
+      pill.textContent = `TP ${g('prefTp1R','0.8')}/${g('prefTp2R','1.5')}/${g('prefTp3R','2.4')}/${g('prefTp4R','3.5')}R (40/25/20/15%) · MinSL ${g('prefMinSlPct','0.75')}% · MaxSL ${g('prefMaxSlPct','2.0')}% · ADX≥${g('prefMinAdx','19')} · RVOL≥${g('prefMinRvol','1.35')}`;
     }
     window.refreshV217MoneyFlow = async function(force) {
       try {
@@ -12074,7 +12074,14 @@
     };
 
 
-    window.downloadLast10DaysTradeAuditCsv = function() {
+    window.downloadLast10DaysTradeAuditCsv = async function() {
+      try {
+        if (window.state && !window.state.recentTrades2d) {
+          const _r = await fetch('/api/brokers/coinswitch/recent-trades');
+          const _j = await _r.json();
+          if (_j && _j.ok) window.state.recentTrades2d = _j;
+        }
+      } catch (_) {}
       try {
         const scope = (typeof getActiveMarketScope === 'function') ? getActiveMarketScope() : ((window.state && window.state.market) || 'CRYPTO');
         const cutoffMs = Date.now() - (10 * 24 * 60 * 60 * 1000);
