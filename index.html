@@ -1635,21 +1635,43 @@
 
     <!-- VIEW 8: ORDER-BLOCK LIQUIDITY FLOW MACHINE -->
     <section id="view-orderblock" class="hidden space-y-4">
-      <!-- v217 LIVE SECTOR MONEY FLOW (MARKET -> SECTOR -> LEADER) + OI BUILD-UP & RS 90+ LEADERS -->
+      <!-- v217e LIVE ANIMATED "FOLLOW THE MONEY." SVG FLOW SYSTEM (CRYPTO · CRYPTO ETF · NSE · US) + TRADE EXECUTION INFLUENCE -->
+      <style>
+        @keyframes v217FtmDash { from { stroke-dashoffset: 48; } to { stroke-dashoffset: 0; } }
+        .v217-ftm-flow { stroke-dasharray: 2 14; stroke-linecap: round; animation: v217FtmDash 1.4s linear infinite; }
+        .v217-ftm-paused .v217-ftm-flow { animation-play-state: paused !important; }
+        .v217-ftm-grid {
+          background-color: #FCFDFE;
+          background-image: linear-gradient(to right, rgba(99,91,133,0.06) 1px, transparent 1px),
+                            linear-gradient(to bottom, rgba(99,91,133,0.06) 1px, transparent 1px);
+          background-size: 28px 28px;
+        }
+      </style>
       <div id="v217MoneyFlowCard" class="rounded-2xl border border-[#DDD4FA] bg-white p-4 sm:p-5 space-y-4 shadow-sm">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#EDE9FE] pb-3">
+        <div class="flex flex-wrap items-start justify-between gap-2 border-b border-[#EDE9FE] pb-3">
           <div>
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="inline-flex h-2 w-2 rounded-full bg-[#15803D] animate-pulse"></span>
-              <h3 class="text-sm font-bold text-[#1E1B4B]">Live Sector Money Flow · Follow the Money</h3>
+            <div class="text-[10px] font-mono-num font-bold tracking-widest uppercase text-[#6D28D9]">MARKET → SECTORS → LEADERS</div>
+            <div class="flex flex-wrap items-center gap-2 mt-0.5">
+              <h3 class="text-lg sm:text-xl font-black tracking-tight text-[#0F172A]">Follow the <span class="text-[#6D28D9]">money.</span></h3>
               <span id="v217MfScopeTag" class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#EDE9FE] text-[#5B21B6]">CRYPTO</span>
+              <span id="v217MfExecInfluenceBadge" class="text-[10px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]">⚡ Trade Influence: Syncing...</span>
             </div>
-            <p class="text-[11px] text-[#635B85] mt-0.5">CLV × Quote Volume flow across sectors · Market → Top Sectors → Leading Coin + Futures OI Build-Up &amp; RS 90+ Surge</p>
+            <p class="text-[11px] text-[#635B85] mt-0.5">The 6 sectors under the most pressure, and the coin/stock leading each · Live trade execution influence across Crypto, Crypto ETF, NSE &amp; US</p>
           </div>
-          <div class="flex items-center gap-2">
-            <span id="v217MfUpdated" class="text-[10px] font-mono-num text-[#635B85]">Syncing...</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="v217MfSessionLabel" class="text-[10px] font-mono-num text-[#475569] bg-[#F8FAFC] border border-[#E2E8F0] px-2.5 py-1 rounded-full">● Live · Syncing...</span>
+            <span id="v217MfUpdated" class="text-[10px] font-mono-num text-[#635B85]">--</span>
+            <button id="v217FtmPauseBtn" type="button" onclick="window.toggleV217FtmMotion && window.toggleV217FtmMotion();" class="text-[11px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#F3EEFF] text-[#5B21B6] border border-[#DDD4FA] hover:bg-[#EDE9FE]">⏸ Pause motion</button>
             <button type="button" onclick="if(typeof refreshV217MoneyFlow==='function') refreshV217MoneyFlow(true);" class="text-[11px] font-mono-num font-bold px-2.5 py-1 rounded-lg bg-[#6D28D9] text-white hover:bg-[#5B21B6]">Refresh Flow</button>
           </div>
+        </div>
+
+        <!-- Animated Phoenix-Style Follow-the-Money SVG Canvas -->
+        <div id="v217FtmStage" class="v217-ftm-grid rounded-2xl border border-[#E2E8F0] p-3 sm:p-4 overflow-x-auto">
+          <div id="v217FtmSvgHost" class="min-w-[820px] w-full">
+            <div class="text-xs text-[#635B85] py-12 text-center font-mono-num">Loading live Market → Sectors → Leaders flow...</div>
+          </div>
+          <div id="v217FtmSectorDrawer" class="hidden mt-3 p-3 rounded-xl bg-white/95 border border-[#DDD4FA] text-xs space-y-2"></div>
         </div>
 
         <!-- 4 Money Flow KPI Cards -->
@@ -1672,8 +1694,8 @@
           </div>
         </div>
 
-        <!-- 3-Tier Follow-the-Money Tree (Sector Bars + Leading Coin + OI Build-Up) -->
-        <div id="v217SectorTreeGrid" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs"></div>
+        <!-- Hidden legacy fallback anchor -->
+        <div id="v217SectorTreeGrid" class="hidden"></div>
 
         <!-- Top Inflow / Outflow & RS 90+ Surge Leaders -->
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
@@ -8120,7 +8142,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v217d';
+    const DT_CONFIG_VERSION = 'v217e';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -12013,32 +12035,200 @@
           const bar = document.getElementById('v217Bar' + k);
           if (bar) bar.style.width = `${Math.max(4, Math.min(100, v))}%`;
         });
-        const treeEl = document.getElementById('v217SectorTreeGrid');
-        if (treeEl && Array.isArray(d.sectors)) {
-          const maxAbs = Math.max(1, ...d.sectors.map(s => Math.abs(Number(s.net_flow || 0))));
-          treeEl.innerHTML = d.sectors.slice(0, 6).map(s => {
-            const isPos = Number(s.net_flow) >= 0;
-            const pct = Math.max(8, Math.round(Math.abs(Number(s.net_flow)) / maxAbs * 100));
-            const ld = s.leader || {};
-            return `
-              <div class="p-2.5 rounded-xl border ${isPos ? 'border-[#BBF7D0] bg-[#F0FDF4]/60' : 'border-[#FECACA] bg-[#FEF2F2]/60'} space-y-1.5">
-                <div class="flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-1.5">
-                    <span class="font-bold text-[#1E1B4B]">${s.name}</span>
-                    <span class="text-[10px] font-mono-num text-[#635B85]">(${s.count})</span>
-                    <span class="text-[10px] font-mono-num font-bold ${Number(s.avg_chg)>=0?'text-[#15803D]':'text-[#DC2626]'}">${Number(s.avg_chg)>=0?'+':''}${s.avg_chg}%</span>
-                  </div>
-                  <span class="font-mono-num font-extrabold text-[11px] ${isPos?'text-[#15803D]':'text-[#B91C1C]'}">${isPos?'+':''}${_fmtFlow(s.net_flow)}</span>
-                </div>
-                <div class="h-1.5 rounded-full bg-white/80 overflow-hidden"><div class="h-full rounded-full ${isPos?'bg-[#15803D]':'bg-[#DC2626]'}" style="width:${pct}%"></div></div>
-                <div class="flex items-center justify-between text-[10px] font-mono-num text-[#4C4570]">
-                  <span>Leader: <b class="text-[#1E1B4B]">${ld.symbol || '--'}</b> (${Number(ld.chg_pct||0)>=0?'+':''}${ld.chg_pct||0}%)</span>
-                  ${_oiBadge(ld.oi_tag)}
-                </div>
-              </div>
-            `;
-          }).join('') || '<div class="text-xs text-[#635B85] col-span-2">Waiting for live sector data...</div>';
+        const _isInr = (d.currency === 'INR' || mkt === 'NSE');
+        const _fmtCurrFlow = (v, signed) => {
+          const n = Number(v || 0);
+          const abs = Math.abs(n);
+          const sgn = signed ? (n >= 0 ? '+' : '−') : '';
+          if (_isInr) {
+            const cr = abs / 1e7;
+            if (cr >= 1) return `${sgn}₹${Math.round(cr).toLocaleString()} cr`;
+            const lk = abs / 1e5;
+            return `${sgn}₹${Math.round(lk).toLocaleString()} L`;
+          }
+          if (abs >= 1e9) return `${sgn}$${(abs / 1e9).toFixed(2)}B`;
+          if (abs >= 1e6) return `${sgn}$${Math.round(abs / 1e6).toLocaleString()}M`;
+          if (abs >= 1e3) return `${sgn}$${Math.round(abs / 1e3).toLocaleString()}K`;
+          return `${sgn}$${Math.round(abs)}`;
+        };
+        setTxt('v217MfInflow', _fmtCurrFlow(d.inflow_total, false));
+        setTxt('v217MfOutflow', _fmtCurrFlow(d.outflow_total, false));
+        setTxt('v217MfNet', _fmtCurrFlow(d.net_flow, true));
+        setTxt('v217MfSessionLabel', `● ${d.session_label || mkt} · ${d.total_scanned || 0} ${mkt === 'CRYPTO' ? 'coins' : 'stocks'}`);
+        const _gateOn = window._v217SectorGateManualOverride
+          ? Boolean((document.getElementById('v217SectorGateChk') || {}).checked)
+          : Boolean(d.auto_sector_gate_active);
+        const _infBadge = document.getElementById('v217MfExecInfluenceBadge');
+        if (_infBadge) {
+          _infBadge.textContent = _gateOn
+            ? `⚡ Execution Gate ON (${c.breadth}%) · Counter-Flow Blocked · Leaders Boosted`
+            : `⚡ Execution Influence: Trend Mode (${c.breadth}%) · Sector Leaders Prioritized`;
+          _infBadge.className = _gateOn
+            ? 'text-[10px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]'
+            : 'text-[10px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
         }
+
+        // Render Phoenix-Style Animated SVG "Follow the money." Stage
+        window._v217LastMfPayload = d;
+        const svgHost = document.getElementById('v217FtmSvgHost');
+        if (svgHost && Array.isArray(d.sectors) && d.sectors.length) {
+          const inflows = d.sectors.filter(s => Number(s.net_flow) >= 0).sort((a, b) => Math.abs(b.net_flow) - Math.abs(a.net_flow));
+          const outflows = d.sectors.filter(s => Number(s.net_flow) < 0).sort((a, b) => Math.abs(b.net_flow) - Math.abs(a.net_flow));
+          const top6 = [...inflows, ...outflows].slice(0, 6);
+          const inCount = top6.filter(s => Number(s.net_flow) >= 0).length;
+          const outCount = top6.length - inCount;
+          const hasSplit = inCount > 0 && outCount > 0;
+          const rowH = 84;
+          const gapH = 12;
+          const splitH = hasSplit ? 30 : 0;
+          const padY = 18;
+          const totalH = padY * 2 + top6.length * rowH + Math.max(0, top6.length - 1) * gapH + splitH;
+          const hubCx = 112;
+          const hubCy = Math.round(totalH / 2) - 10;
+          const hubOutX = 196;
+          const secX = 326;
+          const secW = 248;
+          const leadX = 684;
+          const leadW = 256;
+          const svgW = 960;
+          const maxSecFlow = Math.max(1, ...top6.map(s => Math.abs(Number(s.net_flow || 0))));
+          const maxLeadFlow = Math.max(1, ...top6.map(s => Math.abs(Number((s.leader || {}).net_flow || 0))));
+          const escSvg = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          const mktTitle = mkt === 'CRYPTO_ETF' ? 'CRYPTO ETF' : (mkt === 'US' ? 'US STOCKS' : mkt);
+          const unitLbl = mkt === 'CRYPTO' ? 'coins' : (mkt === 'NSE' ? 'F&O stocks' : 'stocks');
+
+          let pathsMarkup = '';
+          let cardsMarkup = '';
+          let dividerMarkup = '';
+          top6.forEach((s, idx) => {
+            const isPos = Number(s.net_flow) >= 0;
+            const extraSplit = (hasSplit && idx >= inCount) ? splitH : 0;
+            const yTop = padY + idx * (rowH + gapH) + extraSplit;
+            const yMid = yTop + rowH / 2;
+            const wScale = Math.max(4, Math.min(13, Math.round(4 + (Math.abs(Number(s.net_flow)) / maxSecFlow) * 9)));
+            const bandColor = isPos ? 'rgba(22, 163, 74, 0.22)' : 'rgba(220, 38, 38, 0.22)';
+            const dotColor = isPos ? '#15803D' : '#DC2626';
+            const borderCol = isPos ? '#86EFAC' : '#FCA5A5';
+            const ld = s.leader || {};
+            const ldPos = Number(ld.net_flow || 0) >= 0;
+            const ldPctBar = Math.max(8, Math.min(100, Math.round((Math.abs(Number(ld.net_flow || 0)) / maxLeadFlow) * 100)));
+            const secChg = Number(s.avg_chg || 0);
+            const ldChg = Number(ld.chg_pct || 0);
+            const c1x = hubOutX + 58;
+            const c2x = secX - 56;
+            const dCurve = `M ${hubOutX} ${hubCy} C ${c1x} ${hubCy}, ${c2x} ${yMid}, ${secX} ${yMid}`;
+            const dLine = `M ${secX + secW} ${yMid} L ${leadX} ${yMid}`;
+
+            pathsMarkup += `
+              <path d="${dCurve}" fill="none" stroke="${bandColor}" stroke-width="${wScale}" stroke-linecap="round" />
+              <path d="${dCurve}" fill="none" stroke="${dotColor}" stroke-width="2.4" class="v217-ftm-flow" />
+              <path d="${dLine}" fill="none" stroke="${bandColor}" stroke-width="${Math.max(4, wScale - 2)}" stroke-linecap="round" />
+              <path d="${dLine}" fill="none" stroke="${dotColor}" stroke-width="2.2" class="v217-ftm-flow" />
+            `;
+
+            if (hasSplit && idx === inCount) {
+              const divY = yTop - Math.round(splitH / 2) - 4;
+              dividerMarkup = `
+                <line x1="${secX}" y1="${divY}" x2="${leadX + leadW}" y2="${divY}" stroke="#CBD5E1" stroke-dasharray="4 4" stroke-width="1" />
+                <text x="${secX + secW + 14}" y="${divY - 5}" font-size="9.5" font-weight="800" fill="#15803D" font-family="ui-monospace, monospace">INFLOW ▲</text>
+                <text x="${secX + secW + 14}" y="${divY + 12}" font-size="9.5" font-weight="800" fill="#DC2626" font-family="ui-monospace, monospace">OUTFLOW ▼</text>
+              `;
+            }
+
+            const execHint = isPos ? (_gateOn ? 'BUY BOOST · SELL BLK' : 'BUY PRIORITY') : (_gateOn ? 'SELL BOOST · BUY BLK' : 'SELL PRIORITY');
+            const execColor = isPos ? '#15803D' : '#B91C1C';
+            const execBg = isPos ? '#ECFDF5' : '#FEF2F2';
+
+            cardsMarkup += `
+              <g class="cursor-pointer" onclick="window.openV217FtmSector && window.openV217FtmSector(${idx});">
+                <rect x="${secX}" y="${yTop}" width="${secW}" height="${rowH}" rx="12" fill="#FFFFFF" stroke="${borderCol}" stroke-width="1.3" />
+                <text x="${secX + 14}" y="${yTop + 26}" font-size="13.5" font-weight="800" fill="#0F172A" font-family="Inter, system-ui, sans-serif">${escSvg(s.name)}</text>
+                <text x="${secX + secW - 12}" y="${yTop + 26}" text-anchor="end" font-size="12" font-weight="800" fill="${secChg >= 0 ? '#15803D' : '#DC2626'}" font-family="ui-monospace, monospace">${secChg >= 0 ? '+' : ''}${secChg.toFixed(2)}%</text>
+                <text x="${secX + 14}" y="${yTop + 47}" font-size="10.5" fill="#64748B" font-family="Inter, system-ui, sans-serif">${s.count} ${unitLbl} · <tspan font-weight="800" fill="${dotColor}">${isPos ? 'inflow' : 'outflow'} est. ${_fmtCurrFlow(s.net_flow, false)}</tspan></text>
+                <rect x="${secX + 14}" y="${yTop + 57}" width="132" height="17" rx="5" fill="${execBg}" />
+                <text x="${secX + 20}" y="${yTop + 69}" font-size="9" font-weight="800" fill="${execColor}" font-family="ui-monospace, monospace">⚡ ${execHint}</text>
+              </g>
+              <g class="cursor-pointer" onclick="window.selectV217FtmLeader && window.selectV217FtmLeader('${escSvg(ld.raw_symbol || ld.symbol || '')}');">
+                <rect x="${leadX}" y="${yTop}" width="${leadW}" height="${rowH}" rx="12" fill="#FFFFFF" stroke="${borderCol}" stroke-width="1.3" />
+                <text x="${leadX + 14}" y="${yTop + 26}" font-size="13.5" font-weight="800" fill="#0F172A" font-family="Inter, system-ui, sans-serif">${escSvg(ld.symbol || '--')}</text>
+                <text x="${leadX + leadW - 12}" y="${yTop + 26}" text-anchor="end" font-size="12" font-weight="800" fill="${ldChg >= 0 ? '#15803D' : '#DC2626'}" font-family="ui-monospace, monospace">${ldChg >= 0 ? '+' : ''}${ldChg.toFixed(2)}%</text>
+                <text x="${leadX + 14}" y="${yTop + 47}" font-size="10.5" fill="#64748B" font-family="Inter, system-ui, sans-serif">${escSvg(s.name)} · net flow <tspan font-weight="800" fill="${ldPos ? '#15803D' : '#DC2626'}">${_fmtCurrFlow(ld.net_flow, true)}</tspan></text>
+                <rect x="${leadX + 14}" y="${yTop + 62}" width="${leadW - 28}" height="6" rx="3" fill="#F1F5F9" />
+                <rect x="${leadX + 14}" y="${yTop + 62}" width="${Math.round((leadW - 28) * ldPctBar / 100)}" height="6" rx="3" fill="${ldPos ? '#16A34A' : '#DC2626'}" />
+              </g>
+            `;
+          });
+
+          svgHost.innerHTML = `
+            <svg viewBox="0 0 ${svgW} ${totalH}" class="w-full h-auto select-none" role="img" aria-label="Follow the money live sector flow">
+              <defs>
+                <radialGradient id="v217HubGrad" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#FFFFFF" />
+                  <stop offset="75%" stop-color="#F5F3FF" />
+                  <stop offset="100%" stop-color="#E0E7FF" />
+                </radialGradient>
+              </defs>
+              ${pathsMarkup}
+              ${dividerMarkup}
+              <g>
+                <circle cx="${hubCx}" cy="${hubCy}" r="88" fill="#EEF2FF" opacity="0.55" />
+                <circle cx="${hubCx}" cy="${hubCy}" r="80" fill="url(#v217HubGrad)" stroke="#C7D2FE" stroke-width="2" />
+                <text x="${hubCx}" y="${hubCy - 10}" text-anchor="middle" font-size="${mktTitle.length > 7 ? '19' : '26'}" font-weight="900" fill="#0F172A" font-family="Inter, system-ui, sans-serif">${escSvg(mktTitle)}</text>
+                <text x="${hubCx}" y="${hubCy + 10}" text-anchor="middle" font-size="10" font-weight="800" letter-spacing="2.2" fill="#4F46E5" font-family="ui-monospace, monospace">MARKET</text>
+                <text x="${hubCx}" y="${hubCy + 30}" text-anchor="middle" font-size="11" fill="#64748B" font-family="Inter, system-ui, sans-serif">${d.total_scanned || 0} ${unitLbl}</text>
+                <text x="${hubCx}" y="${hubCy + 108}" text-anchor="middle" font-size="11.5" font-weight="800" fill="#15803D" font-family="Inter, system-ui, sans-serif">▲ ${d.buy_pressure ?? d.advancers ?? 0} buy pressure</text>
+                <text x="${hubCx}" y="${hubCy + 126}" text-anchor="middle" font-size="11.5" font-weight="800" fill="#DC2626" font-family="Inter, system-ui, sans-serif">▼ ${d.sell_pressure ?? d.decliners ?? 0} sell pressure</text>
+              </g>
+              ${cardsMarkup}
+            </svg>
+          `;
+        } else if (svgHost) {
+          svgHost.innerHTML = `<div class="text-xs text-[#635B85] py-10 text-center font-mono-num">Waiting for live ${mkt} sector money-flow feed...</div>`;
+        }
+        window.toggleV217FtmMotion = function() {
+          const stg = document.getElementById('v217FtmStage');
+          const btn = document.getElementById('v217FtmPauseBtn');
+          if (!stg) return;
+          const paused = stg.classList.toggle('v217-ftm-paused');
+          if (btn) btn.textContent = paused ? '▶ Resume motion' : '⏸ Pause motion';
+        };
+        window.openV217FtmSector = function(idx) {
+          const payload = window._v217LastMfPayload;
+          const dr = document.getElementById('v217FtmSectorDrawer');
+          if (!payload || !dr) return;
+          const inflows = (payload.sectors || []).filter(s => Number(s.net_flow) >= 0).sort((a, b) => Math.abs(b.net_flow) - Math.abs(a.net_flow));
+          const outflows = (payload.sectors || []).filter(s => Number(s.net_flow) < 0).sort((a, b) => Math.abs(b.net_flow) - Math.abs(a.net_flow));
+          const sec = [...inflows, ...outflows].slice(0, 6)[idx];
+          if (!sec) return;
+          dr.classList.remove('hidden');
+          const mems = sec.members || [];
+          dr.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-bold text-[#1E1B4B]">${sec.name} Sector Constituents (${sec.bias}) · Click any symbol to load</div>
+              <button type="button" onclick="document.getElementById('v217FtmSectorDrawer').classList.add('hidden')" class="text-[11px] font-bold text-[#6D28D9]">✕ Close</button>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 font-mono-num">
+              ${mems.map(m => `
+                <button type="button" onclick="window.selectV217FtmLeader && window.selectV217FtmLeader('${m.raw_symbol || m.symbol}')" class="p-2 rounded-lg border text-left hover:shadow-sm ${Number(m.net_flow) >= 0 ? 'border-[#BBF7D0] bg-[#F0FDF4]/70' : 'border-[#FECACA] bg-[#FEF2F2]/70'}">
+                  <div class="font-bold text-[#0F172A] truncate">${m.symbol}</div>
+                  <div class="text-[10px] font-bold ${Number(m.chg_pct)>=0?'text-[#15803D]':'text-[#DC2626]'}">${Number(m.chg_pct)>=0?'+':''}${m.chg_pct}% · RS ${m.rs}</div>
+                  <div class="text-[10px] text-[#475569]">${_fmtCurrFlow(m.net_flow, true)}</div>
+                </button>
+              `).join('')}
+            </div>
+          `;
+        };
+        window.selectV217FtmLeader = function(sym) {
+          if (!sym) return;
+          const inp = document.getElementById('symbolSearchInput') || document.getElementById('symbolSelect');
+          if (inp) {
+            inp.value = sym;
+            inp.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          if (typeof loadSymbol === 'function') {
+            try { loadSymbol(sym); } catch (_) {}
+          }
+        };
         const renderList = (id, arr, showRs) => {
           const el = document.getElementById(id);
           if (!el) return;

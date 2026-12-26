@@ -459,6 +459,14 @@ def execute_broker_order(payload):
     if side not in ("BUY", "SELL") or qty <= 0 or not symbol:
         return 400, {"ok": False, "error": "Invalid symbol, side, or quantity."}
 
+    # v217e: Live Sector Money Flow Execution Influence across CRYPTO, CRYPTO_ETF, NSE & US
+    if not bool(payload.get("bypass_sector_flow", False)) and not bool(payload.get("reduce_only", False)):
+        _mf_ok, _mf_boost, _mf_reason, _mf_meta = _v217_evaluate_money_flow_influence(
+            symbol, side, market=payload.get("market"), fl_cfg=payload.get("filters")
+        )
+        if not _mf_ok:
+            return 400, {"ok": False, "error": _mf_reason, "money_flow_blocked": True, "money_flow_meta": _mf_meta}
+
     live_enabled = os.environ.get("LIVE_TRADING_ENABLED", "").strip().lower() == "true"
 
     # 1. BINANCE SPOT / USD-M FUTURES (Pure stdlib HMAC-SHA256)
@@ -9274,7 +9282,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v217d"
+DESK_CONFIG_VERSION = "v217e"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -10330,16 +10338,29 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
                 "oi_tag": oi_tag,
             })
     else:
-        # Build from multi-exchange universe cache for CRYPTO_ETF or static/live quotes for NSE / US
+        # v217e: Live Sector Money Flow across CRYPTO_ETF, NSE India, and US Stocks
         try:
             if mkt == "CRYPTO_ETF":
                 uni = get_all_coinswitch_multi_exchange_universe(mode="CRYPTO_ETF")
                 for row in (uni.get("items") or []):
                     sym = str(row.get("symbol") or "").upper()
+                    if not sym:
+                        continue
                     chg = float(row.get("change_24h") or row.get("chg") or 0)
                     qvol = float(row.get("vol_usd") or row.get("quoteVolume") or 5_000_000)
                     clv = max(-1.0, min(1.0, chg / 4.0))
-                    sec = "Tech & Semis" if any(k in sym for k in ("NVDA","AMD","SOXL","SMCI","AAPL","MSFT","GOOG","META","QQQ","TSM","ARM","AVGO","SKHY")) else ("Indices & Gold" if any(k in sym for k in ("SPY","XAU","XAG","PAXG","NAS","SPX","GLD")) else "Stock Perps")
+                    if any(k in sym for k in ("NVDA", "AMD", "SOXL", "SMCI", "TSM", "ARM", "AVGO", "INTC", "MU", "QCOM")):
+                        sec = "Semis & AI"
+                    elif any(k in sym for k in ("AAPL", "MSFT", "GOOG", "META", "AMZN", "NFLX", "QQQ", "PLTR", "ORCL")):
+                        sec = "Big Tech"
+                    elif any(k in sym for k in ("SPY", "SPX", "NAS", "DIA", "IWM", "VOO")):
+                        sec = "Indices"
+                    elif any(k in sym for k in ("XAU", "XAG", "PAXG", "GLD", "SLV", "USO", "OIL")):
+                        sec = "Gold & Comm"
+                    elif any(k in sym for k in ("COIN", "MSTR", "IBIT", "ETHA", "FBTC", "HOOD", "JPM", "GS")):
+                        sec = "Crypto ETFs"
+                    else:
+                        sec = "EV & Stock Perps"
                     oi_tag = "Long Build-Up" if chg > 0.8 else ("Short Build-Up" if chg < -0.8 else ("Short Covering" if chg > 0 else "Long Unwinding"))
                     items.append({
                         "symbol": sym, "sector": sec, "price": float(row.get("price") or 0),
@@ -10347,6 +10368,74 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
                         "net_flow": clv * qvol, "hi_pos": max(0.0, min(1.0, 0.5 + clv * 0.45)),
                         "oi_tag": oi_tag,
                     })
+            elif mkt in ("NSE", "US"):
+                _sector_map_eq = {
+                    "Banks": ["HDFCBANK.NS", "ICICIBANK.NS", "SBIN.NS", "AXISBANK.NS", "KOTAKBANK.NS", "YESBANK.NS"],
+                    "Energy": ["RELIANCE.NS", "ONGC.NS", "NTPC.NS", "POWERGRID.NS", "BPCL.NS", "TATAPOWER.NS"],
+                    "Financials": ["BAJFINANCE.NS", "BAJAJFINSV.NS", "JIOFIN.NS", "SBILIFE.NS", "HDFCLIFE.NS", "CHOLAFIN.NS"],
+                    "Healthcare": ["SUNPHARMA.NS", "DRREDDY.NS", "CIPLA.NS", "DIVISLAB.NS", "LAURUSLABS.NS", "LUPIN.NS"],
+                    "Consumer": ["ITC.NS", "HINDUNILVR.NS", "TITAN.NS", "TRENT.NS", "SWIGGY.NS", "NESTLEIND.NS"],
+                    "Auto": ["TATAMOTORS.NS", "M&M.NS", "MARUTI.NS", "BAJAJ-AUTO.NS", "EICHERMOT.NS", "BOSCHLTD.NS"],
+                } if mkt == "NSE" else {
+                    "Tech & Semis": ["NVDA", "AAPL", "MSFT", "AMD", "AVGO", "META"],
+                    "AI & Cloud": ["GOOGL", "AMZN", "PLTR", "ORCL", "CRM", "SNOW"],
+                    "Financials": ["JPM", "GS", "BAC", "V", "MA", "COIN"],
+                    "Energy": ["XOM", "CVX", "COP", "SLB", "OXY", "HAL"],
+                    "Healthcare": ["LLY", "UNH", "JNJ", "ABBV", "MRK", "NVO"],
+                    "Consumer & EV": ["TSLA", "COST", "WMT", "NFLX", "NKE", "SBUX"],
+                }
+                _eq_jobs = [(sec, sym) for sec, syms in _sector_map_eq.items() for sym in syms]
+                def _fetch_eq_mf(job):
+                    _sec, _ysym = job
+                    try:
+                        _u = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(_ysym)}?interval=15m&range=1d"
+                        _req = urllib.request.Request(_u, headers={"User-Agent": "Mozilla/5.0"})
+                        with urllib.request.urlopen(_req, timeout=4.5) as _resp:
+                            _j = json.loads(_resp.read().decode("utf-8", errors="ignore"))
+                        _res = ((_j.get("chart") or {}).get("result") or [None])[0]
+                        if not _res:
+                            return None
+                        _meta = _res.get("meta") or {}
+                        _last = float(_meta.get("regularMarketPrice") or 0)
+                        _prev = float(_meta.get("chartPreviousClose") or _meta.get("previousClose") or _last or 1)
+                        _hi = float(_meta.get("regularMarketDayHigh") or _last)
+                        _lo = float(_meta.get("regularMarketDayLow") or _last)
+                        _vol = float(_meta.get("regularMarketVolume") or 0)
+                        if _last <= 0:
+                            return None
+                        _chg = ((_last - _prev) / max(_prev, 1e-6)) * 100.0
+                        _rng = max(_hi - _lo, _last * 1e-4)
+                        _clv = ((_last - _lo) - (_hi - _last)) / _rng
+                        _qvol = max(_last * max(_vol, 1.0), 1e6)
+                        _nf = _clv * _qvol
+                        if _chg > 0.5 and _clv > 0.15:
+                            _oit = "Long Build-Up"
+                        elif _chg > 0.2 and _clv <= 0.15:
+                            _oit = "Short Covering"
+                        elif _chg < -0.5 and _clv < -0.15:
+                            _oit = "Short Build-Up"
+                        elif _chg < -0.2 and _clv >= -0.15:
+                            _oit = "Long Unwinding"
+                        else:
+                            _oit = "Neutral"
+                        return {
+                            "symbol": _ysym.replace(".NS", ""),
+                            "raw_symbol": _ysym,
+                            "sector": _sec,
+                            "price": round(_last, 2),
+                            "chg_pct": round(_chg, 2),
+                            "qvol": _qvol,
+                            "clv": round(_clv, 3),
+                            "net_flow": _nf,
+                            "hi_pos": max(0.0, min(1.0, (_last - _lo) / _rng)),
+                            "oi_tag": _oit,
+                        }
+                    except Exception:
+                        return None
+                with concurrent.futures.ThreadPoolExecutor(max_workers=10) as _ex_mf:
+                    for _r_mf in _ex_mf.map(_fetch_eq_mf, _eq_jobs):
+                        if _r_mf:
+                            items.append(_r_mf)
         except Exception:
             pass
 
@@ -10422,6 +10511,7 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
         leader = max(d["items"], key=lambda z: abs(z["net_flow"]))
         bias = "INFLOW" if d["net_flow"] >= 0 else "OUTFLOW"
         sector_bias_map[s] = bias
+        _sec_members = sorted(d["items"], key=lambda z: abs(z["net_flow"]), reverse=True)[:6]
         sectors_out.append({
             "name": s,
             "count": len(d["items"]),
@@ -10432,11 +10522,23 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
             "bias": bias,
             "leader": {
                 "symbol": leader["symbol"],
+                "raw_symbol": leader.get("raw_symbol") or leader["symbol"],
                 "chg_pct": leader["chg_pct"],
                 "net_flow": round(leader["net_flow"], 2),
                 "oi_tag": leader["oi_tag"],
                 "rs": leader["rs"],
             },
+            "members": [
+                {
+                    "symbol": m["symbol"],
+                    "raw_symbol": m.get("raw_symbol") or m["symbol"],
+                    "chg_pct": m["chg_pct"],
+                    "net_flow": round(m["net_flow"], 2),
+                    "oi_tag": m["oi_tag"],
+                    "rs": m["rs"],
+                }
+                for m in _sec_members
+            ],
         })
     sectors_out.sort(key=lambda z: abs(z["net_flow"]), reverse=True)
 
@@ -10501,16 +10603,61 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
             "breadth": breadth_score,
             "highs_lows": highs_lows_score,
         },
+        "currency": "INR" if mkt == "NSE" else "USD",
+        "session_label": ("NSE · 9:15–3:30 IST" if mkt == "NSE" else ("US · 9:30–4:00 EST" if mkt == "US" else ("ETF Perps · 24/7" if mkt == "CRYPTO_ETF" else "Crypto · 24/7 Live"))),
+        "buy_pressure": sum(1 for x in items if x["net_flow"] > 0),
+        "sell_pressure": sum(1 for x in items if x["net_flow"] < 0),
         "sectors": sectors_out[:8],
         "top_inflows": top_in,
         "top_outflows": top_out,
         "rs_leaders": rs_leaders,
         "sector_bias_map": sector_bias_map,
+        "leader_symbols": [s["leader"]["symbol"] for s in sectors_out[:6] if s.get("leader")],
+        "symbol_sector_map": {x["symbol"]: x["sector"] for x in items},
         "auto_sector_gate_active": bool(35 <= breadth_score <= 55),
         "auto_sector_gate_reason": (f"AUTO ON · Mixed/Weak Breadth ({breadth_score}%)" if (35 <= breadth_score <= 55) else f"AUTO OFF · Strong Trend Breadth ({breadth_score}%)"),
     }
     _V217_MF_CACHE[mkt] = {"ts": now_ts, "payload": payload}
     return payload
+
+
+def _v217_evaluate_money_flow_influence(symbol, side, market=None, fl_cfg=None):
+    """v217e Unified Live Sector Money Flow Execution Influence across CRYPTO, CRYPTO_ETF, NSE & US.
+    Returns (allowed: bool, flow_boost: int, block_reason: str, meta: dict).
+    - Respects Auto Sector Flow Gate (ON on mixed/weak breadth 35-55%, OFF on strong trend days) OR manual checkbox.
+    - Blocks counter-flow entries (BUY in OUTFLOW sector / SELL in INFLOW sector) when gate is active.
+    - Boosts flow-aligned entries (+1) and Sector Leaders (+2) so institutional money-flow leaders execute first."""
+    try:
+        mkt = _market_key_from_hint(market=market, symbol=symbol)
+        ud_now = fl_cfg if isinstance(fl_cfg, dict) else (get_user_defaults().get("filters") or get_user_defaults() or {})
+        auto_sf = bool(ud_now.get("autoSectorFlowGate", True))
+        manual_sf = bool(ud_now.get("sectorFlowGate", False))
+        mf = get_v217_money_flow_payload(market=mkt, force=False)
+        if not mf or not mf.get("sectors"):
+            return True, 0, "", {"market": mkt, "gate_active": False}
+        sf_active = bool(mf.get("auto_sector_gate_active", False)) if auto_sf else manual_sf
+        if manual_sf:
+            sf_active = True
+        clean_sym = str(symbol or "").upper().replace(".NS", "").replace(".P", "").replace("/", "").strip()
+        sym_sec_map = mf.get("symbol_sector_map") or {}
+        sec_name = sym_sec_map.get(clean_sym) or sym_sec_map.get(str(symbol or "").upper())
+        if not sec_name and mkt == "CRYPTO":
+            sec_name = _v217_classify_crypto_sector(clean_sym)
+        sec_bias = (mf.get("sector_bias_map") or {}).get(sec_name)
+        brd_v = (mf.get("components") or {}).get("breadth", 50)
+        is_leader = clean_sym in (mf.get("leader_symbols") or [])
+        s_u = str(side or "BUY").upper().strip()
+        meta = {"market": mkt, "sector": sec_name or "Market", "bias": sec_bias or "NEUTRAL", "breadth": brd_v, "is_leader": is_leader, "gate_active": sf_active}
+        if sf_active and sec_bias:
+            if s_u == "BUY" and sec_bias == "OUTFLOW":
+                return False, 0, f"Money Flow Gate ({mkt} · Breadth {brd_v}%): {sec_name} is Net OUTFLOW (Long blocked)", meta
+            if s_u == "SELL" and sec_bias == "INFLOW":
+                return False, 0, f"Money Flow Gate ({mkt} · Breadth {brd_v}%): {sec_name} is Net INFLOW (Short blocked)", meta
+        flow_aligned = (s_u == "BUY" and sec_bias == "INFLOW") or (s_u == "SELL" and sec_bias == "OUTFLOW")
+        boost = (2 if is_leader else 1) if flow_aligned else 0
+        return True, boost, "", meta
+    except Exception:
+        return True, 0, "", {}
 
 
 def _is_global_market_holiday_ist(dt_ist=None):
@@ -15298,22 +15445,9 @@ def _run_cloud_autopilot_once():
         _, sym, side, _tf_hint = item
         if sym in open_syms:
             return (sym, side, None, 10, ["Already open on CoinSwitch PRO (1-order guard)"])
-        _auto_sf = bool(_fl_bot.get("autoSectorFlowGate", True))
-        _manual_sf = bool(_fl_bot.get("sectorFlowGate", False))
-        if _auto_sf or _manual_sf:
-            try:
-                _mf_now = get_v217_money_flow_payload(market="CRYPTO", force=False)
-                _sf_active = bool(_mf_now.get("auto_sector_gate_active", False)) if _auto_sf else _manual_sf
-                if _sf_active:
-                    _sec_n = _v217_classify_crypto_sector(sym)
-                    _sec_b = (_mf_now.get("sector_bias_map") or {}).get(_sec_n)
-                    _brd_v = (_mf_now.get("components") or {}).get("breadth", 50)
-                    if side == "BUY" and _sec_b == "OUTFLOW":
-                        return (sym, side, None, 0, [f"Auto Sector Flow Gate (Breadth {_brd_v}%): {_sec_n} is Net OUTFLOW (Long blocked)"])
-                    if side == "SELL" and _sec_b == "INFLOW":
-                        return (sym, side, None, 0, [f"Auto Sector Flow Gate (Breadth {_brd_v}%): {_sec_n} is Net INFLOW (Short blocked)"])
-            except Exception:
-                pass
+        _mf_ok, _mf_boost, _mf_reason, _mf_meta = _v217_evaluate_money_flow_influence(sym, side, market="CRYPTO", fl_cfg=_fl_bot)
+        if not _mf_ok:
+            return (sym, side, None, 0, [_mf_reason])
         if _use_same_side_cap:
             if side == "BUY" and _open_longs_cnt >= 3:
                 return (sym, side, None, 0, [f"Same-Side Cap: {_open_longs_cnt}/3 Longs already open"])
@@ -15326,7 +15460,11 @@ def _run_cloud_autopilot_once():
         for tf_try in tf_list:
             setup, pts, failed = _ap_verify_institutional_aplus(sym, side, interval=tf_try)
             if setup:
-                return (sym, side, setup, pts, [])
+                if _mf_boost > 0 and isinstance(setup, dict):
+                    setup["money_flow_boost"] = _mf_boost
+                    setup["money_flow_sector"] = _mf_meta.get("sector", "")
+                    setup["money_flow_bias"] = _mf_meta.get("bias", "")
+                return (sym, side, setup, pts + _mf_boost, [])
             if pts > best_pts:
                 best_pts = pts
                 best_failed = [f"[{tf_try}] " + ", ".join(failed)] if failed else []
@@ -15335,6 +15473,8 @@ def _run_cloud_autopilot_once():
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
         results = list(ex.map(_eval_one, top_cands))
+    # v217e: Prioritize Money-Flow-Aligned Sector Leaders first
+    results.sort(key=lambda r: (1 if r[2] else 0, int((r[2] or {}).get("money_flow_boost", 0)) if isinstance(r[2], dict) else 0, r[3]), reverse=True)
 
     executed_any = False
     best_near_miss = None
