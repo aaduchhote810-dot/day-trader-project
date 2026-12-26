@@ -395,9 +395,10 @@
           <span id="v217FilterSummaryPill" class="text-[11px] font-mono-num font-semibold px-2.5 py-0.5 rounded-full bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]">TP 0.8/1.5/2.4/3.5R (40/25/20/15%) · MinSL 0.75% · MaxSL 2.5% · A+ · ADX≥19 · RVOL≥1.35</span>
         </div>
         <div class="flex items-center gap-2">
-          <label class="inline-flex items-center gap-1.5 text-[11px] font-mono-num font-semibold px-2.5 py-1 rounded-lg bg-[#FAF8FF] border border-[#DDD4FA] cursor-pointer" title="Optional: Hard-block Longs in Net-Outflow sectors and Shorts in Net-Inflow sectors">
+          <label class="inline-flex items-center gap-1.5 text-[11px] font-mono-num font-semibold px-2.5 py-1 rounded-lg bg-[#FAF8FF] border border-[#DDD4FA] cursor-pointer" title="Auto Sector Flow Gate: Auto-checks ON on mixed/weak breadth (35–55%), Auto-unchecks OFF on strong trend days (>55% or <35%) for max volume. Click to manually override.">
             <input id="v217SectorGateChk" type="checkbox" class="accent-[#6D28D9]" />
             <span>Sector Flow Gate</span>
+            <span id="v217SectorGateModeBadge" class="text-[9px] px-1.5 py-0.2 rounded bg-[#EDE9FE] text-[#5B21B6] font-bold">AUTO</span>
           </label>
           <button id="btnToggleV217Filters" type="button" onclick="const b=document.getElementById('v217FilterDrawerBody'); if(b){b.classList.toggle('hidden'); this.textContent=b.classList.contains('hidden')?'⚙️ Edit Filters':'▲ Hide Filters';}" class="text-[11px] font-bold px-3 py-1 rounded-lg bg-[#1E1B4B] text-white hover:bg-[#312E81] transition-colors">⚙️ Edit Filters</button>
         </div>
@@ -595,7 +596,7 @@
           <span class="font-semibold text-[#1D4ED8]">EMA 20 / 50 Trend Stack</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer">
-          <input type="checkbox" data-flt="instVwap" checked class="accent-[#1D4ED8] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="instVwap" class="accent-[#1D4ED8] w-3.5 h-3.5" />
           <span class="font-semibold text-[#1D4ED8]">Session VWAP Align</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer">
@@ -603,11 +604,11 @@
           <span class="font-semibold text-[#1D4ED8]">RSI 14 + MACD Confirm</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F3FF] border border-[#C4B5FD] cursor-pointer" title="SMC #2: Stop-Hunt Sweep & Reclaim or Clean Displacement">
-          <input type="checkbox" data-flt="instLiqSweep" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="instLiqSweep" class="accent-[#6D28D9] w-3.5 h-3.5" />
           <span class="font-semibold text-[#6D28D9]">Liquidity Sweep (#2)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F3FF] border border-[#C4B5FD] cursor-pointer" title="VWAP + Fair Value Gap (3-Candle Imbalance) Synergy">
-          <input type="checkbox" data-flt="instFvg" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="instFvg" class="accent-[#6D28D9] w-3.5 h-3.5" />
           <span class="font-semibold text-[#6D28D9]">Fair Value Gap (FVG)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF5FF] border border-[#F59E0B] cursor-pointer" title="Stage-1 Coin Selector: Ranks coins by Binance/Bybit/OKX Global Volume + Open Interest + Funding Squeeze">
@@ -623,7 +624,7 @@
           <span class="font-semibold text-[#B91C1C]">Anti-Chase (≤10%) + Wick ≤48%</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#6366F1] cursor-pointer" title="v129/v130 Dual-HTF Alignment: Requires 4h &amp; 1d trends to align with intraday trade direction (uncheck to allow counter-HTF setups)">
-          <input type="checkbox" data-flt="htfAlign4h1d" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="htfAlign4h1d" class="accent-[#4F46E5] w-3.5 h-3.5" />
           <span class="font-semibold text-[#3730A3]">Smart HTF 4h/1d (Allow 1d:NEUTRAL)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#EF4444] cursor-pointer" title="v135 Per-Coin 3-Consecutive-Loss Guard: If a coin makes 3 losses in a row (L→L→L), pause ONLY that coin for 24 hours. Any winning trade resets the streak to 0 so it keeps trading.">
@@ -1591,6 +1592,7 @@
           <button type="button" data-intel-filter="SLTP" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#DCFCE7] text-[#15803D] font-semibold">SL / TP Updates</button>
           <button type="button" data-intel-filter="SKIP" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#FEE2E2] text-[#DC2626] font-semibold">Not Executed Reasons</button>
           <button type="button" data-intel-filter="AUDIT2D" class="intel-notif-filter px-2.5 py-1 rounded-lg bg-[#EFF6FF] text-[#1D4ED8] font-bold border border-[#93C5FD]">2-Day Setup Audit (Would Execute vs Skipped)</button>
+          <button type="button" onclick="if(typeof downloadLast10DaysTradeAuditCsv==='function') downloadLast10DaysTradeAuditCsv();" class="px-2.5 py-1 rounded-lg bg-[#15803D] text-white font-bold hover:bg-[#166534] transition-colors shadow-xs" title="Download Last 10 Days CSV: Recently Executed, All Trades, SL/TP Updates & Not Executed Blocker Reasons">⬇️ Download Last 10d CSV (All + Not Executed)</button>
         </div>
 
         <!-- Scrollable Last 2 Days Trade & Notification Feed -->
@@ -2734,7 +2736,7 @@
       prefMinRvol: 1.35,
       prefMinSlPct: 0.75,
       prefMinAdx: 19,
-      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
+      filters: { orb: true, obv: true, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: false, instRsiMacd: false, instLiqSweep: false, instFvg: false, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
       dailyNetR: 0,
       dailyConsecLoss: 0,
       istDayKey: '',
@@ -8118,7 +8120,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v217';
+    const DT_CONFIG_VERSION = 'v217b';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8128,9 +8130,9 @@
           orb: false, obv: false, rvol: true, supertrend: true,
           adx: true, squeeze: false, minSl: true, minRR: true,
           istGuard: false, obZone: true, preSweepBE: true, dailyBreaker: false,
-          gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
-          instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
-          antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
+          gradeAPlusOnly: true, instEma: false, instVwap: false, instRsiMacd: false,
+          instLiqSweep: false, instFvg: false, instWhaleSelect: false, newsMacroGuard: false,
+          antiChaseWick: true, htfAlign4h1d: false, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
           feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: false, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: (m === 'CRYPTO'), ultimateSessionShield: true, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
         },
         tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.35,
@@ -12053,9 +12055,104 @@
         renderList('v217TopInflowList', d.top_inflows, false);
         renderList('v217TopOutflowList', d.top_outflows, false);
         renderList('v217RsLeaderList', d.rs_leaders, true);
+        // v217b Auto Sector Flow Gate: auto-check ON on weak/mixed breadth (35-55%), auto-uncheck OFF on strong trend days
+        const _sfChk = document.getElementById('v217SectorGateChk');
+        const _sfBadge = document.getElementById('v217SectorGateModeBadge');
+        const _isAutoSf = !window._v217SectorGateManualOverride;
+        if (_sfChk && _isAutoSf && typeof d.auto_sector_gate_active === 'boolean') {
+          _sfChk.checked = d.auto_sector_gate_active;
+          if (_sfBadge) {
+            _sfBadge.textContent = d.auto_sector_gate_active ? `AUTO ON (${c.breadth}%)` : `AUTO OFF (${c.breadth}%)`;
+            _sfBadge.className = d.auto_sector_gate_active
+              ? 'text-[9px] px-1.5 py-0.2 rounded bg-[#FEF3C7] text-[#B45309] font-bold'
+              : 'text-[9px] px-1.5 py-0.2 rounded bg-[#DCFCE7] text-[#15803D] font-bold';
+          }
+        }
         _updateLadderBadge();
         _syncFilterSummary();
       } catch (e) {}
+    };
+
+
+    window.downloadLast10DaysTradeAuditCsv = function() {
+      try {
+        const scope = (typeof getActiveMarketScope === 'function') ? getActiveMarketScope() : ((window.state && window.state.market) || 'CRYPTO');
+        const cutoffMs = Date.now() - (10 * 24 * 60 * 60 * 1000);
+        const rows = [['Section', 'Date_Time_IST', 'Symbol', 'Side', 'Timeframe', 'Status', 'Qty', 'Entry_Price', 'Exit_Or_Live_Price', 'Net_PnL_USDT', 'Fee_USDT', 'Blocker_Or_Reason']];
+        const esc = (v) => {
+          const s = String(v == null ? '' : v).replace(/\r?\n/g, ' ');
+          return (s.includes(',') || s.includes('"')) ? '"' + s.replace(/"/g, '""') + '"' : s;
+        };
+        const _in10d = (ts) => {
+          const n = Number(ts || 0);
+          if (!n) return true;
+          const ms = n < 1e12 ? n * 1000 : n;
+          return ms >= cutoffMs;
+        };
+
+        // 1. Recently Executed
+        if (typeof getRecentlyExecutedForScope === 'function') {
+          (getRecentlyExecutedForScope(scope) || []).forEach(r => {
+            if (!_in10d(r.ts_ms || r.ts)) return;
+            rows.push(['RECENTLY_EXECUTED', r.time_ist || '', r.symbol || '', r.side || '', r.tf || '', r.status || '', r.qty || '', r.entry || '', r.live || '', r.pnl || 0, r.fee || 0, r.timing_summary || r.source || '']);
+          });
+        }
+
+        // 2. All Trades (Last 10 Days)
+        const d = (window.state && window.state.recentTrades2d) || {};
+        (d.trades_2d || []).forEach(t => {
+          if (!_in10d(t.ts_ms || t.ts)) return;
+          rows.push(['ALL_TRADES', t.time_ist || '', t.symbol || '', t.side || '', t.tf || '15m', t.status || t.type || '', t.qty || '', t.entry || '', t.exit || '', t.net_pnl || 0, t.fee || 0, t.duration_label ? (`Taken ${t.entry_time_ist || ''} -> ${t.duration_label}`) : 'CoinSwitch HFT']);
+        });
+
+        // 3. SL / TP Updates & Server Skip Events (Last 10 Days)
+        const srvEvents = [].concat(d.events_2d || [], d.notifications || [], d.ap_events || []);
+        srvEvents.forEach(ev => {
+          if (!_in10d(ev.ts_ms || ev.ts)) return;
+          const tp = String(ev.type || ev.category || '').toUpperCase();
+          const ttl = String(ev.title || ev.reason || '');
+          const msg = String(ev.detail || ev.msg || ev.body || '');
+          const isSkip = tp === 'SKIP' || /not executed|skipped|blocked|cooldown|failed|invalid/i.test(ttl + ' ' + msg);
+          const sec = isSkip ? 'NOT_EXECUTED_REASONS' : 'SL_TP_UPDATES';
+          rows.push([sec, ev.time_ist || ev.time || '', ev.symbol || '', ev.side || '', ev.tf || '', tp || sec, '', '', '', '', '', `${ttl}${msg ? ' — ' + msg : ''}`]);
+        });
+
+        // 4. Browser Trade Notifications (SL/TP + Not Executed)
+        (window.state && window.state.notifs ? window.state.notifs : []).forEach(n => {
+          if (!_in10d(n.ts)) return;
+          const ttl = String(n.title || '');
+          const msg = String(n.msg || n.body || '');
+          const tp = String(n.type || '').toUpperCase();
+          const isSkip = tp === 'SKIP' || /not executed|skipped|blocked|cooldown|failed|invalid/i.test(ttl + ' ' + msg);
+          const isSlTp = tp === 'TP' || tp === 'SL' || /tp[1-4]|stop.?loss|breakeven|trailing|booked/i.test(ttl + ' ' + msg);
+          if (!isSkip && !isSlTp) return;
+          rows.push([isSkip ? 'NOT_EXECUTED_REASONS' : 'SL_TP_UPDATES', n.time || '', n.symbol || '', n.side || '', '', tp || (isSkip ? 'SKIP' : 'SLTP'), '', '', '', '', '', `${ttl}${msg ? ' — ' + msg : ''}`]);
+        });
+
+        // 5. Setup Audit Not-Executed Blockers
+        const aud = window.state && window.state.audit2dData;
+        if (aud && Array.isArray(aud.not_executed)) {
+          aud.not_executed.forEach(sk => {
+            const reasons = Array.isArray(sk.failed) ? sk.failed.join(' | ') : (sk.reason || sk.failed || 'Filter blocked');
+            rows.push(['NOT_EXECUTED_REASONS', sk.time_ist || 'Last 48h Audit', sk.symbol || '', sk.side || '', sk.tf || '', 'SKIPPED_AUDIT', '', sk.entry || '', '', '', '', reasons]);
+          });
+        }
+
+        const csvContent = rows.map(r => r.map(esc).join(',')).join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const dtTag = new Date().toISOString().slice(0, 10);
+        a.href = url;
+        a.download = `Vibranium_Last10Days_Audit_${scope}_${dtTag}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        if (typeof showToast === 'function') showToast(`Downloaded Last 10 Days CSV (${rows.length - 1} rows)`, 'success');
+      } catch (err) {
+        if (typeof showToast === 'function') showToast('CSV export failed: ' + err.message, 'error');
+      }
     };
 
     // Wire Sector Flow Gate checkbox to user defaults API
@@ -12063,11 +12160,14 @@
     if (gateChk) {
       gateChk.addEventListener('change', async () => {
         try {
-          if (window.state && window.state.filters) window.state.filters.sectorFlowGate = gateChk.checked;
+          window._v217SectorGateManualOverride = true;
+          const _b = document.getElementById('v217SectorGateModeBadge');
+          if (_b) { _b.textContent = gateChk.checked ? 'MANUAL ON' : 'MANUAL OFF'; _b.className = 'text-[9px] px-1.5 py-0.2 rounded bg-[#EDE9FE] text-[#5B21B6] font-bold'; }
+          if (window.state && window.state.filters) { window.state.filters.sectorFlowGate = gateChk.checked; window.state.filters.autoSectorFlowGate = false; }
           await fetch('/api/user-defaults', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ filters: { sectorFlowGate: gateChk.checked } }),
+            body: JSON.stringify({ filters: { sectorFlowGate: gateChk.checked, autoSectorFlowGate: false } }),
           });
         } catch (e) {}
       });

@@ -9274,7 +9274,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v217"
+DESK_CONFIG_VERSION = "v217b"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9282,16 +9282,16 @@ DEFAULT_USER_SETTINGS = {
         "orb": False, "obv": False, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": False, "obZone": True, "preSweepBE": True, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
-        "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": False, "instRsiMacd": False,
+        "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
+        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": True, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
     "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 40, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
-    "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
+    "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
         "marginUsd": 40, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
@@ -10496,6 +10496,8 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
         "top_outflows": top_out,
         "rs_leaders": rs_leaders,
         "sector_bias_map": sector_bias_map,
+        "auto_sector_gate_active": bool(35 <= breadth_score <= 55),
+        "auto_sector_gate_reason": (f"AUTO ON · Mixed/Weak Breadth ({breadth_score}%)" if (35 <= breadth_score <= 55) else f"AUTO OFF · Strong Trend Breadth ({breadth_score}%)"),
     }
     _V217_MF_CACHE[mkt] = {"ts": now_ts, "payload": payload}
     return payload
@@ -12489,13 +12491,13 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         wick_ratio = opp_wick / max(1e-10, bar_rng)
         all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>48%", wick_ratio <= 0.48))
     # v129/v130 Dual-HTF 4h + 1d Trend Alignment (checked ON by default; user toggleable on Desk)
-    if bool(fl.get("htfAlign4h1d", ud.get("htfAlign4h1d", True))) and str(interval or "15m").lower() not in ("4h", "6h", "12h", "1d"):
+    if bool(fl.get("htfAlign4h1d", ud.get("htfAlign4h1d", False))) and str(interval or "15m").lower() not in ("4h", "6h", "12h", "1d"):
         _htf_bias = _get_htf_4h_trend_bias(sym, interval)
         _htf_ok = ("ALIGNED_BULL" in _htf_bias) if is_buy else ("ALIGNED_BEAR" in _htf_bias)
         all_checks.append(("htfAlign4h1d", f"HTF {_htf_bias}", _htf_ok))
     # v73 SMC Institutional Synergy (Liquidity Sweep #2 + Fair Value Gap) — preserves trade frequency while boosting accuracy!
-    _use_liq = bool(fl.get("instLiqSweep", True))
-    _use_fvg = bool(fl.get("instFvg", True))
+    _use_liq = bool(fl.get("instLiqSweep", False))
+    _use_fvg = bool(fl.get("instFvg", False))
     if _use_liq or _use_fvg:
         p11_liq = _ap_check_liq_sweep(highs, lows, closes, opens, i_last, is_buy)
         p12_fvg = _ap_check_fvg_align(highs, lows, closes, i_last, is_buy)
@@ -15246,15 +15248,20 @@ def _run_cloud_autopilot_once():
         _, sym, side, _tf_hint = item
         if sym in open_syms:
             return (sym, side, None, 10, ["Already open on CoinSwitch PRO (1-order guard)"])
-        if bool(_fl_bot.get("sectorFlowGate", False)):
+        _auto_sf = bool(_fl_bot.get("autoSectorFlowGate", True))
+        _manual_sf = bool(_fl_bot.get("sectorFlowGate", False))
+        if _auto_sf or _manual_sf:
             try:
                 _mf_now = get_v217_money_flow_payload(market="CRYPTO", force=False)
-                _sec_n = _v217_classify_crypto_sector(sym)
-                _sec_b = (_mf_now.get("sector_bias_map") or {}).get(_sec_n)
-                if side == "BUY" and _sec_b == "OUTFLOW":
-                    return (sym, side, None, 0, [f"Sector Flow Gate: {_sec_n} is Net OUTFLOW (Long blocked)"])
-                if side == "SELL" and _sec_b == "INFLOW":
-                    return (sym, side, None, 0, [f"Sector Flow Gate: {_sec_n} is Net INFLOW (Short blocked)"])
+                _sf_active = bool(_mf_now.get("auto_sector_gate_active", False)) if _auto_sf else _manual_sf
+                if _sf_active:
+                    _sec_n = _v217_classify_crypto_sector(sym)
+                    _sec_b = (_mf_now.get("sector_bias_map") or {}).get(_sec_n)
+                    _brd_v = (_mf_now.get("components") or {}).get("breadth", 50)
+                    if side == "BUY" and _sec_b == "OUTFLOW":
+                        return (sym, side, None, 0, [f"Auto Sector Flow Gate (Breadth {_brd_v}%): {_sec_n} is Net OUTFLOW (Long blocked)"])
+                    if side == "SELL" and _sec_b == "INFLOW":
+                        return (sym, side, None, 0, [f"Auto Sector Flow Gate (Breadth {_brd_v}%): {_sec_n} is Net INFLOW (Short blocked)"])
             except Exception:
                 pass
         if _use_same_side_cap:
