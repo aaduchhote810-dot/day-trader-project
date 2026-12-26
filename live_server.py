@@ -10673,19 +10673,22 @@ def _v217_evaluate_money_flow_influence(symbol, side, market=None, fl_cfg=None):
             "sector_buy_pct": sec_buy_pct, "market_buy_pct": mkt_buy_pct,
             "breadth": brd_v, "is_leader": is_leader, "gate_active": sf_active,
         }
-        # Block counter-flow trades when Sector Flow Gate is active OR when market-wide Buy/Sell flow strongly opposes (>=65%)
-        if sf_active and sec_bias:
-            if s_u == "BUY" and sec_bias == "OUTFLOW":
-                return False, 0, f"Money Flow Gate ({mkt} · {sec_name} {sec_buy_pct:.0f}% Buy / {100-sec_buy_pct:.0f}% Sell): Net OUTFLOW (Long blocked)", meta
-            if s_u == "SELL" and sec_bias == "INFLOW":
-                return False, 0, f"Money Flow Gate ({mkt} · {sec_name} {sec_buy_pct:.0f}% Buy / {100-sec_buy_pct:.0f}% Sell): Net INFLOW (Short blocked)", meta
-        # v217g STRICT ZERO-BYPASS DOMINANCE LOCK: When Sell Flow >=65% block ALL Longs; when Buy Flow >=65% block ALL Shorts
-        if s_u == "BUY" and mkt_buy_pct <= 35.0:
-            return False, 0, f"Money Flow Dominance HARD BLOCK ({mkt} · {100-mkt_buy_pct:.1f}% Sell Flow): All Longs Blocked", meta
-        if s_u == "SELL" and mkt_buy_pct >= 65.0:
-            return False, 0, f"Money Flow Dominance HARD BLOCK ({mkt} · {mkt_buy_pct:.1f}% Buy Flow): All Shorts Blocked", meta
-        flow_aligned = (s_u == "BUY" and sec_bias == "INFLOW") or (s_u == "SELL" and sec_bias == "OUTFLOW")
-        boost = (2 if is_leader else 1) if flow_aligned else 0
+        # Per-Coin Situation & Flow Execution:
+        # Never hard-block an individual coin's valid BUY or SELL setup based on broad market-wide >=65% flow.
+        # Each coin is judged on its own BUY/SELL flow & setup; coin-level leaders & aligned sectors get priority boost.
+        coin_inflow_leader = clean_sym in top_in_syms
+        coin_outflow_leader = clean_sym in top_out_syms
+        if manual_sf and sec_bias:
+            # Only apply sector gate if user manually checks Sector Flow Gate ON, and never block coin-level flow leaders
+            if s_u == "BUY" and sec_bias == "OUTFLOW" and (not coin_inflow_leader):
+                return False, 0, f"Manual Sector Flow Gate ({mkt} · {sec_name} {sec_buy_pct:.0f}% Buy): Net OUTFLOW (Long blocked)", meta
+            if s_u == "SELL" and sec_bias == "INFLOW" and (not coin_outflow_leader):
+                return False, 0, f"Manual Sector Flow Gate ({mkt} · {sec_name} {sec_buy_pct:.0f}% Buy): Net INFLOW (Short blocked)", meta
+        flow_aligned = (
+            (s_u == "BUY" and (coin_inflow_leader or sec_bias == "INFLOW"))
+            or (s_u == "SELL" and (coin_outflow_leader or sec_bias == "OUTFLOW"))
+        )
+        boost = 2 if ((s_u == "BUY" and coin_inflow_leader) or (s_u == "SELL" and coin_outflow_leader)) else (1 if flow_aligned else 0)
         return True, boost, "", meta
     except Exception:
         return True, 0, "", {}

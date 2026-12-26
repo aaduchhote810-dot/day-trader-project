@@ -321,7 +321,7 @@
           <span id="v217MoodBadge" class="px-2 py-0.5 rounded-full bg-[#F3EEFF] text-[#6D28D9] font-bold border border-[#DDD4FA]">Mood: --/100</span>
           <span id="v217BreadthBadge" class="px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] font-bold border border-[#86EFAC]">Breadth: -- : --</span>
           <span id="v217LadderBadge" class="px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] font-bold border border-[#BFDBFE]" title="Auto Capital Step-Ladder (Step 1: $1.25k -> Step 2: $2.5k -> Step 3: $5k)">🪜 Ladder Step 1 ($1.25k)</span>
-          <button type="button" onclick="if(typeof activateTab==='function') activateTab('orderblock');" class="px-2 py-0.5 rounded-lg bg-[#1E1B4B] text-white font-semibold hover:bg-[#312E81]">Money Flow →</button>
+          <button type="button" onclick="const _tb=document.querySelector('button[data-view=&quot;orderblock&quot;]'); if(_tb) _tb.click(); setTimeout(()=>{const _mf=document.getElementById('v217MoneyFlowCard'); if(_mf) _mf.scrollIntoView({behavior:'smooth',block:'start'});}, 80);" class="px-2 py-0.5 rounded-lg bg-[#1E1B4B] text-white font-semibold hover:bg-[#312E81] cursor-pointer">Money Flow →</button>
         </div>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] font-mono-num">
