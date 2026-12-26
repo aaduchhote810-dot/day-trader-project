@@ -9391,7 +9391,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v218g"
+DESK_CONFIG_VERSION = "v218h"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9402,7 +9402,7 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": False, "instEma": False, "instVwap": False, "instRsiMacd": False,
         "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": True,
         "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": True, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
+        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
     "minGrade": "A", "maxSlPct": 2.0, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.0, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
@@ -10409,8 +10409,15 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
         return cached["payload"]
 
     items = []
+    _raw_uni_cnt = 0
     if mkt == "CRYPTO":
         raw = _v217_fetch_binance_24h_tickers()
+        _raw_uni_cnt = len(raw)
+        # v218h Anti-Glitch Guard: hold last full (>=350 coin) snapshot up to 10m if partial poll arrives
+        if _raw_uni_cnt < 350 and cached and isinstance(cached.get("payload"), dict):
+            _cp = cached["payload"]
+            if int(_cp.get("raw_universe_count") or 0) >= 350 and (now_ts - float(cached.get("ts") or 0.0)) < 600.0:
+                return _cp
         for t in raw:
             sym = str(t.get("symbol") or "").upper()
             if not sym.endswith("USDT"):
@@ -10429,7 +10436,9 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
                 continue
             rng = max(hi - lo, last_px * 1e-6)
             clv = ((last_px - lo) - (hi - last_px)) / rng  # -1.0 to +1.0
-            net_flow = clv * qvol
+            # v218h ±0.15 CLV Neutral Deadband: coins in noisy 42%-58% 24h midpoint stay NEUTRAL (no green<->red flicker)
+            clv_eff = 0.0 if abs(clv) < 0.15 else clv
+            net_flow = clv_eff * qvol
             sec = _v217_classify_crypto_sector(sym)
             # OI Build-Up proxy: combine price momentum + CLV conviction + volume intensity
             if chg > 0.6 and clv > 0.15:
@@ -10710,6 +10719,7 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
         "market": mkt,
         "updated_ist": datetime.now(IST_TZ).strftime("%I:%M:%S %p IST"),
         "total_scanned": n_tot,
+        "raw_universe_count": _raw_uni_cnt if mkt == "CRYPTO" else n_tot,
         "inflow_total": round(inflow_total, 2),
         "outflow_total": round(outflow_total, 2),
         "net_flow": round(net_flow_total, 2),
