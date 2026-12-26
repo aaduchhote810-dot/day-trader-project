@@ -392,7 +392,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="text-xs font-bold uppercase tracking-wide text-[#6D28D9]">Strategy Profile</h3>
-          <span id="v217FilterSummaryPill" class="text-[11px] font-mono-num font-semibold px-2.5 py-0.5 rounded-full bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]">TP 0.8/1.5/2.4/3.5R (40/25/20/15%) · MinSL 0.75% · MaxSL 2.5% · A+ · ADX≥19 · RVOL≥1.35</span>
+          <span id="v217FilterSummaryPill" class="text-[11px] font-mono-num font-semibold px-2.5 py-0.5 rounded-full bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]">TP 0.8/1.5/2.4/3.5R (30/25/20/25%) · MinSL 0.75% · MaxSL 2.0% · Grade A · ADX≥19 · RVOL≥1.35</span>
         </div>
         <div class="flex items-center gap-2">
           <label class="inline-flex items-center gap-1.5 text-[11px] font-mono-num font-semibold px-2.5 py-1 rounded-lg bg-[#FAF8FF] border border-[#DDD4FA] cursor-pointer" title="Auto Sector Flow Gate: Auto-checks ON on mixed/weak breadth (35–55%), Auto-unchecks OFF on strong trend days (>55% or <35%) for max volume. Click to manually override.">
@@ -571,7 +571,7 @@
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
           <input type="checkbox" data-flt="istGuard" class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span>IST 15-Day Block (00–01, 04–08, 17, 23 IST)</span>
+          <span>IST Entry Block (00, 03–04, 06–08, 10, 16–17, 22–23 IST)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#86EFAC] cursor-pointer">
           <input type="checkbox" data-flt="obZone" checked class="accent-[#15803D] w-3.5 h-3.5" />
@@ -5170,8 +5170,8 @@
       if (f.istGuard) {
         if (state.market === 'CRYPTO') {
           const istHr = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
-          const blockedHrs = new Set([0, 1, 4, 5, 6, 7, 8, 17, 23]);
-          checks.push({ rule: 'Crypto IST 15-Day Block (00–01, 04–08, 17, 23 IST)', ok: !blockedHrs.has(istHr), detail: `IST ${istHr}:00` });
+          const blockedHrs = new Set([0, 3, 4, 6, 7, 8, 10, 16, 17, 22, 23]);
+          checks.push({ rule: 'Crypto IST Entry Shield (00, 03–04, 06–08, 10, 16–17, 22–23 IST)', ok: !blockedHrs.has(istHr), detail: `IST ${istHr}:00` });
         } else if (state.market === 'NSE') {
           const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
           const mins = Number(parts[0]) * 60 + Number(parts[1]);
@@ -7976,18 +7976,31 @@
           parts.push(start === prev ? `${pad(start)}` : `${pad(start)}–${pad(prev)}`);
           return parts.join(', ');
         };
-        const shieldOn = d.ist_shield_enabled !== false;
+        const shieldOn = d.ist_shield_enabled === true;
+        const entryGuardOn = (d.ist_entry_guard_enabled !== undefined) ? Boolean(d.ist_entry_guard_enabled) : Boolean(state.filters && state.filters.istGuard);
+        const entryBlkHrs = Array.isArray(d.ist_entry_blocked_hours) ? d.ist_entry_blocked_hours : [0, 3, 4, 6, 7, 8, 10, 16, 17, 22, 23];
         const blkHrs = Array.isArray(d.ist_blocked_hours_7d) ? d.ist_blocked_hours_7d : [0, 1, 2, 3, 7, 8, 18, 21, 23];
-        state.istBlockedHours7d = blkHrs;
+        state.istBlockedHours7d = shieldOn ? blkHrs : (entryGuardOn ? entryBlkHrs : []);
         const openHrs = Array.isArray(d.ist_open_hours_7d) ? d.ist_open_hours_7d : [];
         const hrNow = Number.isFinite(Number(d.ist_hour_now)) ? Number(d.ist_hour_now) : new Date().getHours();
         const padHr = String(hrNow).padStart(2, '0');
         const nowBlocked = Boolean(d.ist_now_blocked);
+        const entryNowBlocked = (d.ist_entry_now_blocked !== undefined) ? Boolean(d.ist_entry_now_blocked) : (entryGuardOn && entryBlkHrs.includes(hrNow));
         const blkText = blkHrs.length ? `${fmtIstRanges(blkHrs)} IST` : 'None (24/24h Open)';
+        const entryBlkText = `${fmtIstRanges(entryBlkHrs)} IST`;
+        const entryOpenCount = 24 - entryBlkHrs.length;
         const openCount = openHrs.length || (24 - blkHrs.length);
         const topPill = document.getElementById('topIst7dShieldPill');
         if (topPill) {
-          if (!shieldOn) {
+          if (!shieldOn && entryGuardOn) {
+            if (entryNowBlocked) {
+              topPill.textContent = `🛡️ IST Entry Shield: PAUSED (${padHr}h IST) · Blocked ${entryBlkText}`;
+              topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]';
+            } else {
+              topPill.textContent = `🛡️ IST Entry Shield: OPEN (${padHr}h IST) · ${entryOpenCount}/24h Active`;
+              topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]';
+            }
+          } else if (!shieldOn) {
             topPill.textContent = `🛡️ Strict IST Shield: OFF (${padHr}h IST · 24/24h Open)`;
             topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#F3F4F6] text-[#4B5563] border border-[#D1D5DB]';
           } else if (nowBlocked) {
@@ -8007,7 +8020,15 @@
         }
         const strip = document.getElementById('intelIst7dRollingStrip');
         if (strip) {
-          if (!shieldOn) {
+          if (!shieldOn && entryGuardOn) {
+            if (entryNowBlocked) {
+              strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1.5 text-[11px] font-mono-num';
+              strip.innerHTML = `<span class="font-bold text-[#991B1B]">🛡️ IST ENTRY SHIELD (TRUE OPEN-TIME) · <span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white">PAUSED NOW (${padHr}:00 IST)</span></span><span class="text-[#991B1B] font-semibold">Open: ${entryOpenCount}/24h · Blocked (${entryBlkHrs.length}h): ${entryBlkText}</span>`;
+            } else {
+              strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#86EFAC] bg-[#ECFDF5] px-2.5 py-1.5 text-[11px] font-mono-num';
+              strip.innerHTML = `<span class="font-bold text-[#166534]">🛡️ IST ENTRY SHIELD (TRUE OPEN-TIME) · <span class="px-1.5 py-0.5 rounded bg-[#15803D] text-white">OPEN NOW (${padHr}:00 IST)</span></span><span class="text-[#166534] font-semibold">Open: ${entryOpenCount}/24h · Blocked (${entryBlkHrs.length}h): ${entryBlkText}</span>`;
+            }
+          } else if (!shieldOn) {
             strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-1.5 text-[11px] font-mono-num';
             strip.innerHTML = `<span class="font-bold text-[#4B5563]">🛡️ STRICT IST SHIELD (03–09, 21 IST) · <span class="px-1.5 py-0.5 rounded bg-[#E5E7EB] text-[#374151]">OFF (24/24h Trading)</span></span><span class="text-[#6B7280]">Now: ${padHr}:00 IST · 7d Red Hours: ${blkText}</span>`;
           } else if (nowBlocked) {
@@ -8339,7 +8360,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v218e';
+    const DT_CONFIG_VERSION = 'v218g';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8348,20 +8369,20 @@
         filters: {
           orb: false, obv: false, rvol: true, supertrend: true,
           adx: true, squeeze: false, minSl: true, minRR: true,
-          istGuard: true, obZone: true, preSweepBE: false, dailyBreaker: true,
+          istGuard: true, obZone: true, preSweepBE: false, dailyBreaker: false,
           gradeAPlusOnly: false, instEma: false, instVwap: false, instRsiMacd: false,
           instLiqSweep: false, instFvg: false, instWhaleSelect: false, newsMacroGuard: true,
           antiChaseWick: true, htfAlign4h1d: false, coin3LossCooldown24h: true, earlyEntryGuard: true, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: (m === 'CRYPTO'), ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: true, tp1BeTightSl: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: (m === 'CRYPTO'), ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
         },
         tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
         minAdx: 19, minGrade: 'A',
-        maxSlPct: m === 'CRYPTO' ? 2.5 : (m === 'NSE' ? 1.8 : 1.6),
+        maxSlPct: m === 'CRYPTO' ? 2.0 : (m === 'NSE' ? 1.8 : 1.6),
         slSwing: 5, slAtrMult: 0.0, slFallbackAtrMult: 2.25,
         slBufferPct: m === 'CRYPTO' ? 0.20 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
-        stPeriod: 10, stMult: 2.9, tp1QtyPct: 40, tp2QtyPct: 25, tp3QtyPct: 20, tp4QtyPct: 0,
+        stPeriod: 10, stMult: 2.9, tp1QtyPct: 30, tp2QtyPct: 25, tp3QtyPct: 20, tp4QtyPct: 0,
         trailMode: 'FOUR_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
         budget: m === 'NSE'
           ? { capital: 500000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
@@ -8475,7 +8496,7 @@
         minSlPct: numVal('prefMinSlPct', 0.55),
         minAdx: numVal('prefMinAdx', 20),
         minGrade: (document.getElementById('prefMinGrade') || {}).value || 'A',
-        maxSlPct: numVal('prefMaxSlPct', 2.5),
+        maxSlPct: numVal('prefMaxSlPct', 2.0),
         market: String(state.market || 'CRYPTO').toUpperCase(),
         slSwing: numVal('prefSlSwing', 5),
         slAtrMult: numVal('prefSlAtrMult', 0.25),
@@ -12231,7 +12252,7 @@
       const pill = document.getElementById('v217FilterSummaryPill');
       if (!pill) return;
       const g = (id, fb) => { const e = document.getElementById(id); return e && e.value ? e.value : fb; };
-      pill.textContent = `TP ${g('prefTp1R','0.8')}/${g('prefTp2R','1.5')}/${g('prefTp3R','2.4')}/${g('prefTp4R','3.5')}R (40/25/20/15%) · MinSL ${g('prefMinSlPct','0.75')}% · MaxSL ${g('prefMaxSlPct','2.0')}% · ADX≥${g('prefMinAdx','19')} · RVOL≥${g('prefMinRvol','1.35')}`;
+      pill.textContent = `TP ${g('prefTp1R','0.8')}/${g('prefTp2R','1.5')}/${g('prefTp3R','2.4')}/${g('prefTp4R','3.5')}R (30/25/20/25%) · MinSL ${g('prefMinSlPct','0.75')}% · MaxSL ${g('prefMaxSlPct','2.0')}% · ADX≥${g('prefMinAdx','19')} · RVOL≥${g('prefMinRvol','1.35')}`;
     }
     window.refreshV217MoneyFlow = async function(force) {
       try {

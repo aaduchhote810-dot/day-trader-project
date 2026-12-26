@@ -9391,23 +9391,23 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v218e"
+DESK_CONFIG_VERSION = "v218g"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
     "filters": {
         "orb": False, "obv": False, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
-        "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": True,
+        "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
         "gradeAPlusOnly": False, "instEma": False, "instVwap": False, "instRsiMacd": False,
         "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": True,
         "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": True, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": True, "tp1BeTightSl": True,
+        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": True, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
-    "minGrade": "A", "maxSlPct": 2.5, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.0, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
+    "minGrade": "A", "maxSlPct": 2.0, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.0, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
-    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 40, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
+    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
@@ -12572,9 +12572,15 @@ def _get_ist_7d_shield_status(trades_override=None):
     _open = [h for h in range(24) if h not in _blk_set]
     _hr_now = datetime.now(IST_TZ).hour
     try:
-        _enabled = bool((get_user_defaults().get("filters") or {}).get("ultimateSessionShield", True))
+        _fl_ist = (get_user_defaults().get("filters") or {})
+        _enabled = bool(_fl_ist.get("ultimateSessionShield", False))
+        _entry_guard_on = bool(_fl_ist.get("istGuard", True))
     except Exception:
-        _enabled = True
+        _enabled = False
+        _entry_guard_on = True
+    _entry_blk = [0, 3, 4, 6, 7, 8, 10, 16, 17, 22, 23]
+    _entry_open = [h for h in range(24) if h not in _entry_blk]
+    _entry_now_blk = bool(_entry_guard_on and (_hr_now in _entry_blk))
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
     _now_blk = bool(_enabled and (_hr_now in _blk_set))
     _now_half = bool((_enabled and (_hr_now in _half)) or _is_hol_now)
@@ -12583,12 +12589,16 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_blocked_hours_7d": _blk,
         "ist_half_hours_7d": _half,
         "ist_open_hours_7d": _open,
+        "ist_entry_guard_enabled": _entry_guard_on,
+        "ist_entry_blocked_hours": _entry_blk,
+        "ist_entry_open_hours": _entry_open,
+        "ist_entry_now_blocked": _entry_now_blk,
         "ist_hour_now": _hr_now,
         "ist_now_blocked": _now_blk,
         "ist_now_half_size": _now_half,
         "ist_holiday_active": _is_hol_now,
         "ist_holiday_name": _hol_name,
-        "ist_session_mode": "PAUSED" if _now_blk else ("HOLIDAY_50" if _is_hol_now else ("US_OPEN_50" if (_enabled and _hr_now in _half) else "FULL_100")),
+        "ist_session_mode": "PAUSED" if (_now_blk or _entry_now_blk) else ("HOLIDAY_50" if _is_hol_now else ("US_OPEN_50" if (_enabled and _hr_now in _half) else "FULL_100")),
     }
 
 
@@ -12745,10 +12755,10 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         ("instRsiMacd", f"RSI {rsi:.0f}", p9_rsi),
         ("instRsiMacd", "MACD", p10_macd),
     ]
-    # v218e Last-15-Days Optimal IST Block (blocks 00-01, 04-08, 17, 23 IST; keeps 02-03, 09, 11-16, 18-21 IST open)
+    # v218f TRUE Entry-Time Dead Hours IST Shield (blocks 00, 03-04, 06-08, 10, 16-17, 22-23 IST; keeps 01-02, 05, 09, 11-15, 18-21 IST open)
     if bool(fl.get("istGuard", True)):
         _ist_hr_now = datetime.now(IST_TZ).hour
-        _ist_ok = _ist_hr_now not in (0, 1, 4, 5, 6, 7, 8, 17, 23)
+        _ist_ok = _ist_hr_now not in (0, 3, 4, 6, 7, 8, 10, 16, 17, 22, 23)
         all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
     # v185 Ultimate Red-Window IST Shield (17-18 Dec verified: blocks 03-04 & 06-10 IST; 21:00-21:59 IST open for trading)
     if bool(fl.get("ultimateSessionShield", True)):
@@ -12838,7 +12848,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
             return None, passed_cnt, failed
 
     min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.55) / 100.0) if fl.get("minSl", True) else 0.002
-    max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.5) / 100.0)
+    max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.0) / 100.0)
     sl_swing = max(2, min(15, int(float(ud.get("slSwing") or 5))))
     sl_atr_m = max(0.0, min(3.0, float(ud.get("slAtrMult") if ud.get("slAtrMult") is not None else 0.25)))
     sl_fb_atr = max(1.0, min(4.0, float(ud.get("slFallbackAtrMult") or 2.25)))
@@ -14965,7 +14975,7 @@ def run_2day_setup_audit():
     min_grade = str(ud.get("minGrade") or ("A+" if fl.get("gradeAPlusOnly", False) else "A")).upper()
     max_misses = 0 if min_grade == "A+" else (1 if min_grade == "A" else (2 if min_grade == "B" else 99))
     min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.45) / 100.0) if fl.get("minSl", True) else 0.002
-    max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.5) / 100.0)
+    max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.0) / 100.0)
     tp1_r = max(0.5, float(ud.get("tp1R") or 1.0))
     tp2_r = max(1.0, float(ud.get("tp2R") or 2.2))
     tp3_r = max(1.5, float(ud.get("tp3R") or 3.5))
@@ -15159,7 +15169,7 @@ def run_2day_setup_audit():
                 if _cd3_on:
                     _sym_reasons.append(_cd3_msg)
                 # 3. Session / IST Dead-Hour reasons
-                if _dt_bar.hour in (0, 1, 4, 5, 6, 7, 8, 17, 23):
+                if _dt_bar.hour in (0, 3, 4, 6, 7, 8, 10, 16, 17, 22, 23):
                     _sess_reasons.append(f"IST Dead Hour ({_dt_bar.strftime('%I:%M %p')} IST blocked)")
                 _all_parts = []
                 if _tf_reasons:
