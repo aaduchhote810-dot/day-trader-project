@@ -9391,7 +9391,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v218b"
+DESK_CONFIG_VERSION = "v218c"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9399,13 +9399,13 @@ DEFAULT_USER_SETTINGS = {
         "orb": False, "obv": False, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
-        "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True,
+        "gradeAPlusOnly": False, "instEma": False, "instVwap": False, "instRsiMacd": False,
+        "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": True,
         "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
         "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": True, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
-    "minGrade": "A+", "maxSlPct": 2.5, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.0, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
+    "minGrade": "A", "maxSlPct": 2.5, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.0, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 40, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
@@ -12809,7 +12809,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         active_checks = [("Order-Block", p6_ob)]
     failed = [name for name, ok in active_checks if not ok]
     passed_cnt = len(active_checks) - len(failed)
-    min_grade = str(ud.get("minGrade") or ("A+" if fl.get("gradeAPlusOnly", True) else "A")).upper()
+    min_grade = str(ud.get("minGrade") or ("A+" if fl.get("gradeAPlusOnly", False) else "A")).upper()
     max_misses = 0 if min_grade == "A+" else (1 if min_grade == "A" else (2 if min_grade == "B" else 99))
     # v190 Hard Time/Session Shields: NEVER bypassable by Whale Order-Flow Override or grade misses!
     if bool(fl.get("pureCryptoOnly", True)) and _is_v214_stock_perp(sym):
@@ -14962,7 +14962,7 @@ def run_2day_setup_audit():
     fl = ud.get("filters") or {}
     min_rvol_cfg = max(0.5, float(ud.get("minRvol") or 1.2))
     min_adx_cfg = max(5.0, float(ud.get("minAdx") or 18.0))
-    min_grade = str(ud.get("minGrade") or ("A+" if fl.get("gradeAPlusOnly", True) else "A")).upper()
+    min_grade = str(ud.get("minGrade") or ("A+" if fl.get("gradeAPlusOnly", False) else "A")).upper()
     max_misses = 0 if min_grade == "A+" else (1 if min_grade == "A" else (2 if min_grade == "B" else 99))
     min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.45) / 100.0) if fl.get("minSl", True) else 0.002
     max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.5) / 100.0)
@@ -15071,8 +15071,8 @@ def run_2day_setup_audit():
                 ("instEma", "EMA20/50", p_ema),
                 ("instVwap", "Session VWAP", p_vwap),
             ]
-            _a_liq = bool(fl.get("instLiqSweep", True))
-            _a_fvg = bool(fl.get("instFvg", True))
+            _a_liq = bool(fl.get("instLiqSweep", False))
+            _a_fvg = bool(fl.get("instFvg", False))
             if _a_liq or _a_fvg:
                 _p_liq = _ap_check_liq_sweep(highs, lows, closes, opens, idx, is_buy)
                 _p_fvg = _ap_check_fvg_align(highs, lows, closes, idx, is_buy)
