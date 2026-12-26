@@ -204,7 +204,7 @@
 
         <!-- Screening Timeframe Switcher (AUTO Best 5m/15m, no 1h) -->
         <select id="timeframeSelect" aria-label="Screening Timeframe" class="text-xs font-mono-num font-semibold bg-white border border-[#DDD4FA] rounded-lg px-2.5 py-1.5 text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#6D28D9]/30">
-          <option value="AUTO" selected>TF: ALL-QUALIFIED (≥75% 20d &amp; +$ · 5m–30m) → Syncing...</option>
+          <option value="AUTO" selected>TF: ALL-QUALIFIED (≥75% 10d &amp; +$ · 5m–30m) → Syncing...</option>
           <option value="5m">TF: 5m</option>
           <option value="15m">TF: 15m</option>
           <option value="30m">TF: 30m</option>
@@ -217,7 +217,7 @@
         <!-- All Coins Live Trade Popup Button -->
         <button id="btnOpenLiveTradesPopup" type="button" class="text-xs font-mono-num font-bold px-2.5 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white flex items-center gap-1.5 shadow-sm">
           <span class="inline-block w-2 h-2 rounded-full bg-[#86EFAC] animate-ping"></span>
-          <span>Live Trades (ALL ≥75% 20d &amp; +$ · 5m–30m)</span>
+          <span>Live Trades (ALL ≥75% 10d &amp; +$ · 5m–30m)</span>
           <span id="livePopupCount" class="px-1.5 py-0.5 rounded bg-white/20 text-[10px]">0</span>
         </button>
 
@@ -405,7 +405,7 @@
       </div>
       <div id="v217FilterDrawerBody" class="hidden space-y-3 pt-2.5 border-t border-[#EDE9FE]">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="text-[11px] text-[#635B85]">Executes Intraday 5m / 15m / 30m (Opens EVERY TF with ≥75% Accuracy &amp; Net +ve P&amp;L over Rolling Last 20d; 1h–1d display-only) — Toggle any indicator live</p>
+        <p class="text-[11px] text-[#635B85]">Executes Intraday 5m / 15m / 30m (Opens EVERY TF with ≥75% Accuracy &amp; Net +ve P&amp;L over Rolling Last 10d; 1h–1d display-only) — Toggle any indicator live</p>
         <div class="flex flex-wrap items-center gap-2 text-xs">
           <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
             <span class="text-[#635B85]">TP1 R:</span>
@@ -516,8 +516,8 @@
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">Cloud TF:</span>
           <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#6D28D9] focus:outline-none">
-            <option value="TOP3_AUTO" selected>ALL-QUALIFIED ≥75% &amp; Net +ve (Rolling 20d · 5m/15m/30m Only)</option>
-            <option value="TOP2_AUTO">TOP-2 ≥75% &amp; Net +ve (Rolling 20d · 5m/15m/30m)</option>
+            <option value="TOP3_AUTO" selected>ALL-QUALIFIED ≥75% &amp; Net +ve (Rolling 10d · 5m/15m/30m Only)</option>
+            <option value="TOP2_AUTO">TOP-2 ≥75% &amp; Net +ve (Rolling 10d · 5m/15m/30m)</option>
             <option value="BEST_POS_AUTO">AUTO #1 Best Accuracy TF Only</option>
             <option value="30M_2H">30m &amp; 2h Only (Locked)</option>
             <option value="ALL">ALL 7 TFs (5m–1d)</option>
@@ -6312,14 +6312,19 @@
       const autoOpt = sel.querySelector('option[value="AUTO"]');
       if (autoOpt) {
         if (autoPaused || (Array.isArray(activeTfs) && activeTfs.length === 0)) {
-          autoOpt.textContent = 'TF: AUTO · ⛔ PAUSED (<75% 20d Acc or Net ≤$0)';
+          autoOpt.textContent = 'TF: AUTO · ⛔ PAUSED (<75% 10d Acc or Net ≤$0)';
+          const _topPillP = document.getElementById('topActiveTfsPill');
+          if (_topPillP) {
+            _topPillP.textContent = '⛔ AUTO-PAUSED (0/3 · <75% 10d or Net ≤$0)';
+            _topPillP.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] border border-[#FCA5A5]';
+          }
         } else if (Array.isArray(activeTfs) && activeTfs.length) {
           const _tfCnt = activeTfs.length;
           const _cloudMode = String((document.getElementById('prefCloudTf') || {}).value || state.prefCloudTf || 'TOP3_AUTO').toUpperCase();
           const _isTop3Mode = _cloudMode === 'TOP3_AUTO';
           const _modeLbl = _isTop3Mode
-            ? `ALL-QUALIFIED (≥75% 20d & +$ · ${_tfCnt}/3)`
-            : (_tfCnt >= 3 ? 'Top-3 (≥75% 20d)' : (_tfCnt === 2 ? 'Top-2 (≥75% 20d)' : 'Best-1 (≥75% 20d)'));
+            ? `ALL-QUALIFIED (≥75% 10d & +$ · ${_tfCnt}/3)`
+            : (_tfCnt >= 3 ? 'Top-3 (≥75% 10d)' : (_tfCnt === 2 ? 'Top-2 (≥75% 10d)' : 'Best-1 (≥75% 10d)'));
           autoOpt.textContent = `TF: ${_modeLbl} → ${activeTfs.join(' + ')}`;
           const _topPill = document.getElementById('topActiveTfsPill');
           if (_topPill) {
@@ -6327,7 +6332,7 @@
             _topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]';
           }
         } else {
-          autoOpt.textContent = 'TF: ALL-QUALIFIED ≥75% 20d & Net +ve (5m–30m)';
+          autoOpt.textContent = 'TF: ALL-QUALIFIED ≥75% 10d & Net +ve (5m–30m)';
         }
       }
     }
@@ -7841,10 +7846,10 @@
       const blockedTfs = ALL_11_TFS.filter(t => !activeTfs.includes(t) && !signalOnlyTfs.includes(t));
       if (bestBanner) {
         if (isAutoPaused) {
-          bestBanner.textContent = '⛔ AUTO-PAUSED: No intraday TF (5m/15m/30m) ≥75% accuracy & Net +ve over last 20d';
+          bestBanner.textContent = '⛔ AUTO-PAUSED: No intraday TF (5m/15m/30m) ≥75% accuracy & Net +ve over last 10d';
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] border border-[#FCA5A5]';
         } else {
-          const _bLbl = `QUALIFIED (${activeTfs.length}/3 · ≥75% 20d & +$)`;
+          const _bLbl = `QUALIFIED (${activeTfs.length}/3 · ≥75% 10d & +$)`;
           bestBanner.textContent = `★ ALL-TF ${_bLbl}: ${activeTfs.join(' + ')}  |  ⛔ BLOCKED (${blockedTfs.length}): ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
         }

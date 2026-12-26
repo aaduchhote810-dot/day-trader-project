@@ -9506,7 +9506,7 @@ _INTRADAY_TFS_ORDER = list(_ALL_TFS_ORDER)
 
 
 _EXEC_INTRADAY_TFS = ("5m", "15m", "30m")  # v217d: Strict intraday execution pool (1h-1d display-only)
-_TF_GATE_ROLLING_DAYS = 20
+_TF_GATE_ROLLING_DAYS = 10
 _TF_GATE_MIN_WR = 75.0
 
 
