@@ -9499,15 +9499,25 @@ def _resolve_trade_tf(sym, entry_px=0.0, exit_px=0.0, created_ms=0, updated_ms=0
 _ALL_TFS_ORDER = ["5m", "15m", "30m", "1h", "2h", "4h", "1d"]
 _HTF_SIGNAL_ONLY_TFS = []
 _INTRADAY_EXEC_TFS = list(_ALL_TFS_ORDER)
-_TOP2_TF_STATE = {"active": ["15m", "30m", "2h"], "blocked": [t for t in _ALL_TFS_ORDER if t not in ("15m", "30m", "2h")], "signal_only": [], "paused": False, "mode": "TOP3_AUTO", "ts": 0.0}
+_TOP2_TF_STATE = {
+    "active": [],
+    "blocked": list(_ALL_TFS_ORDER),
+    "signal_only": [],
+    "paused": True,
+    "synced": False,
+    "mode": "TOP3_AUTO",
+    "ts": 0.0,
+}
 
 
 _INTRADAY_TFS_ORDER = list(_ALL_TFS_ORDER)
 
 
-def _compute_best_positive_tf(tf_stats):
-    """v211: Auto-selects the #1 Highest-Accuracy Timeframe across all 7 TFs (5m–1d) with >= 50% win rate.
-    If NO timeframe has >= 50% accuracy (once closed trades exist), returns ([], all_7, True) to AUTO-PAUSE!"""
+def _compute_best_positive_tf(tf_stats, history_synced=True):
+    """v211 + Cold-Boot Sync Guard: Auto-selects the #1 Highest-Accuracy TF (5m–1d) with >= 50% WR.
+    Never unlocks any TF while CoinSwitch history has not finished syncing."""
+    if not history_synced:
+        return [], list(_ALL_TFS_ORDER), True
     valid = [
         b for b in (tf_stats or [])
         if b.get("tf") in _INTRADAY_TFS_ORDER and (int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0
@@ -9523,8 +9533,10 @@ def _compute_best_positive_tf(tf_stats):
     return active, blocked, False
 
 
-def _compute_top2_from_tf_stats(tf_stats):
-    """v211 TOP-2 QUALIFIED (>=80% WIN RATE & NET P&L > $0 across all 7 TFs 5m–1d)."""
+def _compute_top2_from_tf_stats(tf_stats, history_synced=True):
+    """v211 + Cold-Boot Sync Guard: TOP-2 QUALIFIED (>=80% WR & Net > $0 across all 7 TFs 5m–1d)."""
+    if not history_synced:
+        return [], list(_ALL_TFS_ORDER)
     exec_pool = list(_ALL_TFS_ORDER)
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []) if b.get("tf") in exec_pool)
     if not has_any:
@@ -9543,12 +9555,11 @@ def _compute_top2_from_tf_stats(tf_stats):
     return active, blocked
 
 
-def _compute_top3_from_tf_stats(tf_stats):
-    """v211 ALL-QUALIFIED TIMEFRAMES (>=80% ACCURACY AND OVERALL NET P&L > $0 — NO 3-TF CAP):
-    Evaluates ALL 7 allowed timeframes (5m, 15m, 30m, 1h, 2h, 4h, 1d) on full synced history.
-    - Opens EVERY timeframe that satisfies BOTH win_rate >= 80.0% AND net_pnl > 0.0 (can be 1..7 TFs).
-    - Blocks any timeframe with accuracy < 80.0% OR net_pnl <= 0.0.
-    - Auto-pauses if zero timeframes satisfy >= 80% AND net_pnl > 0 once closed trades exist (zero fallback)."""
+def _compute_top3_from_tf_stats(tf_stats, history_synced=True):
+    """v211 + Cold-Boot Sync Guard: ALL-QUALIFIED TIMEFRAMES (>=80% WR AND Net > $0 across 5m–1d, zero fallback).
+    Strictly blocks all 7 TFs until CoinSwitch trade history has synced cleanly."""
+    if not history_synced:
+        return [], list(_ALL_TFS_ORDER)
     exec_pool = list(_ALL_TFS_ORDER)
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []) if b.get("tf") in exec_pool)
     if not has_any:
@@ -9568,7 +9579,8 @@ def _compute_top3_from_tf_stats(tf_stats):
 
 
 def _get_active_trading_timeframes(force_refresh=False):
-    """v211: Returns (active_tfs, blocked_tfs, mode_label) respecting user's Cloud TF mode across ALL 7 TFs (5m–1d) on full history."""
+    """v211 + Cold-Boot Sync Guard: Returns (active_tfs, blocked_tfs, mode_label) across ALL 7 TFs (5m–1d).
+    Never returns active TFs on cold boot until CoinSwitch trade history has actually synced."""
     cfg_tf = str(get_user_defaults().get("cloudTf") or "TOP3_AUTO").strip().upper()
     if cfg_tf == "30M_2H":
         return ["30m", "2h"], ["5m", "15m", "1h", "4h", "1d"], "30M_2H"
@@ -9579,29 +9591,43 @@ def _get_active_trading_timeframes(force_refresh=False):
         return [one], [t for t in _ALL_TFS_ORDER if t != one], one
 
     now = time.time()
-    if force_refresh or (now - _TOP2_TF_STATE["ts"]) >= 12.0 or _TOP2_TF_STATE.get("mode") != cfg_tf:
+    if force_refresh or (not _TOP2_TF_STATE.get("synced")) or (now - _TOP2_TF_STATE["ts"]) >= 12.0 or _TOP2_TF_STATE.get("mode") != cfg_tf:
         try:
             cached = _CS_RECENT_TRADES_CACHE.get("payload")
-            if cached and isinstance(cached.get("tf_stats"), list):
+            synced_ok = False
+            tfs_src = []
+            if cached and cached.get("ok") and isinstance(cached.get("tf_stats"), list) and len(cached.get("tf_stats")) > 0:
                 tfs_src = cached["tf_stats"]
+                synced_ok = True
             else:
                 _st, _p = get_coinswitch_recent_trades(days=0, force=False)
-                tfs_src = (_p or {}).get("tf_stats") or []
+                if _st == 200 and isinstance(_p, dict) and _p.get("ok") and isinstance(_p.get("tf_stats"), list) and len(_p.get("tf_stats")) > 0:
+                    tfs_src = _p["tf_stats"]
+                    synced_ok = True
+            if not synced_ok:
+                _TOP2_TF_STATE["active"] = []
+                _TOP2_TF_STATE["blocked"] = list(_ALL_TFS_ORDER)
+                _TOP2_TF_STATE["paused"] = True
+                _TOP2_TF_STATE["synced"] = False
+                _TOP2_TF_STATE["mode"] = cfg_tf
+                return [], list(_ALL_TFS_ORDER), cfg_tf
             if cfg_tf == "TOP3_AUTO":
-                act, blk = _compute_top3_from_tf_stats(tfs_src)
+                act, blk = _compute_top3_from_tf_stats(tfs_src, history_synced=True)
                 paused = len(act) == 0 and any(int(b.get("trades", 0)) > 0 for b in tfs_src)
             elif cfg_tf == "TOP2_AUTO":
-                act, blk = _compute_top2_from_tf_stats(tfs_src)
+                act, blk = _compute_top2_from_tf_stats(tfs_src, history_synced=True)
                 paused = len(act) == 0 and any(int(b.get("trades", 0)) > 0 for b in tfs_src)
             else:
-                act, blk, paused = _compute_best_positive_tf(tfs_src)
+                act, blk, paused = _compute_best_positive_tf(tfs_src, history_synced=True)
             _TOP2_TF_STATE["active"] = act
             _TOP2_TF_STATE["blocked"] = blk
             _TOP2_TF_STATE["paused"] = paused
+            _TOP2_TF_STATE["synced"] = True
             _TOP2_TF_STATE["mode"] = cfg_tf
             _TOP2_TF_STATE["ts"] = now
         except Exception:
-            pass
+            if not _TOP2_TF_STATE.get("synced"):
+                return [], list(_ALL_TFS_ORDER), cfg_tf
     return list(_TOP2_TF_STATE["active"]), list(_TOP2_TF_STATE["blocked"]), cfg_tf
 
 
@@ -14708,6 +14734,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
     _TOP2_TF_STATE["active"] = _act_tfs
     _TOP2_TF_STATE["blocked"] = _blk_tfs
     _TOP2_TF_STATE["paused"] = _is_paused
+    _TOP2_TF_STATE["synced"] = True
     _TOP2_TF_STATE["mode"] = _cfg_mode_now
     _TOP2_TF_STATE["ts"] = time.time()
     _eff_act, _eff_blk, _eff_mode = _get_active_trading_timeframes(force_refresh=False)
@@ -14998,7 +15025,7 @@ def run_2day_setup_audit():
                 _sess_reasons = []
                 _tech_reasons = list(failed)
                 # 1. Timeframe & 4h+1d HTF Alignment reasons
-                _act_tfs_now = list(_TOP2_TF_STATE.get("active") or ["15m", "2h"])
+                _act_tfs_now = list(_TOP2_TF_STATE.get("active") or [])
                 if "15m" not in _act_tfs_now:
                     _tf_reasons.append(f"TF 15m paused (Active: {', '.join(_act_tfs_now) or 'None'})")
                 # 2. SL Cooldown reason (v107 Sweet Spot: per-coin <80% is info-only, never blocks execution)
@@ -15388,6 +15415,11 @@ def _run_cloud_autopilot_once():
     top_cands = cands[:150]
 
     _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes()
+    if _tf_mode_now in ("TOP3_AUTO", "TOP2_AUTO", "BEST_POS_AUTO") and (not _TOP2_TF_STATE.get("synced")):
+        _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes(force_refresh=True)
+        if not _TOP2_TF_STATE.get("synced"):
+            CLOUD_AUTOPILOT["last_status"] = "⏳ SYNCING COINSWITCH HISTORY: Waiting for TF accuracy before trading"
+            return
     if not _act_tfs_now:
         CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe ≥80% accuracy & Net +ve (5m–1d)"
         return
