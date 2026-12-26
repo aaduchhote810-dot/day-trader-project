@@ -4177,15 +4177,26 @@
       const tp3Px = (info && info.tp3 > 0) ? info.tp3 : (entryPx + (isLong ? 1 : -1) * Math.abs(entryPx - slPx) * 2.4);
       const tp4Px = (info && info.tp4 > 0) ? info.tp4 : (entryPx + (isLong ? 1 : -1) * Math.abs(entryPx - slPx) * 3.5);
 
-      // Latest Swing Low (LONG) or Swing High (SHORT) across visible bars
+      // v218b: Lock Swing Low (LONG) / Swing High (SHORT) at entry time if live position exists
       let swingIdx = 0;
       let swingPx = isLong ? visible[0].l : visible[0].h;
-      visible.forEach((b, idx) => {
-        if (isLong ? (b.l < swingPx) : (b.h > swingPx)) {
-          swingPx = isLong ? b.l : b.h;
-          swingIdx = idx;
-        }
-      });
+      const entrySwingLocked = Boolean(info && info.isLivePos && info.sl > 0);
+      if (entrySwingLocked) {
+        const baseSlRef = Number(info.initSl || info.sl || 0);
+        swingPx = isLong ? (baseSlRef / 0.998) : (baseSlRef / 1.002);
+        let bestD = Infinity;
+        visible.forEach((b, idx) => {
+          const d = Math.abs((isLong ? b.l : b.h) - swingPx);
+          if (d < bestD) { bestD = d; swingIdx = idx; }
+        });
+      } else {
+        visible.forEach((b, idx) => {
+          if (isLong ? (b.l < swingPx) : (b.h > swingPx)) {
+            swingPx = isLong ? b.l : b.h;
+            swingIdx = idx;
+          }
+        });
+      }
       const swingBufSl = isLong ? swingPx * 0.998 : swingPx * 1.002;
 
       const scaleVals = [
@@ -4789,10 +4800,22 @@
       const rawBars = Array.isArray(state.entryBars) && state.entryBars.length ? state.entryBars.slice(-28) : [];
       const isBuy = Boolean(info.isBuy);
 
-      // Determine latest swing low (BUY) or swing high (SELL) from live candles
+      // v218b: Lock Swing Low (LONG) / Swing High (SHORT) strictly at ENTRY time (never drift with later candles!)
       let swingIdx = -1;
       let swingPx = 0;
-      if (rawBars.length >= 3) {
+      const isSwingLocked = Boolean(info.isLivePos || info.isManual);
+      if (isSwingLocked && info.sl > 0) {
+        // Locked entry-time swing derived directly from the trade's fixed entry-time SL (±0.20% buffer)
+        const baseSlRef = Number(info.initSl || info.sl || 0);
+        swingPx = isBuy ? (baseSlRef / 0.998) : (baseSlRef / 1.002);
+        if (rawBars.length >= 3) {
+          let bestDist = Infinity;
+          rawBars.forEach((b, idx) => {
+            const d = Math.abs((isBuy ? b.l : b.h) - swingPx);
+            if (d < bestDist) { bestDist = d; swingIdx = idx; }
+          });
+        }
+      } else if (rawBars.length >= 3) {
         swingIdx = 0;
         swingPx = isBuy ? rawBars[0].l : rawBars[0].h;
         rawBars.forEach((b, idx) => {
@@ -4906,9 +4929,12 @@
         }
       };
 
-      // Swing pivot dashed amber line
+      // Swing pivot dashed amber line (LOCKED at entry time for live trades)
       if (swingPx > 0) {
-        drawLine(ySw, '#F59E0B', `${isBuy ? 'SWING LO' : 'SWING HI'} ${fmt(swingPx)}`, `${isBuy ? '-0.20%' : '+0.20%'} buf`, true, false, 1.2);
+        const swLbl = isSwingLocked
+          ? `ENTRY ${isBuy ? 'SWING LO' : 'SWING HI'} ${fmt(swingPx)} (LOCKED)`
+          : `${isBuy ? 'SWING LO' : 'SWING HI'} ${fmt(swingPx)}`;
+        drawLine(ySw, '#F59E0B', swLbl, `${isBuy ? '-0.20%' : '+0.20%'} buf`, true, false, 1.2);
       }
 
       // TP4, TP3, TP2, TP1 with exact staircase & booked/projected P&L
@@ -8313,7 +8339,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v218';
+    const DT_CONFIG_VERSION = 'v218b';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8322,11 +8348,11 @@
         filters: {
           orb: false, obv: false, rvol: true, supertrend: true,
           adx: true, squeeze: false, minSl: true, minRR: true,
-          istGuard: false, obZone: true, preSweepBE: true, dailyBreaker: false,
+          istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
           gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: true,
           antiChaseWick: true, htfAlign4h1d: false, coin3LossCooldown24h: true, earlyEntryGuard: true, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: (m === 'CRYPTO'), ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: (m === 'CRYPTO'), ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
         },
         tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),

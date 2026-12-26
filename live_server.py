@@ -434,6 +434,51 @@ def _get_hft_symbol_lock(sym):
         return lk
 
 
+
+def _check_daily_loss_breaker_v218():
+    """v218a Hard Daily Loss Breaker (-$15/day default in IST):
+    Returns (blocked: bool, today_net_usd: float, limit_usd: float, reason: str)."""
+    try:
+        ud = get_user_defaults() or {}
+        fl = ud.get("filters") or {}
+        if not bool(fl.get("dailyBreaker", False)):
+            return False, 0.0, 15.0, ""
+        limit_usd = max(5.0, float(ud.get("dailyLossLimitUsd") or 15.0))
+        today_ist = datetime.now(IST_TZ).strftime("%Y-%m-%d")
+        today_net = None
+        by_date = (_CS_DAILY_PNL_CACHE or {}).get("by_date") or {}
+        row = by_date.get(today_ist)
+        if isinstance(row, dict) and ("net" in row):
+            today_net = float(row.get("net") or 0.0)
+        if today_net is None:
+            rt_payload = (_CS_RECENT_TRADES_CACHE or {}).get("payload") or {}
+            trades = rt_payload.get("trades") or []
+            if trades:
+                s_net = 0.0
+                found_any = False
+                for t in trades:
+                    ts_v = float(t.get("ts") or t.get("updated_ms") or 0.0)
+                    if ts_v > 1e12:
+                        ts_v /= 1000.0
+                    if ts_v > 0:
+                        d_str = datetime.fromtimestamp(ts_v, tz=IST_TZ).strftime("%Y-%m-%d")
+                        if d_str == today_ist:
+                            s_net += float(t.get("net_pnl") or 0.0)
+                            found_any = True
+                if found_any:
+                    today_net = round(s_net, 4)
+        if today_net is None:
+            return False, 0.0, limit_usd, ""
+        if today_net <= -limit_usd:
+            return True, round(today_net, 2), limit_usd, (
+                f"Daily Loss Breaker Active: Today's realized P&L (${today_net:+.2f}) hit -${limit_usd:.2f} limit. "
+                f"New entries paused until 00:00 IST (open positions still managed)."
+            )
+        return False, round(today_net, 2), limit_usd, ""
+    except Exception:
+        return False, 0.0, 15.0, ""
+
+
 def execute_broker_order(payload):
     if str(payload.get("confirm", "")).strip().upper() != "YES":
         return 400, {"ok": False, "error": "Human confirmation 'YES' is required."}
@@ -478,6 +523,18 @@ def execute_broker_order(payload):
                     "deploy_grace_blocked": True,
                     "grace_remaining_sec": _grace_rem,
                 }
+
+    # v218a Guard 1b: Hard Daily Loss Breaker (-$15/day IST)
+    if (not _is_reduce_only) and (not _is_manual_override):
+        _db_blk, _db_net, _db_lim, _db_reason = _check_daily_loss_breaker_v218()
+        if _db_blk:
+            return 423, {
+                "ok": False,
+                "error": _db_reason,
+                "daily_breaker_blocked": True,
+                "today_net_usd": _db_net,
+                "daily_limit_usd": _db_lim,
+            }
 
     # v217j Guard 2: Hard Pre-Order Timeframe Re-Check (re-verifies live qualified TFs at exact order-submission time)
     _is_auto_source = _order_source in ("cloud_autopilot", "browser_auto_exec", "tradingview_webhook")
@@ -9334,21 +9391,21 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v218"
+DESK_CONFIG_VERSION = "v218b"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
     "filters": {
         "orb": False, "obv": False, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
-        "istGuard": False, "obZone": True, "preSweepBE": True, "dailyBreaker": False,
+        "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": True,
         "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": True, "autoSectorFlowGate": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
+        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": True, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
-    "minGrade": "A+", "maxSlPct": 2.5, "slSwing": 5, "slAtrMult": 0.0, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
+    "minGrade": "A+", "maxSlPct": 2.5, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.0, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 40, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
@@ -12861,6 +12918,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         "sl": sl_px,
         "sl_method": sl_method,
         "sl_buffer_pct": round(sl_buf_frac * 100.0, 2),
+        "entry_swing_px": round(float(confirmed_swing), 8) if confirmed_swing is not None else round(float(sl_px / (1.0 - sl_buf_frac) if is_buy else sl_px / (1.0 + sl_buf_frac)), 8),
         "tp1_move_pct": round(tp1_move_pct, 2),
         "blended_rr": round(blended_rr, 2),
         "tp1": tp1_px,
@@ -13768,6 +13826,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 "init_qty": _orig_q_ad,
                 "init_sl": ex_sl if ex_sl > 0 else (entry - sign * risk),
                 "current_sl": ex_sl if ex_sl > 0 else (entry - sign * risk),
+                "entry_swing_px": round((ex_sl / 0.998) if is_buy else (ex_sl / 1.002), 8) if ex_sl > 0 else 0.0,
                 "tp1": tp1,
                 "tp2": tp2,
                 "tp3": tp3,
@@ -15490,6 +15549,11 @@ def _run_cloud_autopilot_once():
 
     # v180 3-Consecutive-Loss / -$15 (2h) Auto Cool-Down Circuit Breaker (60 min pause on new entries)
     _fl_bot = (_ud_ws.get("filters") or {})
+    _db_blk_ap, _db_net_ap, _db_lim_ap, _db_msg_ap = _check_daily_loss_breaker_v218()
+    if _db_blk_ap:
+        CLOUD_AUTOPILOT["last_status"] = f"Daily Loss Breaker Active (${_db_net_ap:+.2f} <= -${_db_lim_ap:.0f}) · Resumes 00:00 IST"
+        _ap_record_event("SKIP", "SHIELD", "WAIT", f"Daily Loss Breaker (-${_db_lim_ap:.0f})", _db_msg_ap)
+        return
     if bool(_fl_bot.get("lossStreakCooldown60m", False)):
         _now_cb = time.time()
         _cb_until = float(CLOUD_AUTOPILOT.get("loss_cooldown_until", 0.0) or 0.0)
@@ -15626,6 +15690,7 @@ def _run_cloud_autopilot_once():
                 "side": side,
                 "tf": _exec_tf,
                 "entry": setup["entry"],
+                "entry_swing_px": setup.get("entry_swing_px"),
                 "init_qty": 0.0,  # locked to exact live CoinSwitch PRO filled qty on first live tick
                 "init_sl": setup["sl"],
                 "current_sl": setup["sl"],
