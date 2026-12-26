@@ -9282,7 +9282,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v217g"
+DESK_CONFIG_VERSION = "v217h"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9506,8 +9506,8 @@ _INTRADAY_TFS_ORDER = list(_ALL_TFS_ORDER)
 
 
 _EXEC_INTRADAY_TFS = ("5m", "15m", "30m")  # v217d: Strict intraday execution pool (1h-1d display-only)
-_TF_GATE_ROLLING_DAYS = 10
-_TF_GATE_MIN_WR = 70.0
+_TF_GATE_ROLLING_DAYS = 20
+_TF_GATE_MIN_WR = 75.0
 
 
 def _compute_best_positive_tf(tf_stats):
@@ -14785,7 +14785,9 @@ def get_coinswitch_recent_trades(days=0, force=False):
             _merged_trades.append(_tr_item)
     trades = _merged_trades
     payload = {
-        "tf_stats": tf_stats,
+        "tf_stats": tf_stats_10d,
+        "tf_stats_all": tf_stats,
+        "tf_stats_20d": tf_stats_10d,
         "tf_stats_10d": tf_stats_10d,
         "tf_gate_window_days": _TF_GATE_ROLLING_DAYS,
         "tf_gate_min_wr": _TF_GATE_MIN_WR,
