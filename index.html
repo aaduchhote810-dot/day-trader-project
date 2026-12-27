@@ -8373,10 +8373,17 @@
       }
 
       items.sort((a, b) => b.ts - a.ts);
+      if (!items.length && flt === 'SKIP') {
+        feed.innerHTML = '<div class="px-4 py-6 text-center text-xs text-[#1D4ED8] font-mono-num">⏳ Fetching live Cloud Bot Not-Executed Reasons &amp; Last 48h Setup Audit...</div>';
+        if (typeof window.refreshCloudAutopilotStatus === 'function') window.refreshCloudAutopilotStatus();
+        if (!state.audit2dData && typeof window.fetch2DaySetupAudit === 'function') window.fetch2DaySetupAudit();
+        return;
+      }
       feed.innerHTML = items.length
         ? items.map(x => x.html).join('')
         : '<div class="px-4 py-6 text-center text-xs text-[#635B85]">No matching trades or notifications in the last 2 days yet.</div>';
     }
+    window.renderIntelTradeNotifications = renderIntelTradeNotifications;
 
     async function fetchRecentTrades2Days(force = false) {
       try {
@@ -8424,6 +8431,10 @@
             b.classList.toggle('ring-2', active);
             b.classList.toggle('ring-[#1E1B4B]', active);
           });
+          if (state.intelNotifFilter === 'SKIP') {
+            if (typeof window.refreshCloudAutopilotStatus === 'function') window.refreshCloudAutopilotStatus();
+            if (!state.audit2dData && typeof window.fetch2DaySetupAudit === 'function') window.fetch2DaySetupAudit();
+          }
           renderIntelTradeNotifications();
         });
       });
@@ -8434,7 +8445,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v219a';
+    const DT_CONFIG_VERSION = 'v219b';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -10713,8 +10724,8 @@
         if (det) det.textContent = `${d.last_status || 'Running 24/7'}${tfTag}${csCnt} · Margin $${_mUsd.toFixed(2)} · Risk $${_bRisk.toFixed(2)} (A+ $${_aRisk.toFixed(2)}) · Heat $${_lHeat.toFixed(2)}/$${_mHeat.toFixed(2)} · Open ${d.open_positions || 0}/${d.max_open || 22} (${d.open_longs || 0}/${d.max_same_side || 7}L · ${d.open_shorts || 0}/${d.max_same_side || 7}S) · Vol ≥$${_volM}M · Scans: ${d.scans_completed || 0}`;
         state.cloudAutopilotStatus = d;
         state.cloudAutopilotEvents = Array.isArray(d.recent_events) ? d.recent_events : [];
-        if (typeof renderIntelTradeNotifications === 'function' && (state.intelNotifFilter === 'SKIP' || state.intelNotifFilter === 'ALL')) {
-          renderIntelTradeNotifications();
+        if (typeof window.renderIntelTradeNotifications === 'function' && (state.intelNotifFilter === 'SKIP' || state.intelNotifFilter === 'ALL')) {
+          window.renderIntelTradeNotifications();
         }
 
         // Hydrate Trade Notifications with the last 20 Cloud Bot decisions (Executed trades + exact Skip reasons)
@@ -10759,6 +10770,7 @@
         }
       } catch (_) {}
     });
+    window.refreshCloudAutopilotStatus = refreshCloudAutopilotStatus;
     setInterval(refreshCloudAutopilotStatus, 10000);
     setTimeout(refreshCloudAutopilotStatus, 2500);
     if (typeof fetchCoinSwitchWallet === 'function') setTimeout(fetchCoinSwitchWallet, 1500);

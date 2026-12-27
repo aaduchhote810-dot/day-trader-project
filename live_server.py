@@ -9413,7 +9413,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v219a"
+DESK_CONFIG_VERSION = "v219b"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -15158,22 +15158,23 @@ def run_2day_setup_audit():
     tp3_r = max(1.5, float(ud.get("tp3R") or 3.5))
 
     cs_listed = _ap_get_coinswitch_listed_symbols()
-    uni = get_all_coinswitch_multi_exchange_universe()
+    _audit_pure_crypto = bool((fl or {}).get("pureCryptoOnly", False))
+    uni = get_all_coinswitch_multi_exchange_universe(mode="CRYPTO" if _audit_pure_crypto else "ALL")
     tickers = uni.get("items") or []
     if not tickers:
         return 200, {"ok": True, "would_execute": [], "not_executed": [], "note": "Could not reach multi-exchange market feed."}
 
     cands = []
-    _audit_pure_crypto = bool((fl or {}).get("pureCryptoOnly", True))
     for t in tickers:
         sym = str(t.get("symbol") or "").upper()
-        if not sym.endswith("USDT") or any(x in sym for x in ("UPUSDT", "DOWNUSDT", "USDC", "FDUSD", "TUSD", "BUSD", "USDP")):
+        _sym_aud = sym.replace(".P", "")
+        if not _sym_aud.endswith("USDT") or any(x in _sym_aud for x in ("UPUSDT", "DOWNUSDT", "USDC", "FDUSD", "TUSD", "BUSD", "USDP")):
             continue
         if _audit_pure_crypto and _is_v214_stock_perp(sym):
             continue
         qv = float(t.get("quoteVolume") or 0)
         chg = float(t.get("priceChangePercent") or 0)
-        if qv < 1_000_000 or abs(chg) < 2.0:
+        if qv < 1_000_000 or abs(chg) < 1.0:
             continue
         cands.append((abs(chg), sym, "BUY" if chg > 0 else "SELL", qv, chg))
     cands.sort(key=lambda x: x[0], reverse=True)
@@ -15990,19 +15991,19 @@ def _run_cloud_autopilot_once():
             err_msg = (ores.get("error") if isinstance(ores, dict) else str(ores)) or f"HTTP {oc}"
             _ap_record_event("ERR", sym, side, f"{sym} Rejected by CoinSwitch PRO", f"Exchange rejected order: {err_msg}")
 
+    # v219b: Always record top 3 highest-scoring non-executed CoinSwitch coins so Not Executed Reasons tab is never empty
+    near_misses = sorted(
+        [(sym, side, pts, failed) for sym, side, setup, pts, failed in results if not setup and failed],
+        key=lambda x: x[2],
+        reverse=True,
+    )[:3]
+    for bm_sym, bm_side, bm_pts, bm_failed in near_misses:
+        if "Already open" in bm_failed[0]:
+            _ap_record_event("SKIP", bm_sym, bm_side, f"{bm_sym} ({bm_side}) Not Executed — Already Open", "Reason: Already has an open position on CoinSwitch PRO (1-order guard)")
+        else:
+            _ap_record_event("SKIP", bm_sym, bm_side, f"{bm_sym} ({bm_side}) Not Executed — {bm_pts}/10", f"Reason: Failed {', '.join(bm_failed[:5])}")
     if not executed_any:
-        # Record top 3 highest-scoring non-executed CoinSwitch coins with exact failed condition reasons
-        near_misses = sorted(
-            [(sym, side, pts, failed) for sym, side, setup, pts, failed in results if not setup and failed],
-            key=lambda x: x[2],
-            reverse=True,
-        )[:3]
-        for bm_sym, bm_side, bm_pts, bm_failed in near_misses:
-            if "Already open" in bm_failed[0]:
-                _ap_record_event("SKIP", bm_sym, bm_side, f"{bm_sym} ({bm_side}) Not Executed — Already Open", "Reason: Already has an open position on CoinSwitch PRO (1-order guard)")
-            else:
-                _ap_record_event("SKIP", bm_sym, bm_side, f"{bm_sym} ({bm_side}) Not Executed — {bm_pts}/10", f"Reason: Failed {', '.join(bm_failed[:5])}")
-        CLOUD_AUTOPILOT["last_status"] = f"Active 24/7 · Scanned {len(top_cands)}/{len(cs_listed) or len(cands)} CoinSwitch coins · Max Open {len(live_pos)}/{CLOUD_AUTOPILOT['max_open']}"
+        CLOUD_AUTOPILOT["last_status"] = f"Active 24/7 · Scanned {len(top_cands)}/{len(cs_listed) or len(cands)} CoinSwitch coins (Crypto + US Stock Perps) · Max Open {len(live_pos)}/{CLOUD_AUTOPILOT['max_open']}"
 
 
 def _fast_sl_guard_loop():
