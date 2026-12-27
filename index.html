@@ -4994,8 +4994,8 @@
       if (f.istGuard) {
         if (state.market === 'CRYPTO') {
           const istHr = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
-          const blockedHrs = new Set([4, 20]);
-          checks.push({ rule: 'Crypto IST Entry Shield (04, 20 IST · 22/24h Active)', ok: !blockedHrs.has(istHr), detail: `IST ${istHr}:00` });
+          const blockedHrs = new Set([4, 10, 18, 20, 21]);
+          checks.push({ rule: 'Crypto IST Dead-Hour Shield (04, 10, 18, 20, 21 IST · 19/24h Active)', ok: !blockedHrs.has(istHr), detail: `IST ${istHr}:00` });
         } else if (state.market === 'NSE') {
           const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
           const mins = Number(parts[0]) * 60 + Number(parts[1]);
@@ -8297,7 +8297,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v220_vibranium_optimal';
+    const DT_CONFIG_VERSION = 'v220_vibranium_daily';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8328,7 +8328,7 @@
         autoExec: {
           marginUsd: m === 'NSE' ? 5000 : (m === 'US' ? 100 : 40),
           maxLossPct: 10, maxOpen: 50,
-          minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 15000000),
+          minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 20000000),
           constantRBaseRiskUsd: 4.20, constantRBaseRiskPct: 0.35, constantRMaxRiskUsd: 50.0, maxPortfolioHeatPct: 8.5, aPlusMoneyFlowMult: 1.0, maxSameSideOpen: 18, lossCooldownMin: 0,
           entryOrderType: 'MAKER_POST_ONLY', autoCompound: true,
           compoundMode: 'STEP_LADDER',
@@ -10571,7 +10571,7 @@
         const _aRisk = Number(d.aplus_risk_usd || 0);
         const _lHeat = Number(d.live_heat_usd || 0);
         const _mHeat = Number(d.max_heat_usd || 0);
-        const _volM = Math.round((Number(d.min_vol_usd || 7000000) / 1000000) * 10) / 10;
+        const _volM = Math.round((Number(d.min_vol_usd || 20000000) / 1000000) * 10) / 10;
         const _capU = Number(d.compound_max_usd || 800);
         if (det) det.textContent = `${d.last_status || 'Running 24/7'}${tfTag}${csCnt} · Margin $${_mUsd.toFixed(2)} · Risk $${_bRisk.toFixed(2)} (A+ $${_aRisk.toFixed(2)}) · Heat $${_lHeat.toFixed(2)}/$${_mHeat.toFixed(2)} · Open ${d.open_positions || 0}/${d.max_open || 22} (${d.open_longs || 0}/${d.max_same_side || 7}L · ${d.open_shorts || 0}/${d.max_same_side || 7}S) · Vol ≥$${_volM}M · Scans: ${d.scans_completed || 0}`;
         state.cloudAutopilotStatus = d;

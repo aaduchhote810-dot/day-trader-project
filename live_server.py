@@ -4693,8 +4693,8 @@ def get_live_market_regime(market="CRYPTO", force=False):
         "benchmark": rules["bench"],
         "regime": regime,
         "early_catch_recommended": early_rec,
-        "adaptive_min_vol_raw": min(float(vol_raw or 7_000_000), float(((get_user_defaults().get("autoExec") or {}).get("minVolUsd") or 7_000_000))) if mkt == "CRYPTO" else vol_raw,
-        "adaptive_min_vol_label": f"${min(float(vol_raw or 7_000_000), float(((get_user_defaults().get('autoExec') or {}).get('minVolUsd') or 7_000_000)))/1e6:.0f}M" if mkt == "CRYPTO" else vol_lbl,
+        "adaptive_min_vol_raw": min(float(vol_raw or 20_000_000), float(((get_user_defaults().get("autoExec") or {}).get("minVolUsd") or 20_000_000))) if mkt == "CRYPTO" else vol_raw,
+        "adaptive_min_vol_label": f"${min(float(vol_raw or 20_000_000), float(((get_user_defaults().get('autoExec') or {}).get('minVolUsd') or 20_000_000)))/1e6:.0f}M" if mkt == "CRYPTO" else vol_lbl,
         "adx": adx,
         "chop": chop,
         "wick_ratio_pct": wick_pct,
@@ -4708,7 +4708,7 @@ def get_live_market_regime(market="CRYPTO", force=False):
         _MARKET_REGIME_CACHE["last_early"] = early_rec
     return dict(payload)
 
-def _get_adaptive_crypto_min_vol(default_vol=12_000_000):
+def _get_adaptive_crypto_min_vol(default_vol=20_000_000):
     fl = (get_user_defaults().get("filters") or {})
     base_v = float(default_vol)
     if bool(fl.get("autoRegimeEarlyCatch", True)):
@@ -4716,7 +4716,7 @@ def _get_adaptive_crypto_min_vol(default_vol=12_000_000):
             reg = get_live_market_regime("CRYPTO")
             adp_v = float(reg.get("adaptive_min_vol_raw") or base_v)
             # v218j Bug #1 Fix: never override user's lower $12M minVolUsd back up to $18M-$25M
-            return min(base_v, adp_v) if base_v > 0 else adp_v
+            return max(base_v, adp_v) if base_v > 0 else adp_v
         except Exception:
             pass
     return base_v
@@ -5560,7 +5560,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "open_longs": CLOUD_AUTOPILOT.get("open_longs", 0),
                 "open_shorts": CLOUD_AUTOPILOT.get("open_shorts", 0),
                 "max_same_side": CLOUD_AUTOPILOT.get("max_same_side", 7),
-                "min_vol_usd": CLOUD_AUTOPILOT.get("min_vol_usd", 7000000),
+                "min_vol_usd": CLOUD_AUTOPILOT.get("min_vol_usd", 20000000),
                 "compound_max_usd": float(((get_user_defaults().get("autoExec") or {}).get("compoundMaxUsd") or 800.0)),
                 "open_positions": CLOUD_AUTOPILOT["open_positions"],
                 "scans_completed": CLOUD_AUTOPILOT["scans_completed"],
@@ -9455,7 +9455,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_optimal"
+DESK_CONFIG_VERSION = "v220_vibranium_daily"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9475,7 +9475,7 @@ DEFAULT_USER_SETTINGS = {
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
-        "marginUsd": 40, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 15000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
+        "marginUsd": 40, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
         "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 100.0,
         "compoundStepUsd": 5.0, "compoundBelowBaseUsd": 30.0, "compoundPct": 10.0, "compoundMaxUsd": 250.0,
@@ -15848,7 +15848,7 @@ def _run_cloud_autopilot_once():
             return
 
     _whale_map = _fetch_global_whale_bigdata_map() if _use_whale_sel else {}
-    min_vol_gate = _get_adaptive_crypto_min_vol(max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 7_000_000)))
+    min_vol_gate = _get_adaptive_crypto_min_vol(max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 20_000_000)))
     _max_chg_cap = 35.0  # v219f: never drop hot 10%-35% trending movers; candle wick guard handles overextended bars
     cands = []
     for t in tickers:
