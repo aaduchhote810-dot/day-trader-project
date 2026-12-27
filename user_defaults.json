@@ -19,7 +19,7 @@
     "instVwap": true,
     "instRsiMacd": false,
     "instLiqSweep": false,
-    "instFvg": true,
+    "instFvg": false,
     "instWhaleSelect": false,
     "newsMacroGuard": false,
     "antiChaseWick": true,
@@ -135,7 +135,7 @@
         "instVwap": true,
         "instRsiMacd": false,
         "instLiqSweep": false,
-        "instFvg": true,
+        "instFvg": false,
         "instWhaleSelect": false,
         "newsMacroGuard": false,
         "antiChaseWick": true,
@@ -233,8 +233,8 @@
       "liqSweepValidBars": 5.0,
       "stPeriod": 10.0,
       "stMult": 2.9,
-      "updated_at_ist": "28 Dec 12:11:27 AM IST",
-      "updated_at_ts": 1798396887428
+      "updated_at_ist": "28 Dec 12:11:28 AM IST",
+      "updated_at_ts": 1798396888822
     },
     "NSE": {
       "filters": {
@@ -364,7 +364,7 @@
       "tp4QtyPct": 0
     }
   },
-  "updated_at_ist": "28 Dec 12:11:27 AM IST",
-  "updated_at_ts": 1798396887428,
+  "updated_at_ist": "28 Dec 12:11:28 AM IST",
+  "updated_at_ts": 1798396888822,
   "github_synced": true
 }
