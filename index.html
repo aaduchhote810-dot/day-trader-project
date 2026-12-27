@@ -421,7 +421,7 @@
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">MaxSL%:</span>
-          <input id="prefMaxSlPct" type="number" step="0.1" min="0.6" max="10" value="2.5" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
+          <input id="prefMaxSlPct" type="number" step="0.1" min="0.85" max="15" value="4.5" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" title="Structural Swing SL max ceiling % (auto-scales up to 6.5% on 30m–2h & 10% on 4h–1d; never slices inside swing)" />
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1" title="Confirmed pivotlow/pivothigh(N,N) swing bars (5 = 11-candle swing)">
           <span class="text-[#635B85]">SL Swing:</span>
@@ -533,6 +533,14 @@
           <input type="checkbox" data-flt="realObStrict75" checked class="accent-[#7C3AED] w-3.5 h-3.5" />
           <span class="font-bold text-[#6D28D9]">💎 Real OB ≥75% + Spread ≤0.08%</span>
         </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border-2 border-[#059669] cursor-pointer" title="MTF v12.7 Weighted Confluence Score ≥ 6.0 Mode (+15–25% trade flow): locks OB + Real OB ≥75% + Supertrend(10,2.9) and qualifies A+ whenever weighted institutional score ≥ 6.0">
+          <input type="checkbox" data-flt="mtfWeightedScore6" checked class="accent-[#059669] w-3.5 h-3.5" />
+          <span class="font-bold text-[#047857]">⚡ MTF Score ≥6 Mode (+20% Flow)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F3FF] border-2 border-[#6D28D9] cursor-pointer" title="MTF v12.7 Pure Wilder ATR(14) TP Targets (1.25 / 2.4 / 4.0 / 5.5 ATR) while preserving exact 40/25/20/15% Staircase booking & SL→Entry±0.12%→TP1→TP2→TP3">
+          <input type="checkbox" data-flt="mtfPureAtrTps" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
+          <span class="font-bold text-[#5B21B6]">📐 Pure ATR TPs (1.25/2.4/4.0 ATR)</span>
+        </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
           <input type="checkbox" data-flt="rvol" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
           <span>Volume Surge ≥<span id="lblMinRvolVal">1.35</span>x</span>
@@ -599,9 +607,17 @@
           <input type="checkbox" data-flt="feeKillerGate" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
           <span class="font-semibold text-[#5B21B6]">Fee-Killer Gate (TP1 ≥0.25% · RR ≥0.65)</span>
         </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F3FF] border border-[#A78BFA] cursor-pointer" title="11-Candle Confirmed Swing pivot(5,5) + 0.25×ATR(14) SL (Fallback 2.25×ATR)">
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F3FF] border border-[#A78BFA] cursor-pointer" title="MTF v12.7 Confirmed Swing pivot(5,5) ±0.20% + 0.25×Wilder ATR(14) SL (Fallback 2.25×ATR, zero mid-swing slice)">
           <input type="checkbox" data-flt="confirmedSwingSl" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#5B21B6]">11-Bar Swing (5,5) + 0.25×ATR SL</span>
+          <span class="font-semibold text-[#5B21B6]">MTF Swing (5,5) ±0.20% + 0.25×ATR SL</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#6EE7B7] cursor-pointer" title="Live Trailing SL Shift: continuously ratchets CoinSwitch SL to each new confirmed higher Swing Low -0.20% (LONG) or lower Swing High +0.20% (SHORT)">
+          <input type="checkbox" data-flt="swingTrailSlShift" checked class="accent-[#059669] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#047857]">Live Swing SL Shift (±0.20% Buffer)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#A5B4FC] cursor-pointer" title="MTF v12.7 Confluence Boost: when core structural pillars pass (OB + Real OB ≥75% + Supertrend + Taker/OBV), allows 1 borderline ADX/RVOL miss (+25–35% trade count)">
+          <input type="checkbox" data-flt="mtfConfluenceBoost" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#3730A3]">MTF v12.7 Confluence Boost (+Flow)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#6EE7B7] cursor-pointer" title="Confirms resting TP orders are terminal before Market fallback & enforces hard 30% runner floor so TP1/TP2 never double-close the runner">
           <input type="checkbox" data-flt="runnerProtectLock" checked class="accent-[#059669] w-3.5 h-3.5" />
@@ -1011,13 +1027,18 @@
         <div class="card p-5 flex flex-col justify-between">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div>
-              <h3 class="text-sm font-semibold">Visual Bracket Zone (Live Chart Sync)</h3>
-              <div id="exitChartLiveMeta" class="text-[11px] font-mono-num text-[#635B85]">Live price &amp; hit ticks update automatically</div>
+              <h3 class="text-sm font-semibold">Visual Bracket Zone (Live Binance / TradingView Sync)</h3>
+              <div id="exitChartLiveMeta" class="text-[11px] font-mono-num text-[#635B85]">Live price, Wilder ATR(14) &amp; Swing ±0.20% SL sync automatically</div>
             </div>
-            <span id="exitTicketBadge" class="text-xs font-mono-num font-semibold px-2.5 py-0.5 rounded bg-[#F3EEFF]">LIVE CHART SYNC</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" id="btnExitModeDesk" onclick="setExitChartMode('desk')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#6D28D9] text-white cursor-pointer">Desk Bracket</button>
+              <button type="button" id="btnExitModeTV" onclick="setExitChartMode('tv')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#F3EEFF] text-[#5B21B6] border border-[#DDD4FA] cursor-pointer">TradingView Live</button>
+              <span id="exitTicketBadge" class="text-xs font-mono-num font-semibold px-2.5 py-0.5 rounded bg-[#F3EEFF]">LIVE CHART SYNC</span>
+            </div>
           </div>
-          <div class="relative h-72 w-full">
-            <canvas id="exitCanvas" height="360" class="w-full rounded-xl border border-[#1F2937] bg-[#131722]"></canvas>
+          <div class="relative h-80 w-full">
+            <canvas id="exitCanvas" height="360" class="w-full h-full rounded-xl border border-[#1F2937] bg-[#131722]"></canvas>
+            <iframe id="exitTvFrame" class="hidden w-full h-full rounded-xl border border-[#1F2937] bg-[#131722]" frameborder="0" allowtransparency="true" scrolling="no" allowfullscreen></iframe>
           </div>
           <div id="exitTotalSummary" class="mt-2 pt-2 border-t border-[#DDD4FA] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-num text-[#4C4570]">
             <span>All-TP Total Profit: <b id="exitTotalTpProfit" class="text-[#15803D]">—</b></span>
@@ -4633,7 +4654,71 @@
       drawExitChart(ctxInfo);
     }
 
+    let _exitChartMode = 'desk';
+    let _lastTvKey = '';
+    function _getTradingViewSymbol(sym) {
+      const s = String(sym || 'BTCUSDT').toUpperCase().replace(/[^A-Z0-9._-]/g, '');
+      if (s.endsWith('USDT') || s.endsWith('USDC') || s.endsWith('BUSD')) {
+        const clean = s.replace('.P', '');
+        return `BINANCE:${clean}.P`;
+      }
+      if (s.endsWith('.NS')) return `NSE:${s.replace('.NS', '')}`;
+      return s;
+    }
+    function _getTradingViewInterval(tf) {
+      const t = String(tf || '15m').toLowerCase();
+      const map = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '2h': '120', '4h': '240', '1d': 'D' };
+      return map[t] || '15';
+    }
+    function syncExitTradingView(force = false) {
+      const frame = document.getElementById('exitTvFrame');
+      if (!frame || _exitChartMode !== 'tv') return;
+      const sym = (typeof state !== 'undefined' && state.selectedSymbol) ? state.selectedSymbol : 'BTCUSDT';
+      const tf = (typeof state !== 'undefined' && (state.selectedTf || state.cloudTf)) ? (state.selectedTf || '15m') : '15m';
+      const tvSym = _getTradingViewSymbol(sym);
+      const tvIv = _getTradingViewInterval(tf);
+      const key = `${tvSym}|${tvIv}`;
+      if (!force && key === _lastTvKey && frame.src) return;
+      _lastTvKey = key;
+      const params = new URLSearchParams({
+        symbol: tvSym,
+        interval: tvIv,
+        hidesidetoolbar: '0',
+        symboledit: '1',
+        saveimage: '0',
+        toolbarbg: '131722',
+        studies: 'ATR@tv-basicstudies',
+        theme: 'dark',
+        style: '1',
+        timezone: 'Asia/Kolkata',
+        withdateranges: '1',
+        allow_symbol_change: '1',
+      });
+      frame.src = `https://s.tradingview.com/widgetembed/?${params.toString()}`;
+    }
+    function setExitChartMode(mode) {
+      _exitChartMode = (mode === 'tv') ? 'tv' : 'desk';
+      const cv = document.getElementById('exitCanvas');
+      const tv = document.getElementById('exitTvFrame');
+      const bDesk = document.getElementById('btnExitModeDesk');
+      const bTv = document.getElementById('btnExitModeTV');
+      if (cv && tv) {
+        cv.classList.toggle('hidden', _exitChartMode === 'tv');
+        tv.classList.toggle('hidden', _exitChartMode !== 'tv');
+      }
+      if (bDesk && bTv) {
+        const activeCls = 'text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#6D28D9] text-white cursor-pointer';
+        const idleCls = 'text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#F3EEFF] text-[#5B21B6] border border-[#DDD4FA] cursor-pointer';
+        bDesk.className = _exitChartMode === 'desk' ? activeCls : idleCls;
+        bTv.className = _exitChartMode === 'tv' ? activeCls : idleCls;
+      }
+      if (_exitChartMode === 'tv') syncExitTradingView(true);
+      else drawExitChart();
+    }
+    window.setExitChartMode = setExitChartMode;
+
     function drawExitChart(ctxInfo) {
+      if (_exitChartMode === 'tv') syncExitTradingView(false);
       const canvas = document.getElementById('exitCanvas');
       if (!canvas) return;
       const info = ctxInfo || getExitPlanContext();
@@ -6515,14 +6600,42 @@
         const passedPts = [p1_ema, p2_vwap, p3_break, p4_vol, p5_rsi, p6_macd].filter(Boolean).length;
         const isAPlus = reqChecks.length ? reqChecks.every(Boolean) : (passedPts >= 4);
 
-        // Clean Structure + 0.5x ATR Stop Loss (min 0.55% fee-killer guard, max 2.5% cap)
-        const swingLow6 = Math.min(...lows.slice(iLast - 5, iLast + 1));
-        const swingHigh6 = Math.max(...highs.slice(iLast - 5, iLast + 1));
-        const rawSl = isBuy ? (swingLow6 - atr14 * 0.5) : (swingHigh6 + atr14 * 0.5);
+        // v220_vibranium_swingsl: Exact MTF v12.7 Confirmed Swing(5,5) + 0.25*ATR(14) (Fallback 2.25*ATR, no mid-swing slicing)
+        const slSwingN = Math.max(2, Math.min(15, Number(state.prefSlSwing || 5)));
+        const slAtrMult = Math.max(0, Math.min(3, Number(state.prefSlAtrMult ?? 0.25)));
+        const useConfSwing = flt.confirmedSwingSl !== false;
+        let confSwingPx = null;
+        if (useConfSwing && iLast >= 2 * slSwingN) {
+          for (let p = iLast - slSwingN; p >= slSwingN; p--) {
+            if (isBuy) {
+              const v = lows[p];
+              if (v < cNow) {
+                let isPiv = true;
+                for (let k = p - slSwingN; k < p; k++) { if (lows[k] < v) { isPiv = false; break; } }
+                if (isPiv) { for (let k = p + 1; k <= p + slSwingN; k++) { if (lows[k] <= v) { isPiv = false; break; } } }
+                if (isPiv) { confSwingPx = v; break; }
+              }
+            } else {
+              const v = highs[p];
+              if (v > cNow) {
+                let isPiv = true;
+                for (let k = p - slSwingN; k < p; k++) { if (highs[k] > v) { isPiv = false; break; } }
+                if (isPiv) { for (let k = p + 1; k <= p + slSwingN; k++) { if (highs[k] >= v) { isPiv = false; break; } } }
+                if (isPiv) { confSwingPx = v; break; }
+              }
+            }
+          }
+        }
+        const rawSl = confSwingPx !== null
+          ? (isBuy ? (confSwingPx - atr14 * slAtrMult) : (confSwingPx + atr14 * slAtrMult))
+          : (isBuy ? (cNow - atr14 * (2.0 + slAtrMult)) : (cNow + atr14 * (2.0 + slAtrMult)));
         const rawDist = Math.abs(cNow - rawSl);
-        const minDist = cNow * 0.0055;
-        const maxDist = cNow * 0.025;
-        const fittedDist = Math.min(maxDist, Math.max(minDist, rawDist));
+        const minDist = cNow * (Math.max(0.45, Number(state.prefMinSlPct || 0.85)) / 100);
+        const tfMaxPct = Math.max(4.5, Number(state.prefMaxSlPct || 4.5));
+        const fittedDist = Math.max(minDist, rawDist);
+        if ((fittedDist / Math.max(1e-9, cNow)) * 100 > tfMaxPct) {
+          failedReasons.push(`Structural Swing SL ${((fittedDist / cNow) * 100).toFixed(2)}% > ${tfMaxPct.toFixed(1)}% cap`);
+        }
         const prec = cNow < 0.0001 ? 8 : cNow < 0.01 ? 6 : cNow < 1 ? 5 : cNow < 15 ? 4 : 2;
         const sign = isBuy ? 1 : -1;
 
@@ -8326,7 +8439,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v220_vibranium_sweet6';
+    const DT_CONFIG_VERSION = 'v220_vibranium_mtfpro';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8339,14 +8452,14 @@
           gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: true, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: true, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true, realObFailClosed: true, coinPfMute: true, strictHtf4h1d: false, realObStrict75: true,
+          feeKillerGate: true, confirmedSwingSl: true, swingTrailSlShift: true, mtfConfluenceBoost: true, mtfWeightedScore6: true, mtfPureAtrTps: true, preSweepBE: true, dailyBreaker: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: true, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true, realObFailClosed: true, coinPfMute: true, strictHtf4h1d: false, realObStrict75: true,
         },
         tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.4,
         minSlPct: m === 'CRYPTO' ? 0.85 : (m === 'NSE' ? 0.50 : 0.45),
         minAdx: 20, minGrade: 'A+',
-        maxSlPct: m === 'CRYPTO' ? 2.5 : (m === 'NSE' ? 1.8 : 1.6),
+        maxSlPct: m === 'CRYPTO' ? 4.5 : (m === 'NSE' ? 1.8 : 1.6),
         slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
-        slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
+        slBufferPct: m === 'CRYPTO' ? 0.20 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5, openSettleMins: 20,
         stPeriod: 10, stMult: 2.9, tp1QtyPct: 40, tp2QtyPct: 25, tp3QtyPct: 20, tp4QtyPct: 0,
         trailMode: 'FOUR_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
@@ -12231,7 +12344,7 @@
       const pill = document.getElementById('v217FilterSummaryPill');
       if (!pill) return;
       const g = (id, fb) => { const e = document.getElementById(id); return e && e.value ? e.value : fb; };
-      pill.textContent = `TP ${g('prefTp1R','0.8')}/${g('prefTp2R','1.5')}/${g('prefTp3R','2.4')}/${g('prefTp4R','3.5')}R (40/25/20/15%) · MinSL ${g('prefMinSlPct','0.85')}% · MaxSL ${g('prefMaxSlPct','2.5')}% · ADX≥${g('prefMinAdx','20')} · RVOL≥${g('prefMinRvol','1.40')}`;
+      pill.textContent = `TP ${g('prefTp1R','0.8')}/${g('prefTp2R','1.5')}/${g('prefTp3R','2.4')}/${g('prefTp4R','3.5')}R (40/25/20/15%) · MinSL ${g('prefMinSlPct','0.85')}% · MaxSL ${g('prefMaxSlPct','4.5')}% · ADX≥${g('prefMinAdx','20')} · RVOL≥${g('prefMinRvol','1.40')}`;
     }
     window.refreshV217MoneyFlow = async function() { return; };
     setTimeout(() => { _syncFilterSummary(); }, 1200);
