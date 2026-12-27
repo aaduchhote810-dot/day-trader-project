@@ -5355,7 +5355,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 except Exception:
                     pass
                 return {"underlying": name, "spot": 0.0, "chg": 0.0, "step": step, "lot": lot, "atr": 1.0, "live": False}
-            with ThreadPoolExecutor(max_workers=10) as ex_u:
+            with ThreadPoolExecutor(max_workers=12) as ex_u:
                 for item in ex_u.map(_fetch_us_opt, us_opt_syms):
                     if item["spot"] > 0:
                         out_us.append(item)
@@ -5392,7 +5392,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                     "lot": lot,
                     "live": card.get("source") == "yahoo_live",
                 }
-            with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
                 for res in ex.map(_fetch_opt, opt_syms):
                     if res:
                         out.append(res)
@@ -5414,7 +5414,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             cfg_syms = cfg.get("nse_watchlist", []) if mkt == "NSE" else cfg.get("us_watchlist", [])
             syms = list(dict.fromkeys(list(base_syms) + list(cfg_syms)))
             cards = []
-            with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
                 for res in ex.map(lambda s: fetch_stock_card(s, interval), syms):
                     if res:
                         cards.append(res)
@@ -9413,7 +9413,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v219"
+DESK_CONFIG_VERSION = "v219a"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -10381,7 +10381,8 @@ def get_all_coinswitch_multi_exchange_universe(mode="CRYPTO"):
     merged = []
     src_counts = {"Binance Futures": 0, "Bybit Perps": 0, "Binance Spot": 0, "CoinSwitch HFT": 0}
     for sym in target_syms:
-        if sym in stable_skip or not sym.endswith("USDT"):
+        _sym_u_chk = sym.replace(".P", "")
+        if _sym_u_chk in stable_skip or not _sym_u_chk.endswith("USDT"):
             continue
         _is_stk = _is_v214_stock_perp(sym)
         if _mode_u == "CRYPTO" and _is_stk:
@@ -10648,7 +10649,7 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
                         }
                     except Exception:
                         return None
-                with concurrent.futures.ThreadPoolExecutor(max_workers=10) as _ex_mf:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=12) as _ex_mf:
                     for _r_mf in _ex_mf.map(_fetch_eq_mf, _eq_jobs):
                         if _r_mf:
                             items.append(_r_mf)
@@ -11380,7 +11381,7 @@ def get_global_all_exchange_volume_bias(force=False):
     exchanges = []
     raw_coins = []
     _RAW_MAJORS = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT")
-    with ThreadPoolExecutor(max_workers=10) as ex_pool:
+    with ThreadPoolExecutor(max_workers=12) as ex_pool:
         ex_futs = [
             ex_pool.submit(_fetch_binance),
             ex_pool.submit(_fetch_okx),
@@ -11468,7 +11469,7 @@ def get_global_all_exchange_volume_bias(force=False):
                 return kl if (c == 200 and isinstance(kl, list)) else []
 
             _by_day_raw = {}
-            with ThreadPoolExecutor(max_workers=10) as wk_pool:
+            with ThreadPoolExecutor(max_workers=12) as wk_pool:
                 wk_futs = [wk_pool.submit(_fetch_1d_raw, s) for s in ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT")]
                 for wf in wk_futs:
                     try:
@@ -15670,8 +15671,9 @@ def _run_cloud_autopilot_once():
     except Exception:
         pass
 
-    # 2. Fetch 100% of ALL CoinSwitch PRO listed coins with highest-volume multi-exchange order-flow tickers
-    uni = get_all_coinswitch_multi_exchange_universe()
+    # 2. Fetch 100% of ALL CoinSwitch PRO listed coins (Crypto + US Stock/ETF Perps like SNDKUSDT.P)
+    _uni_mode_ap = "CRYPTO" if bool(((get_user_defaults().get("filters") or {}).get("pureCryptoOnly", False))) else "ALL"
+    uni = get_all_coinswitch_multi_exchange_universe(mode=_uni_mode_ap)
     tickers = uni.get("items") or []
     if not tickers:
         CLOUD_AUTOPILOT["last_status"] = "Multi-exchange ticker fetch retry on next cycle"
@@ -15691,7 +15693,8 @@ def _run_cloud_autopilot_once():
     cands = []
     for t in tickers:
         sym = str(t.get("symbol", "")).upper()
-        if not sym.endswith("USDT") or sym in stable_skip:
+        _sym_norm = sym.replace(".P", "")
+        if not _sym_norm.endswith("USDT") or _sym_norm in stable_skip:
             continue
         if bool((_ud_ws.get("filters") or {}).get("pureCryptoOnly", True)) and _is_v214_stock_perp(sym):
             continue
@@ -15722,7 +15725,7 @@ def _run_cloud_autopilot_once():
             cands.append((sc_val, sym, "SELL", "5m" if abs(chg) >= 4.5 else "15m"))
 
     cands.sort(key=lambda x: x[0], reverse=True)
-    top_cands = cands[:150]
+    top_cands = cands  # v219a: scan 100% of ALL qualifying CoinSwitch coins (Crypto + US Stock Perps) simultaneously
 
     _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes()
     if _tf_mode_now in ("TOP3_AUTO", "TOP2_AUTO", "BEST_POS_AUTO") and (not _TOP2_TF_STATE.get("synced")):
@@ -15820,7 +15823,7 @@ def _run_cloud_autopilot_once():
                 best_tf = tf_try
         return (sym, side, None, max(0, best_pts), best_failed or [f"No match on {best_tf}"])
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
         results = list(ex.map(_eval_one, top_cands))
     # v217e: Prioritize Money-Flow-Aligned Sector Leaders first
     results.sort(key=lambda r: (1 if r[2] else 0, int((r[2] or {}).get("money_flow_boost", 0)) if isinstance(r[2], dict) else 0, r[3]), reverse=True)
