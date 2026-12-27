@@ -241,8 +241,8 @@
       "liqSweepValidBars": 5.0,
       "stPeriod": 10.0,
       "stMult": 2.9,
-      "updated_at_ist": "28 Dec 02:12:24 AM IST",
-      "updated_at_ts": 1798404144805
+      "updated_at_ist": "28 Dec 02:12:25 AM IST",
+      "updated_at_ts": 1798404145011
     },
     "NSE": {
       "filters": {
@@ -372,7 +372,7 @@
       "tp4QtyPct": 0
     }
   },
-  "updated_at_ist": "28 Dec 02:12:24 AM IST",
-  "updated_at_ts": 1798404144805,
+  "updated_at_ist": "28 Dec 02:12:25 AM IST",
+  "updated_at_ts": 1798404145011,
   "github_synced": true
 }
