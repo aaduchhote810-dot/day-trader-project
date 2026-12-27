@@ -9612,7 +9612,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_final"
+DESK_CONFIG_VERSION = "v220_vibranium_pureswing"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9626,7 +9626,7 @@ DEFAULT_USER_SETTINGS = {
         "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True, "realObFailClosed": True, "coinPfMute": True, "strictHtf4h1d": False, "realObStrict75": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.4, "minSlPct": 0.85, "minAdx": 20,
-    "minGrade": "A+", "maxSlPct": 4.5, "dailyLossLimitUsd": 24.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
+    "minGrade": "A+", "maxSlPct": 12.0, "dailyLossLimitUsd": 24.0, "slSwing": 5, "slAtrMult": 0.0, "slFallbackAtrMult": 2.0, "slBufferPct": 0.20,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 20,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 40, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
@@ -13060,21 +13060,21 @@ def _ap_calc_wilder_atr14(highs, lows, closes, i_last, period=14):
     return rma
 
 
-def _get_tf_native_profile(interval, base_min_sl_pct=0.85, base_max_sl_pct=4.5):
-    """v220_vibranium_mtftf: Native per-timeframe SL & ATR volatility profile (5m through 1d) so every TF trades its own chart structure."""
+def _get_tf_native_profile(interval, base_min_sl_pct=0.85, base_max_sl_pct=12.0):
+    """v220_vibranium_pureswing: Native per-TF Swing SL bounds; risk stays fixed at 15% via dynamic leverage = floor(15% / SL%)."""
     tf = str(interval or "15m").strip().lower()
     b_min = max(0.45, float(base_min_sl_pct or 0.85))
-    b_max = max(1.5, float(base_max_sl_pct or 4.5))
+    b_max = max(3.0, float(base_max_sl_pct or 12.0))
     table = {
-        "5m":  {"min_sl": min(b_min, 0.55), "max_sl": max(3.5, min(b_max, 4.5)), "min_atr": 0.16},
-        "15m": {"min_sl": b_min,            "max_sl": max(b_max, 4.5),           "min_atr": 0.22},
-        "30m": {"min_sl": max(b_min, 1.00), "max_sl": max(b_max, 5.5),           "min_atr": 0.30},
-        "1h":  {"min_sl": max(b_min, 1.15), "max_sl": max(b_max, 6.5),           "min_atr": 0.40},
-        "2h":  {"min_sl": max(b_min, 1.35), "max_sl": max(b_max, 7.5),           "min_atr": 0.50},
-        "4h":  {"min_sl": max(b_min, 1.60), "max_sl": max(b_max, 9.5),           "min_atr": 0.65},
-        "1d":  {"min_sl": max(b_min, 2.00), "max_sl": max(b_max, 12.0),          "min_atr": 0.90},
+        "5m":  {"min_sl": min(b_min, 0.55), "max_sl": max(b_max, 8.0),  "min_atr": 0.0},
+        "15m": {"min_sl": b_min,            "max_sl": max(b_max, 10.0), "min_atr": 0.0},
+        "30m": {"min_sl": max(b_min, 1.00), "max_sl": max(b_max, 11.0), "min_atr": 0.0},
+        "1h":  {"min_sl": max(b_min, 1.15), "max_sl": max(b_max, 12.0), "min_atr": 0.0},
+        "2h":  {"min_sl": max(b_min, 1.35), "max_sl": max(b_max, 13.0), "min_atr": 0.0},
+        "4h":  {"min_sl": max(b_min, 1.60), "max_sl": max(b_max, 14.0), "min_atr": 0.0},
+        "1d":  {"min_sl": max(b_min, 2.00), "max_sl": max(b_max, 15.0), "min_atr": 0.0},
     }
-    return table.get(tf, {"min_sl": b_min, "max_sl": max(b_max, 4.5), "min_atr": 0.22})
+    return table.get(tf, {"min_sl": b_min, "max_sl": max(b_max, 12.0), "min_atr": 0.0})
 
 
 def _get_tf_adaptive_max_sl_pct(interval, base_max_sl_pct=4.5):
@@ -13094,7 +13094,7 @@ def _calc_mtf_v127_swing_sl(highs, lows, i_last, c_now, atr14, is_buy, interval,
     tf_max_sl_pct = _tf_prof["max_sl"]
     max_sl_frac = max(min_sl_frac + 0.002, tf_max_sl_pct / 100.0)
     sl_swing = max(2, min(15, int(float(ud.get("slSwing") or 5))))
-    sl_atr_m = max(0.0, min(3.0, float(ud.get("slAtrMult") if ud.get("slAtrMult") is not None else 0.25)))
+    sl_atr_m = max(0.0, min(3.0, float(ud.get("slAtrMult") if ud.get("slAtrMult") is not None else 0.0)))
     _use_confirmed_swing = bool(fl.get("confirmedSwingSl", True))
 
     confirmed_swing = None
@@ -13123,7 +13123,11 @@ def _calc_mtf_v127_swing_sl(highs, lows, i_last, c_now, atr14, is_buy, interval,
     if confirmed_swing is not None:
         _sw_buf = (confirmed_swing * (1.0 - sl_buf_frac)) if is_buy else (confirmed_swing * (1.0 + sl_buf_frac))
         raw_sl = (_sw_buf - atr14 * sl_atr_m) if is_buy else (_sw_buf + atr14 * sl_atr_m)
-        sl_method = f"MTF Swing({sl_swing},{sl_swing}){'-' if is_buy else '+'}{sl_buf_frac*100:.2f}%+{sl_atr_m:.2f}ATR"
+        sl_method = (
+            f"Swing({sl_swing},{sl_swing}){'-' if is_buy else '+'}{sl_buf_frac*100:.2f}%"
+            if sl_atr_m <= 0.0
+            else f"Swing({sl_swing},{sl_swing}){'-' if is_buy else '+'}{sl_buf_frac*100:.2f}%+{sl_atr_m:.2f}ATR"
+        )
     else:
         _fb_mult = 2.0 + sl_atr_m
         _fb_base = (c_now - atr14 * _fb_mult) if is_buy else (c_now + atr14 * _fb_mult)
@@ -13241,11 +13245,8 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     is_buy = side == "BUY"
 
     # v220_vibranium_atrchart: Exact TradingView Pine Script Wilder RMA ta.atr(14)
+    # v220_vibranium_pureswing: Compute Wilder ATR(14) for optional indicators/telemetry only — NEVER blocks valid A+ setups!
     atr14 = _ap_calc_wilder_atr14(highs, lows, closes, i_last, period=14)
-    atr_pct = (atr14 / max(1e-9, c_now)) * 100.0
-    _tf_min_atr = _get_tf_native_profile(interval)["min_atr"]
-    if atr_pct < _tf_min_atr:
-        return None, 0, [f"ATR(14) {interval} Dead-Chop Guard: {atr_pct:.2f}% < {_tf_min_atr:.2f}% (insufficient volatility)"]
 
     look_hi = max(highs[i_last - 12:i_last])
     look_lo = min(lows[i_last - 12:i_last])

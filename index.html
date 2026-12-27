@@ -421,7 +421,7 @@
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">MaxSL%:</span>
-          <input id="prefMaxSlPct" type="number" step="0.1" min="0.85" max="15" value="4.5" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" title="Structural Swing SL max ceiling % (auto-scales up to 6.5% on 30m–2h & 10% on 4h–1d; never slices inside swing)" />
+          <input id="prefMaxSlPct" type="number" step="0.1" min="0.85" max="15" value="12.0" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" title="Structural Swing SL max ceiling % (auto-scales up to 6.5% on 30m–2h & 10% on 4h–1d; never slices inside swing)" />
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1" title="Confirmed pivotlow/pivothigh(N,N) swing bars (5 = 11-candle swing)">
           <span class="text-[#635B85]">SL Swing:</span>
@@ -429,7 +429,7 @@
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1" title="ATR(14) buffer multiplier added beyond Confirmed Swing Low/High (fallback 2.25×ATR)">
           <span class="text-[#635B85]">SL ATR×:</span>
-          <input id="prefSlAtrMult" type="number" step="0.05" min="0" max="3" value="0.25" class="w-12 font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
+          <input id="prefSlAtrMult" type="number" step="0.05" min="0" max="3" value="0.0" class="w-12 font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
         </label>
         <label class="flex items-center gap-1 bg-[#F5F3FF] border border-[#C4B5FD] rounded-lg px-2 py-1" title="Fee-Killer Gate: Minimum TP1 % move from entry">
           <span class="text-[#5B21B6]">MinTP1%:</span>
@@ -609,7 +609,7 @@
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F3FF] border border-[#A78BFA] cursor-pointer" title="MTF v12.7 Confirmed Swing pivot(5,5) ±0.20% + 0.25×Wilder ATR(14) SL (Fallback 2.25×ATR, zero mid-swing slice)">
           <input type="checkbox" data-flt="confirmedSwingSl" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#5B21B6]">MTF Swing (5,5) ±0.20% + 0.25×ATR SL</span>
+          <span class="font-semibold text-[#5B21B6]">Pure Swing (5,5) ±0.20% SL (Auto-Lev 15%)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#6EE7B7] cursor-pointer" title="Live Trailing SL Shift: continuously ratchets CoinSwitch SL to each new confirmed higher Swing Low -0.20% (LONG) or lower Swing High +0.20% (SHORT)">
           <input type="checkbox" data-flt="swingTrailSlShift" checked class="accent-[#059669] w-3.5 h-3.5" />
@@ -8440,7 +8440,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v220_vibranium_final';
+    const DT_CONFIG_VERSION = 'v220_vibranium_pureswing';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8458,8 +8458,8 @@
         tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.4,
         minSlPct: m === 'CRYPTO' ? 0.85 : (m === 'NSE' ? 0.50 : 0.45),
         minAdx: 20, minGrade: 'A+',
-        maxSlPct: m === 'CRYPTO' ? 4.5 : (m === 'NSE' ? 1.8 : 1.6),
-        slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
+        maxSlPct: m === 'CRYPTO' ? 12.0 : (m === 'NSE' ? 1.8 : 1.6),
+        slSwing: 5, slAtrMult: 0.0, slFallbackAtrMult: 2.0,
         slBufferPct: m === 'CRYPTO' ? 0.20 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5, openSettleMins: 20,
         stPeriod: 10, stMult: 2.9, tp1QtyPct: 40, tp2QtyPct: 25, tp3QtyPct: 20, tp4QtyPct: 0,
