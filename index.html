@@ -8349,7 +8349,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'adarsh_810v6';
+    const DT_CONFIG_VERSION = 'adarsh_810v7';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8359,19 +8359,19 @@
           orb: false, obv: false, rvol: true, supertrend: true,
           adx: true, squeeze: false, minSl: true, minRR: true,
           istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
-          gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
-          instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
+          gradeAPlusOnly: false, instEma: false, instVwap: false, instRsiMacd: false,
+          instLiqSweep: false, instFvg: false, instWhaleSelect: false, newsMacroGuard: false,
           antiChaseWick: true, htfAlign4h1d: false, coin3LossCooldown24h: false, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: false, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: false, ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: false, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: false, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: false,
         },
-        tp1R: 1.0, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0, minRR: 1.5, minRvol: 1.35,
+        tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
-        minAdx: 19, minGrade: 'A+',
+        minAdx: 19, minGrade: 'A',
         maxSlPct: m === 'CRYPTO' ? 2.5 : (m === 'NSE' ? 1.8 : 1.6),
         slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
-        stPeriod: 10, stMult: 2.9, tp1QtyPct: 30, tp2QtyPct: 20, tp3QtyPct: 20, tp4QtyPct: 0,
+        stPeriod: 10, stMult: 2.9, tp1QtyPct: 40, tp2QtyPct: 25, tp3QtyPct: 20, tp4QtyPct: 0,
         trailMode: 'FOUR_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
         budget: m === 'NSE'
           ? { capital: 500000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
@@ -8383,13 +8383,13 @@
           minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 7000000),
           constantRBaseRiskUsd: 4.20, constantRBaseRiskPct: 0.35, constantRMaxRiskUsd: 50.0, maxPortfolioHeatPct: 8.5, aPlusMoneyFlowMult: 1.0, maxSameSideOpen: 18, lossCooldownMin: 0,
           entryOrderType: 'MAKER_POST_ONLY', autoCompound: true,
-          compoundMode: 'EQUITY_PCT',
+          compoundMode: 'STEP_LADDER',
           compoundBaseBal: m === 'NSE' ? 100000 : 1000,
-          compoundStepBal: m === 'NSE' ? 50000 : 250,
-          compoundStepUsd: m === 'NSE' ? 1000 : 10,
+          compoundStepBal: m === 'NSE' ? 50000 : 100,
+          compoundStepUsd: m === 'NSE' ? 1000 : 5,
           compoundBelowBaseUsd: m === 'NSE' ? 3000 : 30,
-          compoundPct: 5,
-          compoundMaxUsd: m === 'NSE' ? 25000 : 800,
+          compoundPct: 10,
+          compoundMaxUsd: m === 'NSE' ? 25000 : 250,
         },
         topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
       };
@@ -12254,7 +12254,7 @@
       const pill = document.getElementById('v217FilterSummaryPill');
       if (!pill) return;
       const g = (id, fb) => { const e = document.getElementById(id); return e && e.value ? e.value : fb; };
-      pill.textContent = `TP ${g('prefTp1R','1.0')}/${g('prefTp2R','1.8')}/${g('prefTp3R','2.8')}/${g('prefTp4R','4.0')}R (30/20/20/30%) · MinSL ${g('prefMinSlPct','0.75')}% · MaxSL ${g('prefMaxSlPct','2.5')}% · ADX≥${g('prefMinAdx','19')} · RVOL≥${g('prefMinRvol','1.35')}`;
+      pill.textContent = `TP ${g('prefTp1R','0.8')}/${g('prefTp2R','1.5')}/${g('prefTp3R','2.4')}/${g('prefTp4R','3.5')}R (40/25/20/15%) · MinSL ${g('prefMinSlPct','0.75')}% · MaxSL ${g('prefMaxSlPct','2.5')}% · ADX≥${g('prefMinAdx','19')} · RVOL≥${g('prefMinRvol','1.35')}`;
     }
     window.refreshV217MoneyFlow = async function() { return; };
     setTimeout(() => { _syncFilterSummary(); }, 1200);

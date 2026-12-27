@@ -9454,7 +9454,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "adarsh_810v6"
+DESK_CONFIG_VERSION = "adarsh_810v7"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9462,22 +9462,22 @@ DEFAULT_USER_SETTINGS = {
         "orb": False, "obv": False, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": False, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
-        "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
+        "gradeAPlusOnly": False, "instEma": False, "instVwap": False, "instRsiMacd": False,
+        "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": False, "coin3LossCooldown24h": False, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": False, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
+        "htfAlign4h1d": False, "coin3LossCooldown24h": False, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": False, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": False,
     },
-    "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
-    "minGrade": "A+", "maxSlPct": 2.5, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
+    "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
+    "minGrade": "A", "maxSlPct": 2.5, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 10,
-    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 20, "tp3QtyPct": 20, "tp4QtyPct": 0,
+    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 40, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": False, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
         "marginUsd": 40, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 7000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
-        "compoundMode": "EQUITY_PCT", "compoundBaseBal": 1000.0, "compoundStepBal": 250.0,
-        "compoundStepUsd": 10.0, "compoundBelowBaseUsd": 30.0, "compoundPct": 5.0, "compoundMaxUsd": 800.0,
+        "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 100.0,
+        "compoundStepUsd": 5.0, "compoundBelowBaseUsd": 30.0, "compoundPct": 10.0, "compoundMaxUsd": 250.0,
     },
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "marketProfiles": {},
@@ -16045,10 +16045,8 @@ def _run_cloud_autopilot_once():
     CLOUD_AUTOPILOT["open_longs"] = _open_longs_cnt
     CLOUD_AUTOPILOT["open_shorts"] = _open_shorts_cnt
     CLOUD_AUTOPILOT["max_same_side"] = _max_same_side
-    if live_eq > 0 and (_running_heat_usd + _base_cr_risk_live) > _max_heat_usd:
-        _ap_set_trade_block(True, f"{_max_heat_pct_cfg:.1f}% Heat Cap Full (${_running_heat_usd:.2f}/${_max_heat_usd:.2f})")
-    else:
-        _ap_set_trade_block(False, "")
+    # v217(14) execution model: no Portfolio Heat Cap trade block
+    _ap_set_trade_block(False, "")
     executed_any = False
     best_near_miss = None
     for sym, side, setup, pts, failed in results:
@@ -16075,19 +16073,13 @@ def _run_cloud_autopilot_once():
                     continue
         _ae_cfg = (get_user_defaults().get("autoExec") or {})
         _entry_ot = str(_ae_cfg.get("entryOrderType") or "MAKER_POST_ONLY").upper()
-        _conv_mult = 1.0
-        _cap_m_cfg = float(_ae_cfg.get("compoundMaxUsd") or 800.0)
-        _trade_margin = round(min(_cap_m_cfg, float(tier_margin) * _conv_mult), 2)
-        _scaled_cr_risk = round(min(_max_cr_risk_cap, _base_cr_risk_live * _conv_mult), 4)
-        if live_eq > 0 and (_running_heat_usd + _scaled_cr_risk) > _max_heat_usd:
-            _ap_record_event("SKIP", sym, side, f"{sym} Blocked by {_max_heat_pct_cfg:.1f}% Heat Cap", f"Unhedged Portfolio Heat ${_running_heat_usd:.2f} + ${_scaled_cr_risk:.2f} > ${_max_heat_usd:.2f} ({_max_heat_pct_cfg:.1f}% of ${live_eq:.2f})")
-            continue
+        _scaled_cr_risk = 0.0
         oc, ores = execute_broker_order({
             "broker": "coinswitch_hft",
             "symbol": sym,
             "side": side,
             "order_type": _entry_ot,
-            "qty": (_trade_margin * 10.0) / max(1e-8, setup["entry"]),
+            "qty": (tier_margin * 10.0) / max(1e-8, setup["entry"]),
             "price": setup["entry"],
             "stop": setup["sl"],
             "target": setup["tp1"],
@@ -16095,8 +16087,7 @@ def _run_cloud_autopilot_once():
             "target3": setup["tp3"],
             "auto_tpsl": True,
             "prevent_duplicate": True,
-            "fixed_margin_usd": _trade_margin,
-            "constant_r_risk_usd": _scaled_cr_risk,
+            "fixed_margin_usd": tier_margin,
             "max_loss_pct": CLOUD_AUTOPILOT["max_loss_pct"],
             "leverage": "MAX",
             "margin_type": "ISOLATED",
