@@ -8481,7 +8481,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'adarsh_810v';
+    const DT_CONFIG_VERSION = 'adarsh_810v2';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8490,20 +8490,20 @@
         filters: {
           orb: false, obv: false, rvol: true, supertrend: true,
           adx: true, squeeze: false, minSl: true, minRR: true,
-          istGuard: true, obZone: true, preSweepBE: false, dailyBreaker: true,
+          istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
           gradeAPlusOnly: false, instEma: false, instVwap: false, instRsiMacd: false,
           instLiqSweep: false, instFvg: false, instWhaleSelect: false, newsMacroGuard: false,
-          antiChaseWick: true, htfAlign4h1d: false, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: false, ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
+          antiChaseWick: true, htfAlign4h1d: false, coin3LossCooldown24h: false, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: false, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: false, ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
         },
-        tp1R: 0.90, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0, minRR: 1.5, minRvol: 1.15,
-        minSlPct: m === 'CRYPTO' ? 0.70 : (m === 'NSE' ? 0.50 : 0.45),
-        minAdx: 16, minGrade: 'A',
-        maxSlPct: m === 'CRYPTO' ? 1.8 : (m === 'NSE' ? 1.8 : 1.6),
+        tp1R: 1.0, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0, minRR: 1.5, minRvol: 1.25,
+        minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
+        minAdx: 17, minGrade: 'A',
+        maxSlPct: m === 'CRYPTO' ? 2.0 : (m === 'NSE' ? 1.8 : 1.6),
         slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
         slBufferPct: m === 'CRYPTO' ? 0.20 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
-        stPeriod: 10, stMult: 2.9, tp1QtyPct: 20, tp2QtyPct: 25, tp3QtyPct: 20, tp4QtyPct: 0,
+        stPeriod: 10, stMult: 2.9, tp1QtyPct: 25, tp2QtyPct: 25, tp3QtyPct: 20, tp4QtyPct: 0,
         trailMode: 'FOUR_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
         budget: m === 'NSE'
           ? { capital: 500000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
@@ -8511,9 +8511,9 @@
                         : { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 }),
         autoExec: {
           marginUsd: m === 'NSE' ? 5000 : (m === 'US' ? 100 : 40),
-          maxLossPct: 10, maxOpen: 40,
+          maxLossPct: 10, maxOpen: 50,
           minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 7000000),
-          constantRBaseRiskUsd: 4.20, constantRBaseRiskPct: 0.35, constantRMaxRiskUsd: 50.0, maxPortfolioHeatPct: 6.5, aPlusMoneyFlowMult: 1.4, maxSameSideOpen: 12, lossCooldownMin: 15,
+          constantRBaseRiskUsd: 4.20, constantRBaseRiskPct: 0.35, constantRMaxRiskUsd: 50.0, maxPortfolioHeatPct: 8.5, aPlusMoneyFlowMult: 1.4, maxSameSideOpen: 18, lossCooldownMin: 0,
           entryOrderType: 'MAKER_POST_ONLY', autoCompound: true,
           compoundMode: 'EQUITY_PCT',
           compoundBaseBal: m === 'NSE' ? 100000 : 1000,
@@ -9127,7 +9127,7 @@
       if (!optSigs.length) return;
       if (optAutoExecState.openCount >= 2) return;
       const now = Date.now();
-      const cand = optSigs.find(s => !optAutoExecState.cooldowns[s.symbol] || (now - optAutoExecState.cooldowns[s.symbol] > 15 * 60 * 1000));
+      const cand = optSigs.find(s => !optAutoExecState.cooldowns[s.symbol] || (now - optAutoExecState.cooldowns[s.symbol] > 10 * 1000));
       if (!cand) return;
 
       optAutoExecState.inFlight = true;
@@ -10407,8 +10407,8 @@
           logSkipOnce(s, 'This exact A+ setup was already executed (waiting for a new setup)');
           return false;
         }
-        if (autoExecState.cooldowns[s.symbol] && now - autoExecState.cooldowns[s.symbol] <= 15 * 60 * 1000) {
-          logSkipOnce(s, '15-minute cooldown active after recent order attempt');
+        // adarsh_810v2: No 15-minute cooldown! Only 10s network anti-spam so valid setups keep retrying until executed
+        if (autoExecState.cooldowns[s.symbol] && now - autoExecState.cooldowns[s.symbol] <= 10 * 1000) {
           return false;
         }
         const strictAPlus = state.filters ? (state.filters.gradeAPlusOnly !== false) : true;
@@ -10460,7 +10460,7 @@
             max_loss_pct: maxLossPct,
             leverage: rawLev === 'MAX' ? 'MAX' : parseInt(rawLev, 10),
             margin_type: marginType,
-            tf: String(cand.tf || cand.interval || '').trim().toLowerCase(),
+            tf: String(cand.tf || cand.interval || (state.cloudActiveTfs && state.cloudActiveTfs[0]) || state.tf || '30m').trim().toLowerCase(),
             source: 'browser_auto_exec',
             confirm: 'YES'
           })
