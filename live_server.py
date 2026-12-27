@@ -9610,7 +9610,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_flow"
+DESK_CONFIG_VERSION = "v220_vibranium_pf110"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9944,6 +9944,7 @@ def _compute_top2_from_tf_stats(tf_stats, history_synced=True):
         if b.get("tf") in exec_pool
         and float(b.get("win_rate", 0.0)) >= 80.0
         and float(b.get("net_pnl", 0.0)) > 0.0
+        and float(b.get("profit_factor", 0.0)) >= 1.10
         and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
     ]
     elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
@@ -9953,23 +9954,34 @@ def _compute_top2_from_tf_stats(tf_stats, history_synced=True):
 
 
 def _compute_top3_from_tf_stats(tf_stats, history_synced=True):
-    """v220_vibranium_flow: Unlocks all 5 executable intraday TFs (5m, 15m, 30m, 1h, 2h) under the locked 10/10 Hard A+
-    + 4h/1d HTF alignment engine (4h & 1d remain reference-only so they never waste an active TF slot).
-    Orders active TFs by highest historical WR & Net P&L first without letting pre-v220 legacy history starve intraday TFs."""
+    """v220_vibranium_pf110: Strict Triple-Gate Qualification across ALL 7 TFs (5m–1d).
+    A timeframe executes IF AND ONLY IF:
+      1. Win Rate >= 80.0%
+      2. Net P&L > $0.00 (strictly positive)
+      3. Profit Factor >= 1.10x (optimal positive-expectancy threshold)
+    Zero fallback: bleeding or low-PF timeframes are strictly blocked."""
     if not history_synced:
         return [], list(_ALL_TFS_ORDER)
-    exec_pool = ["5m", "15m", "30m", "1h", "2h"]
-    stats_map = {str(b.get("tf") or "").lower(): b for b in (tf_stats or []) if isinstance(b, dict)}
-    ranked = sorted(
-        exec_pool,
-        key=lambda tf: (
-            float((stats_map.get(tf) or {}).get("win_rate", 0.0)),
-            float((stats_map.get(tf) or {}).get("net_pnl", 0.0)),
-            int((stats_map.get(tf) or {}).get("trades", 0)),
-        ),
-        reverse=True,
-    )
-    active = list(ranked)
+    exec_pool = list(_ALL_TFS_ORDER)
+    has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []) if b.get("tf") in exec_pool)
+    if not has_any:
+        active = list(exec_pool)
+        return active, []
+    elite_tfs = []
+    for b in (tf_stats or []):
+        if b.get("tf") not in exec_pool:
+            continue
+        wl_cnt = int(b.get("wins", 0)) + int(b.get("losses", 0))
+        wr = float(b.get("win_rate", 0.0))
+        net = float(b.get("net_pnl", 0.0))
+        pf = float(b.get("profit_factor", 0.0))
+        if pf <= 0.0 and float(b.get("gross_win", 0.0)) > 0.0:
+            gl = float(b.get("gross_loss", 0.0))
+            pf = (float(b.get("gross_win", 0.0)) / gl) if gl > 0.0 else 99.99
+        if wl_cnt >= 1 and wr >= 80.0 and net > 0.0 and pf >= 1.10:
+            elite_tfs.append((pf, wr, net, int(b.get("trades", 0)), b["tf"]))
+    elite_tfs.sort(reverse=True)
+    active = [x[4] for x in elite_tfs]
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
 
@@ -12737,7 +12749,8 @@ def _ap_check_deep_news_macro_guard(sym, side):
     return True, f"Macro {intel.get('overall_bias','NEUTRAL')} · Clear", intel
 
 
-_SYMBOL_SL_COOLDOWN = {}  # {SYMBOL: unlock_ts} — v105 2-hour same-symbol SL cooldown
+_SYMBOL_SL_COOLDOWN = {}  # {SYMBOL:SIDE: unlock_ts} — v220_vibranium_pf110 same-side 30m SL cooldown
+_SYMBOL_WIN_COOLDOWN = {}  # {SYMBOL: unlock_ts} — v220_vibranium_pf110 45m post-profit exhaustion shield
 _SYMBOL_ACC_STATS = {}    # {SYMBOL: {wins, losses, trades, win_rate, booked_profit, booked_sl, net_pnl, last_time_ist, blocked_under_80}}
 
 
@@ -12775,6 +12788,21 @@ def _is_symbol_in_sl_cooldown(sym, side=None):
     until = float(_SYMBOL_SL_COOLDOWN.get(s) or 0.0)
     if sd in ("BUY", "SELL"):
         until = max(until, float(_SYMBOL_SL_COOLDOWN.get(f"{s}:{sd}") or 0.0))
+    return until > now_t, max(0, int((until - now_t) / 60.0))
+
+
+def _record_symbol_win_cooldown(sym, minutes=45.0):
+    """v220_vibranium_pf110: 45m Post-Profit Exhaustion Shield on the same coin so the bot never re-enters
+    immediately after a winning impulse into mean-reversion chop."""
+    s = str(sym or "").upper().strip()
+    if s:
+        _SYMBOL_WIN_COOLDOWN[s] = time.time() + float(minutes) * 60.0
+
+
+def _is_symbol_in_win_cooldown(sym):
+    s = str(sym or "").upper().strip()
+    now_t = time.time()
+    until = float(_SYMBOL_WIN_COOLDOWN.get(s) or 0.0)
     return until > now_t, max(0, int((until - now_t) / 60.0))
 
 
@@ -12997,7 +13025,10 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     # Same-Symbol 2-Hour SL Cooldown (prevents instant back-to-back chop without banning the ticker)
     _in_cd, _cd_mins = _is_symbol_in_sl_cooldown(s_up, side=side)
     if _in_cd:
-        return None, 0, [f"SL Cooldown Guard: {s_up} locked for {_cd_mins}m after recent SL hit"]
+        return None, 0, [f"SL Cooldown Guard: {s_up} {side} locked for {_cd_mins}m after recent SL hit"]
+    _in_wcd, _wcd_mins = _is_symbol_in_win_cooldown(s_up)
+    if _in_wcd:
+        return None, 0, [f"Post-Profit Exhaustion Shield: {s_up} cooling for {_wcd_mins}m after recent TP win"]
     _in_3l, _3l_mins, _3l_cnt, _3l_msg = _check_coin_3loss_cooldown(s_up)
     if _in_3l:
         return None, 0, [_3l_msg]
@@ -13027,9 +13058,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
             return None, 0, [f"SPY Leader Guard: SPY 15m {spy_chg:+.2f}% <= -0.30% (blocked US LONG)"]
         if str(side).upper() == "SELL" and spy_chg >= 0.30:
             return None, 0, [f"SPY Leader Guard: SPY 15m {spy_chg:+.2f}% >= +0.30% (blocked US SHORT)"]
-    # v219j 10d-Audit Hybrid: Execute ALL qualified intraday timeframes (5m/15m/30m/1h/2h >=80% & +$); lock bleeding 4h & 1d as reference-only
-    if interval in ("4h", "1d"):
-        return None, 0, [f"Reference-Only TF: {interval} locked (10d audit bleeder) — trades execute on all qualified intraday 5m–2h TFs"]
+    # v220_vibranium_pf110: All 7 TFs (5m–1d) are eligible to execute strictly when qualified (>=80% WR, Net +$, PF >= 1.10x)
     rows, flow_source = _fetch_multi_exchange_klines(sym, interval=interval, limit=60)
     if not isinstance(rows, list) or len(rows) < 35:
         return None, 0, [f"No {interval} multi-exchange klines available"]
@@ -14165,6 +14194,10 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 realized = float(tr.get("last_upl", 0.0) or 0.0)
             _record_coin_trade_outcome(sym, realized)
             is_win = realized >= 0
+            if is_win:
+                _record_symbol_win_cooldown(sym, minutes=45.0)
+            else:
+                _record_symbol_sl_cooldown(sym, hours=0.5, side=tr.get("side", ""))
             kind = "TP" if is_win else "SL"
             stage_lbl = "SUPERTREND TRAIL SL (TP4+)" if tr.get("tp4_hit") else ("TRAIL SL (TP2)" if tr.get("tp3_hit") else ("TRAIL SL (TP1)" if tr.get("tp2_hit") else ("BREAK-EVEN SL" if tr.get("tp1_hit") else "SL HIT")))
             pnl_txt = f"Profit Booked +${abs(realized):.2f}" if is_win else f"Loss Booked -${abs(realized):.2f}"
@@ -16047,8 +16080,8 @@ def _run_cloud_autopilot_once():
             _ap_set_trade_block(True, "Syncing CoinSwitch TF History")
             return
     if not _act_tfs_now:
-        CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe ≥80% accuracy & Net +ve (5m–1d)"
-        _ap_set_trade_block(True, "No Qualified TF ≥80% & Net +ve")
+        CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe ≥80% WR, Net +$ & PF ≥1.10x (5m–1d)"
+        _ap_set_trade_block(True, "No Qualified TF (≥80% · +$ · PF≥1.10x)")
         _ap_record_event("SKIP", "TF_GATE", "WAIT", "No Qualified Timeframe (≥80% & +$)", "Paused: No timeframe currently has ≥80% accuracy & Net +ve P&L.")
         return
 

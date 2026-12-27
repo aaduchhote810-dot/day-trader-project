@@ -205,7 +205,7 @@
 
         <!-- Screening Timeframe Switcher (AUTO Best 5m/15m, no 1h) -->
         <select id="timeframeSelect" aria-label="Screening Timeframe" class="text-xs font-mono-num font-semibold bg-white border border-[#DDD4FA] rounded-lg px-2.5 py-1.5 text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#6D28D9]/30">
-          <option value="AUTO" selected>TF: ALL-QUALIFIED (≥80% &amp; Net +ve · 5m–1d) → Syncing...</option>
+          <option value="AUTO" selected>TF: ALL-QUALIFIED (≥80% · +$ · PF≥1.10x · 5m–1d) → Syncing...</option>
           <option value="5m">TF: 5m</option>
           <option value="15m">TF: 15m</option>
           <option value="30m">TF: 30m</option>
@@ -479,7 +479,7 @@
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">Cloud TF:</span>
           <select id="prefCloudTf" class="font-mono-num font-bold bg-transparent text-[#6D28D9] focus:outline-none">
-            <option value="TOP3_AUTO" selected>ALL-QUALIFIED ≥80% &amp; Net +ve (All 7 TFs 5m–1d · No 3-TF Cap)</option>
+            <option value="TOP3_AUTO" selected>ALL-QUALIFIED ≥80% · +$ · PF≥1.10x (All 7 TFs 5m–1d)</option>
             <option value="TOP2_AUTO">TOP-2 ≥80% &amp; Net +ve (5m–1d)</option>
             <option value="BEST_POS_AUTO">AUTO #1 Best Accuracy TF Only</option>
             <option value="30M_2H">30m &amp; 2h Only (Locked)</option>
@@ -6336,7 +6336,7 @@
           const _cloudMode = String((document.getElementById('prefCloudTf') || {}).value || state.prefCloudTf || 'TOP3_AUTO').toUpperCase();
           const _isTop3Mode = _cloudMode === 'TOP3_AUTO';
           const _modeLbl = _isTop3Mode
-            ? `ALL-QUALIFIED (≥80% & +$ · ${_tfCnt}/7)`
+            ? `ALL-QUALIFIED (≥80% · +$ · PF≥1.10x · ${_tfCnt}/7)`
             : (_tfCnt >= 3 ? 'Top-3 (≥80%)' : (_tfCnt === 2 ? 'Top-2 (≥80%)' : 'Best-1 (≥80%)'));
           autoOpt.textContent = `TF: ${_modeLbl} → ${activeTfs.join(' + ')}`;
           const _topPill = document.getElementById('topActiveTfsPill');
@@ -6345,7 +6345,7 @@
             _topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]';
           }
         } else {
-          autoOpt.textContent = 'TF: ALL-QUALIFIED ≥80% & Net +ve (5m–1d)';
+          autoOpt.textContent = 'TF: ALL-QUALIFIED ≥80% · +$ · PF≥1.10x (5m–1d)';
         }
       }
     }
@@ -7914,7 +7914,7 @@
           bestBanner.textContent = '⛔ AUTO-PAUSED: No timeframe ≥80% accuracy & Net +ve across 5m–1d';
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] border border-[#FCA5A5]';
         } else {
-          const _bLbl = `QUALIFIED (${activeTfs.length}/${ALL_11_TFS.length} · ≥80% & +$)`;
+          const _bLbl = `QUALIFIED (${activeTfs.length}/${ALL_11_TFS.length} · ≥80% · +$ · PF≥1.10x)`;
           bestBanner.textContent = `★ ALL-TF ${_bLbl}: ${activeTfs.join(' + ')}  |  ⛔ BLOCKED (${blockedTfs.length}): ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
         }
@@ -8297,7 +8297,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v220_vibranium_flow';
+    const DT_CONFIG_VERSION = 'v220_vibranium_pf110';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
