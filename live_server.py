@@ -9457,27 +9457,27 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v219j"
+DESK_CONFIG_VERSION = "adarsh_810v"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
     "filters": {
         "orb": False, "obv": False, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
-        "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
+        "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": True,
         "gradeAPlusOnly": False, "instEma": False, "instVwap": False, "instRsiMacd": False,
         "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": False, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
+        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": False, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
-    "tp1R": 0.90, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.15, "minSlPct": 0.70, "minAdx": 16,
-    "minGrade": "A", "maxSlPct": 1.8, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
+    "tp1R": 0.90, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.15, "minSlPct": 0.70, "minAdx": 16,
+    "minGrade": "A", "maxSlPct": 1.8, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 10,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 20, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
-        "marginUsd": 40, "maxLossPct": 10, "maxOpen": 28, "minVolUsd": 7000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 5.5, "aPlusMoneyFlowMult": 1.4, "maxSameSideOpen": 9, "lossCooldownMin": 15,
+        "marginUsd": 40, "maxLossPct": 10, "maxOpen": 40, "minVolUsd": 7000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 6.5, "aPlusMoneyFlowMult": 1.4, "maxSameSideOpen": 12, "lossCooldownMin": 15,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
         "compoundMode": "EQUITY_PCT", "compoundBaseBal": 1000.0, "compoundStepBal": 250.0,
         "compoundStepUsd": 10.0, "compoundBelowBaseUsd": 30.0, "compoundPct": 5.0, "compoundMaxUsd": 800.0,
@@ -12811,7 +12811,7 @@ def _get_ist_7d_shield_status(trades_override=None):
     except Exception:
         _enabled = False
         _entry_guard_on = True
-    _entry_blk = [7, 10, 13, 23]
+    _entry_blk = [4, 20]
     _entry_open = [h for h in range(24) if h not in _entry_blk]
     _entry_now_blk = bool(_entry_guard_on and (_hr_now in _entry_blk))
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
@@ -13006,7 +13006,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     # v218f TRUE Entry-Time Dead Hours IST Shield (blocks 00, 03-04, 06-08, 10, 16-17, 22-23 IST; keeps 01-02, 05, 09, 11-15, 18-21 IST open)
     if bool(fl.get("istGuard", True)):
         _ist_hr_now = datetime.now(IST_TZ).hour
-        _ist_ok = _ist_hr_now not in (7, 10, 13, 23)
+        _ist_ok = _ist_hr_now not in (4, 20)
         all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
     # v185 Ultimate Red-Window IST Shield (17-18 Dec verified: blocks 03-04 & 06-10 IST; 21:00-21:59 IST open for trading)
     if bool(fl.get("ultimateSessionShield", True)):
@@ -13088,15 +13088,12 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     if (ob_failed and max_misses == 0) or len(failed) > (max_misses + 1):
         return None, passed_cnt, failed
 
+    # adarsh_810v: Real L2/CVD Order-Block is a smart booster & whale-override (NEVER hard-blocks valid 3/4 or 4/4 setups on thin altcoin/stock-perp books!)
     real_ob_info = None
     if fl.get("obZone", True):
         real_ob_info = get_real_institutional_orderblock(sym, side)
-        _ob_passed = int((real_ob_info or {}).get("passed", 0))
-        _ob_total = int((real_ob_info or {}).get("total", 0))
-        _ob_ok_v213 = bool((real_ob_info or {}).get("confirmed", True)) or (len(failed) == 0 and _ob_passed >= 2)
-        if real_ob_info and _ob_total >= 2 and not _ob_ok_v213:
-            failed.append(f"Real OB Flow {_ob_passed}/{_ob_total}")
-            return None, passed_cnt, failed
+        if real_ob_info and bool(real_ob_info.get("confirmed", False)):
+            passed_cnt += 1
     if len(failed) > max_misses:
         # Only allow a 1-miss candle setup through if REAL L2 Order Book Wall + Live Whale CVD BOTH strongly confirm!
         if not (real_ob_info and real_ob_info.get("whale_override")):
@@ -13109,14 +13106,14 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
             _aw_px = float(_l2_w.get("ask_wall_price") or 0)
             _aw_usd = float(_l2_w.get("ask_wall_usd") or 0)
             _aw_rat = float(_l2_w.get("ask_wall_ratio") or 0)
-            if _aw_px > c_now and (_aw_px - c_now) <= _est_tp1_dist and _aw_usd >= 1500000 and _aw_rat >= 5.0:
+            if _aw_px > c_now and (_aw_px - c_now) <= _est_tp1_dist and _aw_usd >= 2500000 and _aw_rat >= 6.0:
                 failed.append(f"L2 Ask Wall ${_aw_usd/1000:.0f}k before TP1")
                 return None, passed_cnt, failed
         else:
             _bw_px = float(_l2_w.get("bid_wall_price") or 0)
             _bw_usd = float(_l2_w.get("bid_wall_usd") or 0)
             _bw_rat = float(_l2_w.get("bid_wall_ratio") or 0)
-            if _bw_px > 0 and _bw_px < c_now and (c_now - _bw_px) <= _est_tp1_dist and _bw_usd >= 1500000 and _bw_rat >= 5.0:
+            if _bw_px > 0 and _bw_px < c_now and (c_now - _bw_px) <= _est_tp1_dist and _bw_usd >= 2500000 and _bw_rat >= 6.0:
                 failed.append(f"L2 Bid Wall ${_bw_usd/1000:.0f}k before TP1")
                 return None, passed_cnt, failed
 
@@ -15852,8 +15849,8 @@ def _run_cloud_autopilot_once():
     # v219d: Check global session / market-open / macro locks up front so top-header shows INACTIVE TRADE immediately
     if bool(_fl_bot.get("istGuard", True)):
         _ist_hr_blk = datetime.now(IST_TZ).hour
-        if _ist_hr_blk in (7, 10, 13, 23):
-            _ist_msg = f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST · 20/24h Shield)"
+        if _ist_hr_blk in (4, 20):
+            _ist_msg = f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST · 22/24h Shield)"
             CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_ist_msg}"
             _ap_set_trade_block(True, _ist_msg)
             _ap_record_event("SKIP", "SESSION", "WAIT", f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST)", f"New entries paused during blocked IST hour {_ist_hr_blk:02d}:00 IST (open positions & trailing SL remain active).")
@@ -16206,7 +16203,7 @@ def _run_cloud_autopilot_once():
             CLOUD_AUTOPILOT["open_longs"] = _open_longs_cnt
             CLOUD_AUTOPILOT["open_shorts"] = _open_shorts_cnt
             exec_this_scan = locals().get("exec_this_scan", 0) + 1
-            if exec_this_scan >= 8 or (len(live_pos) + exec_this_scan) >= CLOUD_AUTOPILOT["max_open"]:
+            if exec_this_scan >= 10 or (len(live_pos) + exec_this_scan) >= CLOUD_AUTOPILOT["max_open"]:
                 break
         elif isinstance(ores, dict) and ores.get("duplicate"):
             _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Already Open)", "Skipped: Live CoinSwitch PRO already has an open position on this coin.")
