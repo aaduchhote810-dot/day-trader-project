@@ -1421,7 +1421,27 @@
           </div>
           <div class="flex items-center gap-2">
             <span id="csWalletMode" class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#F3EEFF] text-[#4C4570]">NOT LOADED</span>
+            <button id="btnUnlockCsUsdt" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#D97706] text-white hover:bg-[#B45309] transition-colors" title="Cancels orphaned/stale unfilled CoinSwitch DMA Futures orders so locked USDT is released to Available HFT Balance">🔓 Unlock Locked USDT</button>
             <button id="btnLoadCsWallet" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#1E1B4B] text-white hover:bg-[#312E81]">Refresh CoinSwitch Wallet</button>
+    document.getElementById('btnUnlockCsUsdt')?.addEventListener('click', async () => {
+      const btn = document.getElementById('btnUnlockCsUsdt');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Unlocking USDT...'; }
+      try {
+        const r = await fetch('/api/brokers/coinswitch/unlock-usdt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const d = await r.json();
+        if (r.ok && d.ok) {
+          const freed = Math.max(0, Number(d.locked_before || 0) - Number(d.locked_after || 0));
+          showToast(`🔓 Unlocked! Cancelled ${d.cancelled_orders || 0} orphaned orders · Available HFT: $${Number(d.hft_available_balance || 0).toFixed(2)} USDT (Locked: $${Number(d.locked_after || 0).toFixed(2)}, Freed: $${freed.toFixed(2)})`, 'success');
+          if (typeof fetchCoinSwitchWallet === 'function') fetchCoinSwitchWallet();
+        } else {
+          showToast(d.error || 'Could not unlock USDT on CoinSwitch PRO.', 'error');
+        }
+      } catch (e) {
+        showToast('Network error while unlocking CoinSwitch USDT.', 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔓 Unlock Locked USDT'; }
+      }
+    });
           </div>
         </div>
         <div id="csBalancesGrid" class="flex flex-wrap gap-2 text-xs font-mono-num">
@@ -6274,6 +6294,13 @@
         let outHtml = data.hft_error
           ? `<div class="w-full px-2.5 py-1.5 rounded-lg bg-[#FEF3C7] border border-[#F59E0B] text-[#92400E] text-[11px] font-semibold">⚠ CoinSwitch HFT API notice (${data.hft_stale ? 'showing last known balance' : 'retrying'}): ${String(data.hft_error).replace(/</g,'&lt;')}</div>`
           : '';
+        const _hftEqU = Number(data.hft_equity || 0);
+        const _hftAvU = Number(data.hft_available_balance != null ? data.hft_available_balance : _hftEqU);
+        const _hftLkU = Number(data.hft_locked_balance != null ? data.hft_locked_balance : Math.max(0, _hftEqU - _hftAvU));
+        if (_hftEqU > 0) {
+          outHtml += `<div class="px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#86EFAC]"><span class="font-bold text-[#166534]">HFT AVAILABLE</span> <span class="font-bold text-[#15803D]">$${_hftAvU.toFixed(2)} USDT</span></div>`;
+          outHtml += `<div class="px-2.5 py-1.5 rounded-lg ${_hftLkU > 0.5 ? 'bg-[#FEF3C7] border border-[#F59E0B]' : 'bg-[#F3F4F6] border border-[#D1D5DB]'}"><span class="font-bold ${_hftLkU > 0.5 ? 'text-[#92400E]' : 'text-[#4B5563]'}">LOCKED USDT</span> <span class="font-bold ${_hftLkU > 0.5 ? 'text-[#B45309]' : 'text-[#374151]'}">$${_hftLkU.toFixed(2)}</span></div>`;
+        }
         outHtml += (data.holdings && data.holdings.length)
           ? data.holdings.map(h => `<div class="px-2.5 py-1.5 rounded-lg bg-[#FAF8FF] border border-[#DDD4FA]"><span class="font-bold text-[#1E1B4B]">${h.asset}</span> <span class="text-[#15803D]">${Number(h.free).toLocaleString(undefined,{maximumFractionDigits:6})}</span>${h.inr_value > 0 ? ` <span class="text-[#635B85] text-[10px]">(₹${Number(h.inr_value).toLocaleString(undefined,{maximumFractionDigits:2})})</span>` : ''}</div>`).join('')
           : '<span class="text-[#635B85] text-[11px]">Connected — zero non-zero balances found.</span>';
@@ -8183,22 +8210,24 @@
       if (flt === 'ALL' || flt === 'SKIP') {
         const seenKeys = new Set();
         const _apD = state.cloudAutopilotStatus || null;
-        if (flt === 'SKIP' && _apD) {
-          const _mU = Number(_apD.active_margin_usd || 0).toFixed(2);
-          const _bR = Number(_apD.base_risk_usd || 0).toFixed(2);
-          const _aR = Number(_apD.aplus_risk_usd || 0).toFixed(2);
-          const _lH = Number(_apD.live_heat_usd || 0).toFixed(2);
-          const _mH = Number(_apD.max_heat_usd || 0).toFixed(2);
-          const _tfs = Array.isArray(_apD.active_tfs) && _apD.active_tfs.length ? _apD.active_tfs.join(' + ') : 'None';
+        if (flt === 'SKIP') {
+          const _mU = Number(_apD && _apD.active_margin_usd || 0).toFixed(2);
+          const _bR = Number(_apD && _apD.base_risk_usd || 0).toFixed(2);
+          const _aR = Number(_apD && _apD.aplus_risk_usd || 0).toFixed(2);
+          const _lH = Number(_apD && _apD.live_heat_usd || 0).toFixed(2);
+          const _mH = Number(_apD && _apD.max_heat_usd || 0).toFixed(2);
+          const _tfs = (_apD && Array.isArray(_apD.active_tfs) && _apD.active_tfs.length) ? _apD.active_tfs.join(' + ') : 'Syncing...';
+          const _skCnt24 = Array.isArray(state.cloudSkipLog24h) ? state.cloudSkipLog24h.length : 0;
+          const _isBlkH = Boolean(_apD && _apD.trade_blocked);
           items.push({
-            ts: Date.now() + 100000,
+            ts: Date.now() + 999999,
             html: `
               <div class="px-4 py-2.5 bg-[#0F172A] text-[#E2E8F0] font-mono-num space-y-1">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <span class="font-bold ${_apD.trade_blocked ? 'text-[#FCA5A5]' : 'text-[#38BDF8]'}">${_apD.trade_blocked ? `⛔ INACTIVE TRADE: ${String(_apD.trade_block_reason || 'Blocked').replace(/</g, '&lt;')}` : '✅ ACTIVE TRADE · LAST 24H NOT EXECUTED LOG (Instant · Long & Short)'}</span>
-                  <span class="text-[10px] px-2 py-0.5 rounded bg-[#1E293B] text-[#A7F3D0]">Margin $${_mU} (5%) · Risk $${_bR} (A+ $${_aR}) · Heat $${_lH}/$${_mH} (${Number(_apD.max_heat_pct || 4.5).toFixed(1)}%) · Open ${_apD.open_positions || 0}/${_apD.max_open || 22} (${_apD.open_longs || 0}L/${_apD.open_shorts || 0}S)</span>
+                  <span class="font-bold ${_isBlkH ? 'text-[#FCA5A5]' : 'text-[#38BDF8]'}">${_isBlkH ? `⛔ INACTIVE TRADE: ${String(_apD.trade_block_reason || 'Blocked').replace(/</g, '&lt;')}` : `✅ ACTIVE TRADE · LAST 24H REJECTED LOG (${_skCnt24} Coins Tracked)`}</span>
+                  <span class="text-[10px] px-2 py-0.5 rounded bg-[#1E293B] text-[#A7F3D0]">Margin $${_mU} (5%) · Risk $${_bR} (A+ $${_aR}) · Heat $${_lH}/$${_mH} (${Number(_apD && _apD.max_heat_pct || 4.5).toFixed(1)}%) · Open ${_apD && _apD.open_positions || 0}/${_apD && _apD.max_open || 22} (${_apD && _apD.open_longs || 0}L/${_apD && _apD.open_shorts || 0}S)</span>
                 </div>
-                <div class="text-[11px] text-[#FDE68A]">${String(_apD.last_status || 'Scanning 24/7...').replace(/</g, '&lt;')} · Active TFs: ${_tfs}</div>
+                <div class="text-[11px] text-[#FDE68A]">${String((_apD && _apD.last_status) || 'Syncing live 24/7 Cloud Bot scan status...').replace(/</g, '&lt;')} · Active TFs: ${_tfs}</div>
               </div>
             `,
           });
@@ -8222,7 +8251,7 @@
           seenKeys.add(k);
           const isErr = ev.kind === 'ERR';
           items.push({
-            ts: Date.now() - idx * 1000,
+            ts: (_evMs > 0 ? _evMs : (Date.now() - idx * 1000)),
             html: `
               <div class="px-4 py-2.5 ${isErr ? 'bg-[#FEF2F2]' : 'bg-[#FFFBFB]'} hover:bg-[#FEF2F2]">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-num">
@@ -8452,7 +8481,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v219e';
+    const DT_CONFIG_VERSION = 'v219g';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -10794,7 +10823,7 @@
     });
     window.refreshCloudAutopilotStatus = refreshCloudAutopilotStatus;
     setInterval(refreshCloudAutopilotStatus, 10000);
-    setTimeout(refreshCloudAutopilotStatus, 2500);
+    setTimeout(refreshCloudAutopilotStatus, 100);
     if (typeof fetchCoinSwitchWallet === 'function') setTimeout(fetchCoinSwitchWallet, 1500);
     if (typeof fetchCoinSwitchOptionsWallet === 'function') setTimeout(fetchCoinSwitchOptionsWallet, 2000);
     if (typeof updateOverallAccuracyAndSyncStrip === 'function') updateOverallAccuracyAndSyncStrip();

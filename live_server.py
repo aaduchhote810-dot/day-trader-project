@@ -1602,6 +1602,8 @@ def get_coinswitch_wallet(force=False):
     hft_unrealized_pnl = 0.0
     hft_equity = 0.0
     hft_wallet_balance = 0.0
+    hft_available_balance = 0.0
+    hft_locked_balance = 0.0
     options_wallet_bal = 0.0
     hft_ok = False
     hit_rate_limit = False
@@ -1624,6 +1626,8 @@ def get_coinswitch_wallet(force=False):
                 perp_upl = float(acct.get("totalPerpUPL", 0) or 0)
                 hft_equity = tot_eq
                 hft_wallet_balance = tot_wb
+                hft_available_balance = avail if avail > 0 else max(0.0, tot_eq)
+                hft_locked_balance = max(0.0, round(tot_eq - avail, 4)) if tot_eq > 0 else 0.0
                 if perp_upl != 0:
                     hft_unrealized_pnl = perp_upl
                 elif tot_eq > 0 and tot_wb > 0:
@@ -1789,6 +1793,8 @@ def get_coinswitch_wallet(force=False):
         "hft_unrealized_pnl": final_upl,
         "hft_equity": round(hft_equity, 4),
         "hft_wallet_balance": round(hft_wallet_balance, 4),
+        "hft_available_balance": round(hft_available_balance, 4),
+        "hft_locked_balance": round(hft_locked_balance, 4),
         "options_wallet_bal": round(options_wallet_bal, 4),
     }
     _CS_WALLET_CACHE["ts"] = now_ts
@@ -5553,7 +5559,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "trade_blocked": bool(CLOUD_AUTOPILOT.get("trade_blocked", False)),
                 "trade_block_reason": str(CLOUD_AUTOPILOT.get("trade_block_reason") or ""),
                 "recent_events": CLOUD_AUTOPILOT["recent_events"][:20],
-                "skip_log_24h": (CLOUD_AUTOPILOT.get("skip_log_24h") or [])[:200],
+                "skip_log_24h": (CLOUD_AUTOPILOT.get("skip_log_24h") or [])[:500],
             })
             return
         self.send_error(404, "Not Found")
@@ -6332,6 +6338,26 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 _trigger_gsheet_async_sync("desk_order_executed")
             self._send_json(result, status=status)
             return
+        if parsed.path == "/api/brokers/coinswitch/unlock-usdt":
+            wc0, wd0 = get_coinswitch_wallet(force=True)
+            open_s0 = {str(p.get("symbol", "")).upper().replace("/", "") for p in ((wd0 or {}).get("positions") or []) if float(p.get("size", 0) or 0) > 0}
+            locked_before = float((wd0 or {}).get("hft_locked_balance") or 0.0)
+            cancelled_n = _cs_cancel_stale_maker_orders(max_age_sec=0, open_syms=open_s0, unlock_all_orphans=True)
+            time.sleep(0.8)
+            wc1, wd1 = get_coinswitch_wallet(force=True)
+            avail_after = float((wd1 or {}).get("hft_available_balance") or (wd1 or {}).get("hft_equity") or 0.0)
+            locked_after = float((wd1 or {}).get("hft_locked_balance") or 0.0)
+            eq_after = float((wd1 or {}).get("hft_equity") or 0.0)
+            self._send_json({
+                "ok": True,
+                "cancelled_orders": cancelled_n,
+                "open_positions": len(open_s0),
+                "locked_before": round(locked_before, 4),
+                "locked_after": round(locked_after, 4),
+                "hft_available_balance": round(avail_after, 4),
+                "hft_equity": round(eq_after, 4),
+            })
+            return
         if parsed.path == "/api/autopilot/toggle":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -6438,7 +6464,7 @@ def _resolve_live_pos_timestamps(sym, p, tr_info=None):
 # === v138 DEPLOYMENT SAFETY GUARD ===
 # During Render deploy/restart, NEVER execute new entries or disturb existing CoinSwitch PRO positions/orders.
 _DEPLOY_BOOT_TS = time.time()
-_DEPLOY_ENTRY_GRACE_SEC = 90.0
+_DEPLOY_ENTRY_GRACE_SEC = 30.0
 _CS_AUDITED_CLOSED_DAYS = {"2026-11-05":{"gross":14.6509,"fees":1.0359,"net":13.615,"trades":30,"wins":26,"losses":4,"fills":74,"maker":19,"taker":55},"2026-11-06":{"gross":-9.2327,"fees":2.0724,"net":-11.3051,"trades":54,"wins":40,"losses":14,"fills":198,"maker":36,"taker":162},"2026-11-07":{"gross":2.7592,"fees":1.0183,"net":1.7409,"trades":12,"wins":10,"losses":2,"fills":89,"maker":10,"taker":79},"2026-11-08":{"gross":-26.2164,"fees":1.3183,"net":-27.5347,"trades":19,"wins":12,"losses":7,"fills":96,"maker":9,"taker":87},"2026-11-09":{"gross":23.929,"fees":1.1132,"net":22.8158,"trades":38,"wins":35,"losses":3,"fills":107,"maker":39,"taker":68},"2026-11-10":{"gross":-11.9551,"fees":1.3244,"net":-13.2795,"trades":29,"wins":22,"losses":7,"fills":94,"maker":11,"taker":83},"2026-11-11":{"gross":10.4025,"fees":0.7042,"net":9.6983,"trades":22,"wins":16,"losses":6,"fills":90,"maker":20,"taker":70},"2026-11-12":{"gross":-9.9716,"fees":0.8159,"net":-10.7875,"trades":15,"wins":7,"losses":8,"fills":64,"maker":6,"taker":58},"2026-11-13":{"gross":1.0661,"fees":1.6571,"net":-0.591,"trades":27,"wins":19,"losses":8,"fills":84,"maker":22,"taker":62},"2026-11-14":{"gross":27.0321,"fees":1.4833,"net":25.5488,"trades":33,"wins":30,"losses":3,"fills":110,"maker":18,"taker":92},"2026-11-15":{"gross":16.1459,"fees":1.028,"net":15.1179,"trades":23,"wins":20,"losses":3,"fills":103,"maker":11,"taker":92},"2026-11-16":{"gross":-7.9637,"fees":0.1924,"net":-8.1561,"trades":3,"wins":1,"losses":2,"fills":10,"maker":0,"taker":10},"2026-11-17":{"gross":26.7452,"fees":1.066,"net":25.6792,"trades":25,"wins":23,"losses":2,"fills":93,"maker":13,"taker":80},"2026-11-18":{"gross":-4.5789,"fees":2.5164,"net":-7.0953,"trades":37,"wins":30,"losses":7,"fills":154,"maker":0,"taker":154},"2026-11-19":{"gross":0.8312,"fees":3.8028,"net":-2.9716,"trades":35,"wins":31,"losses":4,"fills":167,"maker":0,"taker":167},"2026-11-20":{"gross":-7.9167,"fees":1.1403,"net":-9.057,"trades":17,"wins":14,"losses":3,"fills":82,"maker":0,"taker":82},"2026-11-21":{"gross":0.4628,"fees":1.2605,"net":-0.7977,"trades":13,"wins":11,"losses":2,"fills":70,"maker":0,"taker":70},"2026-11-22":{"gross":53.2873,"fees":3.5909,"net":49.6964,"trades":37,"wins":36,"losses":1,"fills":196,"maker":0,"taker":196},"2026-11-23":{"gross":-23.8747,"fees":4.2737,"net":-28.1484,"trades":47,"wins":37,"losses":10,"fills":230,"maker":0,"taker":230},"2026-11-24":{"gross":-2.1396,"fees":2.1167,"net":-4.2563,"trades":11,"wins":9,"losses":2,"fills":19,"maker":0,"taker":19},"2026-11-25":{"gross":8.6832,"fees":4.7751,"net":3.9081,"trades":35,"wins":30,"losses":5,"fills":237,"maker":0,"taker":237},"2026-11-26":{"gross":13.2496,"fees":14.0598,"net":-0.8102,"trades":71,"wins":63,"losses":8,"fills":485,"maker":18,"taker":467},"2026-11-27":{"gross":58.4274,"fees":13.1028,"net":45.3246,"trades":77,"wins":69,"losses":8,"fills":444,"maker":58,"taker":386},"2026-11-28":{"gross":-12.4943,"fees":3.9219,"net":-16.4162,"trades":12,"wins":6,"losses":6,"fills":139,"maker":5,"taker":134},"2026-11-29":{"gross":75.1492,"fees":23.7691,"net":51.3801,"trades":88,"wins":74,"losses":14,"fills":630,"maker":85,"taker":545},"2026-11-30":{"gross":-47.5598,"fees":11.2764,"net":-58.8362,"trades":58,"wins":44,"losses":14,"fills":408,"maker":43,"taker":365},"2026-12-01":{"gross":-46.2472,"fees":7.8731,"net":-54.1203,"trades":41,"wins":31,"losses":10,"fills":288,"maker":39,"taker":249},"2026-12-02":{"gross":-52.5873,"fees":6.2916,"net":-58.8789,"trades":40,"wins":30,"losses":10,"fills":310,"maker":34,"taker":276},"2026-12-03":{"gross":-7.7326,"fees":2.0704,"net":-9.803,"trades":18,"wins":13,"losses":5,"fills":93,"maker":15,"taker":78},"2026-12-04":{"gross":-11.6669,"fees":0.9359,"net":-12.6028,"trades":5,"wins":2,"losses":3,"fills":83,"maker":11,"taker":72},"2026-12-05":{"gross":-1.7078,"fees":5.647,"net":-7.3548,"trades":20,"wins":16,"losses":4,"fills":170,"maker":17,"taker":153},"2026-12-06":{"gross":15.395,"fees":8.1132,"net":7.2818,"trades":29,"wins":21,"losses":8,"fills":218,"maker":17,"taker":201},"2026-12-07":{"gross":9.8903,"fees":5.6647,"net":4.2256,"trades":35,"wins":30,"losses":5,"fills":235,"maker":24,"taker":211},"2026-12-08":{"gross":-3.7458,"fees":6.7631,"net":-10.5089,"trades":50,"wins":44,"losses":6,"fills":275,"maker":38,"taker":237},"2026-12-09":{"gross":-30.3237,"fees":3.502,"net":-33.8257,"trades":44,"wins":35,"losses":9,"fills":280,"maker":28,"taker":252},"2026-12-10":{"gross":-9.6353,"fees":0.0277,"net":-9.663,"trades":24,"wins":15,"losses":9,"fills":13,"maker":4,"taker":9},"2026-12-11":{"gross":-50.027,"fees":4.783,"net":-54.81,"trades":74,"wins":46,"losses":28,"fills":133,"maker":13,"taker":120},"2026-12-12":{"gross":-13.2273,"fees":2.492,"net":-15.7193,"trades":227,"wins":150,"losses":77,"fills":664,"maker":180,"taker":484},"2026-12-13":{"gross":38.7473,"fees":0.1162,"net":38.6311,"trades":87,"wins":74,"losses":13,"fills":234,"maker":105,"taker":129},"2026-12-14":{"gross":-92.0222,"fees":1.554,"net":-93.5762,"trades":198,"wins":107,"losses":91,"fills":637,"maker":266,"taker":371},"2026-12-15":{"gross":8.5084,"fees":4.3576,"net":4.1508,"trades":265,"wins":205,"losses":60,"fills":518,"maker":198,"taker":320},"2026-12-16":{"gross":25.2908,"fees":0.7719,"net":24.5189,"trades":122,"wins":92,"losses":30,"fills":321,"maker":138,"taker":183},"2026-12-17":{"gross":97.3913,"fees":0.0,"net":97.3913,"trades":223,"wins":179,"losses":44,"fills":543,"maker":202,"taker":341},"2026-12-18":{"gross":-44.2252,"fees":0.3194,"net":-44.5446,"trades":162,"wins":106,"losses":56,"fills":20,"maker":4,"taker":16},"2026-12-19":{"gross":7.6754,"fees":0.1212,"net":7.5542,"trades":14,"wins":12,"losses":2,"fills":32,"maker":10,"taker":22},"2026-12-20":{"gross":8.3987,"fees":0.1002,"net":8.2985,"trades":20,"wins":16,"losses":4,"fills":55,"maker":31,"taker":24},"2026-12-21":{"gross":0.87,"fees":0.4651,"net":0.4049,"trades":60,"wins":43,"losses":17,"fills":159,"maker":73,"taker":86},"2026-12-22":{"gross":37.5529,"fees":0.309,"net":37.2439,"trades":100,"wins":77,"losses":23,"fills":84,"maker":42,"taker":42},"2026-12-23":{"gross":37.3599,"fees":0.0,"net":37.3599,"trades":79,"wins":61,"losses":18,"fills":158,"maker":61,"taker":97},"2026-12-24":{"gross":1.8999,"fees":0.0,"net":1.8999,"trades":65,"wins":41,"losses":24,"fills":130,"maker":41,"taker":89}}
 _CS_PARTIAL_DAY_BASELINE = {}
 _CS_PARTIAL_CUTOFF_MS = 1797340320000
@@ -9416,7 +9442,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v219e"
+DESK_CONFIG_VERSION = "v219g"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -10054,7 +10080,7 @@ def _ap_record_event(kind, symbol, side, title, reason, extra=None):
         if not _dedup_hit:
             sk_list.insert(0, dict(ev))
         sk_list.sort(key=lambda e: int(e.get("ts") or 0), reverse=True)
-        sk_list[:] = [e for e in sk_list if int(e.get("ts") or now_ts) >= cutoff_24h][:200]
+        sk_list[:] = [e for e in sk_list if int(e.get("ts") or now_ts) >= cutoff_24h][:600]
     # v150 Clean, Noise-Free Telegram Push:
     # Sends ONLY: Trade Execution, TP1/TP2/TP3 Hit (with booked profit), Profitable Supertrend Trail SL, and SL/Close!
     # Blocks noisy internal sync events (LIVE SL TIGHTENED, STAGED TP SYNCED, DUPLICATE TP CLEANED, SL UPDATE RETRY).
@@ -10114,7 +10140,7 @@ def _ap_get_coinswitch_listed_symbols():
             for item in items:
                 s = str(item.get("symbol", "")).upper().strip()
                 st = str(item.get("status", "Trading")).lower()
-                if s.endswith("USDT") and st in ("trading", "active", ""):
+                if s.replace(".P", "").endswith("USDT") and st in ("trading", "active", ""):
                     syms.add(s)
             next_cur = str(result_obj.get("nextPageCursor") or "").strip()
             if not next_cur or next_cur == cursor or not items:
@@ -12910,13 +12936,13 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         if abs(closes[j] - opens[j]) < 0.10 * _ob_atr_ref:
             continue
         if is_buy and closes[j] < opens[j]:
-            if c_now > highs[j] and lows[i_last] >= lows[j]:
+            if c_now > highs[j] and lows[i_last] >= lows[j] * 0.998:
                 ob_confirmed = True
-            break
+                break
         elif (not is_buy) and closes[j] > opens[j]:
-            if c_now < lows[j] and highs[i_last] <= highs[j]:
+            if c_now < lows[j] and highs[i_last] <= highs[j] * 1.002:
                 ob_confirmed = True
-            break
+                break
     p6_ob = ob_confirmed
 
     ema20 = _ap_ema_series(closes, 20)
@@ -13042,9 +13068,9 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     _hard_failed = [name for key, name, ok in all_checks if key in _hard_block_keys and fl.get(key, True) and not ok]
     if _hard_failed:
         return None, passed_cnt, _hard_failed
-    # Order-Block must still pass when checked on; allow 1-miss near-A+ setups to be checked by Real Whale Order-Flow Override!
+    # v219f: Allow 1-miss Grade A setups (including candle-OB miss when all momentum checks pass) to be verified by Real L2/CVD OB Flow!
     ob_failed = fl.get("obZone", True) and ("Order-Block" in failed)
-    if ob_failed or len(failed) > (max_misses + 1):
+    if (ob_failed and max_misses == 0) or len(failed) > (max_misses + 1):
         return None, passed_cnt, failed
 
     real_ob_info = None
@@ -15534,36 +15560,74 @@ def _cs_sweep_closed_symbol_orders(symbol):
     return False, cancelled
 
 
-def _cs_cancel_stale_maker_orders(max_age_sec=90, open_syms=None):
-    """v68: Cancels any unfilled dtp-* Maker Limit entry orders older than 90s so stale setups never fill late."""
+def _cs_cancel_stale_maker_orders(max_age_sec=90, open_syms=None, unlock_all_orphans=False):
+    """v219g: Cancels ALL stale/orphaned open orders (Limit, StopOrder, TP/SL) on symbols with NO live open position
+    so locked USDT margin is automatically released back to free HFT Available Balance."""
     api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
     api_secret = (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY") or "").strip()
     if not (api_key and api_secret):
         return 0
     cancelled = 0
+    open_norm = {str(s).upper().replace("/", "") for s in (open_syms or set())} if open_syms is not None else None
     try:
-        path = "/v5/order/realtime?category=linear&openOnly=0&limit=50"
-        ep = str(int(time.time() * 1000))
-        sig = _coinswitch_sign("GET", path, ep, api_secret)
-        code, res = _http_json(
-            f"https://dma.coinswitch.co{path}",
-            method="GET",
-            headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep},
-            timeout=6,
-        )
-        if code == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
-            now_ms = int(time.time() * 1000)
-            for o in ((res.get("result") or {}).get("list") or []):
-                link_id = str(o.get("orderLinkId") or "")
-                oid = str(o.get("orderId") or "")
-                sym_o = str(o.get("symbol") or "").upper()
-                created_ms = int(float(o.get("createdTime") or 0))
-                is_reduce = bool(o.get("reduceOnly"))
-                is_orphan_reduce = is_reduce and (open_syms is not None) and (sym_o not in open_syms) and ((now_ms - created_ms) > 2000)
-                if oid and sym_o and created_ms > 0 and (
-                    is_orphan_reduce or (link_id.startswith("dtp-") and (not is_reduce) and (now_ms - created_ms) > (max_age_sec * 1000))
-                ):
-                    if True:
+        # If 0 live open positions AND explicit unlock requested, issue fast cancel-all for USDT linear futures first
+        if unlock_all_orphans and open_norm is not None and len(open_norm) == 0:
+            try:
+                ca_path = "/v5/order/cancel-all"
+                ca_body = json.dumps({"category": "linear", "settleCoin": "USDT"}, separators=(",", ":"))
+                ep_ca = str(int(time.time() * 1000))
+                sig_ca = _coinswitch_sign("POST", ca_path, ep_ca, api_secret, body_str=ca_body)
+                c_ca, r_ca = _http_json(
+                    f"https://dma.coinswitch.co{ca_path}",
+                    method="POST",
+                    data=ca_body.encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig_ca, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep_ca},
+                    timeout=8,
+                )
+                if c_ca == 200 and isinstance(r_ca, dict) and int(r_ca.get("retCode", -1)) == 0:
+                    cancelled += len(((r_ca.get("result") or {}).get("list") or []))
+            except Exception:
+                pass
+
+        now_ms = int(time.time() * 1000)
+        seen_oids = set()
+        for _flt in ("Order", "StopOrder", "tpslOrder"):
+            cursor = ""
+            for _pg in range(4):
+                path = f"/v5/order/realtime?category=linear&settleCoin=USDT&orderFilter={_flt}&openOnly=0&limit=50"
+                if cursor:
+                    path += f"&cursor={urllib.parse.quote(cursor)}"
+                ep = str(int(time.time() * 1000))
+                sig = _coinswitch_sign("GET", path, ep, api_secret)
+                code, res = _http_json(
+                    f"https://dma.coinswitch.co{path}",
+                    method="GET",
+                    headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep},
+                    timeout=6,
+                )
+                if code != 200 or not isinstance(res, dict) or int(res.get("retCode", -1)) != 0:
+                    break
+                res_obj = res.get("result") or {}
+                olist = res_obj.get("list") or []
+                for o in olist:
+                    oid = str(o.get("orderId") or "")
+                    if not oid or oid in seen_oids:
+                        continue
+                    seen_oids.add(oid)
+                    sym_o = str(o.get("symbol") or "").upper().replace("/", "")
+                    created_ms = int(float(o.get("createdTime") or 0))
+                    is_reduce = bool(o.get("reduceOnly"))
+                    age_ms = (now_ms - created_ms) if created_ms > 0 else (max_age_sec * 1000 + 1)
+                    # Cancel any order on a coin with NO open position (after 2s for reduce-only, after max_age_sec for entry orders, or immediately on manual unlock)
+                    is_no_pos = (open_norm is not None) and (sym_o not in open_norm)
+                    should_cancel = False
+                    if unlock_all_orphans and is_no_pos:
+                        should_cancel = True
+                    elif is_reduce and is_no_pos and age_ms > 2000:
+                        should_cancel = True
+                    elif (not is_reduce) and is_no_pos and age_ms > (max_age_sec * 1000):
+                        should_cancel = True
+                    if oid and sym_o and should_cancel:
                         c_path = "/v5/order/cancel"
                         body_str = json.dumps({"category": "linear", "symbol": sym_o, "orderId": oid}, separators=(",", ":"))
                         ep2 = str(int(time.time() * 1000))
@@ -15576,6 +15640,10 @@ def _cs_cancel_stale_maker_orders(max_age_sec=90, open_syms=None):
                             timeout=5,
                         )
                         cancelled += 1
+                next_cur = str(res_obj.get("nextPageCursor") or "").strip()
+                if not next_cur or next_cur == cursor or not olist:
+                    break
+                cursor = next_cur
     except Exception:
         pass
     return cancelled
@@ -15799,7 +15867,7 @@ def _run_cloud_autopilot_once():
 
     _whale_map = _fetch_global_whale_bigdata_map() if _use_whale_sel else {}
     min_vol_gate = _get_adaptive_crypto_min_vol(max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 7_000_000)))
-    _max_chg_cap = 10.0 if bool(_fl_bot.get("antiChaseWick", False)) else 35.0
+    _max_chg_cap = 35.0  # v219f: never drop hot 10%-35% trending movers; candle wick guard handles overextended bars
     cands = []
     for t in tickers:
         sym = str(t.get("symbol", "")).upper()
@@ -16131,12 +16199,12 @@ def _run_cloud_autopilot_once():
             err_msg = (ores.get("error") if isinstance(ores, dict) else str(ores)) or f"HTTP {oc}"
             _ap_record_event("ERR", sym, side, f"{sym} Rejected by CoinSwitch PRO", f"Exchange rejected order: {err_msg}")
 
-    # v219d: Record top 5 highest-scoring non-executed CoinSwitch coins (Last 24h instant log)
+    # v219f: Record EVERY rejected CoinSwitch coin from this scan into the Last-24h Not Executed log (deduped every 10m per coin)
     near_misses = sorted(
         [(sym, side, pts, failed) for sym, side, setup, pts, failed in results if not setup and failed],
         key=lambda x: x[2],
         reverse=True,
-    )[:5]
+    )
     for bm_sym, bm_side, bm_pts, bm_failed in near_misses:
         if "Already open" in bm_failed[0]:
             _ap_record_event("SKIP", bm_sym, bm_side, f"{bm_sym} ({bm_side}) Not Executed — Already Open", "Reason: Already has an open position on CoinSwitch PRO (1-order guard)")
