@@ -1321,24 +1321,27 @@ def execute_broker_order(payload):
 
               _used_pos_idx = 0
               _sl_deferred = False
-              hft_body = _build_hft_entry(entry_qty_str, pos_idx=_used_pos_idx)
-              code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
+              _last_body = _build_hft_entry(entry_qty_str, pos_idx=_used_pos_idx)
+              code, res = cs_post("/v5/order/create", _last_body, base_url="https://dma.coinswitch.co")
 
               # v134 Hedge-mode positionIdx auto-retry (0 -> 1 for BUY / 2 for SELL)
               if not _is_hft_ok(code, res):
                   err_idx = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
                   if "position idx" in err_idx or "positionidx" in err_idx:
                       _used_pos_idx = 1 if side == "BUY" else 2
-                      code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-idx", pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+                      _last_body = _build_hft_entry(entry_qty_str, suffix="-idx", pos_idx=_used_pos_idx)
+                      code, res = cs_post("/v5/order/create", _last_body, base_url="https://dma.coinswitch.co")
 
               # v68 Post-Only smart retry (1 tick passive -> GTC Limit fallback so we capture Maker fees without dropping valid A+ trades)
               if is_maker_post and not _is_hft_ok(code, res):
                   err_po = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
                   if "post" in err_po or "maker" in err_po or "cross" in err_po or "price" in err_po:
                       pad_px = maker_px * (0.9997 if side == "BUY" else 1.0003)
-                      code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-po2", force_tif="PostOnly", override_px=pad_px, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+                      _last_body = _build_hft_entry(entry_qty_str, suffix="-po2", force_tif="PostOnly", override_px=pad_px, pos_idx=_used_pos_idx)
+                      code, res = cs_post("/v5/order/create", _last_body, base_url="https://dma.coinswitch.co")
                   if not _is_hft_ok(code, res):
-                      code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-gtc", force_tif="GTC", override_px=maker_px, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+                      _last_body = _build_hft_entry(entry_qty_str, suffix="-gtc", force_tif="GTC", override_px=maker_px, pos_idx=_used_pos_idx)
+                      code, res = cs_post("/v5/order/create", _last_body, base_url="https://dma.coinswitch.co")
 
               # v134 Permanent Fix: Auto-retry coarser qtyStep (0.01 -> 0.1 -> 1 -> 10 -> 100 -> 1000) for meme/low-price coins
               retry_steps = [s for s in (0.01, 0.1, 1.0, 10.0, 100.0, 1000.0) if s > hft_qty_step]
@@ -1351,8 +1354,8 @@ def execute_broker_order(payload):
                   hft_min_qty = max(hft_min_qty, hft_qty_step)
                   entry_qty_str = _snap_hft_qty(qty, hft_qty_step, hft_min_qty, enforce_min=True)
                   entry_qty_num = float(entry_qty_str)
-                  hft_body = _build_hft_entry(entry_qty_str, suffix=f"-r{r_idx+1}", pos_idx=_used_pos_idx)
-                  code, res = cs_post("/v5/order/create", hft_body, base_url="https://dma.coinswitch.co")
+                  _last_body = _build_hft_entry(entry_qty_str, suffix=f"-r{r_idx+1}", pos_idx=_used_pos_idx)
+                  code, res = cs_post("/v5/order/create", _last_body, base_url="https://dma.coinswitch.co")
                   r_idx += 1
 
               # v134 Permanent Fix: If CoinSwitch rejected entry specifically due to inline stopLoss/trigger/price band, retry cleanly without inline SL (2s SL guard + immediate trading-stop attaches SL right after fill!)
@@ -1360,12 +1363,156 @@ def execute_broker_order(payload):
                   err_sl = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
                   if any(k in err_sl for k in ("stop", "sl", "trigger", "tpsl", "base_price", "price")):
                       _sl_deferred = True
-                      code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-nosl", force_tif="GTC", include_sl=False, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+                      _last_body = _build_hft_entry(entry_qty_str, suffix="-nosl", force_tif="GTC", include_sl=False, pos_idx=_used_pos_idx)
+                      code, res = cs_post("/v5/order/create", _last_body, base_url="https://dma.coinswitch.co")
                       if not _is_hft_ok(code, res):
-                          code, res = cs_post("/v5/order/create", _build_hft_entry(entry_qty_str, suffix="-mkt", force_market=True, include_sl=False, pos_idx=_used_pos_idx), base_url="https://dma.coinswitch.co")
+                          _last_body = _build_hft_entry(entry_qty_str, suffix="-mkt", force_market=True, include_sl=False, pos_idx=_used_pos_idx)
+                          code, res = cs_post("/v5/order/create", _last_body, base_url="https://dma.coinswitch.co")
+
+              # v220 Fill-Verified Execution: 3s Maker Post-Only -> Auto Market Fallback + Live CoinSwitch Position Fill Verification
+              def _check_hft_live_fill(oid_chk=""):
+                  try:
+                      pc_f, pr_f = cs_get_hft(f"/v5/position/list?category=linear&symbol={urllib.parse.quote(hft_sym)}")
+                      if pc_f == 200 and isinstance(pr_f, dict) and int(pr_f.get("retCode", -1)) == 0:
+                          for _pf in ((pr_f.get("result") or {}).get("list") or []):
+                              if str(_pf.get("symbol", "")).upper() == hft_sym and float(_pf.get("size") or 0) > 0:
+                                  _fq = float(_pf.get("size") or 0)
+                                  _fp = float(_pf.get("avgPrice") or _pf.get("entryPrice") or 0)
+                                  return True, _fq, _fp, "POSITION_OPEN"
+                  except Exception:
+                      pass
+                  if oid_chk:
+                      try:
+                          oc_f, or_f = cs_get_hft(f"/v5/order/realtime?category=linear&symbol={urllib.parse.quote(hft_sym)}&orderId={urllib.parse.quote(str(oid_chk))}")
+                          if oc_f == 200 and isinstance(or_f, dict) and int(or_f.get("retCode", -1)) == 0:
+                              _olst = (or_f.get("result") or {}).get("list") or []
+                              if not _olst:
+                                  return False, 0.0, 0.0, "NOT_OPEN"
+                              _oi = _olst[0]
+                              _st = str(_oi.get("orderStatus") or "").upper()
+                              _cq = float(_oi.get("cumExecQty") or 0)
+                              _ap = float(_oi.get("avgPrice") or 0)
+                              if _cq > 0 or _st == "FILLED":
+                                  return True, _cq, _ap, _st
+                              return False, 0.0, 0.0, _st
+                      except Exception:
+                          pass
+                  return False, 0.0, 0.0, "PENDING"
+
+              def _cancel_unfilled_limit_terminal(oid_c, wait_sec=1.5):
+                  if not oid_c:
+                      return True, "NO_OID"
+                  try:
+                      cs_post("/v5/order/cancel", {"category": "linear", "symbol": hft_sym, "orderId": str(oid_c)}, base_url="https://dma.coinswitch.co")
+                  except Exception:
+                      pass
+                  _c_end = time.time() + max(0.5, float(wait_sec))
+                  _last_st = "OPEN"
+                  while time.time() <= _c_end:
+                      try:
+                          oc_c, or_c = cs_get_hft(f"/v5/order/realtime?category=linear&symbol={urllib.parse.quote(hft_sym)}&orderId={urllib.parse.quote(str(oid_c))}")
+                          if oc_c == 200 and isinstance(or_c, dict) and int(or_c.get("retCode", -1)) == 0:
+                              _clst = (or_c.get("result") or {}).get("list") or []
+                              if not _clst:
+                                  return True, "TERMINAL_GONE"
+                              _last_st = str(_clst[0].get("orderStatus") or "").upper()
+                              if _last_st in ("CANCELLED", "CANCELED", "FILLED", "REJECTED", "DEACTIVATED", "EXPIRED"):
+                                  return True, _last_st
+                      except Exception:
+                          pass
+                      time.sleep(0.25)
+                  return False, _last_st
+
+              _filled_ok = False
+              _filled_qty = 0.0
+              _filled_px = 0.0
+              _exec_via = "MARKET"
+              _entry_oid = ""
 
               if _is_hft_ok(code, res):
                   r_obj = res.get("result", {}) or {}
+                  _entry_oid = str(r_obj.get("orderId") or "")
+                  _was_limit_entry = (str(_last_body.get("orderType") or "").upper() == "LIMIT")
+
+                  if _was_limit_entry:
+                      _exec_via = "MAKER"
+                      # Poll up to 3.0s for Maker Post-Only / Limit fill
+                      _maker_deadline = time.time() + 3.0
+                      _last_ord_st = "NEW"
+                      while True:
+                          time.sleep(0.35)
+                          _filled_ok, _filled_qty, _filled_px, _last_ord_st = _check_hft_live_fill(_entry_oid)
+                          if _filled_ok:
+                              _exec_via = "MAKER_FILLED"
+                              break
+                          if _last_ord_st in ("CANCELLED", "CANCELED", "REJECTED", "DEACTIVATED", "EXPIRED", "NOT_OPEN"):
+                              break
+                          if time.time() >= _maker_deadline:
+                              break
+
+                      # If Maker Limit did not fill within 3s, cancel cleanly and fall back to Market
+                      if not _filled_ok:
+                          _term_ok = True
+                          if _last_ord_st not in ("CANCELLED", "CANCELED", "REJECTED", "DEACTIVATED", "EXPIRED", "NOT_OPEN"):
+                              _term_ok, _term_st = _cancel_unfilled_limit_terminal(_entry_oid, wait_sec=1.5)
+                          # Re-check live fill right after cancel in case Limit filled during the cancel race
+                          _filled_ok, _filled_qty, _filled_px, _post_c_st = _check_hft_live_fill(_entry_oid)
+                          if _filled_ok:
+                              _exec_via = "MAKER_FILLED"
+                          elif _term_ok:
+                              _mkt_body = _build_hft_entry(entry_qty_str, suffix="-mktfb", force_market=True, include_sl=(not _sl_deferred), pos_idx=_used_pos_idx)
+                              code, res = cs_post("/v5/order/create", _mkt_body, base_url="https://dma.coinswitch.co")
+                              if not _is_hft_ok(code, res):
+                                  _err_m = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
+                                  if any(k in _err_m for k in ("stop", "sl", "trigger", "tpsl", "base_price", "price")):
+                                      _sl_deferred = True
+                                      _mkt_body = _build_hft_entry(entry_qty_str, suffix="-mktfb-nosl", force_market=True, include_sl=False, pos_idx=_used_pos_idx)
+                                      code, res = cs_post("/v5/order/create", _mkt_body, base_url="https://dma.coinswitch.co")
+                              if _is_hft_ok(code, res):
+                                  r_obj = res.get("result", {}) or {}
+                                  _entry_oid = str(r_obj.get("orderId") or _entry_oid)
+                                  _exec_via = "MARKET_FALLBACK"
+                                  _mkt_deadline = time.time() + 2.5
+                                  while True:
+                                      time.sleep(0.35)
+                                      _filled_ok, _filled_qty, _filled_px, _ = _check_hft_live_fill(_entry_oid)
+                                      if _filled_ok or time.time() >= _mkt_deadline:
+                                          break
+                          else:
+                              _HFT_RECENT_ENTRY_TS[hft_sym] = time.time() - 75.0
+                              return 400, {
+                                  "ok": False,
+                                  "unfilled": True,
+                                  "broker": "coinswitch_hft",
+                                  "order_id": _entry_oid,
+                                  "error": f"{hft_sym} Maker Limit unfilled after 3s and cancel still pending (skipped Market fallback to prevent double order).",
+                                  "raw": res,
+                              }
+                  else:
+                      _exec_via = "MARKET"
+                      _mkt_deadline = time.time() + 2.5
+                      while True:
+                          time.sleep(0.35)
+                          _filled_ok, _filled_qty, _filled_px, _ = _check_hft_live_fill(_entry_oid)
+                          if _filled_ok or time.time() >= _mkt_deadline:
+                              break
+
+              if _is_hft_ok(code, res) and not _filled_ok:
+                  # Strict fill-verified guard: NEVER report ok:True or fire Telegram EXECUTED without a confirmed live CoinSwitch PRO fill
+                  _HFT_RECENT_ENTRY_TS[hft_sym] = time.time() - 75.0
+                  return 400, {
+                      "ok": False,
+                      "unfilled": True,
+                      "broker": "coinswitch_hft",
+                      "order_id": _entry_oid,
+                      "error": f"{hft_sym} order was not filled on CoinSwitch PRO after 3s Maker + Market fallback (no live position confirmed).",
+                      "raw": res,
+                  }
+
+              if _is_hft_ok(code, res) and _filled_ok:
+                  r_obj = res.get("result", {}) or {}
+                  if _filled_qty > 0:
+                      entry_qty_num = _filled_qty
                   exit_side = "Sell" if side == "BUY" else "Buy"
                   # If SL was deferred during entry retry, immediately push live SL via /v5/position/trading-stop
                   if _sl_deferred and auto_tpsl and stop_loss > 0:
@@ -1430,12 +1577,18 @@ def execute_broker_order(payload):
                                   "err": "" if ok_tp else str(tr.get("retMsg") if isinstance(tr, dict) else tr),
                               })
 
+                  _via_lbl = "Maker 0%" if _exec_via == "MAKER_FILLED" else ("Mkt Fallback" if _exec_via == "MARKET_FALLBACK" else "Market")
                   return 200, {
                       "ok": True,
+                      "filled": True,
+                      "filled_qty": round(float(entry_qty_num), 8),
+                      "fill_price": round(float(_filled_px if _filled_px > 0 else (cs_lp_now if cs_lp_now > 0 else price)), 8),
+                      "exec_via": _exec_via,
+                      "leverage": leverage,
                       "broker": "coinswitch_hft",
-                      "mode": f"HFT LIVE ({leverage}x · {int(round(max_loss_pct))}% MaxLoss)" if max_loss_pct > 0 else f"HFT LIVE ({leverage}x)",
-                      "order_id": str(r_obj.get("orderId") or r_obj.get("orderLinkId") or ""),
-                      "status": "SUBMITTED",
+                      "mode": f"HFT LIVE ({leverage}x · {int(round(max_loss_pct))}% MaxLoss · {_via_lbl})" if max_loss_pct > 0 else f"HFT LIVE ({leverage}x · {_via_lbl})",
+                      "order_id": str(_entry_oid or r_obj.get("orderId") or r_obj.get("orderLinkId") or ""),
+                      "status": "FILLED",
                       "bracket": bracket_summary,
                       "raw": res,
                   }
@@ -9455,7 +9608,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_factory"
+DESK_CONFIG_VERSION = "v220_vibranium_fillfix"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -16098,12 +16251,14 @@ def _run_cloud_autopilot_once():
             "source": "cloud_autopilot",
             "confirm": "YES",
         })
-        if oc == 200 and isinstance(ores, dict) and ores.get("ok"):
+        if oc == 200 and isinstance(ores, dict) and ores.get("ok") and ores.get("filled", False):
             CLOUD_AUTOPILOT["executed_setup_keys"].add(s_key)
             if len(CLOUD_AUTOPILOT["executed_setup_keys"]) > 200:
                 CLOUD_AUTOPILOT["executed_setup_keys"] = set(list(CLOUD_AUTOPILOT["executed_setup_keys"])[-100:])
             mode_lbl = ores.get("mode", "HFT LIVE")
             _exec_tf = str(setup.get("tf") or "15m")
+            _live_fill_px = float(ores.get("fill_price") or setup["entry"])
+            _live_fill_qty = float(ores.get("filled_qty") or 0.0)
             _record_trade_tf(sym, _exec_tf, side)
             _record_immutable_entry_ts(sym, side, int(time.time() * 1000), force=True)
             with _corr_cap_lock:
@@ -16113,7 +16268,7 @@ def _run_cloud_autopilot_once():
                     _open_shorts_cnt += 1
             _ud_new = get_user_defaults() or {}
             _sgn_new = 1.0 if str(side).upper() in ("BUY", "LONG") else -1.0
-            _rk_new = abs(float(setup["entry"]) - float(setup["sl"])) if float(setup.get("sl") or 0) > 0 else (float(setup["entry"]) * 0.012)
+            _rk_new = abs(_live_fill_px - float(setup["sl"])) if float(setup.get("sl") or 0) > 0 else (_live_fill_px * 0.012)
             _r1_n = max(0.5, float(_ud_new.get("tp1R") or 1.0))
             _r2_n = max(_r1_n + 0.2, float(_ud_new.get("tp2R") or 1.8))
             _r3_n = max(_r2_n + 0.2, float(_ud_new.get("tp3R") or 2.8))
@@ -16122,18 +16277,18 @@ def _run_cloud_autopilot_once():
                 "symbol": sym,
                 "side": side,
                 "tf": _exec_tf,
-                "entry": setup["entry"],
+                "entry": _live_fill_px,
                 "entry_swing_px": setup.get("entry_swing_px"),
-                "init_qty": 0.0,  # locked to exact live CoinSwitch PRO filled qty on first live tick
+                "init_qty": _live_fill_qty,
                 "init_sl": setup["sl"],
                 "current_sl": setup["sl"],
-                "tp1": float(setup["entry"]) + _sgn_new * _rk_new * _r1_n,
-                "tp2": float(setup["entry"]) + _sgn_new * _rk_new * _r2_n,
-                "tp3": float(setup["entry"]) + _sgn_new * _rk_new * _r3_n,
-                "tp4": float(setup["entry"]) + _sgn_new * _rk_new * _r4_n,
+                "tp1": _live_fill_px + _sgn_new * _rk_new * _r1_n,
+                "tp2": _live_fill_px + _sgn_new * _rk_new * _r2_n,
+                "tp3": _live_fill_px + _sgn_new * _rk_new * _r3_n,
+                "tp4": _live_fill_px + _sgn_new * _rk_new * _r4_n,
                 "tp1_hit": False, "tp2_hit": False, "tp3_hit": False, "tp4_hit": False,
                 "tp1_booked": False, "tp2_booked": False, "tp3_booked": False, "tp4_booked": False,
-                "seen_live": False,
+                "seen_live": True,
                 "placed_ts": time.time(),
                 "last_upl": 0.0,
             }
@@ -16142,8 +16297,8 @@ def _run_cloud_autopilot_once():
             _ap_record_event(
                 "EXEC", sym, side,
                 f"EXECUTED {setup.get('tf','15m')} {side} {sym} ({mode_lbl})",
-                f"[{_fsrc}{_tbp}] · Fixed ${tier_margin:.0f} · {ores.get('leverage','Auto')}x (SL {abs(setup['entry']-setup['sl'])/max(1e-9,setup['entry'])*100:.2f}% · MaxLoss {CLOUD_AUTOPILOT['max_loss_pct']:.0f}%) · Entry ${setup['entry']:.5g} · SL ${setup['sl']:.5g} · TP1 ${setup['tp1']:.5g} · TP3 ${setup['tp3']:.5g}",
-                {"mode": mode_lbl, "margin": tier_margin, "entry": round(setup["entry"], 6), "sl": round(setup["sl"], 6), "tp1": round(setup["tp1"], 6)},
+                f"[{_fsrc}{_tbp}] · Fixed ${tier_margin:.0f} · {ores.get('leverage','Auto')}x (SL {abs(_live_fill_px-setup['sl'])/max(1e-9,_live_fill_px)*100:.2f}% · MaxLoss {CLOUD_AUTOPILOT['max_loss_pct']:.0f}%) · Fill ${_live_fill_px:.5g} (Qty {_live_fill_qty:g}) · SL ${setup['sl']:.5g} · TP1 ${setup['tp1']:.5g} · TP3 ${setup['tp3']:.5g}",
+                {"mode": mode_lbl, "margin": tier_margin, "entry": round(_live_fill_px, 6), "filled_qty": round(_live_fill_qty, 8), "exec_via": ores.get("exec_via", ""), "sl": round(setup["sl"], 6), "tp1": round(setup["tp1"], 6)},
             )
             CLOUD_AUTOPILOT["last_status"] = f"Executed A+ {side} {sym} (${tier_margin:.0f} · {mode_lbl})"
             executed_any = True
@@ -16158,6 +16313,9 @@ def _run_cloud_autopilot_once():
                 break
         elif isinstance(ores, dict) and ores.get("duplicate"):
             _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Already Open)", "Skipped: Live CoinSwitch PRO already has an open position on this coin.")
+        elif isinstance(ores, dict) and ores.get("unfilled"):
+            err_msg = ores.get("error") or "Order did not fill on CoinSwitch PRO."
+            _ap_record_event("SKIP", sym, side, f"{sym} Not Filled on CoinSwitch PRO", err_msg)
         else:
             err_msg = (ores.get("error") if isinstance(ores, dict) else str(ores)) or f"HTTP {oc}"
             _ap_record_event("ERR", sym, side, f"{sym} Rejected by CoinSwitch PRO", f"Exchange rejected order: {err_msg}")
