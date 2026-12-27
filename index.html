@@ -538,7 +538,7 @@
           <span class="font-bold text-[#047857]">⚡ MTF Score ≥6 Mode (+20% Flow)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F3FF] border-2 border-[#6D28D9] cursor-pointer" title="MTF v12.7 Pure Wilder ATR(14) TP Targets (1.25 / 2.4 / 4.0 / 5.5 ATR) while preserving exact 40/25/20/15% Staircase booking & SL→Entry±0.12%→TP1→TP2→TP3">
-          <input type="checkbox" data-flt="mtfPureAtrTps" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="mtfPureAtrTps" class="accent-[#6D28D9] w-3.5 h-3.5" />
           <span class="font-bold text-[#5B21B6]">📐 Pure ATR TPs (1.25/2.4/4.0 ATR)</span>
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
@@ -8440,7 +8440,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v220_vibranium_mtftf';
+    const DT_CONFIG_VERSION = 'v220_vibranium_final';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8453,7 +8453,7 @@
           gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: true, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, swingTrailSlShift: true, mtfConfluenceBoost: true, mtfWeightedScore6: true, mtfPureAtrTps: true, preSweepBE: true, dailyBreaker: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: true, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true, realObFailClosed: true, coinPfMute: true, strictHtf4h1d: false, realObStrict75: true,
+          feeKillerGate: true, confirmedSwingSl: true, swingTrailSlShift: true, mtfConfluenceBoost: true, mtfWeightedScore6: true, mtfPureAtrTps: false, preSweepBE: true, dailyBreaker: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: true, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true, realObFailClosed: true, coinPfMute: true, strictHtf4h1d: false, realObStrict75: true,
         },
         tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.4,
         minSlPct: m === 'CRYPTO' ? 0.85 : (m === 'NSE' ? 0.50 : 0.45),

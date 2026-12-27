@@ -9612,14 +9612,14 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_mtftf"
+DESK_CONFIG_VERSION = "v220_vibranium_final"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
     "filters": {
         "orb": False, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
-        "istGuard": True, "obZone": True, "preSweepBE": True, "dailyBreaker": True, "swingTrailSlShift": True, "mtfConfluenceBoost": True, "mtfWeightedScore6": True, "mtfPureAtrTps": True,
+        "istGuard": True, "obZone": True, "preSweepBE": True, "dailyBreaker": True, "swingTrailSlShift": True, "mtfConfluenceBoost": True, "mtfWeightedScore6": True, "mtfPureAtrTps": False,
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
@@ -13479,7 +13479,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     sign = 1.0 if is_buy else -1.0
     sl_px = _sl_res["sl_px"]
     # v220_vibranium_mtfpro: Pure ATR-Multiple TPs (1.25 / 2.4 / 4.0 / 5.5 Wilder ATR) toggle — keeps exact 40/25/20/15% Staircase!
-    if bool(fl.get("mtfPureAtrTps", True)) and atr14 > 0:
+    if bool(fl.get("mtfPureAtrTps", False)) and atr14 > 0:
         tp1_px = c_now + sign * atr14 * 1.25
         tp2_px = c_now + sign * atr14 * 2.40
         tp3_px = c_now + sign * atr14 * 4.00
