@@ -18,7 +18,7 @@
     "instEma": false,
     "instVwap": true,
     "instRsiMacd": false,
-    "instLiqSweep": true,
+    "instLiqSweep": false,
     "instFvg": true,
     "instWhaleSelect": false,
     "newsMacroGuard": false,
@@ -134,7 +134,7 @@
         "instEma": false,
         "instVwap": true,
         "instRsiMacd": false,
-        "instLiqSweep": true,
+        "instLiqSweep": false,
         "instFvg": true,
         "instWhaleSelect": false,
         "newsMacroGuard": false,
@@ -233,8 +233,8 @@
       "liqSweepValidBars": 5.0,
       "stPeriod": 10.0,
       "stMult": 2.9,
-      "updated_at_ist": "28 Dec 12:10:12 AM IST",
-      "updated_at_ts": 1798396812220
+      "updated_at_ist": "28 Dec 12:11:27 AM IST",
+      "updated_at_ts": 1798396887428
     },
     "NSE": {
       "filters": {
@@ -364,7 +364,7 @@
       "tp4QtyPct": 0
     }
   },
-  "updated_at_ist": "28 Dec 12:10:12 AM IST",
-  "updated_at_ts": 1798396812220,
+  "updated_at_ist": "28 Dec 12:11:27 AM IST",
+  "updated_at_ts": 1798396887428,
   "github_synced": true
 }
