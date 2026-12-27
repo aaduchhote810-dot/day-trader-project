@@ -1301,7 +1301,7 @@
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#635B85]">Max Loss % / Trade</span>
-            <input id="autoMaxLossPct" type="number" min="1" max="50" step="1" value="10" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1.5" />
+            <input id="autoMaxLossPct" type="number" min="1" max="50" step="1" value="15" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1.5" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#635B85]">Max Open Trades</span>
@@ -4237,7 +4237,7 @@
       let qty = 0;
       let initQty = 0;
       let margin = Number(parseFloat((document.getElementById('autoTradeUsd') || {}).value) || 30);
-      let maxLossPct = Number(parseFloat((document.getElementById('autoMaxLossPct') || {}).value) || 10);
+      let maxLossPct = Number(parseFloat((document.getElementById('autoMaxLossPct') || {}).value) || 15);
       let leverage = 10;
       let tf = (document.getElementById('timeframeSelect') || {}).value || '30m';
       let liveUpl = null;
@@ -4670,11 +4670,12 @@
       const map = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '2h': '120', '4h': '240', '1d': 'D' };
       return map[t] || '15';
     }
-    function syncExitTradingView(force = false) {
+    function syncExitTradingView(force = false, ctxInfo = null) {
       const frame = document.getElementById('exitTvFrame');
       if (!frame || _exitChartMode !== 'tv') return;
-      const sym = (typeof state !== 'undefined' && state.selectedSymbol) ? state.selectedSymbol : 'BTCUSDT';
-      const tf = (typeof state !== 'undefined' && (state.selectedTf || state.cloudTf)) ? (state.selectedTf || '15m') : '15m';
+      const info = ctxInfo || (typeof getExitPlanContext === 'function' ? getExitPlanContext() : null);
+      const sym = (info && info.symbol) || (typeof state !== 'undefined' && state.symbol) || 'BTCUSDT';
+      const tf = (info && info.tf) || (typeof state !== 'undefined' && state.tf) || '15m';
       const tvSym = _getTradingViewSymbol(sym);
       const tvIv = _getTradingViewInterval(tf);
       const key = `${tvSym}|${tvIv}`;
@@ -4718,7 +4719,7 @@
     window.setExitChartMode = setExitChartMode;
 
     function drawExitChart(ctxInfo) {
-      if (_exitChartMode === 'tv') syncExitTradingView(false);
+      if (_exitChartMode === 'tv') syncExitTradingView(false, ctxInfo || (typeof getExitPlanContext === 'function' ? getExitPlanContext() : null));
       const canvas = document.getElementById('exitCanvas');
       if (!canvas) return;
       const info = ctxInfo || getExitPlanContext();
@@ -8439,7 +8440,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v220_vibranium_mtfpro';
+    const DT_CONFIG_VERSION = 'v220_vibranium_mtftf';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8469,7 +8470,7 @@
                         : { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 }),
         autoExec: {
           marginUsd: m === 'NSE' ? 5000 : (m === 'US' ? 100 : 40),
-          maxLossPct: 10, maxOpen: 50,
+          maxLossPct: m === 'CRYPTO' ? 15 : 10, maxOpen: 50,
           minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 20000000),
           constantRBaseRiskUsd: 4.20, constantRBaseRiskPct: 0.35, constantRMaxRiskUsd: 50.0, maxPortfolioHeatPct: 8.5, aPlusMoneyFlowMult: 1.0, maxSameSideOpen: 18, lossCooldownMin: 0,
           entryOrderType: 'MAKER_POST_ONLY', autoCompound: true,
@@ -8623,7 +8624,7 @@
         },
         autoExec: {
           marginUsd: numVal('autoTradeUsd', 30),
-          maxLossPct: numVal('autoMaxLossPct', 10),
+          maxLossPct: numVal('autoMaxLossPct', 15),
           maxOpen: numVal('autoMaxOpen', 50),
           minVolUsd: Math.max(0, numVal('autoMinVolM', 20)) * 1000000,
           autoCompound: Boolean((document.getElementById('autoCompoundEnabled') || { checked: true }).checked),
