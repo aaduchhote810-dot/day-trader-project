@@ -86,7 +86,7 @@
     "bufferPct": 15
   },
   "autoExec": {
-    "marginUsd": 40,
+    "marginUsd": 60,
     "maxLossPct": 10,
     "maxOpen": 22,
     "minVolUsd": 7000000,
@@ -161,7 +161,7 @@
         "autoSectorFlowGate": true
       },
       "autoExec": {
-        "marginUsd": 40,
+        "marginUsd": 60,
         "maxLossPct": 10,
         "maxOpen": 22,
         "minVolUsd": 7000000,
@@ -223,8 +223,8 @@
       "liqSweepValidBars": 5.0,
       "stPeriod": 10.0,
       "stMult": 2.9,
-      "updated_at_ist": "27 Dec 04:32:11 PM IST",
-      "updated_at_ts": 1798369331501
+      "updated_at_ist": "27 Dec 04:33:32 PM IST",
+      "updated_at_ts": 1798369412341
     },
     "NSE": {
       "filters": {
@@ -354,7 +354,7 @@
       "tp4QtyPct": 0
     }
   },
-  "updated_at_ist": "27 Dec 04:32:11 PM IST",
-  "updated_at_ts": 1798369331501,
+  "updated_at_ist": "27 Dec 04:33:32 PM IST",
+  "updated_at_ts": 1798369412341,
   "github_synced": true
 }
