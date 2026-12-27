@@ -9610,7 +9610,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_pf110"
+DESK_CONFIG_VERSION = "v220_vibranium_staircase"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9621,7 +9621,7 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": True, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
+        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.4, "minSlPct": 0.85, "minAdx": 20,
     "minGrade": "A+", "maxSlPct": 2.5, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
@@ -14568,43 +14568,41 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp1_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (Qty {_booked_q1:g}) · Initial SL kept untouched until TP2 (then SL shifts to TP1)!",
                     )
             elif _tp1_confirmed:
-                # v218l Runner Fix: at TP1 (1.0R) shift SL to -0.25R (75% risk cut, avoids 5m BE wick-outs);
-                # at 1.25R automatically upgrade SL to full Break-Even (+0.12%) and clear portfolio heat!
-                _init_r_dist = max(entry * 0.002, abs(entry - float(tr.get("init_sl") or ex_sl or entry * 0.99)))
-                _r_progress = ((mark - entry) if is_buy else (entry - mark)) / max(1e-9, _init_r_dist)
-                be_pad = entry * 0.0012
-                full_be_sl = (entry + be_pad) if is_buy else (entry - be_pad)
-                half_risk_sl = (entry - 0.25 * _init_r_dist) if is_buy else (entry + 0.25 * _init_r_dist)
-                _at_125r = (_r_progress >= 1.25) or bool(tr.get("sl_shifted_be"))
-                _target_sl = full_be_sl if _at_125r else half_risk_sl
+                # v220_vibranium_staircase: Exact 4-TP Immediate Staircase SL
+                # TP1 Hit -> IMMEDIATELY shift live SL on CoinSwitch PRO to Entry (Break-Even) — zero -0.25R / 1.25R delay!
+                _target_sl = float(entry)
                 if not _is_sl_already_at_or_better(ex_sl, _target_sl):
-                    safe_sl = min(_target_sl, mark * 0.998) if is_buy else max(_target_sl, mark * 1.002)
+                    safe_sl = min(_target_sl, mark * 0.9985) if is_buy else max(_target_sl, mark * 1.0015)
                     ok_be, err_be = _cs_set_trading_stop(sym, safe_sl, side=side, clear_tp=False, trigger_by="LastPrice")
                     if ok_be:
                         tr["current_sl"] = safe_sl
-                        if _at_125r:
-                            tr["sl_shifted_be"] = True
+                        tr["sl_shifted_be"] = True
                         ex_sl = safe_sl
                         if _can_notify_tp1:
                             tr["tp1_notified"] = True
                             _TP_NOTIFIED_POS_KEYS.add(_k_tp1_noti)
                             _save_tp_booked_state(sym, side, entry, tr)
                             est_p1 = abs(tp1 - entry) * (tr["init_qty"] * (_tp1_pct / 100.0))
-                            _sl_lbl = "Break-Even" if _at_125r else "-0.25R Shield"
-                            updates_made.append({"symbol": sym, "action": f"TP1 -> {_sl_lbl}", "new_sl": round(safe_sl, 6), "ok": True})
+                            updates_made.append({"symbol": sym, "action": "TP1 -> Entry SL", "new_sl": round(safe_sl, 6), "ok": True})
                             _ap_record_event(
                                 "TP", sym, side,
-                                f"TP1 HIT · {sym} Profit Booked +${est_p1:.2f} · SL → {_sl_lbl}",
-                                f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Live CoinSwitch SL shifted to {_sl_lbl} (${_cs_fmt_sl_price(safe_sl, symbol=sym)}) · Full BE locks at 1.25R!",
+                                f"TP1 HIT · {sym} {_tp1_pct:.0f}% Booked +${est_p1:.2f} · Live SL → Entry",
+                                f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Live CoinSwitch SL immediately shifted to Entry (${_cs_fmt_sl_price(safe_sl, symbol=sym)}) · Next: TP2 → SL to TP1!",
                             )
-                        elif _at_125r and not tr.get("be_125r_notified"):
-                            tr["be_125r_notified"] = True
-                            updates_made.append({"symbol": sym, "action": "1.25R -> Full BE SL", "new_sl": round(safe_sl, 6), "ok": True})
                     elif _can_notify_tp1:
-                        updates_made.append({"symbol": sym, "action": "TP1 -> SL RETRY", "error": err_be, "ok": False})
+                        updates_made.append({"symbol": sym, "action": "TP1 -> Entry SL RETRY", "error": err_be, "ok": False})
                 else:
-                    if _at_125r:
-                        tr["sl_shifted_be"] = True
+                    tr["sl_shifted_be"] = True
+                    if _can_notify_tp1:
+                        tr["tp1_notified"] = True
+                        _TP_NOTIFIED_POS_KEYS.add(_k_tp1_noti)
+                        _save_tp_booked_state(sym, side, entry, tr)
+                        est_p1 = abs(tp1 - entry) * (tr["init_qty"] * (_tp1_pct / 100.0))
+                        _ap_record_event(
+                            "TP", sym, side,
+                            f"TP1 HIT · {sym} {_tp1_pct:.0f}% Booked +${est_p1:.2f} · Live SL Locked @ Entry",
+                            f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Live CoinSwitch SL locked at Entry (${_cs_fmt_sl_price(entry, symbol=sym)})!",
+                        )
 
         # Stage 2: TP2 Hit (Desk tp2R) -> Shift live SL on CoinSwitch PRO to TP1 (strict 1-shot booking & 1-shot Telegram!)
         tp2_reached = tr["tp2_hit"] or ((is_buy and mark >= tp2) or ((not is_buy) and mark <= tp2))
@@ -14693,29 +14691,36 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             _confirmed = bool(tr.get(_bk_k)) or (_k_bk in _TP_BOOKED_POS_KEYS)
             _q_bk = 0.0
             if not _confirmed:
-                _now_st = time.time()
-                if tr.get(_ord_k) and not tr.get(_tch_k):
-                    tr[_tch_k] = _now_st
-                _grace_ok = (not tr.get(_ord_k)) or ((_now_st - float(tr.get(_tch_k) or 0.0)) >= 3.0)
-                if _grace_ok:
-                    try:
-                        _ok_b, _q_bk, _msg_b = execute_or_confirm_tp_fill(
-                            sym, side, _stg_lbl, sz, tr.get("init_qty") or sz,
-                            tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct
-                        )
-                        if _ok_b and str(_msg_b) not in ("no_qty", "cooldown_protected_no_double_exec"):
-                            tr[_bk_k] = True
-                            _TP_BOOKED_POS_KEYS.add(_k_bk)
-                            _save_tp_booked_state(sym, side, entry, tr)
-                            _confirmed = True
-                            if _q_bk > 0 and str(_msg_b) == "market_partial_filled":
-                                sz = max(0.0, sz - _q_bk)
-                            _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                            _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
-                            _CS_RECENT_TRADES_CACHE["ts"] = 0.0
-                            _trigger_gsheet_async_sync(f"tp_booked_{sym}")
-                    except Exception:
-                        _confirmed = False
+                if float(_stg_pct or 0.0) <= 0.0:
+                    # v220_vibranium_staircase: 0%-book runner milestone (TP4) confirms immediately on touch so SL shifts to TP3 instantly!
+                    tr[_bk_k] = True
+                    _TP_BOOKED_POS_KEYS.add(_k_bk)
+                    _save_tp_booked_state(sym, side, entry, tr)
+                    _confirmed = True
+                else:
+                    _now_st = time.time()
+                    if tr.get(_ord_k) and not tr.get(_tch_k):
+                        tr[_tch_k] = _now_st
+                    _grace_ok = (not tr.get(_ord_k)) or ((_now_st - float(tr.get(_tch_k) or 0.0)) >= 3.0)
+                    if _grace_ok:
+                        try:
+                            _ok_b, _q_bk, _msg_b = execute_or_confirm_tp_fill(
+                                sym, side, _stg_lbl, sz, tr.get("init_qty") or sz,
+                                tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct
+                            )
+                            if _ok_b and str(_msg_b) not in ("no_qty", "cooldown_protected_no_double_exec"):
+                                tr[_bk_k] = True
+                                _TP_BOOKED_POS_KEYS.add(_k_bk)
+                                _save_tp_booked_state(sym, side, entry, tr)
+                                _confirmed = True
+                                if _q_bk > 0 and str(_msg_b) == "market_partial_filled":
+                                    sz = max(0.0, sz - _q_bk)
+                                _CS_LIVE_TICK_CACHE["ts"] = 0.0
+                                _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
+                                _CS_RECENT_TRADES_CACHE["ts"] = 0.0
+                                _trigger_gsheet_async_sync(f"tp_booked_{sym}")
+                        except Exception:
+                            _confirmed = False
             if _confirmed:
                 tr[_bk_k] = True
                 tr[_hit_k] = True
@@ -14737,8 +14742,8 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         _extra = f" · Remaining runner trailing Supertrend ({_st_p},{_st_m}) with {_prev_lbl} floor!" if _is_final_tp else ""
                         _ap_record_event(
                             "TP", sym, side,
-                            f"{_stg_lbl} HIT · {sym} {_stg_pct:.0f}% Booked +${_est_p:.2f} · Live SL → {_prev_lbl}",
-                            f"{_stg_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${_est_p:.2f}) · Live CoinSwitch SL shifted to {_prev_lbl} (${_cs_fmt_sl_price(_safe_sl, symbol=sym)}){_extra}",
+                            (f"{_stg_lbl} HIT · {sym} Runner Locked · Live SL → {_prev_lbl}" if float(_stg_pct or 0.0) <= 0.0 else f"{_stg_lbl} HIT · {sym} {_stg_pct:.0f}% Booked +${_est_p:.2f} · Live SL → {_prev_lbl}"),
+                            (f"{_stg_lbl} reached @ ${_cs_fmt_sl_price(mark, symbol=sym)} · Live CoinSwitch SL immediately shifted to {_prev_lbl} (${_cs_fmt_sl_price(_safe_sl, symbol=sym)}){_extra}" if float(_stg_pct or 0.0) <= 0.0 else f"{_stg_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (+${_est_p:.2f}) · Live CoinSwitch SL shifted to {_prev_lbl} (${_cs_fmt_sl_price(_safe_sl, symbol=sym)}){_extra}"),
                         )
                 else:
                     updates_made.append({"symbol": sym, "action": f"SL -> {_prev_lbl} FAILED", "error": _err_sl, "ok": False})
