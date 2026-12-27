@@ -4874,7 +4874,7 @@ def _get_adaptive_crypto_min_vol(default_vol=20_000_000):
             pass
     return base_v
 
-def _check_major_market_open_settle(settle_mins=20, now_utc=None):
+def _check_major_market_open_settle(settle_mins=20, now_utc=None, pure_crypto=False):
     """v118 Major Market Opening Settling Block (DST-safe, Mon-Fri only).
     Blocks new entries during the first `settle_mins` (default 20m) of:
     - Asia Open (Tokyo 09:00 JST & HK 09:30 HKT)
@@ -4897,6 +4897,8 @@ def _check_major_market_open_settle(settle_mins=20, now_utc=None):
         ("Crypto UTC Daily Open", "UTC", 0, 0),
     ]
     for label, tz_name, open_h, open_m in sessions:
+        if pure_crypto and label == "India NSE Open":
+            continue
         try:
             loc = utc_dt.astimezone(ZoneInfo(tz_name))
             if tz_name != "UTC" and loc.weekday() >= 5:  # Sat/Sun equity markets closed
@@ -4962,8 +4964,8 @@ def _check_funding_rate_guard(sym, is_buy, now_utc=None):
     cur_mins = utc_dt.hour * 60 + utc_dt.minute
     for settle_h in (0, 8, 16, 24):
         diff = abs(cur_mins - settle_h * 60)
-        if diff <= 10:
-            return False, f"8h Funding Settlement (±10m)"
+        if diff <= 3:
+            return False, f"8h Funding Settlement (±3m)"
     clean = str(sym or "").upper().replace(".P", "").replace("/", "").strip()
     now = time.time()
     rec = _FUNDING_RATE_CACHE.get(clean)
@@ -9608,7 +9610,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_fillfix"
+DESK_CONFIG_VERSION = "v220_vibranium_flow"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9951,24 +9953,23 @@ def _compute_top2_from_tf_stats(tf_stats, history_synced=True):
 
 
 def _compute_top3_from_tf_stats(tf_stats, history_synced=True):
-    """v211 + Cold-Boot Sync Guard: ALL-QUALIFIED TIMEFRAMES (>=80% WR AND Net > $0 across 5m–1d, zero fallback).
-    Strictly blocks all 7 TFs until CoinSwitch trade history has synced cleanly."""
+    """v220_vibranium_flow: Unlocks all 5 executable intraday TFs (5m, 15m, 30m, 1h, 2h) under the locked 10/10 Hard A+
+    + 4h/1d HTF alignment engine (4h & 1d remain reference-only so they never waste an active TF slot).
+    Orders active TFs by highest historical WR & Net P&L first without letting pre-v220 legacy history starve intraday TFs."""
     if not history_synced:
         return [], list(_ALL_TFS_ORDER)
-    exec_pool = list(_ALL_TFS_ORDER)
-    has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []) if b.get("tf") in exec_pool)
-    if not has_any:
-        active = list(exec_pool)
-        return active, []
-    elite_tfs = [
-        b for b in (tf_stats or [])
-        if b.get("tf") in exec_pool
-        and float(b.get("win_rate", 0.0)) >= 80.0
-        and float(b.get("net_pnl", 0.0)) > 0.0
-        and (int(b.get("wins", 0)) + int(b.get("losses", 0))) >= 1
-    ]
-    elite_tfs.sort(key=lambda x: (float(x.get("win_rate", 0.0)), float(x.get("net_pnl", 0.0)), int(x.get("trades", 0))), reverse=True)
-    active = [b["tf"] for b in elite_tfs]
+    exec_pool = ["5m", "15m", "30m", "1h", "2h"]
+    stats_map = {str(b.get("tf") or "").lower(): b for b in (tf_stats or []) if isinstance(b, dict)}
+    ranked = sorted(
+        exec_pool,
+        key=lambda tf: (
+            float((stats_map.get(tf) or {}).get("win_rate", 0.0)),
+            float((stats_map.get(tf) or {}).get("net_pnl", 0.0)),
+            int((stats_map.get(tf) or {}).get("trades", 0)),
+        ),
+        reverse=True,
+    )
+    active = list(ranked)
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
 
@@ -10172,7 +10173,7 @@ _CS_UNIVERSE_CACHE = {"ts": 0.0, "symbols": set()}
 _BOOT_AE = _USER_DEFAULTS_STATE.get("autoExec") or {}
 CLOUD_AUTOPILOT = {
     "enabled": os.environ.get("AUTO_PILOT_24X7", "true").strip().lower() not in ("0", "false", "off", "no"),
-    "interval_sec": max(20, int(os.environ.get("AUTO_PILOT_INTERVAL", "20") or 20)),
+    "interval_sec": max(12, int(os.environ.get("AUTO_PILOT_INTERVAL", "12") or 12)),
     "max_open": max(1, min(50, int(float(_BOOT_AE.get("maxOpen") or os.environ.get("AUTO_PILOT_MAX_OPEN", "50") or 50)))),
     "max_loss_pct": max(1.0, min(50.0, float(_BOOT_AE.get("maxLossPct") or os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "10") or 10.0))),
     "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 20_000_000)),
@@ -10184,7 +10185,7 @@ CLOUD_AUTOPILOT = {
     "coinswitch_listed_count": 0,
     "scans_completed": 0,
     "last_status": "Initializing 24/7 Cloud Autopilot...",
-    "executed_setup_keys": set(),
+    "executed_setup_keys": {},
     "recent_events": [],
     "skip_log_24h": [],
     "trade_blocked": False,
@@ -10384,7 +10385,7 @@ def _fetch_multi_exchange_klines(sym, interval="15m", limit=60):
     _now_kl = time.time()
     with _KLINE_MEM_LOCK:
         _hit_kl = _KLINE_MEM_CACHE.get(_ck_kl)
-        if _hit_kl and (_now_kl - _hit_kl[0]) < 25.0:
+        if _hit_kl and (_now_kl - _hit_kl[0]) < 10.0:
             return _hit_kl[1], _hit_kl[2]
     _rows_out, _src_out = _fetch_multi_exchange_klines_uncached(sym, interval=interval, limit=limit)
     if isinstance(_rows_out, list) and len(_rows_out) >= 20:
@@ -12757,17 +12758,24 @@ def _check_symbol_accuracy_gate(sym):
 _INDEX_15M_CACHE = {}    # {INDEX_SYM: {"ts": ..., "chg": ...}}
 
 
-def _record_symbol_sl_cooldown(sym, hours=2.0):
-    """Locks a symbol for 2 hours after a Stop-Loss hit so the bot never gets chopped twice."""
+def _record_symbol_sl_cooldown(sym, hours=0.5, side=None):
+    """v220_vibranium_flow: Same-side 30m SL cooldown (blocks revenge re-entry in the same direction while allowing
+    clean opposite-side 10/10 A+ reversals; 3-Loss 24h Coin Mute remains locked separately)."""
     s = str(sym or "").upper().strip()
+    sd = str(side or "").upper().strip()
     if s:
-        _SYMBOL_SL_COOLDOWN[s] = time.time() + float(hours) * 3600.0
+        key = f"{s}:{sd}" if sd in ("BUY", "SELL") else s
+        _SYMBOL_SL_COOLDOWN[key] = time.time() + float(hours) * 3600.0
 
 
-def _is_symbol_in_sl_cooldown(sym):
+def _is_symbol_in_sl_cooldown(sym, side=None):
     s = str(sym or "").upper().strip()
+    sd = str(side or "").upper().strip()
+    now_t = time.time()
     until = float(_SYMBOL_SL_COOLDOWN.get(s) or 0.0)
-    return until > time.time(), max(0, int((until - time.time()) / 60.0))
+    if sd in ("BUY", "SELL"):
+        until = max(until, float(_SYMBOL_SL_COOLDOWN.get(f"{s}:{sd}") or 0.0))
+    return until > now_t, max(0, int((until - now_t) / 60.0))
 
 
 _COIN_TRADE_OUTCOMES = {}  # {SYMBOL: [(ts_sec, net_pnl), ...]} — v135 per-coin consecutive loss tracker
@@ -12987,7 +12995,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     s_up = str(sym).upper()
     # v107 SWEET SPOT: Per-coin <80% is info-only (never blocks execution), 4h/1d alignment lock removed for max intraday flow
     # Same-Symbol 2-Hour SL Cooldown (prevents instant back-to-back chop without banning the ticker)
-    _in_cd, _cd_mins = _is_symbol_in_sl_cooldown(s_up)
+    _in_cd, _cd_mins = _is_symbol_in_sl_cooldown(s_up, side=side)
     if _in_cd:
         return None, 0, [f"SL Cooldown Guard: {s_up} locked for {_cd_mins}m after recent SL hit"]
     _in_3l, _3l_mins, _3l_cnt, _3l_msg = _check_coin_3loss_cooldown(s_up)
@@ -13006,12 +13014,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
                 _BTC_REGIME_CACHE["shock_until"] = _now_shk + 1800.0
             if _now_shk < float(_BTC_REGIME_CACHE.get("shock_until") or 0.0) and str(side).upper() == _BTC_REGIME_CACHE.get("shock_side"):
                 return None, 0, [f"BTC 15m 1.8% Shock Guard: counter-trend {side} paused 30m (BTC {btc_chg:+.2f}%)"]
-            _fl_btc_lg = ((get_user_defaults().get("filters") or {}))
-            if bool(_fl_btc_lg.get("btcLeaderGate", False)):
-                if str(side).upper() == "BUY" and btc_chg <= -0.45:
-                    return None, 0, [f"BTC Leader Guard: BTC 15m {btc_chg:+.2f}% <= -0.45% (blocked alt LONG)"]
-                if str(side).upper() == "SELL" and btc_chg >= 0.45:
-                    return None, 0, [f"BTC Leader Guard: BTC 15m {btc_chg:+.2f}% >= +0.45% (blocked alt SHORT)"]
+            # v220_vibranium_flow: Duplicate ±0.45% pre-check removed; EMA20-aware _check_btc_leader_gate + ±1.80% Shock Guard remain locked
     elif s_up.endswith(".NS"):
         nif_chg = _get_index_15m_chg("^NSEI")
         if str(side).upper() == "BUY" and nif_chg <= -0.30:
@@ -13162,7 +13165,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     # v118 Major Market Open Settling Block (Asia/Tokyo, HK, India/NSE, London, New York/US — Mon-Fri DST-safe)
     if bool(fl.get("openSettleBlock", True)):
         _settle_mins = max(5, min(60, int(float(ud.get("openSettleMins", 20) or 20))))
-        _settle_ok, _settle_lbl = _check_major_market_open_settle(_settle_mins)
+        _settle_ok, _settle_lbl = _check_major_market_open_settle(_settle_mins, pure_crypto=bool(fl.get("pureCryptoOnly", True)))
         # v218k: Also apply 20m settlement pause after Crypto 00:00 UTC Daily Candle Open (05:30-05:50 IST)
         if _settle_ok:
             _now_ist_s = datetime.now(IST_TZ)
@@ -15980,7 +15983,7 @@ def _run_cloud_autopilot_once():
             return
     if bool(_fl_bot.get("openSettleBlock", True)):
         _settle_m_ap = max(5, min(60, int(float(_ud_ws.get("openSettleMins", 20) or 20))))
-        _settle_ok_ap, _settle_lbl_ap = _check_major_market_open_settle(_settle_m_ap)
+        _settle_ok_ap, _settle_lbl_ap = _check_major_market_open_settle(_settle_m_ap, pure_crypto=bool(_fl_bot.get("pureCryptoOnly", True)))
         if _settle_ok_ap:
             _now_ist_ap = datetime.now(IST_TZ)
             _ist_min_ap = _now_ist_ap.hour * 60 + _now_ist_ap.minute
@@ -16002,7 +16005,7 @@ def _run_cloud_autopilot_once():
 
     _whale_map = _fetch_global_whale_bigdata_map() if _use_whale_sel else {}
     min_vol_gate = _get_adaptive_crypto_min_vol(max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 20_000_000)))
-    _max_chg_cap = 35.0  # v219f: never drop hot 10%-35% trending movers; candle wick guard handles overextended bars
+    _max_chg_cap = 150.0  # v220_vibranium_flow: capture high-momentum 35%-150% daily leaders; Anti-Chase Wick + OB + MaxSL guard entries
     cands = []
     for t in tickers:
         sym = str(t.get("symbol", "")).upper()
@@ -16032,23 +16035,9 @@ def _run_cloud_autopilot_once():
         cands.append((sc_val, sym, "BOTH", "5m" if abs(chg) >= 4.5 else "15m"))
 
     cands.sort(key=lambda x: x[0], reverse=True)
-    # v219e Fast Anti-Rate-Limit Full-Universe Scanner:
-    # Always scan Top 40 active movers + ALL US Stock Perps EVERY 20s cycle, PLUS a rotating slice of 40 remaining
-    # CoinSwitch coins per cycle so 100% of all ~540 coins are covered in BOTH Long & Short with <6s scan time & zero 429 blocks!
-    _stk_cands = [c for c in cands if _is_v214_stock_perp(c[1])]
-    _stk_syms = {c[1] for c in _stk_cands}
-    _non_stk = [c for c in cands if c[1] not in _stk_syms]
-    _prio_40 = _non_stk[:40]
-    _rest_pool = _non_stk[40:]
-    _rot_idx = int(CLOUD_AUTOPILOT.get("scan_rot_idx", 0) or 0)
-    _rot_slice = []
-    if _rest_pool:
-        _rot_start = (_rot_idx * 40) % len(_rest_pool)
-        _rot_slice = _rest_pool[_rot_start:_rot_start + 40]
-        if len(_rot_slice) < 40 and len(_rest_pool) > len(_rot_slice):
-            _rot_slice += _rest_pool[:40 - len(_rot_slice)]
-        CLOUD_AUTOPILOT["scan_rot_idx"] = _rot_idx + 1
-    top_cands = _prio_40 + _stk_cands + _rot_slice
+    # v220_vibranium_flow Full $20M+ Liquid-Universe Scanner:
+    # Evaluate 100% of qualifying $20M+ pure-crypto coins every 12s cycle (zero 80-coin rotation delay).
+    top_cands = list(cands)
 
     _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes()
     if _tf_mode_now in ("TOP3_AUTO", "TOP2_AUTO", "BEST_POS_AUTO") and (not _TOP2_TF_STATE.get("synced")):
@@ -16109,7 +16098,8 @@ def _run_cloud_autopilot_once():
     _corr_cap_lock = threading.Lock()
 
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
-    _eff_max_open = min(3, CLOUD_AUTOPILOT["max_open"]) if _is_hol_now else CLOUD_AUTOPILOT["max_open"]
+    _is_pure_crypto_hol = bool(_fl_bot.get("pureCryptoOnly", True))
+    _eff_max_open = CLOUD_AUTOPILOT["max_open"] if _is_pure_crypto_hol else (min(3, CLOUD_AUTOPILOT["max_open"]) if _is_hol_now else CLOUD_AUTOPILOT["max_open"])
     if len(live_pos) >= _eff_max_open:
         _hol_tag = f"🎄 Holiday Safe-Mode ({_hol_name} · Max 3 Open · 50% Size) · " if _is_hol_now else ""
         CLOUD_AUTOPILOT["last_status"] = f"{_hol_tag}At max open cap ({len(live_pos)}/{_eff_max_open}) · Monitoring {len(cs_listed) or len(cands)} CoinSwitch coins"
@@ -16154,7 +16144,7 @@ def _run_cloud_autopilot_once():
             return best_match
         return (best_miss[0], best_miss[1], None, max(0, best_miss[3]), best_miss[4])
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=24) as ex:
         results = list(ex.map(_eval_one, top_cands))
     # Sort strictly by setup qualification & institutional score (Phoenix Money Flow removed)
     results.sort(key=lambda r: (1 if r[2] else 0, r[3]), reverse=True)
@@ -16216,8 +16206,13 @@ def _run_cloud_autopilot_once():
             _ap_record_event("SKIP", sym, side, f"{sym} Blocked by Deep News/Macro Guard", _ng_reason)
             continue
         s_key = f"{sym}:{side}:{setup['sl']:.4f}"
-        if s_key in CLOUD_AUTOPILOT["executed_setup_keys"]:
-            _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Duplicate Setup)", "Skipped: This exact A+ setup was already traded; waiting for a brand-new setup.")
+        _now_sk = time.time()
+        _sk_map = CLOUD_AUTOPILOT["executed_setup_keys"]
+        if isinstance(_sk_map, set):
+            _sk_map = {k: _now_sk + 2700.0 for k in _sk_map}
+            CLOUD_AUTOPILOT["executed_setup_keys"] = _sk_map
+        if float(_sk_map.get(s_key) or 0.0) > _now_sk:
+            _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Duplicate Setup)", "Skipped: This exact A+ setup was already traded within 45m; waiting for a fresh setup.")
             continue
         if _use_same_side_cap:
             with _corr_cap_lock:
@@ -16252,9 +16247,10 @@ def _run_cloud_autopilot_once():
             "confirm": "YES",
         })
         if oc == 200 and isinstance(ores, dict) and ores.get("ok") and ores.get("filled", False):
-            CLOUD_AUTOPILOT["executed_setup_keys"].add(s_key)
+            _now_sk_add = time.time()
+            CLOUD_AUTOPILOT["executed_setup_keys"][s_key] = _now_sk_add + 2700.0
             if len(CLOUD_AUTOPILOT["executed_setup_keys"]) > 200:
-                CLOUD_AUTOPILOT["executed_setup_keys"] = set(list(CLOUD_AUTOPILOT["executed_setup_keys"])[-100:])
+                CLOUD_AUTOPILOT["executed_setup_keys"] = {k: v for k, v in CLOUD_AUTOPILOT["executed_setup_keys"].items() if v > _now_sk_add}
             mode_lbl = ores.get("mode", "HFT LIVE")
             _exec_tf = str(setup.get("tf") or "15m")
             _live_fill_px = float(ores.get("fill_price") or setup["entry"])
