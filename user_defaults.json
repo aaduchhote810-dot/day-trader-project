@@ -15,7 +15,7 @@
     "preSweepBE": false,
     "dailyBreaker": false,
     "gradeAPlusOnly": true,
-    "instEma": true,
+    "instEma": false,
     "instVwap": true,
     "instRsiMacd": false,
     "instLiqSweep": true,
@@ -23,7 +23,7 @@
     "instWhaleSelect": false,
     "newsMacroGuard": false,
     "antiChaseWick": true,
-    "earlyEntryGuard": true,
+    "earlyEntryGuard": false,
     "autoRegimeEarlyCatch": true,
     "htfAlign4h1d": true,
     "coin3LossCooldown24h": true,
@@ -90,7 +90,7 @@
     "bufferPct": 15
   },
   "autoExec": {
-    "marginUsd": 40,
+    "marginUsd": 45,
     "maxLossPct": 10,
     "maxOpen": 50,
     "minVolUsd": 20000000,
@@ -131,7 +131,7 @@
         "preSweepBE": false,
         "dailyBreaker": false,
         "gradeAPlusOnly": true,
-        "instEma": true,
+        "instEma": false,
         "instVwap": true,
         "instRsiMacd": false,
         "instLiqSweep": true,
@@ -140,7 +140,7 @@
         "newsMacroGuard": false,
         "antiChaseWick": true,
         "htfAlign4h1d": true,
-        "earlyEntryGuard": true,
+        "earlyEntryGuard": false,
         "autoRegimeEarlyCatch": true,
         "feeKillerGate": true,
         "confirmedSwingSl": true,
@@ -169,7 +169,7 @@
         "realObStrict75": true
       },
       "autoExec": {
-        "marginUsd": 40,
+        "marginUsd": 45,
         "maxLossPct": 10,
         "maxOpen": 50,
         "minVolUsd": 20000000,
@@ -233,8 +233,8 @@
       "liqSweepValidBars": 5.0,
       "stPeriod": 10.0,
       "stMult": 2.9,
-      "updated_at_ist": "27 Dec 11:59:22 PM IST",
-      "updated_at_ts": 1798396162723
+      "updated_at_ist": "28 Dec 12:10:10 AM IST",
+      "updated_at_ts": 1798396810857
     },
     "NSE": {
       "filters": {
@@ -364,7 +364,7 @@
       "tp4QtyPct": 0
     }
   },
-  "updated_at_ist": "27 Dec 11:59:22 PM IST",
-  "updated_at_ts": 1798396162723,
+  "updated_at_ist": "28 Dec 12:10:10 AM IST",
+  "updated_at_ts": 1798396810857,
   "github_synced": true
 }
