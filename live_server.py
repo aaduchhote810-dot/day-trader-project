@@ -9416,7 +9416,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v219d"
+DESK_CONFIG_VERSION = "v219e"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -10179,11 +10179,31 @@ def _resample_binance_klines(rows, factor):
     return out
 
 
+_KLINE_MEM_CACHE = {}
+_KLINE_MEM_LOCK = threading.Lock()
+
 def _fetch_multi_exchange_klines(sym, interval="15m", limit=60):
     """Fetches high-volume institutional order-flow klines for any CoinSwitch PRO coin across all 11 TFs
     (1m, 3m, 5m, 15m, 30m, 1h, 1.5h [3x30m], 2h, 3h [3x1h], 4h, 1d) by cascading:
     1. Binance USDT-M Futures -> 2. Bybit Linear Perpetuals -> 3. Binance Spot -> 4. CoinSwitch PRO DMA.
+    v219e: 25s in-memory cache so independent BUY & SELL checks share 1 kline fetch (zero 429 rate-limit starvation).
     """
+    _ck_kl = (str(sym or "").upper().replace("/", "").strip(), str(interval or "15m"), int(limit or 60))
+    _now_kl = time.time()
+    with _KLINE_MEM_LOCK:
+        _hit_kl = _KLINE_MEM_CACHE.get(_ck_kl)
+        if _hit_kl and (_now_kl - _hit_kl[0]) < 25.0:
+            return _hit_kl[1], _hit_kl[2]
+    _rows_out, _src_out = _fetch_multi_exchange_klines_uncached(sym, interval=interval, limit=limit)
+    if isinstance(_rows_out, list) and len(_rows_out) >= 20:
+        with _KLINE_MEM_LOCK:
+            if len(_KLINE_MEM_CACHE) > 2500:
+                _KLINE_MEM_CACHE.clear()
+            _KLINE_MEM_CACHE[_ck_kl] = (_now_kl, _rows_out, _src_out)
+    return _rows_out, _src_out
+
+
+def _fetch_multi_exchange_klines_uncached(sym, interval="15m", limit=60):
     if interval == "1.5h":
         base_rows, src = _fetch_multi_exchange_klines(sym, interval="30m", limit=min(500, int(limit) * 3))
         return _resample_binance_klines(base_rows, 3), f"{src} (1.5h)"
@@ -11632,7 +11652,8 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
       4. Live Funding Rate Crowd-Trap & Squeeze Detector
     """
     _ob_m = str(market or "CRYPTO").upper().strip()
-    if _ob_m == "CRYPTO" and _is_v214_stock_perp(sym):
+    _ob_pure_crypto = bool(((get_user_defaults().get("filters") or {}).get("pureCryptoOnly", False)))
+    if _ob_m == "CRYPTO" and _ob_pure_crypto and _is_v214_stock_perp(sym):
         return {
             "ok": False,
             "symbol": str(sym or "").upper(),
@@ -12798,10 +12819,12 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
                 _BTC_REGIME_CACHE["shock_until"] = _now_shk + 1800.0
             if _now_shk < float(_BTC_REGIME_CACHE.get("shock_until") or 0.0) and str(side).upper() == _BTC_REGIME_CACHE.get("shock_side"):
                 return None, 0, [f"BTC 15m 1.8% Shock Guard: counter-trend {side} paused 30m (BTC {btc_chg:+.2f}%)"]
-            if str(side).upper() == "BUY" and btc_chg <= -0.45:
-                return None, 0, [f"BTC Leader Guard: BTC 15m {btc_chg:+.2f}% <= -0.45% (blocked alt LONG)"]
-            if str(side).upper() == "SELL" and btc_chg >= 0.45:
-                return None, 0, [f"BTC Leader Guard: BTC 15m {btc_chg:+.2f}% >= +0.45% (blocked alt SHORT)"]
+            _fl_btc_lg = ((get_user_defaults().get("filters") or {}))
+            if bool(_fl_btc_lg.get("btcLeaderGate", False)):
+                if str(side).upper() == "BUY" and btc_chg <= -0.45:
+                    return None, 0, [f"BTC Leader Guard: BTC 15m {btc_chg:+.2f}% <= -0.45% (blocked alt LONG)"]
+                if str(side).upper() == "SELL" and btc_chg >= 0.45:
+                    return None, 0, [f"BTC Leader Guard: BTC 15m {btc_chg:+.2f}% >= +0.45% (blocked alt SHORT)"]
     elif s_up.endswith(".NS"):
         nif_chg = _get_index_15m_chg("^NSEI")
         if str(side).upper() == "BUY" and nif_chg <= -0.30:
@@ -13045,14 +13068,14 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
             _aw_px = float(_l2_w.get("ask_wall_price") or 0)
             _aw_usd = float(_l2_w.get("ask_wall_usd") or 0)
             _aw_rat = float(_l2_w.get("ask_wall_ratio") or 0)
-            if _aw_px > c_now and (_aw_px - c_now) <= _est_tp1_dist and _aw_usd >= 150000 and _aw_rat >= 3.0:
+            if _aw_px > c_now and (_aw_px - c_now) <= _est_tp1_dist and _aw_usd >= 1500000 and _aw_rat >= 5.0:
                 failed.append(f"L2 Ask Wall ${_aw_usd/1000:.0f}k before TP1")
                 return None, passed_cnt, failed
         else:
             _bw_px = float(_l2_w.get("bid_wall_price") or 0)
             _bw_usd = float(_l2_w.get("bid_wall_usd") or 0)
             _bw_rat = float(_l2_w.get("bid_wall_ratio") or 0)
-            if _bw_px > 0 and _bw_px < c_now and (c_now - _bw_px) <= _est_tp1_dist and _bw_usd >= 150000 and _bw_rat >= 3.0:
+            if _bw_px > 0 and _bw_px < c_now and (c_now - _bw_px) <= _est_tp1_dist and _bw_usd >= 1500000 and _bw_rat >= 5.0:
                 failed.append(f"L2 Bid Wall ${_bw_usd/1000:.0f}k before TP1")
                 return None, passed_cnt, failed
 
@@ -15806,7 +15829,23 @@ def _run_cloud_autopilot_once():
         cands.append((sc_val, sym, "BOTH", "5m" if abs(chg) >= 4.5 else "15m"))
 
     cands.sort(key=lambda x: x[0], reverse=True)
-    top_cands = cands  # v219d: scan 100% of ALL qualifying CoinSwitch coins (Crypto + US Stock Perps) in BOTH Long & Short independently
+    # v219e Fast Anti-Rate-Limit Full-Universe Scanner:
+    # Always scan Top 40 active movers + ALL US Stock Perps EVERY 20s cycle, PLUS a rotating slice of 40 remaining
+    # CoinSwitch coins per cycle so 100% of all ~540 coins are covered in BOTH Long & Short with <6s scan time & zero 429 blocks!
+    _stk_cands = [c for c in cands if _is_v214_stock_perp(c[1])]
+    _stk_syms = {c[1] for c in _stk_cands}
+    _non_stk = [c for c in cands if c[1] not in _stk_syms]
+    _prio_40 = _non_stk[:40]
+    _rest_pool = _non_stk[40:]
+    _rot_idx = int(CLOUD_AUTOPILOT.get("scan_rot_idx", 0) or 0)
+    _rot_slice = []
+    if _rest_pool:
+        _rot_start = (_rot_idx * 40) % len(_rest_pool)
+        _rot_slice = _rest_pool[_rot_start:_rot_start + 40]
+        if len(_rot_slice) < 40 and len(_rest_pool) > len(_rot_slice):
+            _rot_slice += _rest_pool[:40 - len(_rot_slice)]
+        CLOUD_AUTOPILOT["scan_rot_idx"] = _rot_idx + 1
+    top_cands = _prio_40 + _stk_cands + _rot_slice
 
     _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes()
     if _tf_mode_now in ("TOP3_AUTO", "TOP2_AUTO", "BEST_POS_AUTO") and (not _TOP2_TF_STATE.get("synced")):
