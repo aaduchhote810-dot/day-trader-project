@@ -242,7 +242,7 @@
       "stPeriod": 10.0,
       "stMult": 2.9,
       "updated_at_ist": "28 Dec 01:54:08 AM IST",
-      "updated_at_ts": 1798403048235
+      "updated_at_ts": 1798403048428
     },
     "NSE": {
       "filters": {
@@ -373,6 +373,6 @@
     }
   },
   "updated_at_ist": "28 Dec 01:54:08 AM IST",
-  "updated_at_ts": 1798403048235,
+  "updated_at_ts": 1798403048428,
   "github_synced": true
 }
