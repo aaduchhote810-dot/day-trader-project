@@ -5355,7 +5355,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 except Exception:
                     pass
                 return {"underlying": name, "spot": 0.0, "chg": 0.0, "step": step, "lot": lot, "atr": 1.0, "live": False}
-            with ThreadPoolExecutor(max_workers=6) as ex_u:
+            with ThreadPoolExecutor(max_workers=10) as ex_u:
                 for item in ex_u.map(_fetch_us_opt, us_opt_syms):
                     if item["spot"] > 0:
                         out_us.append(item)
@@ -5392,7 +5392,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                     "lot": lot,
                     "live": card.get("source") == "yahoo_live",
                 }
-            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
                 for res in ex.map(_fetch_opt, opt_syms):
                     if res:
                         out.append(res)
@@ -5414,7 +5414,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             cfg_syms = cfg.get("nse_watchlist", []) if mkt == "NSE" else cfg.get("us_watchlist", [])
             syms = list(dict.fromkeys(list(base_syms) + list(cfg_syms)))
             cards = []
-            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
                 for res in ex.map(lambda s: fetch_stock_card(s, interval), syms):
                     if res:
                         cards.append(res)
@@ -9403,7 +9403,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v218k"
+DESK_CONFIG_VERSION = "v218m"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9414,19 +9414,19 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": False, "instEma": False, "instVwap": False, "instRsiMacd": False,
         "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": True,
         "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": False, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": True, "tp1BeTightSl": True,
+        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": False, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
-    "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.20, "minSlPct": 0.75, "minAdx": 17,
+    "tp1R": 1.0, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.20, "minSlPct": 0.75, "minAdx": 17,
     "minGrade": "A", "maxSlPct": 2.0, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 20,
-    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
+    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 20, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
-        "marginUsd": 40, "maxLossPct": 10, "maxOpen": 18, "minVolUsd": 12000000, "constantRBaseRiskUsd": 2.50, "maxSameSideOpen": 5, "lossCooldownMin": 15,
+        "marginUsd": 40, "maxLossPct": 10, "maxOpen": 22, "minVolUsd": 7000000, "constantRBaseRiskUsd": 5.97, "constantRBaseRiskPct": 0.50, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 4.5, "aPlusMoneyFlowMult": 1.4, "maxSameSideOpen": 7, "lossCooldownMin": 15,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
-        "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 250.0,
-        "compoundStepUsd": 10.0, "compoundBelowBaseUsd": 30.0, "compoundPct": 10.0, "compoundMaxUsd": 250.0,
+        "compoundMode": "EQUITY_PCT", "compoundBaseBal": 1000.0, "compoundStepBal": 250.0,
+        "compoundStepUsd": 10.0, "compoundBelowBaseUsd": 30.0, "compoundPct": 5.0, "compoundMaxUsd": 800.0,
     },
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "marketProfiles": {},
@@ -10971,9 +10971,10 @@ def _ap_wallet_margin_tier(wallet_usd):
             scaled = max(40.0, base_m) + (steps * step_usd)
             _final_m = round(min(cap_m, max(40.0, scaled)), 2)
     else:
-        pct = max(2.0, min(25.0, float(ae.get("compoundPct") or 10.0))) / 100.0
+        pct = max(2.0, min(25.0, float(ae.get("compoundPct") or 5.0))) / 100.0
+        below_floor = max(15.0, float(ae.get("compoundBelowBaseUsd") or 30.0))
         scaled = round(w * pct, 2)
-        _final_m = round(min(cap_m, max(base_m, scaled)), 2)
+        _final_m = round(min(cap_m, max(below_floor, scaled)), 2)
     # v212b Sniper Mode: 50% margin during 23:00-02:59 & 10:00 IST when IST Shield is ON
     if bool((ud.get("filters") or {}).get("ultimateSessionShield", True)) and datetime.now(IST_TZ).hour in (23, 0, 1, 2, 10):
         return round(max(10.0, _final_m * 0.5), 2)
@@ -11369,7 +11370,7 @@ def get_global_all_exchange_volume_bias(force=False):
     exchanges = []
     raw_coins = []
     _RAW_MAJORS = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT")
-    with ThreadPoolExecutor(max_workers=6) as ex_pool:
+    with ThreadPoolExecutor(max_workers=10) as ex_pool:
         ex_futs = [
             ex_pool.submit(_fetch_binance),
             ex_pool.submit(_fetch_okx),
@@ -11457,7 +11458,7 @@ def get_global_all_exchange_volume_bias(force=False):
                 return kl if (c == 200 and isinstance(kl, list)) else []
 
             _by_day_raw = {}
-            with ThreadPoolExecutor(max_workers=6) as wk_pool:
+            with ThreadPoolExecutor(max_workers=10) as wk_pool:
                 wk_futs = [wk_pool.submit(_fetch_1d_raw, s) for s in ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT")]
                 for wf in wk_futs:
                     try:
@@ -12569,22 +12570,22 @@ def _check_coin_3loss_cooldown(sym, cooldown_hours=24.0):
     consec_losses = 0
     latest_loss_ts = 0.0
     for t_sec, pnl_val in events:
-        if pnl_val < 0.0:
+        if pnl_val <= -0.25:
             if consec_losses == 0:
                 latest_loss_ts = t_sec
             consec_losses += 1
-        else:
-            # Profit or breakeven resets consecutive loss streak immediately!
+        elif pnl_val >= 0.25:
+            # Meaningful profit resets consecutive loss streak immediately!
             break
 
-    if consec_losses >= 3 and latest_loss_ts > 0.0:
+    if consec_losses >= 2 and latest_loss_ts > 0.0:
         unlock_ts = latest_loss_ts + float(cooldown_hours) * 3600.0
         now_s = time.time()
         if unlock_ts > now_s:
             rem_min = max(1, int((unlock_ts - now_s) / 60.0))
             rem_h, rem_m = divmod(rem_min, 60)
             rem_txt = f"{rem_h}h {rem_m}m" if rem_h > 0 else f"{rem_m}m"
-            return True, rem_min, consec_losses, f"3-Loss Coin Cooldown (24h): {s} made {consec_losses} consecutive losses — paused for {rem_txt}"
+            return True, rem_min, consec_losses, f"2-Loss Toxic-Coin Mute (24h): {s} made {consec_losses} consecutive losses — paused for {rem_txt}"
     return False, 0, consec_losses, ""
 
 
@@ -14205,7 +14206,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 _tf_mins_map = {"5m": 5, "15m": 15, "30m": 30, "1h": 60, "2h": 120, "4h": 240, "1d": 1440}
                 _pos_tf = str(tr.get("tf") or p.get("tf") or "15m").lower()
                 _bar_mins = _tf_mins_map.get(_pos_tf, 15)
-                _max_hold_sec = max(3600, min(72 * 3600, _bar_mins * 20 * 60))  # v211: 20 candles per TF (5m=100m, 15m=5h, 30m=10h)
+                _max_hold_sec = 90 * 60  # v218l: 90m flat slot recycling when |R| <= 0.15 without TP1
                 _held_sec = time.time() - float(tr.get("opened_ts") or time.time())
                 _risk_u = max(1e-9, abs(entry - float(tr.get("init_sl") or ex_sl or entry * 0.99)))
                 _r_now = ((mark - entry) if is_buy else (entry - mark)) / _risk_u
@@ -14291,30 +14292,43 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp1_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (Qty {_booked_q1:g}) · Initial SL kept untouched until TP2 (then SL shifts to TP1)!",
                     )
             elif _tp1_confirmed:
+                # v218l Runner Fix: at TP1 (1.0R) shift SL to -0.25R (75% risk cut, avoids 5m BE wick-outs);
+                # at 1.25R automatically upgrade SL to full Break-Even (+0.12%) and clear portfolio heat!
+                _init_r_dist = max(entry * 0.002, abs(entry - float(tr.get("init_sl") or ex_sl or entry * 0.99)))
+                _r_progress = ((mark - entry) if is_buy else (entry - mark)) / max(1e-9, _init_r_dist)
                 be_pad = entry * 0.0012
-                be_sl = (entry + be_pad) if is_buy else (entry - be_pad)
-                if not _is_sl_already_at_or_better(ex_sl, be_sl):
-                    safe_be = min(be_sl, mark * 0.998) if is_buy else max(be_sl, mark * 1.002)
-                    ok_be, err_be = _cs_set_trading_stop(sym, safe_be, side=side, clear_tp=False, trigger_by="LastPrice")
+                full_be_sl = (entry + be_pad) if is_buy else (entry - be_pad)
+                half_risk_sl = (entry - 0.25 * _init_r_dist) if is_buy else (entry + 0.25 * _init_r_dist)
+                _at_125r = (_r_progress >= 1.25) or bool(tr.get("sl_shifted_be"))
+                _target_sl = full_be_sl if _at_125r else half_risk_sl
+                if not _is_sl_already_at_or_better(ex_sl, _target_sl):
+                    safe_sl = min(_target_sl, mark * 0.998) if is_buy else max(_target_sl, mark * 1.002)
+                    ok_be, err_be = _cs_set_trading_stop(sym, safe_sl, side=side, clear_tp=False, trigger_by="LastPrice")
                     if ok_be:
-                        tr["current_sl"] = safe_be
-                        tr["sl_shifted_be"] = True
-                        ex_sl = safe_be
+                        tr["current_sl"] = safe_sl
+                        if _at_125r:
+                            tr["sl_shifted_be"] = True
+                        ex_sl = safe_sl
                         if _can_notify_tp1:
                             tr["tp1_notified"] = True
                             _TP_NOTIFIED_POS_KEYS.add(_k_tp1_noti)
                             _save_tp_booked_state(sym, side, entry, tr)
                             est_p1 = abs(tp1 - entry) * (tr["init_qty"] * (_tp1_pct / 100.0))
-                            updates_made.append({"symbol": sym, "action": "TP1 -> Break-Even SL", "new_sl": round(safe_be, 6), "ok": True})
+                            _sl_lbl = "Break-Even" if _at_125r else "-0.25R Shield"
+                            updates_made.append({"symbol": sym, "action": f"TP1 -> {_sl_lbl}", "new_sl": round(safe_sl, 6), "ok": True})
                             _ap_record_event(
                                 "TP", sym, side,
-                                f"TP1 HIT · {sym} Profit Booked +${est_p1:.2f} · SL → Break-Even",
-                                f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Live CoinSwitch SL shifted to Break-Even (${_cs_fmt_sl_price(safe_be, symbol=sym)}) — risk-free trade!",
+                                f"TP1 HIT · {sym} Profit Booked +${est_p1:.2f} · SL → {_sl_lbl}",
+                                f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Live CoinSwitch SL shifted to {_sl_lbl} (${_cs_fmt_sl_price(safe_sl, symbol=sym)}) · Full BE locks at 1.25R!",
                             )
+                        elif _at_125r and not tr.get("be_125r_notified"):
+                            tr["be_125r_notified"] = True
+                            updates_made.append({"symbol": sym, "action": "1.25R -> Full BE SL", "new_sl": round(safe_sl, 6), "ok": True})
                     elif _can_notify_tp1:
-                        updates_made.append({"symbol": sym, "action": "TP1 -> BE SL RETRY", "error": err_be, "ok": False})
+                        updates_made.append({"symbol": sym, "action": "TP1 -> SL RETRY", "error": err_be, "ok": False})
                 else:
-                    tr["sl_shifted_be"] = True
+                    if _at_125r:
+                        tr["sl_shifted_be"] = True
 
         # Stage 2: TP2 Hit (Desk tp2R) -> Shift live SL on CoinSwitch PRO to TP1 (strict 1-shot booking & 1-shot Telegram!)
         tp2_reached = tr["tp2_hit"] or ((is_buy and mark >= tp2) or ((not is_buy) and mark <= tp2))
@@ -15796,10 +15810,42 @@ def _run_cloud_autopilot_once():
                 best_tf = tf_try
         return (sym, side, None, max(0, best_pts), best_failed or [f"No match on {best_tf}"])
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
         results = list(ex.map(_eval_one, top_cands))
     # v217e: Prioritize Money-Flow-Aligned Sector Leaders first
     results.sort(key=lambda r: (1 if r[2] else 0, int((r[2] or {}).get("money_flow_boost", 0)) if isinstance(r[2], dict) else 0, r[3]), reverse=True)
+
+    # v218l Live Portfolio Heat Calculation (unhedged open SL risk; BE/TP1-protected trades = $0 heat)
+    _ae_heat_cfg = (get_user_defaults().get("autoExec") or {})
+    _dyn_risk_pct_cfg = float(_ae_heat_cfg.get("constantRBaseRiskPct") or 0.50)
+    _max_cr_risk_cap = float(_ae_heat_cfg.get("constantRMaxRiskUsd") or 50.0)
+    _max_heat_pct_cfg = float(_ae_heat_cfg.get("maxPortfolioHeatPct") or 4.5)
+    _base_cr_risk_live = min(_max_cr_risk_cap, max(1.50, round(live_eq * (_dyn_risk_pct_cfg / 100.0), 4))) if (live_eq > 0 and _dyn_risk_pct_cfg > 0) else round(float(_ae_heat_cfg.get("constantRBaseRiskUsd") or 2.50) * (float(tier_margin) / 40.0), 4)
+    _max_heat_usd = round(live_eq * (_max_heat_pct_cfg / 100.0), 2) if live_eq > 0 else 999999.0
+    _running_heat_usd = 0.0
+    for _lp_h in live_pos:
+        try:
+            _hsym = str(_lp_h.get("symbol") or "").upper().replace("/", "")
+            _hsz = abs(float(_lp_h.get("size") or 0.0))
+            if _hsz <= 0:
+                continue
+            _hent = float(_lp_h.get("entry_price") or _lp_h.get("entryPrice") or 0.0)
+            _hsl = float(_lp_h.get("stop_loss") or _lp_h.get("sl") or 0.0)
+            _hside = str(_lp_h.get("side") or "").upper()
+            _htr = TRAILING_STATE.get(_hsym) or {}
+            if _htr.get("sl_shifted_be") or _htr.get("tp2_hit"):
+                continue
+            if _hent > 0 and _hsl > 0:
+                if (_hside in ("BUY", "LONG") and _hsl >= _hent) or (_hside in ("SELL", "SHORT") and _hsl <= _hent):
+                    continue
+                _pos_r_usd = min(_base_cr_risk_live * 1.5, abs(_hent - _hsl) * _hsz)
+            else:
+                _pos_r_usd = _base_cr_risk_live
+            if _htr.get("tp1_hit"):
+                _pos_r_usd *= 0.25  # -0.25R shield active after TP1
+            _running_heat_usd += _pos_r_usd
+        except Exception:
+            _running_heat_usd += _base_cr_risk_live
 
     executed_any = False
     best_near_miss = None
@@ -15820,21 +15866,27 @@ def _run_cloud_autopilot_once():
         if _use_same_side_cap:
             with _corr_cap_lock:
                 if side == "BUY" and _open_longs_cnt >= _max_same_side:
-                    _ap_record_event("SKIP", sym, side, f"{sym} Blocked by 5/Side Lock", f"Same-Side Cap: {_open_longs_cnt}/{_max_same_side} Longs active")
+                    _ap_record_event("SKIP", sym, side, f"{sym} Blocked by Same-Side Lock", f"Same-Side Cap: {_open_longs_cnt}/{_max_same_side} Longs active")
                     continue
                 if side == "SELL" and _open_shorts_cnt >= _max_same_side:
-                    _ap_record_event("SKIP", sym, side, f"{sym} Blocked by 5/Side Lock", f"Same-Side Cap: {_open_shorts_cnt}/{_max_same_side} Shorts active")
+                    _ap_record_event("SKIP", sym, side, f"{sym} Blocked by Same-Side Lock", f"Same-Side Cap: {_open_shorts_cnt}/{_max_same_side} Shorts active")
                     continue
         _ae_cfg = (get_user_defaults().get("autoExec") or {})
         _entry_ot = str(_ae_cfg.get("entryOrderType") or "MAKER_POST_ONLY").upper()
-        _base_cr_risk = float(_ae_cfg.get("constantRBaseRiskUsd") or 2.50)
-        _scaled_cr_risk = round(_base_cr_risk * (float(tier_margin) / 40.0), 4)
+        _is_aplus_mf = (str(setup.get("grade") or "").upper() == "A+") and (int(setup.get("money_flow_boost") or 0) > 0)
+        _conv_mult = float(_ae_cfg.get("aPlusMoneyFlowMult") or 1.4) if _is_aplus_mf else 1.0
+        _cap_m_cfg = float(_ae_cfg.get("compoundMaxUsd") or 800.0)
+        _trade_margin = round(min(_cap_m_cfg, float(tier_margin) * _conv_mult), 2)
+        _scaled_cr_risk = round(min(_max_cr_risk_cap, _base_cr_risk_live * _conv_mult), 4)
+        if live_eq > 0 and (_running_heat_usd + _scaled_cr_risk) > _max_heat_usd:
+            _ap_record_event("SKIP", sym, side, f"{sym} Blocked by {_max_heat_pct_cfg:.1f}% Heat Cap", f"Unhedged Portfolio Heat ${_running_heat_usd:.2f} + ${_scaled_cr_risk:.2f} > ${_max_heat_usd:.2f} ({_max_heat_pct_cfg:.1f}% of ${live_eq:.2f})")
+            continue
         oc, ores = execute_broker_order({
             "broker": "coinswitch_hft",
             "symbol": sym,
             "side": side,
             "order_type": _entry_ot,
-            "qty": (tier_margin * 10.0) / max(1e-8, setup["entry"]),
+            "qty": (_trade_margin * 10.0) / max(1e-8, setup["entry"]),
             "price": setup["entry"],
             "stop": setup["sl"],
             "target": setup["tp1"],
@@ -15842,7 +15894,7 @@ def _run_cloud_autopilot_once():
             "target3": setup["tp3"],
             "auto_tpsl": True,
             "prevent_duplicate": True,
-            "fixed_margin_usd": tier_margin,
+            "fixed_margin_usd": _trade_margin,
             "constant_r_risk_usd": _scaled_cr_risk,
             "max_loss_pct": CLOUD_AUTOPILOT["max_loss_pct"],
             "leverage": "MAX",
@@ -15902,8 +15954,9 @@ def _run_cloud_autopilot_once():
             executed_any = True
             open_syms.add(sym)
             _trigger_gsheet_async_sync(f"autopilot_{sym}_{side}")
+            _running_heat_usd += _scaled_cr_risk
             exec_this_scan = locals().get("exec_this_scan", 0) + 1
-            if exec_this_scan >= 4 or (len(live_pos) + exec_this_scan) >= CLOUD_AUTOPILOT["max_open"]:
+            if exec_this_scan >= 6 or (len(live_pos) + exec_this_scan) >= CLOUD_AUTOPILOT["max_open"]:
                 break
         elif isinstance(ores, dict) and ores.get("duplicate"):
             _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Already Open)", "Skipped: Live CoinSwitch PRO already has an open position on this coin.")
