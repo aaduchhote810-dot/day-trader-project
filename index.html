@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh 810v — Vibranium Quant &amp; HFT Terminal</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v220)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -147,8 +147,8 @@
         </div>
         <div>
           <div class="flex items-center flex-wrap gap-2">
-            <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh 810v</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">810v</span>
+            <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v220</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topTradeActivePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]" title="Live Trade Execution Gate Status (shows INACTIVE TRADE whenever new entries are blocked)">✅ ACTIVE TRADE</span>
@@ -501,14 +501,6 @@
 
       <div id="filterCheckboxesGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
-          <input type="checkbox" data-flt="orb" class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span>5m / 15m ORB Breakout</span>
-        </label>
-        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
-          <input type="checkbox" data-flt="obv" class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span>OBV Trend / Break</span>
-        </label>
-        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
           <input type="checkbox" data-flt="rvol" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
           <span>Volume Surge ≥<span id="lblMinRvolVal">1.35</span>x</span>
         </label>
@@ -521,10 +513,6 @@
           <span>ADX Strong (≥<span id="lblMinAdxVal">19</span>)</span>
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
-          <input type="checkbox" data-flt="squeeze" class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span>BB-Keltner Squeeze</span>
-        </label>
-        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
           <input type="checkbox" data-flt="minSl" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
           <span>Min SL ≥ <span id="lblMinSlVal">0.75</span>% (Fee)</span>
         </label>
@@ -534,19 +522,11 @@
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
           <input type="checkbox" data-flt="istGuard" class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span>IST Entry Block (04, 20 IST · 22/24h Active)</span>
+          <span>IST Dead-Hour Shield (04, 10, 18, 20, 21 IST · 19/24h Active)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#86EFAC] cursor-pointer">
           <input type="checkbox" data-flt="obZone" checked class="accent-[#15803D] w-3.5 h-3.5" />
           <span class="font-semibold text-[#15803D]">Order-Block Zone Confirm</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF5FF] border border-[#FCD34D] cursor-pointer">
-          <input type="checkbox" data-flt="preSweepBE" class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#6D28D9]">🛡️ Pre-Sweep BE (22:55/03:55/07:55 IST)</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#FCA5A5] cursor-pointer">
-          <input type="checkbox" data-flt="dailyBreaker" class="accent-[#DC2626] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#DC2626]">Daily Breaker (-3R / 3L)</span>
         </label>
 
         <!-- Institutional A+ Sniper Toggle Controls -->
@@ -555,16 +535,8 @@
           <span id="lblGradePillText" class="font-bold">A+ Only (Institutional Sniper)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer">
-          <input type="checkbox" data-flt="instEma" class="accent-[#1D4ED8] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#1D4ED8]">EMA 20 / 50 Trend Stack</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer">
           <input type="checkbox" data-flt="instVwap" class="accent-[#1D4ED8] w-3.5 h-3.5" />
           <span class="font-semibold text-[#1D4ED8]">Session VWAP Align</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer">
-          <input type="checkbox" data-flt="instRsiMacd" class="accent-[#1D4ED8] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#1D4ED8]">RSI 14 + MACD Confirm</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F3FF] border border-[#C4B5FD] cursor-pointer" title="SMC #2: Stop-Hunt Sweep & Reclaim or Clean Displacement">
           <input type="checkbox" data-flt="instLiqSweep" class="accent-[#6D28D9] w-3.5 h-3.5" />
@@ -573,14 +545,6 @@
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F3FF] border border-[#C4B5FD] cursor-pointer" title="VWAP + Fair Value Gap (3-Candle Imbalance) Synergy">
           <input type="checkbox" data-flt="instFvg" class="accent-[#6D28D9] w-3.5 h-3.5" />
           <span class="font-semibold text-[#6D28D9]">Fair Value Gap (FVG)</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF5FF] border border-[#F59E0B] cursor-pointer" title="Stage-1 Coin Selector: Ranks coins by Binance/Bybit/OKX Global Volume + Open Interest + Funding Squeeze">
-          <input type="checkbox" data-flt="instWhaleSelect" class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#6D28D9]">Global Whale Vol + OI Select</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#10B981] cursor-pointer" title="Deep Pre-Trade Scan: Checks Live CPI/Fed/NFP Macro Calendar (±30m blackout) + Live Breaking News Sentiment before entering any trade">
-          <input type="checkbox" data-flt="newsMacroGuard" class="accent-[#047857] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#047857]">Deep News &amp; Macro Guard</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#F87171] cursor-pointer" title="v129/v130 Anti-Chase (skip >10% 24h stretched coins) + Rejection-Wick Filter (reject >35% opposite wick)">
           <input type="checkbox" data-flt="antiChaseWick" checked class="accent-[#DC2626] w-3.5 h-3.5" />
@@ -593,10 +557,6 @@
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#EF4444] cursor-pointer" title="v135 Per-Coin 3-Consecutive-Loss Guard: If a coin makes 3 losses in a row (L→L→L), pause ONLY that coin for 24 hours. Any winning trade resets the streak to 0 so it keeps trading.">
           <input type="checkbox" data-flt="coin3LossCooldown24h" checked class="accent-[#DC2626] w-3.5 h-3.5" />
           <span class="font-semibold text-[#B91C1C]">3-Loss Coin Cooldown (24h)</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#818CF8] cursor-pointer" title="Early-Entry Pullback Guard: Blocks late entries >1.35 ATR from EMA20, skips exhaustion bars >2.2 ATR, and places Maker Limit 0.10% into pullback">
-          <input type="checkbox" data-flt="earlyEntryGuard" class="accent-[#4338CA] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#3730A3]">Early Entry (No Late Chase)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#93C5FD] cursor-pointer" title="Automatically turns Early Entry ON when BTC/ETH 30m ADX/CHOP/Wicks detect a Choppy market, and OFF when Trending">
           <input type="checkbox" data-flt="autoRegimeEarlyCatch" checked class="accent-[#1D4ED8] w-3.5 h-3.5" />
@@ -624,7 +584,7 @@
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#059669] cursor-pointer" title="4-TP Staircase Booking (30/20/20/0% + 30% ST Runner): TP1(30% Keep Initial SL), TP2(20% SL→TP1), TP3(20% SL→TP2), TP4(0% Book · SL→TP3 + 30% Supertrend(10,2.9))">
           <input type="checkbox" data-flt="fiveTpStaircaseSl" checked class="accent-[#059669] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#065F46]">🎯 4-TP Staircase (30/20/20/0% · Keep SL→TP1→TP2→TP3 + 30% ST)</span>
+          <span class="font-semibold text-[#065F46]">🎯 4-TP Staircase (40/25/20/15% · Keep SL→TP1→TP2→TP3)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#2563EB] cursor-pointer" title="Strict CoinSwitch-Confirmed Gate: Shows TP1–TP4 ✓ BOOKED or SL HIT on Desk ONLY after CoinSwitch PRO confirms the actual fill">
           <input type="checkbox" data-flt="strictCsTpConfirmGate" checked class="accent-[#2563EB] w-3.5 h-3.5" />
@@ -636,7 +596,7 @@
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border border-[#F59E0B] cursor-pointer" title="Pauses new entries during the first 20 mins of Asia (Tokyo/HK), India (NSE), London, and New York (US) opens so opening volatility settles first">
           <input type="checkbox" data-flt="openSettleBlock" class="accent-[#D97706] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#B45309]">Major Open Settle Block (20m · Asia/IN/LDN/NY)</span>
+          <span class="font-semibold text-[#B45309]">Major Open Settle Block (20m · Asia/IN/LDN/NY/UTC)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#6366F1] cursor-pointer" title="Blocks altcoin Longs while BTC 15m is flushing and blocks Shorts while BTC 15m is squeezing">
           <input type="checkbox" data-flt="btcLeaderGate" class="accent-[#4F46E5] w-3.5 h-3.5" />
@@ -647,22 +607,6 @@
           <span class="font-semibold text-[#9D174D]">Funding-Rate &amp; 8h Settlement Guard</span>
         </label>
         <!-- v180 ULTIMATE LOSS-PREVENTION & PROFIT-MAXIMIZATION SHIELD TOGGLES -->
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border-2 border-[#DC2626] cursor-pointer" title="v205 Auto-Rolling 7-Day IST Red-Window Shield: Automatically blocks any IST hour with net-negative P&L over the last 7 days of live CoinSwitch PRO trades (hard block, zero bypasses) while continuing to manage open TP/SLs">
-          <input type="checkbox" data-flt="ultimateSessionShield" class="accent-[#DC2626] w-3.5 h-3.5" />
-          <span class="font-bold text-[#991B1B]">🛡️ IST Shield (Peak Only 11–20, 22 IST · Block 23–10, 21)</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border-2 border-[#4F46E5] cursor-pointer" title="v180 Same-Side Correlation Cap: Limits concurrent positions to max 8 Longs or 8 Shorts so one BTC dip cannot stop out 20+ correlated positions together">
-          <input type="checkbox" data-flt="sameSideCorrCap" class="accent-[#4F46E5] w-3.5 h-3.5" />
-          <span class="font-bold text-[#3730A3]">⚖️ Same-Side Cap (Max 8 Longs / 8 Shorts)</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border-2 border-[#D97706] cursor-pointer" title="v180 Auto Cool-Down Circuit Breaker: Auto-pauses new entries for 60 minutes if 3 consecutive losses or -$15 realized loss occur within 2 hours">
-          <input type="checkbox" data-flt="lossStreakCooldown60m" class="accent-[#D97706] w-3.5 h-3.5" />
-          <span class="font-bold text-[#92400E]">❄️ 3-Loss / -$15 Auto Cool-Down (60m Pause)</span>
-        </label>
-        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border-2 border-[#059669] cursor-pointer" title="v180 Tight Payoff Shield: Moves SL to Breakeven (+ fee buffer) right after TP1 and enforces tight SL discipline">
-          <input type="checkbox" data-flt="tp1BeTightSl" class="accent-[#059669] w-3.5 h-3.5" />
-          <span class="font-bold text-[#065F46]">🎯 TP1→Breakeven SL + Tight Payoff Shield</span>
-        </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#EF4444] cursor-pointer" title="Blocks new entries 15m before to 15m after scheduled US CPI, FOMC Rate Decision, and NFP Jobs releases">
           <input type="checkbox" data-flt="macroEventLock" checked class="accent-[#DC2626] w-3.5 h-3.5" />
           <span class="font-semibold text-[#991B1B]">Scheduled Macro Lock (CPI/FOMC/NFP)</span>
@@ -8349,7 +8293,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'adarsh_810v8';
+    const DT_CONFIG_VERSION = 'v220_vibranium_clean';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8358,11 +8302,11 @@
         filters: {
           orb: false, obv: false, rvol: true, supertrend: true,
           adx: true, squeeze: false, minSl: true, minRR: true,
-          istGuard: false, obZone: true, preSweepBE: false, dailyBreaker: false,
+          istGuard: true, obZone: true, preSweepBE: false, dailyBreaker: false,
           gradeAPlusOnly: false, instEma: false, instVwap: false, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: false, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: false,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: true, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: false,
         },
         tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.35,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
@@ -8370,7 +8314,7 @@
         maxSlPct: m === 'CRYPTO' ? 2.5 : (m === 'NSE' ? 1.8 : 1.6),
         slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
-        minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
+        minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5, openSettleMins: 20,
         stPeriod: 10, stMult: 2.9, tp1QtyPct: 40, tp2QtyPct: 25, tp3QtyPct: 20, tp4QtyPct: 0,
         trailMode: 'FOUR_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
         budget: m === 'NSE'
