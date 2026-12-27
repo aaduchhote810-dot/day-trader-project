@@ -522,11 +522,11 @@
           <span class="font-bold text-[#B91C1C]">🚫 Rolling Coin PF Mute (&lt;0.85x)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border-2 border-[#4F46E5] cursor-pointer" title="Sniper #6 Pro (-4–6% cut, +1.5–2.5% WR): EMA20 / EMA50 Trend Ribbon (Price > EMA20 > EMA50 Long · Price < EMA20 < EMA50 Short)">
-          <input type="checkbox" data-flt="instEma" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="instEma" class="accent-[#4F46E5] w-3.5 h-3.5" />
           <span class="font-bold text-[#3730A3]">📈 EMA20/50 Trend Ribbon</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border-2 border-[#4338CA] cursor-pointer" title="Sniper #7 Pro (-3–5% cut, +1.5–2.5% WR): Strict Dual-HTF 4h + 1d — blocks 1d:NEUTRAL sideways chop pass-through">
-          <input type="checkbox" data-flt="strictHtf4h1d" checked class="accent-[#4338CA] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="strictHtf4h1d" class="accent-[#4338CA] w-3.5 h-3.5" />
           <span class="font-bold text-[#312E81]">🔒 Strict 4h+1d (No 1d:NEUTRAL)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF5FF] border-2 border-[#7C3AED] cursor-pointer" title="Sniper #8 Pro (-3–4% cut, +1.5–2% WR): Requires ≥75% (3/4+) Real OB Institutional Pillars + Tighter L2 Spread ≤ 0.08%">
@@ -8326,7 +8326,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v220_vibranium_sniper8_top';
+    const DT_CONFIG_VERSION = 'v220_vibranium_sweet6';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8336,10 +8336,10 @@
           orb: false, obv: true, rvol: true, supertrend: true,
           adx: true, squeeze: false, minSl: true, minRR: true,
           istGuard: true, obZone: true, preSweepBE: false, dailyBreaker: false,
-          gradeAPlusOnly: true, instEma: true, instVwap: true, instRsiMacd: false,
+          gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: true, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: true, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true, realObFailClosed: true, coinPfMute: true, strictHtf4h1d: true, realObStrict75: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: true, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true, realObFailClosed: true, coinPfMute: true, strictHtf4h1d: false, realObStrict75: true,
         },
         tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.4,
         minSlPct: m === 'CRYPTO' ? 0.85 : (m === 'NSE' ? 0.50 : 0.45),

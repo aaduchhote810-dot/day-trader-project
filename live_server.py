@@ -9612,7 +9612,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_sniper8_top"
+DESK_CONFIG_VERSION = "v220_vibranium_sweet6"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9620,10 +9620,10 @@ DEFAULT_USER_SETTINGS = {
         "orb": False, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": True, "instVwap": True, "instRsiMacd": False,
+        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True, "realObFailClosed": True, "coinPfMute": True, "strictHtf4h1d": True, "realObStrict75": True,
+        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True, "realObFailClosed": True, "coinPfMute": True, "strictHtf4h1d": False, "realObStrict75": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.4, "minSlPct": 0.85, "minAdx": 20,
     "minGrade": "A+", "maxSlPct": 2.5, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
@@ -12329,7 +12329,7 @@ def _get_htf_4h_trend_bias(sym, entry_iv="15m"):
     - Mixed / Neutral   -> UNALIGNED (4h/1d)    -> Intraday trade skipped"""
     b4h = _eval_single_htf_system(sym, "4h")
     b1d = _eval_single_htf_system(sym, "1d")
-    _strict_htf = bool(((get_user_defaults().get("filters") or {})).get("strictHtf4h1d", True))
+    _strict_htf = bool(((get_user_defaults().get("filters") or {})).get("strictHtf4h1d", False))
     if b4h == "BULL" and (b1d == "BULL" or ((not _strict_htf) and b1d == "NEUTRAL")):
         return "ALIGNED_BULL (4h+1d)" if b1d == "BULL" else "ALIGNED_BULL (4h:BULL, 1d:NEUTRAL)"
     if b4h == "BEAR" and (b1d == "BEAR" or ((not _strict_htf) and b1d == "NEUTRAL")):
