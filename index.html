@@ -3505,7 +3505,7 @@
               <span class="text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${cls}">${n.badge}</span>
               <div class="flex items-center gap-1.5">
                 ${n.sym ? '<span class="text-[9px] font-mono-num font-semibold text-[#6D28D9]">Execute →</span>' : ''}
-                <span class="text-[10px] font-mono-num text-[#635B85]">${n.ts}</span>
+                <span class="text-[10px] font-mono-num text-[#635B85]">${n.time_ist || n.time || (typeof n.ts === 'number' && n.ts > 1e9 ? new Date(n.ts).toLocaleTimeString('en-IN', {hour:'2-digit', minute:'2-digit', second:'2-digit'}) : (n.ts || ''))}</span>
               </div>
             </div>
             <div class="text-xs font-semibold text-[#1E1B4B]">${n.title}</div>
@@ -8364,7 +8364,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v218i';
+    const DT_CONFIG_VERSION = 'v218j';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {

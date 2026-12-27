@@ -4690,15 +4690,18 @@ def get_live_market_regime(market="CRYPTO", force=False):
         _MARKET_REGIME_CACHE["last_early"] = early_rec
     return dict(payload)
 
-def _get_adaptive_crypto_min_vol(default_vol=20_000_000):
+def _get_adaptive_crypto_min_vol(default_vol=12_000_000):
     fl = (get_user_defaults().get("filters") or {})
+    base_v = float(default_vol)
     if bool(fl.get("autoRegimeEarlyCatch", True)):
         try:
             reg = get_live_market_regime("CRYPTO")
-            return float(reg.get("adaptive_min_vol_raw") or default_vol)
+            adp_v = float(reg.get("adaptive_min_vol_raw") or base_v)
+            # v218j Bug #1 Fix: never override user's lower $12M minVolUsd back up to $18M-$25M
+            return min(base_v, adp_v) if base_v > 0 else adp_v
         except Exception:
             pass
-    return float(default_vol)
+    return base_v
 
 def _check_major_market_open_settle(settle_mins=20, now_utc=None):
     """v118 Major Market Opening Settling Block (DST-safe, Mon-Fri only).
@@ -9400,7 +9403,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v218i"
+DESK_CONFIG_VERSION = "v218j"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9574,22 +9577,23 @@ def _record_immutable_entry_ts(sym, side="", ts_ms=None, force=False):
     return now_ms
 
 def _resolve_immutable_entry_ts_ms(sym, side="", cr_ms=0, close_ms=0):
-    """v218i: Resolve true original entry timestamp (ms) before close_ms to eliminate <1m partial-fill bugs."""
+    """v218j Bug #3 Fix: Resolve MOST RECENT valid entry timestamp strictly before close_ms (max, 48h window) so repeat trades on the same coin never inherit yesterday's timestamp."""
     s = str(sym or "").upper().replace("/", "").strip()
+    _win_ms = 48 * 3600 * 1000
     cands = []
-    if cr_ms and close_ms and cr_ms > 0 and (close_ms - cr_ms) >= 15000:
+    if cr_ms and close_ms and cr_ms > 0 and 15000 <= (close_ms - cr_ms) < _win_ms:
         cands.append(int(cr_ms))
     with _ENTRY_TS_LOCK:
         rec = _ENTRY_TS_MAP.get(s)
         if isinstance(rec, dict):
             ets = int(rec.get("entry_ts_ms") or 0)
-            if ets > 0 and (not close_ms or (0 < (close_ms - ets) < 7 * 86400 * 1000)):
+            if ets > 0 and (not close_ms or (5000 <= (close_ms - ets) < _win_ms)):
                 cands.append(ets)
     try:
         tp_rec = (CLOUD_AUTOPILOT.get("tracked_positions") or {}).get(s)
         if isinstance(tp_rec, dict) and float(tp_rec.get("placed_ts") or 0) > 0:
             pts = int(float(tp_rec["placed_ts"]) * 1000)
-            if not close_ms or (0 < (close_ms - pts) < 7 * 86400 * 1000):
+            if not close_ms or (5000 <= (close_ms - pts) < _win_ms):
                 cands.append(pts)
     except Exception:
         pass
@@ -9597,13 +9601,13 @@ def _resolve_immutable_entry_ts_ms(sym, side="", cr_ms=0, close_ms=0):
         tf_hist = _TRADE_TF_MAP.get(s) or []
         for item in reversed(tf_hist):
             its = int(item.get("ts") or 0)
-            if its > 0 and (not close_ms or (0 < (close_ms - its) < 7 * 86400 * 1000)):
+            if its > 0 and (not close_ms or (5000 <= (close_ms - its) < _win_ms)):
                 cands.append(its)
                 break
     except Exception:
         pass
     if cands:
-        return min(cands)
+        return max(cands)
     return int(cr_ms) if (cr_ms and cr_ms > 0) else int(close_ms or 0)
 
 def _record_trade_tf(sym, tf, side=""):
@@ -11833,8 +11837,8 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
         imb = float(l2["imbalance_pct"])
         sp_pct = float(l2.get("spread_pct") or 0.0)
         spread_ok = (sp_pct <= 0.12)
-        # v218i: Tightened institutional L2 imbalance (±6.0%) & spread guard (<=0.12%)
-        l2_ok = ((imb >= 6.0) if is_buy else (imb <= -6.0)) and spread_ok
+        # v218j: Calibrated institutional L2 imbalance (±4.0%) & spread guard (<=0.12%) for 65-75 trades/day
+        l2_ok = ((imb >= 4.0) if is_buy else (imb <= -4.0)) and spread_ok
         l2_strong = ((imb >= 12.0) if is_buy else (imb <= -12.0)) and spread_ok
         pillars.append({"name": "L2 Order Book", "ok": l2_ok, "detail": f"{l2['bid_pct']:.0f}% Bids vs {100-l2['bid_pct']:.0f}% Asks · Sprd {sp_pct:.2f}% ({l2['source']})"})
 
@@ -12821,19 +12825,23 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     _ob_bars = max(5, min(50, int(float(get_user_defaults(_market_key_from_hint(symbol=sym)).get("obScanBars") or 20))))
     # v110 Supply/Demand Order-Block origin scans configurable last N candles (default 20)
     _ob_atr_ref = max(c_now * 0.002, float(atr14) if 'atr14' in locals() and atr14 > 0 else c_now * 0.005)
+    # v218j Bug #2 Fix + Optimal 2.2% OB proximity: skip tiny dojis, allow 2-candle displacement (>=1.0x ATR or RVOL>=1.20)
     for j in range(i_last - 1, max(1, i_last - _ob_bars - 1), -1):
+        _body_j = abs(closes[j] - opens[j])
+        if _body_j < 0.15 * _ob_atr_ref:
+            continue
+        _disp_move = abs(closes[min(i_last, j + 2)] - opens[min(i_last, j + 1)]) if (j + 1 <= i_last) else 0.0
+        _disp_ok = (_disp_move >= 1.0 * _ob_atr_ref) or (rel_vol >= 1.20)
         if is_buy and closes[j] < opens[j]:
-            _disp_ok = (j + 1 <= i_last and abs(closes[j + 1] - opens[j + 1]) >= 1.1 * _ob_atr_ref) or (rel_vol >= 1.35)
-            _prox_ok = ((c_now - highs[j]) / max(1e-9, c_now)) <= 0.015
+            _prox_ok = ((c_now - highs[j]) / max(1e-9, c_now)) <= 0.022
             if c_now > highs[j] and lows[i_last] >= lows[j] and _disp_ok and _prox_ok:
                 ob_confirmed = True
-            break
+                break
         elif (not is_buy) and closes[j] > opens[j]:
-            _disp_ok = (j + 1 <= i_last and abs(closes[j + 1] - opens[j + 1]) >= 1.1 * _ob_atr_ref) or (rel_vol >= 1.35)
-            _prox_ok = ((lows[j] - c_now) / max(1e-9, c_now)) <= 0.015
+            _prox_ok = ((lows[j] - c_now) / max(1e-9, c_now)) <= 0.022
             if c_now < lows[j] and highs[i_last] <= highs[j] and _disp_ok and _prox_ok:
                 ob_confirmed = True
-            break
+                break
     p6_ob = ob_confirmed
 
     ema20 = _ap_ema_series(closes, 20)
@@ -15675,14 +15683,15 @@ def _run_cloud_autopilot_once():
         if not t.get("csValid", True):
             continue
         _max_chg_cap = 10.0 if bool((_ud_ws.get("filters") or {}).get("antiChaseWick", False)) else 35.0
-        if lp <= 0 or qv < min_vol_gate or abs(chg) < 1.2 or abs(chg) > _max_chg_cap:
+        # v218j 65-75 trades/day optimal mover floor: 0.85% move + 0.58/0.42 range position
+        if lp <= 0 or qv < min_vol_gate or abs(chg) < 0.85 or abs(chg) > _max_chg_cap:
             continue
         rng = max(1e-10, hi - lo)
         pos_in_rng = (lp - lo) / rng
-        if chg >= 1.2 and pos_in_rng >= 0.62:
+        if chg >= 0.85 and pos_in_rng >= 0.58:
             sc_val = _score_global_whale_candidate(sym, "BUY", chg, qv, _whale_map) if _use_whale_sel else (abs(chg) + math.log10(max(10.0, qv)))
             cands.append((sc_val, sym, "BUY", "5m" if abs(chg) >= 4.5 else "15m"))
-        elif chg <= -1.2 and pos_in_rng <= 0.38:
+        elif chg <= -0.85 and pos_in_rng <= 0.42:
             sc_val = _score_global_whale_candidate(sym, "SELL", chg, qv, _whale_map) if _use_whale_sel else (abs(chg) + math.log10(max(10.0, qv)))
             cands.append((sc_val, sym, "SELL", "5m" if abs(chg) >= 4.5 else "15m"))
 
@@ -15718,7 +15727,8 @@ def _run_cloud_autopilot_once():
             if _rt_c:
                 _sorted_rt = sorted(_rt_c, key=lambda x: float(x.get("ts") or x.get("updated_ms") or 0), reverse=True)
                 _last3 = _sorted_rt[:3]
-                _consec3_loss = len(_last3) == 3 and all(float(t.get("net_pnl") or 0) < 0 for t in _last3)
+                # v218j Bug #4 Fix: ignore breakeven fee dust (<$0.25) so only genuine losses trigger 15m cooldown
+                _consec3_loss = len(_last3) == 3 and all(float(t.get("net_pnl") or 0) <= -0.25 for t in _last3)
                 _cutoff_2h = (_now_cb - 7200) * 1000.0
                 _loss_2h = sum(float(t.get("net_pnl") or 0) for t in _sorted_rt if float(t.get("ts") or t.get("updated_ms") or 0) >= _cutoff_2h)
                 _latest_ts_s = float(_last3[0].get("ts") or _last3[0].get("updated_ms") or 0)
