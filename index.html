@@ -1938,13 +1938,47 @@
             <div id="v217SkTooltip" class="hidden pointer-events-none fixed z-50 max-w-xs p-2.5 rounded-xl bg-[#0F172A]/95 text-white text-[11px] font-mono-num shadow-xl border border-[#334155]"></div>
           </div>
 
-          <!-- Hidden legacy anchors so existing Order-Block JS stays 100% error-free -->
-          <div class="hidden">
-            <span id="obBiasLabel"></span>
-            <canvas id="obFlowCanvas" width="10" height="10"></canvas>
-            <div id="obBullGrid"></div>
-            <div id="obBearGrid"></div>
-            <div id="obFeaturedCards"></div>
+          <!-- adarsh_810v3: Restored v177 3-Column Dark Institutional Order-Block Machine (Live Liquidity Flow + Bull/Bear Grids + Top OB Cards) -->
+          <div class="mt-4 rounded-2xl bg-[#0B1120] border border-[#1E293B] p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#1F2937] pb-2.5">
+              <div>
+                <div class="text-xs font-bold text-white uppercase tracking-wide">Institutional Order-Block Flow Machine (17-Dec v177 Engine)</div>
+                <div class="text-[11px] text-[#9CA3AF]">Live L2 Order Book Walls · Whale CVD · Bullish Demand &amp; Bearish Supply Order-Block Movers</div>
+              </div>
+              <span class="text-[11px] font-mono-num font-bold px-2.5 py-1 rounded-full bg-[#052E16] text-[#4ADE80] border border-[#166534]">4-PILLAR REAL OB ACTIVE</span>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+              <!-- Left: Liquidity Flow Sankey-Tree Canvas -->
+              <div class="lg:col-span-4 rounded-xl bg-[#070B10] border border-[#1F2937] p-3 flex flex-col">
+                <div class="flex items-center justify-between text-[11px] font-mono-num text-[#9CA3AF] mb-2">
+                  <span>LIVE LIQUIDITY FLOW</span>
+                  <span id="obBiasLabel" class="font-bold text-[#4ADE80]">NET BULLISH</span>
+                </div>
+                <canvas id="obFlowCanvas" class="w-full flex-1 min-h-[360px]"></canvas>
+              </div>
+              <!-- Center: Bullish Buying & Bearish Selling Compact Grids -->
+              <div class="lg:col-span-4 space-y-3">
+                <div class="rounded-xl bg-[#070B10] border border-[#14532D] p-3">
+                  <div class="flex items-center justify-between text-[11px] font-mono-num mb-2">
+                    <span class="text-[#4ADE80] font-bold">TOP BULLISH BUYING</span>
+                    <span class="text-[#6B7280]">Click to inspect OB</span>
+                  </div>
+                  <div id="obBullGrid" class="grid grid-cols-2 gap-1.5 max-h-[175px] overflow-y-auto pr-0.5"></div>
+                </div>
+                <div class="rounded-xl bg-[#070B10] border border-[#7F1D1D] p-3">
+                  <div class="flex items-center justify-between text-[11px] font-mono-num mb-2">
+                    <span class="text-[#F87171] font-bold">TOP BEARISH SELLING</span>
+                    <span class="text-[#6B7280]">Click to inspect OB</span>
+                  </div>
+                  <div id="obBearGrid" class="grid grid-cols-2 gap-1.5 max-h-[175px] overflow-y-auto pr-0.5"></div>
+                </div>
+              </div>
+              <!-- Right: Featured Top Bullish + Bearish Order-Block Cards -->
+              <div class="lg:col-span-4 space-y-2.5">
+                <div class="text-[11px] font-mono-num text-[#9CA3AF] uppercase tracking-wide">Top Conviction Order-Block Movers</div>
+                <div id="obFeaturedCards" class="space-y-2.5 max-h-[390px] overflow-y-auto pr-0.5"></div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -8481,7 +8515,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'adarsh_810v2';
+    const DT_CONFIG_VERSION = 'adarsh_810v3';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {

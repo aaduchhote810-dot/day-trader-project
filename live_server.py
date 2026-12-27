@@ -9460,7 +9460,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "adarsh_810v2"
+DESK_CONFIG_VERSION = "adarsh_810v3"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -13086,39 +13086,21 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     _hard_failed = [name for key, name, ok in all_checks if key in _hard_block_keys and fl.get(key, True) and not ok]
     if _hard_failed:
         return None, passed_cnt, _hard_failed
-    # v219f: Allow 1-miss Grade A setups (including candle-OB miss when all momentum checks pass) to be verified by Real L2/CVD OB Flow!
+    # adarsh_810v3: Exact v177 (17-Dec) Institutional Order-Block Engine (Candle OB + 4-Pillar Real L2/CVD/OI/Funding + Whale Override)
     ob_failed = fl.get("obZone", True) and ("Order-Block" in failed)
-    if (ob_failed and max_misses == 0) or len(failed) > (max_misses + 1):
+    if ob_failed or len(failed) > (max_misses + 1):
         return None, passed_cnt, failed
 
-    # adarsh_810v: Real L2/CVD Order-Block is a smart booster & whale-override (NEVER hard-blocks valid 3/4 or 4/4 setups on thin altcoin/stock-perp books!)
     real_ob_info = None
     if fl.get("obZone", True):
         real_ob_info = get_real_institutional_orderblock(sym, side)
-        if real_ob_info and bool(real_ob_info.get("confirmed", False)):
-            passed_cnt += 1
+        if real_ob_info and real_ob_info.get("total", 0) >= 2 and not real_ob_info.get("confirmed", True):
+            failed.append(f"Real OB Flow {real_ob_info['passed']}/{real_ob_info['total']}")
+            return None, passed_cnt, failed
     if len(failed) > max_misses:
         # Only allow a 1-miss candle setup through if REAL L2 Order Book Wall + Live Whale CVD BOTH strongly confirm!
         if not (real_ob_info and real_ob_info.get("whale_override")):
             return None, passed_cnt, failed
-    # v218i: Block entry if a >=3x opposing L2 liquidity wall (>= $150k) sits between entry and estimated TP1
-    if real_ob_info and isinstance(real_ob_info.get("l2"), dict):
-        _l2_w = real_ob_info["l2"]
-        _est_tp1_dist = max(c_now * 0.008, float(atr14) * 1.2 if 'atr14' in locals() and atr14 > 0 else c_now * 0.01)
-        if is_buy:
-            _aw_px = float(_l2_w.get("ask_wall_price") or 0)
-            _aw_usd = float(_l2_w.get("ask_wall_usd") or 0)
-            _aw_rat = float(_l2_w.get("ask_wall_ratio") or 0)
-            if _aw_px > c_now and (_aw_px - c_now) <= _est_tp1_dist and _aw_usd >= 2500000 and _aw_rat >= 6.0:
-                failed.append(f"L2 Ask Wall ${_aw_usd/1000:.0f}k before TP1")
-                return None, passed_cnt, failed
-        else:
-            _bw_px = float(_l2_w.get("bid_wall_price") or 0)
-            _bw_usd = float(_l2_w.get("bid_wall_usd") or 0)
-            _bw_rat = float(_l2_w.get("bid_wall_ratio") or 0)
-            if _bw_px > 0 and _bw_px < c_now and (c_now - _bw_px) <= _est_tp1_dist and _bw_usd >= 2500000 and _bw_rat >= 6.0:
-                failed.append(f"L2 Bid Wall ${_bw_usd/1000:.0f}k before TP1")
-                return None, passed_cnt, failed
 
     min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.55) / 100.0) if fl.get("minSl", True) else 0.002
     max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.0) / 100.0)
