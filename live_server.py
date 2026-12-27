@@ -9413,7 +9413,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v219b"
+DESK_CONFIG_VERSION = "v219c"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9422,12 +9422,12 @@ DEFAULT_USER_SETTINGS = {
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
         "gradeAPlusOnly": False, "instEma": False, "instVwap": False, "instRsiMacd": False,
-        "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": True,
-        "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
+        "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": False,
+        "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
         "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": False, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
     "tp1R": 1.0, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.20, "minSlPct": 0.75, "minAdx": 17,
-    "minGrade": "A", "maxSlPct": 2.0, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
+    "minGrade": "A", "maxSlPct": 2.5, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 20,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 20, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
@@ -10353,7 +10353,7 @@ def get_all_coinswitch_multi_exchange_universe(mode="CRYPTO"):
                     }
         return out
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
         f_bfut = ex.submit(_fetch_bfut)
         f_bybit = ex.submit(_fetch_bybit)
         f_bspot = ex.submit(_fetch_bspot)
@@ -10389,17 +10389,23 @@ def get_all_coinswitch_multi_exchange_universe(mode="CRYPTO"):
             continue
         if _mode_u == "CRYPTO_ETF" and (not _is_stk):
             continue
-        # Pick highest-volume institutional order-flow platform available for this CoinSwitch coin
+        # v219c: Combine ALL-EXCHANGE 24h USD volume (Binance Futures + Bybit + Binance Spot + CoinSwitch) while using best institutional feed for price
         row = None
+        all_exch_vol = 0.0
+        exch_cnt = 0
         for pool in (bfut, bybit, bspot, cs_t):
-            cand = pool.get(sym)
+            cand = pool.get(sym) or pool.get(sym.replace(".P", ""))
             if cand and cand["lastPrice"] > 0:
+                all_exch_vol += float(cand.get("quoteVolume") or 0.0)
+                exch_cnt += 1
                 if row is None or (cand["flowSource"] in ("Binance Futures", "Bybit Perps") and row["flowSource"] not in ("Binance Futures", "Bybit Perps")):
                     row = dict(cand)
                 elif cand["quoteVolume"] > row["quoteVolume"] * 1.25 and cand["flowSource"] in ("Binance Futures", "Bybit Perps"):
                     row = dict(cand)
-                if row["flowSource"] == "Binance Futures":
-                    break
+        if row is not None and all_exch_vol > 0:
+            row["quoteVolume"] = round(all_exch_vol, 2)
+            row["allExchangeVolume"] = round(all_exch_vol, 2)
+            row["exchangeCount"] = exch_cnt
         if row and row["lastPrice"] > 0:
             # v63 CoinSwitch PRO live contract validator (eliminates NaN / Last Price 0.00 / dead tickers like 1000000MOG)
             cs_row = cs_t.get(sym)
@@ -10503,35 +10509,46 @@ def get_v217_money_flow_payload(market="CRYPTO", force=False):
     items = []
     _raw_uni_cnt = 0
     if mkt == "CRYPTO":
-        raw = _v217_fetch_binance_24h_tickers()
+        # v219c: Combine All-Exchange CoinSwitch Universe (Crypto + ALL US Stock/ETF Perps) with Binance tickers
+        uni_all = get_all_coinswitch_multi_exchange_universe(mode="ALL")
+        uni_items = (uni_all or {}).get("items") or []
+        raw_bin = _v217_fetch_binance_24h_tickers()
+        merged_mf = {}
+        for t in raw_bin:
+            s_b = str(t.get("symbol") or "").upper()
+            if s_b:
+                merged_mf[s_b] = t
+        for t in uni_items:
+            s_u = str(t.get("symbol") or "").upper()
+            if s_u:
+                merged_mf[s_u] = t  # All-exchange combined volume + CoinSwitch US Stock Perps take precedence
+        raw = list(merged_mf.values())
         _raw_uni_cnt = len(raw)
-        # v218h Anti-Glitch Guard: hold last full (>=350 coin) snapshot up to 10m if partial poll arrives
-        if _raw_uni_cnt < 350 and cached and isinstance(cached.get("payload"), dict):
+        if _raw_uni_cnt < 250 and cached and isinstance(cached.get("payload"), dict):
             _cp = cached["payload"]
-            if int(_cp.get("raw_universe_count") or 0) >= 350 and (now_ts - float(cached.get("ts") or 0.0)) < 600.0:
+            if int(_cp.get("raw_universe_count") or 0) >= 250 and (now_ts - float(cached.get("ts") or 0.0)) < 600.0:
                 return _cp
         for t in raw:
             sym = str(t.get("symbol") or "").upper()
-            if not sym.endswith("USDT"):
+            sym_u = sym.replace(".P", "")
+            if not sym_u.endswith("USDT"):
                 continue
-            if _is_v214_stock_perp(sym):
-                continue
+            is_us_stk_perp = _is_v214_stock_perp(sym)
             try:
                 last_px = float(t.get("lastPrice") or 0)
                 hi = float(t.get("highPrice") or 0)
                 lo = float(t.get("lowPrice") or 0)
-                qvol = float(t.get("quoteVolume") or 0)
+                qvol = float(t.get("allExchangeVolume") or t.get("quoteVolume") or 0)
                 chg = float(t.get("priceChangePercent") or 0)
             except Exception:
                 continue
-            if last_px <= 0 or qvol < 1_500_000:
+            if last_px <= 0 or (not is_us_stk_perp and qvol < 1_500_000) or (is_us_stk_perp and qvol < 50_000):
                 continue
             rng = max(hi - lo, last_px * 1e-6)
             clv = ((last_px - lo) - (hi - last_px)) / rng  # -1.0 to +1.0
-            # v218h ±0.15 CLV Neutral Deadband: coins in noisy 42%-58% 24h midpoint stay NEUTRAL (no green<->red flicker)
             clv_eff = 0.0 if abs(clv) < 0.15 else clv
             net_flow = clv_eff * qvol
-            sec = _v217_classify_crypto_sector(sym)
+            sec = "US Stock Perps" if is_us_stk_perp else _v217_classify_crypto_sector(sym)
             # OI Build-Up proxy: combine price momentum + CLV conviction + volume intensity
             if chg > 0.6 and clv > 0.15:
                 oi_tag = "Long Build-Up"
@@ -11323,7 +11340,7 @@ def get_global_all_exchange_volume_bias(force=False):
 
     def _fetch_coinswitch():
         try:
-            uni = get_all_coinswitch_multi_exchange_universe()
+            uni = get_all_coinswitch_multi_exchange_universe(mode="ALL")
             items = (uni or {}).get("items") or []
             if items:
                 pts = []
@@ -15178,7 +15195,7 @@ def run_2day_setup_audit():
             continue
         cands.append((abs(chg), sym, "BUY" if chg > 0 else "SELL", qv, chg))
     cands.sort(key=lambda x: x[0], reverse=True)
-    top25 = cands[:40]
+    top25 = cands[:24]
 
     would_exec = []
     not_exec = []
@@ -15192,7 +15209,7 @@ def run_2day_setup_audit():
                 "price": 0.0, "chg_24h": round(chg, 2),
                 "reason": f"Not listed on CoinSwitch PRO HFT Futures (24h {chg:+.1f}% move — symbol invalid on CoinSwitch)",
             })
-        rows, _audit_src = _fetch_multi_exchange_klines(sym, interval="15m", limit=192)
+        rows, _audit_src = _fetch_multi_exchange_klines(sym, interval="15m", limit=96)
         if not isinstance(rows, list) or len(rows) < 60:
             return None
         opens = [float(r[1]) for r in rows]
@@ -15798,7 +15815,7 @@ def _run_cloud_autopilot_once():
         if sym in open_syms:
             return (sym, side, None, 10, ["Already open on CoinSwitch PRO (1-order guard)"])
         _mf_ok, _mf_boost, _mf_reason, _mf_meta = _v217_evaluate_money_flow_influence(sym, side, market="CRYPTO", fl_cfg=_fl_bot)
-        if not _mf_ok:
+        if (not _mf_ok) and bool(_fl_bot.get("sectorFlowGate", False)):
             return (sym, side, None, 0, [_mf_reason])
         if _use_same_side_cap:
             with _corr_cap_lock:
