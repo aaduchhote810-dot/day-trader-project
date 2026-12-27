@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v218)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v219)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,7 +148,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v218</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v219</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
@@ -392,7 +392,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="text-xs font-bold uppercase tracking-wide text-[#6D28D9]">Strategy Profile</h3>
-          <span id="v217FilterSummaryPill" class="text-[11px] font-mono-num font-semibold px-2.5 py-0.5 rounded-full bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]">TP 0.8/1.5/2.4/3.5R (30/25/20/25%) · MinSL 0.75% · MaxSL 2.0% · Grade A · ADX≥19 · RVOL≥1.35</span>
+          <span id="v217FilterSummaryPill" class="text-[11px] font-mono-num font-semibold px-2.5 py-0.5 rounded-full bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]">TP 0.8/1.5/2.4/3.5R (20/25/20/35%) · MinSL 0.75% · MaxSL 2.0% · Grade A · ADX≥19 · RVOL≥1.35</span>
         </div>
         <div class="flex items-center gap-2">
           <label class="inline-flex items-center gap-1.5 text-[11px] font-mono-num font-semibold px-2.5 py-1 rounded-lg bg-[#FAF8FF] border border-[#DDD4FA] cursor-pointer" title="Auto Sector Flow Gate: Auto-checks ON on mixed/weak breadth (35–55%), Auto-unchecks OFF on strong trend days (>55% or <35%) for max volume. Click to manually override.">
@@ -1344,11 +1344,11 @@
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#635B85]">Max Open Trades</span>
-            <input id="autoMaxOpen" type="number" min="1" max="50" step="1" value="50" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1.5" />
+            <input id="autoMaxOpen" type="number" min="1" max="50" step="1" value="22" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1.5" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#635B85]">Min 24h Vol ($M)</span>
-            <input id="autoMinVolM" type="number" min="0" max="500" step="1" value="20" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1.5 font-bold text-[#0F766E]" />
+            <input id="autoMinVolM" type="number" min="0" max="500" step="1" value="7" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1.5 font-bold text-[#0F766E]" />
           </label>
           <label class="space-y-1">
             <span class="text-[10px] text-[#635B85]">Type YES to Arm</span>
@@ -1365,6 +1365,19 @@
           </div>
           <button id="btnToggleCloudBot" type="button" class="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold">Pause Cloud Bot</button>
         </div>
+        <!-- v218o Live Broker Sizing, Heat & Not-Executed Reasons Diagnostic Box -->
+        <div id="brokerNotExecPanel" class="rounded-xl border border-[#334155] bg-[#0F172A] text-[#E2E8F0] p-3 space-y-2 text-[11px] font-mono-num">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E293B] pb-1.5">
+            <span class="font-bold text-[#38BDF8]">🔍 LIVE EXECUTION TELEMETRY &amp; NOT-EXECUTED REASONS</span>
+            <span id="brokerLiveSizingPill" class="text-[10px] px-2 py-0.5 rounded bg-[#1E293B] text-[#A7F3D0]">Margin: 5% Equity · Risk: 0.50% · A+ 1.4× · Heat Cap: 4.5% · Vol ≥ $7M</span>
+          </div>
+          <div id="brokerLastScanVerdict" class="text-[11px] text-[#FDE68A] bg-[#1E293B]/70 rounded-lg px-2.5 py-1.5">
+            Waiting for live Cloud Bot scan status...
+          </div>
+          <div id="brokerSkipReasonsList" class="space-y-1 max-h-40 overflow-y-auto text-[10.5px]">
+            <div class="text-[#94A3B8]">Loading live Not-Executed / Skip reasons from Render Cloud Bot...</div>
+          </div>
+        </div>
         <!-- v110 Interactive Step-Compounding Controls in Broker Section -->
         <div class="rounded-xl border border-[#C4B5FD] bg-[#F5F3FF]/80 p-3 space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1373,7 +1386,8 @@
               <span>⚡ Step-Compounding Auto-Scaling (All Markets)</span>
             </label>
             <select id="autoCompoundMode" class="text-[11px] font-mono-num font-bold bg-white border border-[#C4B5FD] rounded-lg px-2 py-1 text-[#5B21B6] focus:outline-none">
-              <option value="STEP_LADDER" selected>Step Ladder (&lt;$1,000 → $30 | $1k–$1.25k → $40 | +$10 per +$250)</option>
+              <option value="EQUITY_PCT" selected>5% Dynamic Equity · 0.50% Risk · 1.4× A+ · 4.5% Heat Cap ($800 Cap)</option>
+              <option value="STEP_LADDER">Step Ladder (&lt;$1,000 → $30 | $1k–$1.25k → $40 | +$10 per +$250)</option>
               <option value="WALLET_PCT">10% Wallet Equity (Capped)</option>
               <option value="FIXED">Fixed Base Margin Only</option>
             </select>
@@ -1393,7 +1407,7 @@
             </label>
             <label class="space-y-0.5">
               <span class="text-[10px] text-[#635B85]">Max Margin Cap ($)</span>
-              <input id="autoCompoundMaxUsd" type="number" min="30" step="10" value="250" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#059669]" />
+              <input id="autoCompoundMaxUsd" type="number" min="30" step="10" value="800" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#059669]" />
             </label>
           </div>
           <div id="autoMarginTierInfo" class="text-[11px] font-mono-num px-3 py-1.5 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] font-medium">
@@ -6300,11 +6314,21 @@
           if (mInp) mInp.value = String(tierMargin);
           const tierEl = document.getElementById('autoMarginTierInfo');
           if (tierEl) {
-            const _sBase = Number((document.getElementById('autoCompoundBaseBal') || {}).value || 1000); const _sEv = Math.max(50, Number((document.getElementById('autoCompoundStepBal') || {}).value || 250)); const nextThreshold = liveEq < _sBase ? _sBase : (_sBase + (Math.floor((liveEq - _sBase) / _sEv) + 1) * _sEv);
-            const nextMargin = computeWalletMarginTier(nextThreshold);
-            const curMaxLossPct = Number((document.getElementById('autoMaxLossPct') || {}).value || 10);
-            const maxLossUsd = (tierMargin * curMaxLossPct / 100).toFixed(2);
-            tierEl.textContent = `Live HFT Wallet $${liveEq.toFixed(2)} → Auto-Tier Margin: $${tierMargin}/trade · Strict Max Loss: ${curMaxLossPct}% ($${maxLossUsd}) · Next Tier: $${nextMargin} @ $${nextThreshold.toLocaleString()}`;
+            const _cm = String((document.getElementById('autoCompoundMode') || {}).value || 'EQUITY_PCT').toUpperCase();
+            const _capM = Math.max(40, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 800));
+            if (_cm === 'EQUITY_PCT') {
+              const _baseRisk = Math.min(50, Math.max(1.5, liveEq * 0.005));
+              const _apMargin = Math.min(_capM, tierMargin * 1.4);
+              const _apRisk = Math.min(50, _baseRisk * 1.4);
+              const _heatCap = liveEq * 0.045;
+              tierEl.textContent = `Live HFT Wallet $${liveEq.toFixed(2)} → Margin: $${tierMargin.toFixed(2)} (5% eq) · Base Risk: $${_baseRisk.toFixed(2)} (0.50%) · A+ 1.4×: $${_apMargin.toFixed(2)} ($${_apRisk.toFixed(2)} risk) · 4.5% Heat Cap: $${_heatCap.toFixed(2)} · Cap: $${_capM}`;
+            } else {
+              const _sBase = Number((document.getElementById('autoCompoundBaseBal') || {}).value || 1000); const _sEv = Math.max(50, Number((document.getElementById('autoCompoundStepBal') || {}).value || 250)); const nextThreshold = liveEq < _sBase ? _sBase : (_sBase + (Math.floor((liveEq - _sBase) / _sEv) + 1) * _sEv);
+              const nextMargin = computeWalletMarginTier(nextThreshold);
+              const curMaxLossPct = Number((document.getElementById('autoMaxLossPct') || {}).value || 10);
+              const maxLossUsd = (tierMargin * curMaxLossPct / 100).toFixed(2);
+              tierEl.textContent = `Live HFT Wallet $${liveEq.toFixed(2)} → Auto-Tier Margin: $${tierMargin}/trade · Strict Max Loss: ${curMaxLossPct}% ($${maxLossUsd}) · Next Tier: $${nextMargin} @ $${nextThreshold.toLocaleString()}`;
+            }
           }
         }
         if (typeof recordEquityPoint === 'function') {
@@ -6907,13 +6931,20 @@
     state.hftOpenSymbols = new Set();
     state.hftPositions = [];
     function computeWalletMarginTier(walletUsd) {
-      // Auto-Compounding Wallet Tier Ladder (Strict 10% Max Loss in EVERY tier):
-      // <$1,000 -> $30 | $1,000-$1,249.99 -> $40 | $1,250-$1,499.99 -> $50 | +$10 per +$250 (up to Cap)
       const w = Number(walletUsd || 0);
+      const mode = String((document.getElementById('autoCompoundMode') || {}).value || 'EQUITY_PCT').toUpperCase();
+      const capM = Math.max(40, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 800));
+      if (mode === 'EQUITY_PCT') {
+        if (!Number.isFinite(w) || w <= 0) return 30;
+        return Math.min(capM, Math.max(30, Math.round(w * 0.05 * 100) / 100));
+      }
+      if (mode === 'WALLET_PCT') {
+        if (!Number.isFinite(w) || w <= 0) return 30;
+        return Math.min(capM, Math.max(30, Math.round(w * 0.10 * 100) / 100));
+      }
       const baseB = Math.max(100, Number((document.getElementById('autoCompoundBaseBal') || {}).value || 1000));
       const stepB = Math.max(50, Number((document.getElementById('autoCompoundStepBal') || {}).value || 250));
       const stepU = Math.max(1, Number((document.getElementById('autoCompoundStepUsd') || {}).value || 10));
-      const capM = Math.max(40, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 250));
       if (!Number.isFinite(w) || w < baseB) return 30;
       const steps = Math.floor((w - baseB) / stepB);
       return Math.min(capM, 40 + steps * stepU);
@@ -8364,7 +8395,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v218m';
+    const DT_CONFIG_VERSION = 'v219';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8432,7 +8463,7 @@
       if (!el) return;
       const curSym = state.market === 'NSE' ? '₹' : '$';
       const on = Boolean((document.getElementById('autoCompoundEnabled') || {}).checked);
-      const mode = String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER');
+      const mode = String((document.getElementById('autoCompoundMode') || {}).value || 'EQUITY_PCT');
       const baseM = 40;
       const belowM = state.market === 'NSE' ? 3000 : 30;
       const baseB = Math.max(100, parseFloat((document.getElementById('autoCompoundBaseBal') || {}).value) || 1000);
@@ -8440,6 +8471,24 @@
       const stepU = Math.max(1, parseFloat((document.getElementById('autoCompoundStepUsd') || {}).value) || 10);
       const capM = Math.max(baseM, parseFloat((document.getElementById('autoCompoundMaxUsd') || {}).value) || 250);
       const gridEl = document.getElementById('autoMarginLadderGrid');
+      if (on && mode === 'EQUITY_PCT') {
+        const w = Number(state.hftEquity || 1200);
+        const mNow = Math.min(capM, Math.max(30, Math.round(w * 0.05 * 100) / 100));
+        const rNow = Math.min(50, Math.max(1.5, w * 0.005));
+        const apM = Math.min(capM, mNow * 1.4);
+        const apR = Math.min(50, rNow * 1.4);
+        el.textContent = `5% Dynamic Equity Active: Margin ${curSym}${mNow.toFixed(2)}/tr · Base Risk ${curSym}${rNow.toFixed(2)} (0.50%) · A+ 1.4× ${curSym}${apM.toFixed(2)} (${curSym}${apR.toFixed(2)} risk) · 4.5% Heat Cap · Cap ${curSym}${capM}`;
+        if (gridEl) {
+          gridEl.innerHTML = [
+            ['$1,000 Wallet', '$50 margin · $5.00 risk'],
+            ['$1,200 Wallet', '$60 margin · $6.00 risk'],
+            ['$2,500 Wallet', '$125 margin · $12.50 risk'],
+            ['$5,000 Wallet', '$250 margin · $25.00 risk'],
+            ['$16,000+ Cap', '$800 margin · $50 max risk'],
+          ].map(([a, b], idx) => `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${a}</div><div class="font-bold ${idx === 4 ? 'text-[#059669]' : 'text-[#4C1D95]'}">${b}</div></div>`).join('');
+        }
+        return;
+      }
       if (!on || mode === 'FIXED') {
         const fixedM = Math.max(5, parseFloat((document.getElementById('autoTradeUsd') || {}).value) || 40);
         el.textContent = `Fixed Margin Mode (${state.market}): ${curSym}${fixedM}/trade (Auto-Compounding OFF) · Strict 10% Max Loss per trade`;
@@ -8653,13 +8702,13 @@
         }
         const _cbComp = document.getElementById('autoCompoundEnabled');
         if (_cbComp && cfg.autoExec.autoCompound !== undefined) _cbComp.checked = Boolean(cfg.autoExec.autoCompound);
-        setV('autoCompoundMode', cfg.autoExec.compoundMode || 'STEP_LADDER');
+        setV('autoCompoundMode', cfg.autoExec.compoundMode || 'EQUITY_PCT');
         setV('autoCompoundBaseBal', cfg.autoExec.compoundBaseBal !== undefined ? cfg.autoExec.compoundBaseBal : 1000);
         var _sb = (cfg.autoExec.compoundStepBal !== undefined ? cfg.autoExec.compoundStepBal : 250);
         var _su = (cfg.autoExec.compoundStepUsd !== undefined ? cfg.autoExec.compoundStepUsd : 10);
         setV('autoCompoundStepBal', _sb);
         setV('autoCompoundStepUsd', _su);
-        setV('autoCompoundMaxUsd', cfg.autoExec.compoundMaxUsd !== undefined ? cfg.autoExec.compoundMaxUsd : 250);
+        setV('autoCompoundMaxUsd', cfg.autoExec.compoundMaxUsd !== undefined ? cfg.autoExec.compoundMaxUsd : 800);
         refreshBrokerCompoundingPreview();
       }
       if (cfg.topBar) {
@@ -10615,7 +10664,35 @@
         }
         const tfTag = (Array.isArray(d.active_tfs) && d.active_tfs.length) ? ` · Active TF: ${d.active_tfs.join(' + ')}` : ' · ⛔ PAUSED (No +TF)';
         const csCnt = d.coinswitch_listed_count ? ` · ${d.coinswitch_listed_count} CoinSwitch Coins` : '';
-        if (det) det.textContent = `${d.last_status || 'Running 24/7'}${tfTag}${csCnt} · Margin $${Number(d.active_margin_usd || 30).toFixed(0)} · MaxLoss ${Number(d.max_loss_pct || 10).toFixed(0)}% · MaxOpen ${Number(d.max_open || 50)} · Scans: ${d.scans_completed || 0}`;
+        const _mUsd = Number(d.active_margin_usd || 30);
+        const _bRisk = Number(d.base_risk_usd || 0);
+        const _aRisk = Number(d.aplus_risk_usd || 0);
+        const _lHeat = Number(d.live_heat_usd || 0);
+        const _mHeat = Number(d.max_heat_usd || 0);
+        const _volM = Math.round((Number(d.min_vol_usd || 7000000) / 1000000) * 10) / 10;
+        const _capU = Number(d.compound_max_usd || 800);
+        if (det) det.textContent = `${d.last_status || 'Running 24/7'}${tfTag}${csCnt} · Margin $${_mUsd.toFixed(2)} · Risk $${_bRisk.toFixed(2)} (A+ $${_aRisk.toFixed(2)}) · Heat $${_lHeat.toFixed(2)}/$${_mHeat.toFixed(2)} · Open ${d.open_positions || 0}/${d.max_open || 22} (${d.open_longs || 0}/${d.max_same_side || 7}L · ${d.open_shorts || 0}/${d.max_same_side || 7}S) · Vol ≥$${_volM}M · Scans: ${d.scans_completed || 0}`;
+        const _szPill = document.getElementById('brokerLiveSizingPill');
+        if (_szPill) _szPill.textContent = `Wallet $${Number(d.last_wallet_usd || 0).toFixed(2)} · Margin $${_mUsd.toFixed(2)} (5%) · Risk $${_bRisk.toFixed(2)} (0.50%) · A+ 1.4× $${_aRisk.toFixed(2)} · Heat $${_lHeat.toFixed(2)}/$${_mHeat.toFixed(2)} (${Number(d.max_heat_pct || 4.5).toFixed(1)}%) · Open ${d.open_positions || 0}/${d.max_open || 22} (${d.open_longs || 0}L/${d.open_shorts || 0}S) · Vol ≥$${_volM}M · Cap $${_capU}`;
+        const _verEl = document.getElementById('brokerLastScanVerdict');
+        if (_verEl) _verEl.textContent = `LIVE BOT STATUS: ${d.last_status || 'Scanning 24/7...'}${tfTag}`;
+        const _skipBox = document.getElementById('brokerSkipReasonsList');
+        if (_skipBox && Array.isArray(d.recent_events)) {
+          const _skips = d.recent_events.filter(ev => ev && (ev.kind === 'SKIP' || ev.kind === 'ERR')).slice(0, 8);
+          if (_skips.length === 0) {
+            _skipBox.innerHTML = '<div class="text-[#86EFAC]">✅ No blocked/skipped signals in recent scans — all qualifying setups executed cleanly.</div>';
+          } else {
+            _skipBox.innerHTML = _skips.map(ev => {
+              const _t = String(ev.time || '').replace(/</g, '&lt;');
+              const _sym = String(ev.symbol || '').replace(/</g, '&lt;');
+              const _sd = String(ev.side || '').replace(/</g, '&lt;');
+              const _ttl = String(ev.title || '').replace(/</g, '&lt;');
+              const _rsn = String(ev.reason || '').replace(/</g, '&lt;');
+              const _col = ev.kind === 'ERR' ? 'text-[#FCA5A5] border-[#7F1D1D]' : 'text-[#FCD34D] border-[#334155]';
+              return `<div class="rounded bg-[#1E293B]/60 border ${_col} px-2 py-1"><span class="text-[#94A3B8]">[${_t}]</span> <span class="font-bold text-white">${_sym} ${_sd}</span> · <span class="font-semibold">${_ttl}</span> — <span class="text-[#CBD5E1]">${_rsn}</span></div>`;
+            }).join('');
+          }
+        }
 
         // Hydrate Trade Notifications with the last 20 Cloud Bot decisions (Executed trades + exact Skip reasons)
         if (Array.isArray(d.recent_events) && d.recent_events.length) {
@@ -11490,10 +11567,7 @@
             earlyCb.checked = effEarly;
             if (state && state.prefs && state.prefs.filters) state.prefs.filters.earlyEntryGuard = effEarly;
           }
-          if (mkt === 'CRYPTO' && autoCb && autoCb.checked) {
-            const mv = document.getElementById('autoMinVolM');
-            if (mv && document.activeElement !== mv) mv.value = isChoppy ? '25' : '18';
-          }
+          // v218o Fix: never overwrite user's factory $7M Min 24h Vol back up to 18/25M
           if (typeof state !== 'undefined' && state.activeView === 'orderblock' && typeof renderOrderBlockMachine === 'function') {
             renderOrderBlockMachine();
           }
@@ -12257,7 +12331,7 @@
       const pill = document.getElementById('v217FilterSummaryPill');
       if (!pill) return;
       const g = (id, fb) => { const e = document.getElementById(id); return e && e.value ? e.value : fb; };
-      pill.textContent = `TP ${g('prefTp1R','0.8')}/${g('prefTp2R','1.5')}/${g('prefTp3R','2.4')}/${g('prefTp4R','3.5')}R (30/25/20/25%) · MinSL ${g('prefMinSlPct','0.75')}% · MaxSL ${g('prefMaxSlPct','2.0')}% · ADX≥${g('prefMinAdx','19')} · RVOL≥${g('prefMinRvol','1.35')}`;
+      pill.textContent = `TP ${g('prefTp1R','0.8')}/${g('prefTp2R','1.5')}/${g('prefTp3R','2.4')}/${g('prefTp4R','3.5')}R (20/25/20/35%) · MinSL ${g('prefMinSlPct','0.75')}% · MaxSL ${g('prefMaxSlPct','2.0')}% · ADX≥${g('prefMinAdx','19')} · RVOL≥${g('prefMinRvol','1.35')}`;
     }
     window.refreshV217MoneyFlow = async function(force) {
       try {

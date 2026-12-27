@@ -4675,8 +4675,8 @@ def get_live_market_regime(market="CRYPTO", force=False):
         "benchmark": rules["bench"],
         "regime": regime,
         "early_catch_recommended": early_rec,
-        "adaptive_min_vol_raw": vol_raw,
-        "adaptive_min_vol_label": vol_lbl,
+        "adaptive_min_vol_raw": min(float(vol_raw or 7_000_000), float(((get_user_defaults().get("autoExec") or {}).get("minVolUsd") or 7_000_000))) if mkt == "CRYPTO" else vol_raw,
+        "adaptive_min_vol_label": f"${min(float(vol_raw or 7_000_000), float(((get_user_defaults().get('autoExec') or {}).get('minVolUsd') or 7_000_000)))/1e6:.0f}M" if mkt == "CRYPTO" else vol_lbl,
         "adx": adx,
         "chop": chop,
         "wick_ratio_pct": wick_pct,
@@ -5533,6 +5533,16 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "last_scan_utc": CLOUD_AUTOPILOT["last_scan_utc"],
                 "last_wallet_usd": CLOUD_AUTOPILOT["last_wallet_usd"],
                 "active_margin_usd": CLOUD_AUTOPILOT["active_margin_usd"],
+                "base_risk_usd": CLOUD_AUTOPILOT.get("base_risk_usd", 0.0),
+                "aplus_risk_usd": CLOUD_AUTOPILOT.get("aplus_risk_usd", 0.0),
+                "live_heat_usd": CLOUD_AUTOPILOT.get("live_heat_usd", 0.0),
+                "max_heat_usd": CLOUD_AUTOPILOT.get("max_heat_usd", 0.0),
+                "max_heat_pct": CLOUD_AUTOPILOT.get("max_heat_pct", 4.5),
+                "open_longs": CLOUD_AUTOPILOT.get("open_longs", 0),
+                "open_shorts": CLOUD_AUTOPILOT.get("open_shorts", 0),
+                "max_same_side": CLOUD_AUTOPILOT.get("max_same_side", 7),
+                "min_vol_usd": CLOUD_AUTOPILOT.get("min_vol_usd", 7000000),
+                "compound_max_usd": float(((get_user_defaults().get("autoExec") or {}).get("compoundMaxUsd") or 800.0)),
                 "open_positions": CLOUD_AUTOPILOT["open_positions"],
                 "scans_completed": CLOUD_AUTOPILOT["scans_completed"],
                 "last_status": CLOUD_AUTOPILOT["last_status"],
@@ -9403,7 +9413,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v218m"
+DESK_CONFIG_VERSION = "v219"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -15829,11 +15839,13 @@ def _run_cloud_autopilot_once():
             _hsz = abs(float(_lp_h.get("size") or 0.0))
             if _hsz <= 0:
                 continue
-            _hent = float(_lp_h.get("entry_price") or _lp_h.get("entryPrice") or 0.0)
-            _hsl = float(_lp_h.get("stop_loss") or _lp_h.get("sl") or 0.0)
+            _hent = float(_lp_h.get("entry_price") or _lp_h.get("entryPrice") or _lp_h.get("entry") or 0.0)
+            _hsl = float(_lp_h.get("stop_loss") or _lp_h.get("stopLoss") or _lp_h.get("sl") or 0.0)
             _hside = str(_lp_h.get("side") or "").upper()
-            _htr = TRAILING_STATE.get(_hsym) or {}
-            if _htr.get("sl_shifted_be") or _htr.get("tp2_hit"):
+            _htr = (CLOUD_AUTOPILOT.get("tracked_positions") or {}).get(_hsym) or {}
+            if _hsl <= 0:
+                _hsl = float(_htr.get("current_sl") or _htr.get("init_sl") or 0.0)
+            if _htr.get("sl_shifted_be") or _htr.get("tp2_hit") or _htr.get("tp3_hit"):
                 continue
             if _hent > 0 and _hsl > 0:
                 if (_hside in ("BUY", "LONG") and _hsl >= _hent) or (_hside in ("SELL", "SHORT") and _hsl <= _hent):
@@ -15847,6 +15859,14 @@ def _run_cloud_autopilot_once():
         except Exception:
             _running_heat_usd += _base_cr_risk_live
 
+    CLOUD_AUTOPILOT["base_risk_usd"] = round(_base_cr_risk_live, 2)
+    CLOUD_AUTOPILOT["aplus_risk_usd"] = round(min(_max_cr_risk_cap, _base_cr_risk_live * float(_ae_heat_cfg.get("aPlusMoneyFlowMult") or 1.4)), 2)
+    CLOUD_AUTOPILOT["live_heat_usd"] = round(_running_heat_usd, 2)
+    CLOUD_AUTOPILOT["max_heat_usd"] = round(_max_heat_usd, 2)
+    CLOUD_AUTOPILOT["max_heat_pct"] = _max_heat_pct_cfg
+    CLOUD_AUTOPILOT["open_longs"] = _open_longs_cnt
+    CLOUD_AUTOPILOT["open_shorts"] = _open_shorts_cnt
+    CLOUD_AUTOPILOT["max_same_side"] = _max_same_side
     executed_any = False
     best_near_miss = None
     for sym, side, setup, pts, failed in results:
@@ -15955,6 +15975,9 @@ def _run_cloud_autopilot_once():
             open_syms.add(sym)
             _trigger_gsheet_async_sync(f"autopilot_{sym}_{side}")
             _running_heat_usd += _scaled_cr_risk
+            CLOUD_AUTOPILOT["live_heat_usd"] = round(_running_heat_usd, 2)
+            CLOUD_AUTOPILOT["open_longs"] = _open_longs_cnt
+            CLOUD_AUTOPILOT["open_shorts"] = _open_shorts_cnt
             exec_this_scan = locals().get("exec_this_scan", 0) + 1
             if exec_this_scan >= 6 or (len(live_pos) + exec_this_scan) >= CLOUD_AUTOPILOT["max_open"]:
                 break
