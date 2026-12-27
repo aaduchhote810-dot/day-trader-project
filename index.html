@@ -3028,10 +3028,14 @@
       if (sc === 'CRYPTO' && state.recentTrades2d && Array.isArray(state.recentTrades2d.trades_2d)) {
         const _cut24h = Date.now() - 24 * 3600 * 1000;
         state.recentTrades2d.trades_2d.filter(t => Number(t.ts_ms || 0) >= _cut24h).slice(0, 100).forEach(t => {
+          const _eMs = Number(t.entry_ts_ms || 0);
+          const _xMs = Number(t.ts_ms || 0);
+          const _calcSec = (_eMs > 0 && _xMs > _eMs) ? Math.floor((_xMs - _eMs) / 1000) : Number(t.duration_sec || 0);
           const takenTxt = t.entry_time_ist || t.time_ist || '';
           const exitTxt = t.time_ist || '';
-          const durTxt = t.duration_label || (t.duration_sec ? fmtDur(t.duration_sec) : '<1m');
-          const bookWord = Number(t.net_pnl || 0) >= 0 ? 'Profit Booked' : 'Loss Booked';
+          const durTxt = (_calcSec > 0 ? fmtDur(_calcSec) : (t.duration_label || '<1m'));
+          const _stUp = String(t.status || '').toUpperCase();
+          const bookWord = _stUp.includes('TP') ? _stUp : (Number(t.net_pnl || 0) >= 0 ? 'Profit Booked (TP)' : 'Loss Booked (SL)');
           pushRow({
             symbol: String(t.symbol || '').toUpperCase(),
             side: String(t.side || 'BUY').toUpperCase(),
@@ -8360,7 +8364,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v218h';
+    const DT_CONFIG_VERSION = 'v218i';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8373,13 +8377,13 @@
           gradeAPlusOnly: false, instEma: false, instVwap: false, instRsiMacd: false,
           instLiqSweep: false, instFvg: false, instWhaleSelect: false, newsMacroGuard: true,
           antiChaseWick: true, htfAlign4h1d: false, coin3LossCooldown24h: true, earlyEntryGuard: true, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: (m === 'CRYPTO'), ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: (m === 'CRYPTO'), ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: true, tp1BeTightSl: true,
         },
-        tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.35,
+        tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.20,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
-        minAdx: 19, minGrade: 'A',
+        minAdx: 17, minGrade: 'A',
         maxSlPct: m === 'CRYPTO' ? 2.0 : (m === 'NSE' ? 1.8 : 1.6),
-        slSwing: 5, slAtrMult: 0.0, slFallbackAtrMult: 2.25,
+        slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
         slBufferPct: m === 'CRYPTO' ? 0.20 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
         stPeriod: 10, stMult: 2.9, tp1QtyPct: 30, tp2QtyPct: 25, tp3QtyPct: 20, tp4QtyPct: 0,
@@ -8390,8 +8394,9 @@
                         : { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 }),
         autoExec: {
           marginUsd: m === 'NSE' ? 5000 : (m === 'US' ? 100 : 40),
-          maxLossPct: 10, maxOpen: 50,
-          minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 20000000),
+          maxLossPct: 10, maxOpen: 18,
+          minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 12000000),
+          constantRBaseRiskUsd: 2.50, maxSameSideOpen: 5, lossCooldownMin: 15,
           entryOrderType: 'MAKER_POST_ONLY', autoCompound: true,
           compoundMode: 'STEP_LADDER',
           compoundBaseBal: m === 'NSE' ? 100000 : 1000,

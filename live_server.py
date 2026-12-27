@@ -1265,7 +1265,16 @@ def execute_broker_order(payload):
                   except Exception:
                       pass
                   ref_sizing_px = cs_lp_now if cs_lp_now > 0 else price
-                  qty = (fixed_margin_usd * max(1, int(real_lev_used))) / ref_sizing_px
+                  _max_notional_margin = fixed_margin_usd * max(1, int(real_lev_used))
+                  # v218i Constant-R Risk Sizing: equalize dollar loss across 0.75%-2.0% stops (scales with Step-Ladder)
+                  _cr_risk_usd = float(payload.get("constant_r_risk_usd") or 0)
+                  if _cr_risk_usd > 0 and stop > 0 and ref_sizing_px > 0:
+                      _sl_frac_cr = max(0.004, abs(ref_sizing_px - stop) / ref_sizing_px)
+                      _max_notional_risk = _cr_risk_usd / _sl_frac_cr
+                      _eff_notional = max(15.0, min(_max_notional_margin, _max_notional_risk))
+                      qty = _eff_notional / ref_sizing_px
+                  else:
+                      qty = _max_notional_margin / ref_sizing_px
 
               # Place Entry Order with native Stop Loss attached (with auto-step fallback if exchange still says Qty invalid)
               entry_qty_str = _snap_hft_qty(qty, hft_qty_step, hft_min_qty, enforce_min=True)
@@ -9391,7 +9400,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v218h"
+DESK_CONFIG_VERSION = "v218i"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9402,16 +9411,16 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": False, "instEma": False, "instVwap": False, "instRsiMacd": False,
         "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": True,
         "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
+        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": True, "tp1BeTightSl": True,
     },
-    "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.35, "minSlPct": 0.75, "minAdx": 19,
-    "minGrade": "A", "maxSlPct": 2.0, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.0, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
+    "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.20, "minSlPct": 0.75, "minAdx": 17,
+    "minGrade": "A", "maxSlPct": 2.0, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
-        "marginUsd": 40, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000,
+        "marginUsd": 40, "maxLossPct": 10, "maxOpen": 18, "minVolUsd": 12000000, "constantRBaseRiskUsd": 2.50, "maxSameSideOpen": 5, "lossCooldownMin": 15,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
         "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 250.0,
         "compoundStepUsd": 10.0, "compoundBelowBaseUsd": 30.0, "compoundPct": 10.0, "compoundMaxUsd": 250.0,
@@ -9528,6 +9537,74 @@ try:
 except Exception:
     _TRADE_TF_MAP = {}
 
+
+ENTRY_TS_MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry_ts_map.json")
+_ENTRY_TS_MAP = {}
+_ENTRY_TS_LOCK = threading.Lock()
+try:
+    if os.path.exists(ENTRY_TS_MAP_FILE):
+        with open(ENTRY_TS_MAP_FILE, "r", encoding="utf-8") as _etf:
+            _loaded_et = json.load(_etf)
+            if isinstance(_loaded_et, dict):
+                _ENTRY_TS_MAP = _loaded_et
+except Exception:
+    _ENTRY_TS_MAP = {}
+
+def _record_immutable_entry_ts(sym, side="", ts_ms=None, force=False):
+    """v218i: Persist immutable original entry epoch (ms) per symbol so partial TP1/2/3 fills never reset entry time."""
+    s = str(sym or "").upper().replace("/", "").strip()
+    if not s:
+        return 0
+    now_ms = int(ts_ms if ts_ms and float(ts_ms) > 1e11 else (time.time() * 1000))
+    with _ENTRY_TS_LOCK:
+        cur = _ENTRY_TS_MAP.get(s)
+        # Keep existing entry_ts if active within last 48h unless force=True (new position open)
+        if (not force) and isinstance(cur, dict) and (now_ms - int(cur.get("entry_ts_ms") or 0)) < 48 * 3600 * 1000:
+            return int(cur.get("entry_ts_ms") or now_ms)
+        _ENTRY_TS_MAP[s] = {"entry_ts_ms": now_ms, "side": str(side or "").upper()}
+        if len(_ENTRY_TS_MAP) > 400:
+            _sorted_k = sorted(_ENTRY_TS_MAP.keys(), key=lambda k: int((_ENTRY_TS_MAP.get(k) or {}).get("entry_ts_ms") or 0))
+            for _ok in _sorted_k[:-300]:
+                _ENTRY_TS_MAP.pop(_ok, None)
+        try:
+            with open(ENTRY_TS_MAP_FILE, "w", encoding="utf-8") as _etf:
+                json.dump(_ENTRY_TS_MAP, _etf)
+        except Exception:
+            pass
+    return now_ms
+
+def _resolve_immutable_entry_ts_ms(sym, side="", cr_ms=0, close_ms=0):
+    """v218i: Resolve true original entry timestamp (ms) before close_ms to eliminate <1m partial-fill bugs."""
+    s = str(sym or "").upper().replace("/", "").strip()
+    cands = []
+    if cr_ms and close_ms and cr_ms > 0 and (close_ms - cr_ms) >= 15000:
+        cands.append(int(cr_ms))
+    with _ENTRY_TS_LOCK:
+        rec = _ENTRY_TS_MAP.get(s)
+        if isinstance(rec, dict):
+            ets = int(rec.get("entry_ts_ms") or 0)
+            if ets > 0 and (not close_ms or (0 < (close_ms - ets) < 7 * 86400 * 1000)):
+                cands.append(ets)
+    try:
+        tp_rec = (CLOUD_AUTOPILOT.get("tracked_positions") or {}).get(s)
+        if isinstance(tp_rec, dict) and float(tp_rec.get("placed_ts") or 0) > 0:
+            pts = int(float(tp_rec["placed_ts"]) * 1000)
+            if not close_ms or (0 < (close_ms - pts) < 7 * 86400 * 1000):
+                cands.append(pts)
+    except Exception:
+        pass
+    try:
+        tf_hist = _TRADE_TF_MAP.get(s) or []
+        for item in reversed(tf_hist):
+            its = int(item.get("ts") or 0)
+            if its > 0 and (not close_ms or (0 < (close_ms - its) < 7 * 86400 * 1000)):
+                cands.append(its)
+                break
+    except Exception:
+        pass
+    if cands:
+        return min(cands)
+    return int(cr_ms) if (cr_ms and cr_ms > 0) else int(close_ms or 0)
 
 def _record_trade_tf(sym, tf, side=""):
     s = str(sym or "").upper().replace("/", "").strip()
@@ -10807,7 +10884,14 @@ def _v217_evaluate_money_flow_influence(symbol, side, market=None, fl_cfg=None):
             (s_u == "BUY" and (coin_inflow_leader or sec_bias == "INFLOW"))
             or (s_u == "SELL" and (coin_outflow_leader or sec_bias == "OUTFLOW"))
         )
-        boost = 2 if ((s_u == "BUY" and coin_inflow_leader) or (s_u == "SELL" and coin_outflow_leader)) else (1 if flow_aligned else 0)
+        _oi_tag_coin = ""
+        for _it_mf in (mf.get("top_inflows") or []) + (mf.get("top_outflows") or []):
+            if str(_it_mf.get("symbol") or "").upper() == clean_sym:
+                _oi_tag_coin = str(_it_mf.get("oi_tag") or "")
+                break
+        _oi_buildup_boost = 1 if ((s_u == "BUY" and _oi_tag_coin == "Long Build-Up") or (s_u == "SELL" and _oi_tag_coin == "Short Build-Up")) else 0
+        boost = (2 if ((s_u == "BUY" and coin_inflow_leader) or (s_u == "SELL" and coin_outflow_leader)) else (1 if flow_aligned else 0)) + _oi_buildup_boost
+        meta["oi_tag"] = _oi_tag_coin
         return True, boost, "", meta
     except Exception:
         return True, 0, "", {}
@@ -11706,17 +11790,23 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
             if tot_book > 0:
                 bid_pct = (bid_usd / tot_book) * 100.0
                 imbalance_pct = round(bid_pct - (100.0 - bid_pct), 1)  # +100% all bids, -100% all asks
+                spread_pct = round(((asks[0][0] - bids[0][0]) / max(1e-12, mid)) * 100.0, 4)
+                avg_bid_lvl = bid_usd / max(1, len(bids))
+                avg_ask_lvl = ask_usd / max(1, len(asks))
                 l2_summary = {
                     "source": l2_src,
                     "mid_price": mid,
+                    "spread_pct": spread_pct,
                     "bid_usd": round(bid_usd, 0),
                     "ask_usd": round(ask_usd, 0),
                     "bid_pct": round(bid_pct, 1),
                     "imbalance_pct": imbalance_pct,
                     "bid_wall_price": best_bid_wall[0],
                     "bid_wall_usd": round(best_bid_wall[1], 0),
+                    "bid_wall_ratio": round(best_bid_wall[1] / max(1.0, avg_bid_lvl), 2),
                     "ask_wall_price": best_ask_wall[0],
                     "ask_wall_usd": round(best_ask_wall[1], 0),
+                    "ask_wall_ratio": round(best_ask_wall[1] / max(1.0, avg_ask_lvl), 2),
                 }
 
         raw = {
@@ -11738,29 +11828,38 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
     fund = raw.get("funding")
 
     l2_strong = False
+    spread_ok = True
     if l2:
         imb = float(l2["imbalance_pct"])
-        l2_ok = (imb >= 3.0) if is_buy else (imb <= -3.0)
-        l2_strong = (imb >= 12.0) if is_buy else (imb <= -12.0)
-        pillars.append({"name": "L2 Order Book", "ok": l2_ok, "detail": f"{l2['bid_pct']:.0f}% Bids vs {100-l2['bid_pct']:.0f}% Asks ({l2['source']})"})
+        sp_pct = float(l2.get("spread_pct") or 0.0)
+        spread_ok = (sp_pct <= 0.12)
+        # v218i: Tightened institutional L2 imbalance (±6.0%) & spread guard (<=0.12%)
+        l2_ok = ((imb >= 6.0) if is_buy else (imb <= -6.0)) and spread_ok
+        l2_strong = ((imb >= 12.0) if is_buy else (imb <= -12.0)) and spread_ok
+        pillars.append({"name": "L2 Order Book", "ok": l2_ok, "detail": f"{l2['bid_pct']:.0f}% Bids vs {100-l2['bid_pct']:.0f}% Asks · Sprd {sp_pct:.2f}% ({l2['source']})"})
 
     cvd_strong = False
+    cvd_aligned_v218i = True
     if cvd:
         bp = float(cvd["buy_pct"])
-        cvd_ok = (bp >= 52.0) if is_buy else (bp <= 48.0)
-        cvd_strong = (bp >= 58.0) if is_buy else (bp <= 42.0)
-        pillars.append({"name": "Live Whale CVD", "ok": cvd_ok, "detail": f"{bp:.1f}% Aggressive Buys ({cvd['source']})"})
+        wb = int(cvd.get("whale_buys") or 0)
+        ws = int(cvd.get("whale_sells") or 0)
+        whale_not_dumping = (ws < wb + 3) if is_buy else (wb < ws + 3)
+        cvd_aligned_v218i = ((bp >= 50.0) if is_buy else (bp <= 50.0)) and whale_not_dumping
+        cvd_ok = ((bp >= 52.0) if is_buy else (bp <= 48.0)) and whale_not_dumping
+        cvd_strong = ((bp >= 58.0) if is_buy else (bp <= 42.0)) and whale_not_dumping
+        pillars.append({"name": "Live Whale CVD", "ok": cvd_ok, "detail": f"{bp:.1f}% Buys · Whales {wb}B/{ws}S ({cvd['source']})"})
 
     if oi.get("oi_chg_pct") is not None:
         oic = float(oi["oi_chg_pct"])
         tlp = oi.get("top_long_pct")
-        oi_ok = (oic >= -0.05) or (tlp is not None and ((tlp >= 52.0) if is_buy else (tlp <= 48.0)))
+        # v218i: Require genuine 5m OI buildup (>= +0.08%) or strong top-trader bias
+        oi_ok = (oic >= 0.08) or (tlp is not None and ((tlp >= 53.0) if is_buy else (tlp <= 47.0)))
         pillars.append({"name": "Open Interest", "ok": oi_ok, "detail": f"5m OI {oic:+.2f}%" + (f" · TopTraders {tlp:.0f}%L" if tlp is not None else "")})
 
     squeeze_bonus = False
     if fund:
         fp = float(fund["funding_pct"])
-        # Healthy funding: not overcrowded against our side
         fund_ok = (fp <= 0.06) if is_buy else (fp >= -0.06)
         squeeze_bonus = (fp <= -0.01) if is_buy else (fp >= 0.02)
         pillars.append({"name": "Funding Guard", "ok": fund_ok, "detail": f"{fp:+.4f}%" + (" (Squeeze!)" if squeeze_bonus else "")})
@@ -11768,7 +11867,8 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
     avail = len(pillars)
     passed = sum(1 for p in pillars if p["ok"])
     ratio = (passed / avail) if avail > 0 else 1.0
-    confirmed = (avail == 0) or (ratio >= 0.65)
+    # v218i: Mandatory Whale CVD alignment + spread guard so negative whale tape cannot sneak through
+    confirmed = (avail == 0) or (ratio >= 0.65 and cvd_aligned_v218i and spread_ok)
     whale_override = bool(l2_strong and cvd_strong and confirmed)
 
     return {
@@ -11790,7 +11890,7 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
     }
 
 
-_BTC_REGIME_CACHE = {"ts": 0.0, "chg3": 0.0}
+_BTC_REGIME_CACHE = {"ts": 0.0, "chg3": 0.0, "shock_side": "", "shock_until": 0.0}
 
 
 def _get_btc_15m_regime_chg():
@@ -12628,6 +12728,15 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     if s_up.endswith("USDT") or s_up.endswith("USDC") or s_up.endswith("BUSD"):
         if s_up != "BTCUSDT":
             btc_chg = _get_btc_15m_regime_chg()
+            _now_shk = time.time()
+            if btc_chg <= -1.80:
+                _BTC_REGIME_CACHE["shock_side"] = "BUY"
+                _BTC_REGIME_CACHE["shock_until"] = _now_shk + 1800.0
+            elif btc_chg >= 1.80:
+                _BTC_REGIME_CACHE["shock_side"] = "SELL"
+                _BTC_REGIME_CACHE["shock_until"] = _now_shk + 1800.0
+            if _now_shk < float(_BTC_REGIME_CACHE.get("shock_until") or 0.0) and str(side).upper() == _BTC_REGIME_CACHE.get("shock_side"):
+                return None, 0, [f"BTC 15m 1.8% Shock Guard: counter-trend {side} paused 30m (BTC {btc_chg:+.2f}%)"]
             if str(side).upper() == "BUY" and btc_chg <= -0.45:
                 return None, 0, [f"BTC Leader Guard: BTC 15m {btc_chg:+.2f}% <= -0.45% (blocked alt LONG)"]
             if str(side).upper() == "SELL" and btc_chg >= 0.45:
@@ -12711,13 +12820,18 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     ob_confirmed = False
     _ob_bars = max(5, min(50, int(float(get_user_defaults(_market_key_from_hint(symbol=sym)).get("obScanBars") or 20))))
     # v110 Supply/Demand Order-Block origin scans configurable last N candles (default 20)
+    _ob_atr_ref = max(c_now * 0.002, float(atr14) if 'atr14' in locals() and atr14 > 0 else c_now * 0.005)
     for j in range(i_last - 1, max(1, i_last - _ob_bars - 1), -1):
         if is_buy and closes[j] < opens[j]:
-            if c_now > highs[j] and lows[i_last] >= lows[j]:
+            _disp_ok = (j + 1 <= i_last and abs(closes[j + 1] - opens[j + 1]) >= 1.1 * _ob_atr_ref) or (rel_vol >= 1.35)
+            _prox_ok = ((c_now - highs[j]) / max(1e-9, c_now)) <= 0.015
+            if c_now > highs[j] and lows[i_last] >= lows[j] and _disp_ok and _prox_ok:
                 ob_confirmed = True
             break
         elif (not is_buy) and closes[j] > opens[j]:
-            if c_now < lows[j] and highs[i_last] <= highs[j]:
+            _disp_ok = (j + 1 <= i_last and abs(closes[j + 1] - opens[j + 1]) >= 1.1 * _ob_atr_ref) or (rel_vol >= 1.35)
+            _prox_ok = ((lows[j] - c_now) / max(1e-9, c_now)) <= 0.015
+            if c_now < lows[j] and highs[i_last] <= highs[j] and _disp_ok and _prox_ok:
                 ob_confirmed = True
             break
     p6_ob = ob_confirmed
@@ -12856,6 +12970,24 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         # Only allow a 1-miss candle setup through if REAL L2 Order Book Wall + Live Whale CVD BOTH strongly confirm!
         if not (real_ob_info and real_ob_info.get("whale_override")):
             return None, passed_cnt, failed
+    # v218i: Block entry if a >=3x opposing L2 liquidity wall (>= $150k) sits between entry and estimated TP1
+    if real_ob_info and isinstance(real_ob_info.get("l2"), dict):
+        _l2_w = real_ob_info["l2"]
+        _est_tp1_dist = max(c_now * 0.008, float(atr14) * 1.2 if 'atr14' in locals() and atr14 > 0 else c_now * 0.01)
+        if is_buy:
+            _aw_px = float(_l2_w.get("ask_wall_price") or 0)
+            _aw_usd = float(_l2_w.get("ask_wall_usd") or 0)
+            _aw_rat = float(_l2_w.get("ask_wall_ratio") or 0)
+            if _aw_px > c_now and (_aw_px - c_now) <= _est_tp1_dist and _aw_usd >= 150000 and _aw_rat >= 3.0:
+                failed.append(f"L2 Ask Wall ${_aw_usd/1000:.0f}k before TP1")
+                return None, passed_cnt, failed
+        else:
+            _bw_px = float(_l2_w.get("bid_wall_price") or 0)
+            _bw_usd = float(_l2_w.get("bid_wall_usd") or 0)
+            _bw_rat = float(_l2_w.get("bid_wall_ratio") or 0)
+            if _bw_px > 0 and _bw_px < c_now and (c_now - _bw_px) <= _est_tp1_dist and _bw_usd >= 150000 and _bw_rat >= 3.0:
+                failed.append(f"L2 Bid Wall ${_bw_usd/1000:.0f}k before TP1")
+                return None, passed_cnt, failed
 
     min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.55) / 100.0) if fl.get("minSl", True) else 0.002
     max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.0) / 100.0)
@@ -14557,7 +14689,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
                     continue
                 seen_ids.add(tid)
                 t_ist = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else ""
-                e_ms_val = cr_ms if cr_ms > 0 else ts_ms
+                e_ms_val = _resolve_immutable_entry_ts_ms(_sym_u, str(r.get("side") or ""), cr_ms, ts_ms)
                 e_ist = datetime.fromtimestamp(e_ms_val / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if e_ms_val > 0 else t_ist
                 dur_sec = max(0, int((ts_ms - e_ms_val) / 1000)) if (ts_ms > 0 and e_ms_val > 0 and ts_ms >= e_ms_val) else 0
                 if dur_sec >= 86400:
@@ -15592,18 +15724,22 @@ def _run_cloud_autopilot_once():
                 _latest_ts_s = float(_last3[0].get("ts") or _last3[0].get("updated_ms") or 0)
                 if _latest_ts_s > 1e12:
                     _latest_ts_s /= 1000.0
-                if (_consec3_loss or _loss_2h <= -15.0) and (_now_cb - _latest_ts_s) < 3600:
-                    CLOUD_AUTOPILOT["loss_cooldown_until"] = _latest_ts_s + 3600.0
-                    CLOUD_AUTOPILOT["last_status"] = "❄️ AUTO COOL-DOWN TRIGGERED (60m pause · 3L or -$15 in 2h)"
-                    _ap_record_event("SKIP", "SHIELD", "WAIT", "Auto Cool-Down (60m)", f"Triggered: 3L={_consec3_loss}, 2hNet=${_loss_2h:.2f}")
+                _cd_min_v218i = max(5, min(60, int(float((_ud_ws.get("autoExec") or {}).get("lossCooldownMin") or 15))))
+                _cd_sec_v218i = _cd_min_v218i * 60.0
+                if (_consec3_loss or _loss_2h <= -15.0) and (_now_cb - _latest_ts_s) < _cd_sec_v218i:
+                    CLOUD_AUTOPILOT["loss_cooldown_until"] = _latest_ts_s + _cd_sec_v218i
+                    CLOUD_AUTOPILOT["last_status"] = f"❄️ SMART COOL-DOWN TRIGGERED ({_cd_min_v218i}m pause · 3L Shield)"
+                    _ap_record_event("SKIP", "SHIELD", "WAIT", f"Smart Cool-Down ({_cd_min_v218i}m)", f"Triggered: 3L={_consec3_loss}, 2hNet=${_loss_2h:.2f}")
                     return
         except Exception:
             pass
 
-    # v180 Same-Side Correlation Cap (Max 8 concurrent Longs or 8 concurrent Shorts)
+    # v218i Thread-Safe Same-Side Correlation Cap (Hard max 5 concurrent Longs or 5 concurrent Shorts)
+    _max_same_side = max(2, min(10, int(float((_ud_ws.get("autoExec") or {}).get("maxSameSideOpen") or 5))))
     _open_longs_cnt = sum(1 for p in live_pos if str(p.get("side") or "").upper() in ("BUY", "LONG"))
     _open_shorts_cnt = sum(1 for p in live_pos if str(p.get("side") or "").upper() in ("SELL", "SHORT"))
-    _use_same_side_cap = bool(_fl_bot.get("sameSideCorrCap", False))
+    _use_same_side_cap = bool(_fl_bot.get("sameSideCorrCap", True))
+    _corr_cap_lock = threading.Lock()
 
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
     _eff_max_open = min(3, CLOUD_AUTOPILOT["max_open"]) if _is_hol_now else CLOUD_AUTOPILOT["max_open"]
@@ -15625,10 +15761,11 @@ def _run_cloud_autopilot_once():
         if not _mf_ok:
             return (sym, side, None, 0, [_mf_reason])
         if _use_same_side_cap:
-            if side == "BUY" and _open_longs_cnt >= 8:
-                return (sym, side, None, 0, [f"Same-Side Cap: {_open_longs_cnt}/8 Longs already open"])
-            if side == "SELL" and _open_shorts_cnt >= 8:
-                return (sym, side, None, 0, [f"Same-Side Cap: {_open_shorts_cnt}/8 Shorts already open"])
+            with _corr_cap_lock:
+                if side == "BUY" and _open_longs_cnt >= _max_same_side:
+                    return (sym, side, None, 0, [f"Same-Side Cap: {_open_longs_cnt}/{_max_same_side} Longs already open"])
+                if side == "SELL" and _open_shorts_cnt >= _max_same_side:
+                    return (sym, side, None, 0, [f"Same-Side Cap: {_open_shorts_cnt}/{_max_same_side} Shorts already open"])
         tf_list, _blocked_tfs, _tf_mode = _get_active_trading_timeframes()
         best_pts = -1
         best_failed = []
@@ -15668,8 +15805,18 @@ def _run_cloud_autopilot_once():
         if s_key in CLOUD_AUTOPILOT["executed_setup_keys"]:
             _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Duplicate Setup)", "Skipped: This exact A+ setup was already traded; waiting for a brand-new setup.")
             continue
+        if _use_same_side_cap:
+            with _corr_cap_lock:
+                if side == "BUY" and _open_longs_cnt >= _max_same_side:
+                    _ap_record_event("SKIP", sym, side, f"{sym} Blocked by 5/Side Lock", f"Same-Side Cap: {_open_longs_cnt}/{_max_same_side} Longs active")
+                    continue
+                if side == "SELL" and _open_shorts_cnt >= _max_same_side:
+                    _ap_record_event("SKIP", sym, side, f"{sym} Blocked by 5/Side Lock", f"Same-Side Cap: {_open_shorts_cnt}/{_max_same_side} Shorts active")
+                    continue
         _ae_cfg = (get_user_defaults().get("autoExec") or {})
         _entry_ot = str(_ae_cfg.get("entryOrderType") or "MAKER_POST_ONLY").upper()
+        _base_cr_risk = float(_ae_cfg.get("constantRBaseRiskUsd") or 2.50)
+        _scaled_cr_risk = round(_base_cr_risk * (float(tier_margin) / 40.0), 4)
         oc, ores = execute_broker_order({
             "broker": "coinswitch_hft",
             "symbol": sym,
@@ -15684,6 +15831,7 @@ def _run_cloud_autopilot_once():
             "auto_tpsl": True,
             "prevent_duplicate": True,
             "fixed_margin_usd": tier_margin,
+            "constant_r_risk_usd": _scaled_cr_risk,
             "max_loss_pct": CLOUD_AUTOPILOT["max_loss_pct"],
             "leverage": "MAX",
             "margin_type": "ISOLATED",
@@ -15698,6 +15846,12 @@ def _run_cloud_autopilot_once():
             mode_lbl = ores.get("mode", "HFT LIVE")
             _exec_tf = str(setup.get("tf") or "15m")
             _record_trade_tf(sym, _exec_tf, side)
+            _record_immutable_entry_ts(sym, side, int(time.time() * 1000), force=True)
+            with _corr_cap_lock:
+                if side == "BUY":
+                    _open_longs_cnt += 1
+                else:
+                    _open_shorts_cnt += 1
             _ud_new = get_user_defaults() or {}
             _sgn_new = 1.0 if str(side).upper() in ("BUY", "LONG") else -1.0
             _rk_new = abs(float(setup["entry"]) - float(setup["sl"])) if float(setup.get("sl") or 0) > 0 else (float(setup["entry"]) * 0.012)
