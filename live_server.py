@@ -9610,17 +9610,17 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_staircase"
+DESK_CONFIG_VERSION = "v220_vibranium_sniper8"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
     "filters": {
-        "orb": False, "obv": False, "rvol": True, "supertrend": True,
+        "orb": False, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
-        "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
+        "gradeAPlusOnly": True, "instEma": True, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
-        "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
+        "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
         "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.4, "minSlPct": 0.85, "minAdx": 20,
@@ -12121,7 +12121,7 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
     if l2:
         imb = float(l2["imbalance_pct"])
         sp_pct = float(l2.get("spread_pct") or 0.0)
-        spread_ok = (sp_pct <= 0.10)
+        spread_ok = (sp_pct <= 0.08)
         l2_ok = ((imb >= 3.0) if is_buy else (imb <= -3.0)) and spread_ok
         l2_strong = ((imb >= 12.0) if is_buy else (imb <= -12.0)) and spread_ok
         pillars.append({"name": "L2 Order Book", "ok": l2_ok, "detail": f"{l2['bid_pct']:.0f}% Bids vs {100-l2['bid_pct']:.0f}% Asks · Sprd {sp_pct:.2f}% ({l2['source']})"})
@@ -12150,7 +12150,7 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
     avail = len(pillars)
     passed = sum(1 for p in pillars if p["ok"])
     ratio = (passed / avail) if avail > 0 else 1.0
-    confirmed = (avail == 0) or (ratio >= 0.65 and spread_ok)
+    confirmed = (avail >= 2) and (ratio >= 0.75) and spread_ok
     whale_override = bool(l2_strong and cvd_strong and confirmed)
 
     return {
@@ -12322,10 +12322,10 @@ def _get_htf_4h_trend_bias(sym, entry_iv="15m"):
     - Mixed / Neutral   -> UNALIGNED (4h/1d)    -> Intraday trade skipped"""
     b4h = _eval_single_htf_system(sym, "4h")
     b1d = _eval_single_htf_system(sym, "1d")
-    if b4h == "BULL" and b1d in ("BULL", "NEUTRAL"):
-        return "ALIGNED_BULL (4h+1d)" if b1d == "BULL" else "ALIGNED_BULL (4h:BULL, 1d:NEUTRAL)"
-    if b4h == "BEAR" and b1d in ("BEAR", "NEUTRAL"):
-        return "ALIGNED_BEAR (4h+1d)" if b1d == "BEAR" else "ALIGNED_BEAR (4h:BEAR, 1d:NEUTRAL)"
+    if b4h == "BULL" and b1d == "BULL":
+        return "ALIGNED_BULL (4h+1d)"
+    if b4h == "BEAR" and b1d == "BEAR":
+        return "ALIGNED_BEAR (4h+1d)"
     return f"UNALIGNED (4h:{b4h}, 1d:{b1d})"
 
 
@@ -12886,6 +12886,21 @@ def _check_coin_3loss_cooldown(sym, cooldown_hours=24.0):
             rem_h, rem_m = divmod(rem_min, 60)
             rem_txt = f"{rem_h}h {rem_m}m" if rem_h > 0 else f"{rem_m}m"
             return True, rem_min, consec_losses, f"2-Loss Toxic-Coin Mute (24h): {s} made {consec_losses} consecutive losses — paused for {rem_txt}"
+    # v220_vibranium_sniper8: Rolling Coin Profit-Factor Mute (PF < 0.85x & Net < $0 over 5+ recent trades -> 24h mute)
+    if len(events) >= 5:
+        _rec = events[:10]
+        _gw = sum(p for _, p in _rec if p > 0.0)
+        _gl = abs(sum(p for _, p in _rec if p < 0.0))
+        _net_r = _gw - _gl
+        _pf_r = (_gw / _gl) if _gl > 0.0 else 99.99
+        if _net_r < 0.0 and _pf_r < 0.85:
+            _pf_unlock = _rec[0][0] + float(cooldown_hours) * 3600.0
+            _now_pf = time.time()
+            if _pf_unlock > _now_pf:
+                _pf_rem = max(1, int((_pf_unlock - _now_pf) / 60.0))
+                _pf_h, _pf_m = divmod(_pf_rem, 60)
+                _pf_txt = f"{_pf_h}h {_pf_m}m" if _pf_h > 0 else f"{_pf_m}m"
+                return True, _pf_rem, consec_losses, f"Coin PF Mute (24h): {s} rolling PF {_pf_r:.2f}x < 0.85x (Net ${_net_r:+.2f} over {len(_rec)} tr) — paused {_pf_txt}"
     return False, 0, consec_losses, ""
 
 
@@ -13219,7 +13234,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     if _is_early_entry_active(fl) and atr14 > 0:
         ema_dist_atr = abs(c_now - e20) / max(1e-10, atr14)
         bar_atr_ratio = bar_rng / max(1e-10, atr14)
-        p_early = (ema_dist_atr <= 1.35) and (bar_atr_ratio <= 2.20)
+        p_early = (ema_dist_atr <= 1.65) and (bar_atr_ratio <= 2.40)
         all_checks.append(("earlyEntryGuard", f"Late/Extended ({ema_dist_atr:.1f}ATR)", p_early))
     # v129/v130 Anti-Chase + Rejection-Wick Filter (checked ON by default; user toggleable on Desk)
     if bool(fl.get("antiChaseWick", True)):
@@ -13265,8 +13280,10 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     real_ob_info = None
     if fl.get("obZone", True):
         real_ob_info = get_real_institutional_orderblock(sym, side)
-        if real_ob_info and real_ob_info.get("total", 0) >= 2 and not real_ob_info.get("confirmed", True):
-            failed.append(f"Real OB Flow {real_ob_info['passed']}/{real_ob_info['total']}")
+        if (not real_ob_info) or int(real_ob_info.get("total", 0)) < 2 or (not real_ob_info.get("confirmed", False)):
+            _rob_p = int((real_ob_info or {}).get("passed", 0))
+            _rob_t = int((real_ob_info or {}).get("total", 0))
+            failed.append(f"Real OB Flow {_rob_p}/{_rob_t} (Need >=75% & >=2 feeds, Sprd<=0.08%)")
             return None, passed_cnt, failed
     if len(failed) > max_misses:
         # v220 Sniper: Hard A+ lock — zero-miss enforcement (1-miss whale override disabled)
@@ -14570,7 +14587,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             elif _tp1_confirmed:
                 # v220_vibranium_staircase: Exact 4-TP Immediate Staircase SL
                 # TP1 Hit -> IMMEDIATELY shift live SL on CoinSwitch PRO to Entry (Break-Even) — zero -0.25R / 1.25R delay!
-                _target_sl = float(entry)
+                _target_sl = (float(entry) * 1.0012) if is_buy else (float(entry) * 0.9988)
                 if not _is_sl_already_at_or_better(ex_sl, _target_sl):
                     safe_sl = min(_target_sl, mark * 0.9985) if is_buy else max(_target_sl, mark * 1.0015)
                     ok_be, err_be = _cs_set_trading_stop(sym, safe_sl, side=side, clear_tp=False, trigger_by="LastPrice")
