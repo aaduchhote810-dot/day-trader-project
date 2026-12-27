@@ -1626,8 +1626,23 @@ def get_coinswitch_wallet(force=False):
                 perp_upl = float(acct.get("totalPerpUPL", 0) or 0)
                 hft_equity = tot_eq
                 hft_wallet_balance = tot_wb
-                hft_available_balance = avail if avail > 0 else max(0.0, tot_eq)
-                hft_locked_balance = max(0.0, round(tot_eq - avail, 4)) if tot_eq > 0 else 0.0
+                _coin_locked = 0.0
+                _coin_avail = 0.0
+                for _cobj in (acct.get("coin") or []):
+                    if str(_cobj.get("coin") or "").upper() == "USDT":
+                        _coin_locked = float(_cobj.get("locked") or 0) + float(_cobj.get("totalOrderIM") or 0) + float(_cobj.get("totalPositionIM") or 0)
+                        _coin_avail = float(_cobj.get("availableToWithdraw") or _cobj.get("availableBalance") or 0)
+                        break
+                _acct_im = float(acct.get("totalInitialMargin") or 0) + float(acct.get("totalOrderIM") or 0)
+                if avail > 0:
+                    hft_available_balance = round(avail, 4)
+                    hft_locked_balance = max(0.0, round(tot_eq - avail, 4))
+                elif _coin_avail > 0 or _coin_locked > 0:
+                    hft_locked_balance = max(0.0, round(_coin_locked, 4))
+                    hft_available_balance = round(_coin_avail if _coin_avail > 0 else max(0.0, tot_eq - hft_locked_balance), 4)
+                else:
+                    hft_locked_balance = max(0.0, round(_acct_im, 4))
+                    hft_available_balance = max(0.0, round(tot_eq - hft_locked_balance, 4))
                 if perp_upl != 0:
                     hft_unrealized_pnl = perp_upl
                 elif tot_eq > 0 and tot_wb > 0:
@@ -9442,7 +9457,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v219g"
+DESK_CONFIG_VERSION = "v219j"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9455,14 +9470,14 @@ DEFAULT_USER_SETTINGS = {
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
         "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": False, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": False, "tp1BeTightSl": True,
     },
-    "tp1R": 1.0, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.20, "minSlPct": 0.75, "minAdx": 17,
-    "minGrade": "A", "maxSlPct": 2.5, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
-    "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 20,
+    "tp1R": 0.90, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.15, "minSlPct": 0.70, "minAdx": 16,
+    "minGrade": "A", "maxSlPct": 1.8, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
+    "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 10,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 20, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
-        "marginUsd": 40, "maxLossPct": 10, "maxOpen": 22, "minVolUsd": 7000000, "constantRBaseRiskUsd": 5.97, "constantRBaseRiskPct": 0.50, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 4.5, "aPlusMoneyFlowMult": 1.4, "maxSameSideOpen": 7, "lossCooldownMin": 15,
+        "marginUsd": 40, "maxLossPct": 10, "maxOpen": 28, "minVolUsd": 7000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 5.5, "aPlusMoneyFlowMult": 1.4, "maxSameSideOpen": 9, "lossCooldownMin": 15,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
         "compoundMode": "EQUITY_PCT", "compoundBaseBal": 1000.0, "compoundStepBal": 250.0,
         "compoundStepUsd": 10.0, "compoundBelowBaseUsd": 30.0, "compoundPct": 5.0, "compoundMaxUsd": 800.0,
@@ -12796,7 +12811,7 @@ def _get_ist_7d_shield_status(trades_override=None):
     except Exception:
         _enabled = False
         _entry_guard_on = True
-    _entry_blk = [1, 4, 6, 7, 8, 17]
+    _entry_blk = [7, 10, 13, 23]
     _entry_open = [h for h in range(24) if h not in _entry_blk]
     _entry_now_blk = bool(_entry_guard_on and (_hr_now in _entry_blk))
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
@@ -12863,9 +12878,9 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
             return None, 0, [f"SPY Leader Guard: SPY 15m {spy_chg:+.2f}% <= -0.30% (blocked US LONG)"]
         if str(side).upper() == "SELL" and spy_chg >= 0.30:
             return None, 0, [f"SPY Leader Guard: SPY 15m {spy_chg:+.2f}% >= +0.30% (blocked US SHORT)"]
-    # v107 INTRADAY BEST-3 (>=80%) ONLY: 4h & 1d are never executed directly (intraday execution pool: 15m/30m/1h/2h)
+    # v219j 10d-Audit Hybrid: Execute ALL qualified intraday timeframes (5m/15m/30m/1h/2h >=80% & +$); lock bleeding 4h & 1d as reference-only
     if interval in ("4h", "1d"):
-        return None, 0, [f"Intraday-Only Mode: {interval} is tracked for reference only (trades execute on Best-3 >=80% intraday TFs)"]
+        return None, 0, [f"Reference-Only TF: {interval} locked (10d audit bleeder) — trades execute on all qualified intraday 5m–2h TFs"]
     rows, flow_source = _fetch_multi_exchange_klines(sym, interval=interval, limit=60)
     if not isinstance(rows, list) or len(rows) < 35:
         return None, 0, [f"No {interval} multi-exchange klines available"]
@@ -12991,7 +13006,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     # v218f TRUE Entry-Time Dead Hours IST Shield (blocks 00, 03-04, 06-08, 10, 16-17, 22-23 IST; keeps 01-02, 05, 09, 11-15, 18-21 IST open)
     if bool(fl.get("istGuard", True)):
         _ist_hr_now = datetime.now(IST_TZ).hour
-        _ist_ok = _ist_hr_now not in (1, 4, 6, 7, 8, 17)
+        _ist_ok = _ist_hr_now not in (7, 10, 13, 23)
         all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
     # v185 Ultimate Red-Window IST Shield (17-18 Dec verified: blocks 03-04 & 06-10 IST; 21:00-21:59 IST open for trading)
     if bool(fl.get("ultimateSessionShield", True)):
@@ -15837,8 +15852,8 @@ def _run_cloud_autopilot_once():
     # v219d: Check global session / market-open / macro locks up front so top-header shows INACTIVE TRADE immediately
     if bool(_fl_bot.get("istGuard", True)):
         _ist_hr_blk = datetime.now(IST_TZ).hour
-        if _ist_hr_blk in (1, 4, 6, 7, 8, 17):
-            _ist_msg = f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST · 18/24h Shield)"
+        if _ist_hr_blk in (7, 10, 13, 23):
+            _ist_msg = f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST · 20/24h Shield)"
             CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_ist_msg}"
             _ap_set_trade_block(True, _ist_msg)
             _ap_record_event("SKIP", "SESSION", "WAIT", f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST)", f"New entries paused during blocked IST hour {_ist_hr_blk:02d}:00 IST (open positions & trailing SL remain active).")
@@ -15967,7 +15982,7 @@ def _run_cloud_autopilot_once():
             pass
 
     # v218i Thread-Safe Same-Side Correlation Cap (Hard max 5 concurrent Longs or 5 concurrent Shorts)
-    _max_same_side = max(2, min(10, int(float((_ud_ws.get("autoExec") or {}).get("maxSameSideOpen") or 5))))
+    _max_same_side = max(2, min(15, int(float((_ud_ws.get("autoExec") or {}).get("maxSameSideOpen") or 9))))
     _open_longs_cnt = sum(1 for p in live_pos if str(p.get("side") or "").upper() in ("BUY", "LONG"))
     _open_shorts_cnt = sum(1 for p in live_pos if str(p.get("side") or "").upper() in ("SELL", "SHORT"))
     _use_same_side_cap = bool(_fl_bot.get("sameSideCorrCap", True))
@@ -16037,7 +16052,7 @@ def _run_cloud_autopilot_once():
     _ae_heat_cfg = (get_user_defaults().get("autoExec") or {})
     _dyn_risk_pct_cfg = float(_ae_heat_cfg.get("constantRBaseRiskPct") or 0.50)
     _max_cr_risk_cap = float(_ae_heat_cfg.get("constantRMaxRiskUsd") or 50.0)
-    _max_heat_pct_cfg = float(_ae_heat_cfg.get("maxPortfolioHeatPct") or 4.5)
+    _max_heat_pct_cfg = float(_ae_heat_cfg.get("maxPortfolioHeatPct") or 5.5)
     _base_cr_risk_live = min(_max_cr_risk_cap, max(1.50, round(live_eq * (_dyn_risk_pct_cfg / 100.0), 4))) if (live_eq > 0 and _dyn_risk_pct_cfg > 0) else round(float(_ae_heat_cfg.get("constantRBaseRiskUsd") or 2.50) * (float(tier_margin) / 40.0), 4)
     _max_heat_usd = round(live_eq * (_max_heat_pct_cfg / 100.0), 2) if live_eq > 0 else 999999.0
     _running_heat_usd = 0.0
@@ -16191,7 +16206,7 @@ def _run_cloud_autopilot_once():
             CLOUD_AUTOPILOT["open_longs"] = _open_longs_cnt
             CLOUD_AUTOPILOT["open_shorts"] = _open_shorts_cnt
             exec_this_scan = locals().get("exec_this_scan", 0) + 1
-            if exec_this_scan >= 6 or (len(live_pos) + exec_this_scan) >= CLOUD_AUTOPILOT["max_open"]:
+            if exec_this_scan >= 8 or (len(live_pos) + exec_this_scan) >= CLOUD_AUTOPILOT["max_open"]:
                 break
         elif isinstance(ores, dict) and ores.get("duplicate"):
             _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Already Open)", "Skipped: Live CoinSwitch PRO already has an open position on this coin.")

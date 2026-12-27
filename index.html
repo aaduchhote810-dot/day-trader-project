@@ -393,7 +393,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="text-xs font-bold uppercase tracking-wide text-[#6D28D9]">Strategy Profile</h3>
-          <span id="v217FilterSummaryPill" class="text-[11px] font-mono-num font-semibold px-2.5 py-0.5 rounded-full bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]">TP 0.8/1.5/2.4/3.5R (20/25/20/35%) · MinSL 0.75% · MaxSL 2.0% · Grade A · ADX≥19 · RVOL≥1.35</span>
+          <span id="v217FilterSummaryPill" class="text-[11px] font-mono-num font-semibold px-2.5 py-0.5 rounded-full bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]">TP 0.8/1.5/2.4/3.5R (25/25/20/30%) · MinSL 0.75% · MaxSL 2.0% · Grade A · ADX≥19 · RVOL≥1.35</span>
         </div>
         <div class="flex items-center gap-2">
           <label class="inline-flex items-center gap-1.5 text-[11px] font-mono-num font-semibold px-2.5 py-1 rounded-lg bg-[#FAF8FF] border border-[#DDD4FA] cursor-pointer" title="Auto Sector Flow Gate: Auto-checks ON on mixed/weak breadth (35–55%), Auto-unchecks OFF on strong trend days (>55% or <35%) for max volume. Click to manually override.">
@@ -572,7 +572,7 @@
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
           <input type="checkbox" data-flt="istGuard" class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span>IST Entry Block (01, 04, 06–08, 17 IST · 18/24h Active)</span>
+          <span>IST Entry Block (07, 10, 13, 23 IST · 20/24h Active)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#86EFAC] cursor-pointer">
           <input type="checkbox" data-flt="obZone" checked class="accent-[#15803D] w-3.5 h-3.5" />
@@ -1423,25 +1423,6 @@
             <span id="csWalletMode" class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#F3EEFF] text-[#4C4570]">NOT LOADED</span>
             <button id="btnUnlockCsUsdt" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#D97706] text-white hover:bg-[#B45309] transition-colors" title="Cancels orphaned/stale unfilled CoinSwitch DMA Futures orders so locked USDT is released to Available HFT Balance">🔓 Unlock Locked USDT</button>
             <button id="btnLoadCsWallet" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#1E1B4B] text-white hover:bg-[#312E81]">Refresh CoinSwitch Wallet</button>
-    document.getElementById('btnUnlockCsUsdt')?.addEventListener('click', async () => {
-      const btn = document.getElementById('btnUnlockCsUsdt');
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ Unlocking USDT...'; }
-      try {
-        const r = await fetch('/api/brokers/coinswitch/unlock-usdt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-        const d = await r.json();
-        if (r.ok && d.ok) {
-          const freed = Math.max(0, Number(d.locked_before || 0) - Number(d.locked_after || 0));
-          showToast(`🔓 Unlocked! Cancelled ${d.cancelled_orders || 0} orphaned orders · Available HFT: $${Number(d.hft_available_balance || 0).toFixed(2)} USDT (Locked: $${Number(d.locked_after || 0).toFixed(2)}, Freed: $${freed.toFixed(2)})`, 'success');
-          if (typeof fetchCoinSwitchWallet === 'function') fetchCoinSwitchWallet();
-        } else {
-          showToast(d.error || 'Could not unlock USDT on CoinSwitch PRO.', 'error');
-        }
-      } catch (e) {
-        showToast('Network error while unlocking CoinSwitch USDT.', 'error');
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '🔓 Unlock Locked USDT'; }
-      }
-    });
           </div>
         </div>
         <div id="csBalancesGrid" class="flex flex-wrap gap-2 text-xs font-mono-num">
@@ -5197,8 +5178,8 @@
       if (f.istGuard) {
         if (state.market === 'CRYPTO') {
           const istHr = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
-          const blockedHrs = new Set([1, 4, 6, 7, 8, 17]);
-          checks.push({ rule: 'Crypto IST Entry Shield (01, 04, 06–08, 17 IST · 18/24h Active)', ok: !blockedHrs.has(istHr), detail: `IST ${istHr}:00` });
+          const blockedHrs = new Set([7, 10, 13, 23]);
+          checks.push({ rule: 'Crypto IST Entry Shield (07, 10, 13, 23 IST · 20/24h Active)', ok: !blockedHrs.has(istHr), detail: `IST ${istHr}:00` });
         } else if (state.market === 'NSE') {
           const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
           const mins = Number(parts[0]) * 60 + Number(parts[1]);
@@ -6336,8 +6317,8 @@
               const _baseRisk = Math.min(50, Math.max(1.5, liveEq * 0.005));
               const _apMargin = Math.min(_capM, tierMargin * 1.4);
               const _apRisk = Math.min(50, _baseRisk * 1.4);
-              const _heatCap = liveEq * 0.045;
-              tierEl.textContent = `Live HFT Wallet $${liveEq.toFixed(2)} → Margin: $${tierMargin.toFixed(2)} (5% eq) · Base Risk: $${_baseRisk.toFixed(2)} (0.50%) · A+ 1.4×: $${_apMargin.toFixed(2)} ($${_apRisk.toFixed(2)} risk) · 4.5% Heat Cap: $${_heatCap.toFixed(2)} · Cap: $${_capM}`;
+              const _heatCap = liveEq * 0.055;
+              tierEl.textContent = `Live HFT Wallet $${liveEq.toFixed(2)} → Margin: $${tierMargin.toFixed(2)} (5% eq) · Base Risk: $${_baseRisk.toFixed(2)} (0.50%) · A+ 1.4×: $${_apMargin.toFixed(2)} ($${_apRisk.toFixed(2)} risk) · 5.5% Heat Cap: $${_heatCap.toFixed(2)} · Cap: $${_capM}`;
             } else {
               const _sBase = Number((document.getElementById('autoCompoundBaseBal') || {}).value || 1000); const _sEv = Math.max(50, Number((document.getElementById('autoCompoundStepBal') || {}).value || 250)); const nextThreshold = liveEq < _sBase ? _sBase : (_sBase + (Math.floor((liveEq - _sBase) / _sEv) + 1) * _sEv);
               const nextMargin = computeWalletMarginTier(nextThreshold);
@@ -7819,6 +7800,25 @@
               if (typeof fetchDailyOverallPnl === 'function') fetchDailyOverallPnl(true);
               if (typeof refreshCloudAutopilotStatus === 'function') refreshCloudAutopilotStatus();
               const wBtn = document.getElementById('btnLoadCsWallet');
+    document.getElementById('btnUnlockCsUsdt')?.addEventListener('click', async () => {
+      const btn = document.getElementById('btnUnlockCsUsdt');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Unlocking USDT...'; }
+      try {
+        const r = await fetch('/api/brokers/coinswitch/unlock-usdt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const d = await r.json();
+        if (r.ok && d.ok) {
+          const freed = Math.max(0, Number(d.locked_before || 0) - Number(d.locked_after || 0));
+          showToast(`🔓 Unlocked! Cancelled ${d.cancelled_orders || 0} orphaned orders · Available HFT: $${Number(d.hft_available_balance || 0).toFixed(2)} USDT (Locked: $${Number(d.locked_after || 0).toFixed(2)}, Freed: $${freed.toFixed(2)})`, 'success');
+          if (typeof fetchCoinSwitchWallet === 'function') fetchCoinSwitchWallet();
+        } else {
+          showToast(d.error || 'Could not unlock USDT on CoinSwitch PRO.', 'error');
+        }
+      } catch (e) {
+        showToast('Network error while unlocking CoinSwitch USDT.', 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔓 Unlock Locked USDT'; }
+      }
+    });
               if (wBtn && typeof loadCsWallet === 'function') loadCsWallet();
             }, 900);
           }
@@ -8029,7 +8029,7 @@
         };
         const shieldOn = d.ist_shield_enabled === true;
         const entryGuardOn = (d.ist_entry_guard_enabled !== undefined) ? Boolean(d.ist_entry_guard_enabled) : Boolean(state.filters && state.filters.istGuard);
-        const entryBlkHrs = Array.isArray(d.ist_entry_blocked_hours) ? d.ist_entry_blocked_hours : [0, 3, 4, 6, 7, 8, 10, 16, 17, 22, 23];
+        const entryBlkHrs = Array.isArray(d.ist_entry_blocked_hours) ? d.ist_entry_blocked_hours : [7, 10, 13, 23];
         const blkHrs = Array.isArray(d.ist_blocked_hours_7d) ? d.ist_blocked_hours_7d : [0, 1, 2, 3, 7, 8, 18, 21, 23];
         state.istBlockedHours7d = shieldOn ? blkHrs : (entryGuardOn ? entryBlkHrs : []);
         const openHrs = Array.isArray(d.ist_open_hours_7d) ? d.ist_open_hours_7d : [];
@@ -8481,7 +8481,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v219g';
+    const DT_CONFIG_VERSION = 'v219j';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8496,10 +8496,10 @@
           antiChaseWick: true, htfAlign4h1d: false, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
           feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: false, ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: false, tp1BeTightSl: true,
         },
-        tp1R: 1.0, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.20,
-        minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
-        minAdx: 17, minGrade: 'A',
-        maxSlPct: m === 'CRYPTO' ? 2.5 : (m === 'NSE' ? 1.8 : 1.6),
+        tp1R: 0.90, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.15,
+        minSlPct: m === 'CRYPTO' ? 0.70 : (m === 'NSE' ? 0.50 : 0.45),
+        minAdx: 16, minGrade: 'A',
+        maxSlPct: m === 'CRYPTO' ? 1.8 : (m === 'NSE' ? 1.8 : 1.6),
         slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
         slBufferPct: m === 'CRYPTO' ? 0.20 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5,
@@ -8511,9 +8511,9 @@
                         : { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 }),
         autoExec: {
           marginUsd: m === 'NSE' ? 5000 : (m === 'US' ? 100 : 40),
-          maxLossPct: 10, maxOpen: 22,
+          maxLossPct: 10, maxOpen: 28,
           minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 7000000),
-          constantRBaseRiskUsd: 5.97, constantRBaseRiskPct: 0.50, constantRMaxRiskUsd: 50.0, maxPortfolioHeatPct: 4.5, aPlusMoneyFlowMult: 1.4, maxSameSideOpen: 7, lossCooldownMin: 15,
+          constantRBaseRiskUsd: 4.20, constantRBaseRiskPct: 0.35, constantRMaxRiskUsd: 50.0, maxPortfolioHeatPct: 5.5, aPlusMoneyFlowMult: 1.4, maxSameSideOpen: 9, lossCooldownMin: 15,
           entryOrderType: 'MAKER_POST_ONLY', autoCompound: true,
           compoundMode: 'EQUITY_PCT',
           compoundBaseBal: m === 'NSE' ? 100000 : 1000,
@@ -12417,7 +12417,7 @@
       const pill = document.getElementById('v217FilterSummaryPill');
       if (!pill) return;
       const g = (id, fb) => { const e = document.getElementById(id); return e && e.value ? e.value : fb; };
-      pill.textContent = `TP ${g('prefTp1R','0.8')}/${g('prefTp2R','1.5')}/${g('prefTp3R','2.4')}/${g('prefTp4R','3.5')}R (20/25/20/35%) · MinSL ${g('prefMinSlPct','0.75')}% · MaxSL ${g('prefMaxSlPct','2.0')}% · ADX≥${g('prefMinAdx','19')} · RVOL≥${g('prefMinRvol','1.35')}`;
+      pill.textContent = `TP ${g('prefTp1R','0.8')}/${g('prefTp2R','1.5')}/${g('prefTp3R','2.4')}/${g('prefTp4R','3.5')}R (25/25/20/30%) · MinSL ${g('prefMinSlPct','0.75')}% · MaxSL ${g('prefMaxSlPct','2.0')}% · ADX≥${g('prefMinAdx','19')} · RVOL≥${g('prefMinRvol','1.35')}`;
     }
     window.refreshV217MoneyFlow = async function(force) {
       try {
