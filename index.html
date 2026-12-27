@@ -571,7 +571,7 @@
         </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
           <input type="checkbox" data-flt="istGuard" class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span>IST Entry Block (00, 03–04, 06–08, 10, 16–17, 22–23 IST)</span>
+          <span>IST Entry Block (01, 04, 06–08, 17 IST · 18/24h Active)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#86EFAC] cursor-pointer">
           <input type="checkbox" data-flt="obZone" checked class="accent-[#15803D] w-3.5 h-3.5" />
@@ -5174,8 +5174,8 @@
       if (f.istGuard) {
         if (state.market === 'CRYPTO') {
           const istHr = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
-          const blockedHrs = new Set([0, 3, 4, 6, 7, 8, 10, 16, 17, 22, 23]);
-          checks.push({ rule: 'Crypto IST Entry Shield (00, 03–04, 06–08, 10, 16–17, 22–23 IST)', ok: !blockedHrs.has(istHr), detail: `IST ${istHr}:00` });
+          const blockedHrs = new Set([1, 4, 6, 7, 8, 17]);
+          checks.push({ rule: 'Crypto IST Entry Shield (01, 04, 06–08, 17 IST · 18/24h Active)', ok: !blockedHrs.has(istHr), detail: `IST ${istHr}:00` });
         } else if (state.market === 'NSE') {
           const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
           const mins = Number(parts[0]) * 60 + Number(parts[1]);
@@ -8364,7 +8364,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v218j';
+    const DT_CONFIG_VERSION = 'v218k';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8377,7 +8377,7 @@
           gradeAPlusOnly: false, instEma: false, instVwap: false, instRsiMacd: false,
           instLiqSweep: false, instFvg: false, instWhaleSelect: false, newsMacroGuard: true,
           antiChaseWick: true, htfAlign4h1d: false, coin3LossCooldown24h: true, earlyEntryGuard: true, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: (m === 'CRYPTO'), ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: true, tp1BeTightSl: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: false, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: false, ultimateSessionShield: false, sameSideCorrCap: true, lossStreakCooldown60m: true, tp1BeTightSl: true,
         },
         tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.20,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),

@@ -9403,7 +9403,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v218j"
+DESK_CONFIG_VERSION = "v218k"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9414,11 +9414,11 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": False, "instEma": False, "instVwap": False, "instRsiMacd": False,
         "instLiqSweep": False, "instFvg": False, "instWhaleSelect": False, "newsMacroGuard": True,
         "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": True, "tp1BeTightSl": True,
+        "htfAlign4h1d": False, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": False, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": False, "sectorFlowGate": False, "autoSectorFlowGate": True, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": True, "lossStreakCooldown60m": True, "tp1BeTightSl": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.20, "minSlPct": 0.75, "minAdx": 17,
     "minGrade": "A", "maxSlPct": 2.0, "dailyLossLimitUsd": 15.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.20,
-    "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5,
+    "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 20,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": False, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
@@ -11837,8 +11837,8 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
         imb = float(l2["imbalance_pct"])
         sp_pct = float(l2.get("spread_pct") or 0.0)
         spread_ok = (sp_pct <= 0.12)
-        # v218j: Calibrated institutional L2 imbalance (±4.0%) & spread guard (<=0.12%) for 65-75 trades/day
-        l2_ok = ((imb >= 4.0) if is_buy else (imb <= -4.0)) and spread_ok
+        # v218k Hybrid: v211 fast L2 imbalance (±3.0%) + institutional spread guard (<=0.12%)
+        l2_ok = ((imb >= 3.0) if is_buy else (imb <= -3.0)) and spread_ok
         l2_strong = ((imb >= 12.0) if is_buy else (imb <= -12.0)) and spread_ok
         pillars.append({"name": "L2 Order Book", "ok": l2_ok, "detail": f"{l2['bid_pct']:.0f}% Bids vs {100-l2['bid_pct']:.0f}% Asks · Sprd {sp_pct:.2f}% ({l2['source']})"})
 
@@ -11857,8 +11857,8 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
     if oi.get("oi_chg_pct") is not None:
         oic = float(oi["oi_chg_pct"])
         tlp = oi.get("top_long_pct")
-        # v218i: Require genuine 5m OI buildup (>= +0.08%) or strong top-trader bias
-        oi_ok = (oic >= 0.08) or (tlp is not None and ((tlp >= 53.0) if is_buy else (tlp <= 47.0)))
+        # v218k Hybrid: v211 fast OI check (>= -0.05%) or top-trader alignment
+        oi_ok = (oic >= -0.05) or (tlp is not None and ((tlp >= 52.0) if is_buy else (tlp <= 48.0)))
         pillars.append({"name": "Open Interest", "ok": oi_ok, "detail": f"5m OI {oic:+.2f}%" + (f" · TopTraders {tlp:.0f}%L" if tlp is not None else "")})
 
     squeeze_bonus = False
@@ -11871,8 +11871,8 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
     avail = len(pillars)
     passed = sum(1 for p in pillars if p["ok"])
     ratio = (passed / avail) if avail > 0 else 1.0
-    # v218i: Mandatory Whale CVD alignment + spread guard so negative whale tape cannot sneak through
-    confirmed = (avail == 0) or (ratio >= 0.65 and cvd_aligned_v218i and spread_ok)
+    # v218k Hybrid: v211 fast 4-pillar pass (>=65% + spread<=0.12%) while keeping L2 wall-before-TP1 guard
+    confirmed = (avail == 0) or (ratio >= 0.65 and spread_ok)
     whale_override = bool(l2_strong and cvd_strong and confirmed)
 
     return {
@@ -12692,7 +12692,7 @@ def _get_ist_7d_shield_status(trades_override=None):
     except Exception:
         _enabled = False
         _entry_guard_on = True
-    _entry_blk = [0, 3, 4, 6, 7, 8, 10, 16, 17, 22, 23]
+    _entry_blk = [1, 4, 6, 7, 8, 17]
     _entry_open = [h for h in range(24) if h not in _entry_blk]
     _entry_now_blk = bool(_entry_guard_on and (_hr_now in _entry_blk))
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
@@ -12825,23 +12825,18 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     _ob_bars = max(5, min(50, int(float(get_user_defaults(_market_key_from_hint(symbol=sym)).get("obScanBars") or 20))))
     # v110 Supply/Demand Order-Block origin scans configurable last N candles (default 20)
     _ob_atr_ref = max(c_now * 0.002, float(atr14) if 'atr14' in locals() and atr14 > 0 else c_now * 0.005)
-    # v218j Bug #2 Fix + Optimal 2.2% OB proximity: skip tiny dojis, allow 2-candle displacement (>=1.0x ATR or RVOL>=1.20)
+    # v218k Hybrid: v211 Fast Order-Block Break (skips tiny dojis, zero displacement/proximity choke for max clean trade flow)
     for j in range(i_last - 1, max(1, i_last - _ob_bars - 1), -1):
-        _body_j = abs(closes[j] - opens[j])
-        if _body_j < 0.15 * _ob_atr_ref:
+        if abs(closes[j] - opens[j]) < 0.10 * _ob_atr_ref:
             continue
-        _disp_move = abs(closes[min(i_last, j + 2)] - opens[min(i_last, j + 1)]) if (j + 1 <= i_last) else 0.0
-        _disp_ok = (_disp_move >= 1.0 * _ob_atr_ref) or (rel_vol >= 1.20)
         if is_buy and closes[j] < opens[j]:
-            _prox_ok = ((c_now - highs[j]) / max(1e-9, c_now)) <= 0.022
-            if c_now > highs[j] and lows[i_last] >= lows[j] and _disp_ok and _prox_ok:
+            if c_now > highs[j] and lows[i_last] >= lows[j]:
                 ob_confirmed = True
-                break
+            break
         elif (not is_buy) and closes[j] > opens[j]:
-            _prox_ok = ((lows[j] - c_now) / max(1e-9, c_now)) <= 0.022
-            if c_now < lows[j] and highs[i_last] <= highs[j] and _disp_ok and _prox_ok:
+            if c_now < lows[j] and highs[i_last] <= highs[j]:
                 ob_confirmed = True
-                break
+            break
     p6_ob = ob_confirmed
 
     ema20 = _ap_ema_series(closes, 20)
@@ -12890,7 +12885,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     # v218f TRUE Entry-Time Dead Hours IST Shield (blocks 00, 03-04, 06-08, 10, 16-17, 22-23 IST; keeps 01-02, 05, 09, 11-15, 18-21 IST open)
     if bool(fl.get("istGuard", True)):
         _ist_hr_now = datetime.now(IST_TZ).hour
-        _ist_ok = _ist_hr_now not in (0, 3, 4, 6, 7, 8, 10, 16, 17, 22, 23)
+        _ist_ok = _ist_hr_now not in (1, 4, 6, 7, 8, 17)
         all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
     # v185 Ultimate Red-Window IST Shield (17-18 Dec verified: blocks 03-04 & 06-10 IST; 21:00-21:59 IST open for trading)
     if bool(fl.get("ultimateSessionShield", True)):
@@ -12905,6 +12900,13 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     if bool(fl.get("openSettleBlock", True)):
         _settle_mins = max(5, min(60, int(float(ud.get("openSettleMins", 20) or 20))))
         _settle_ok, _settle_lbl = _check_major_market_open_settle(_settle_mins)
+        # v218k: Also apply 20m settlement pause after Crypto 00:00 UTC Daily Candle Open (05:30-05:50 IST)
+        if _settle_ok:
+            _now_ist_s = datetime.now(IST_TZ)
+            _ist_m_s = _now_ist_s.hour * 60 + _now_ist_s.minute
+            if (5 * 60 + 30) <= _ist_m_s < (5 * 60 + 30 + _settle_mins):
+                _settle_ok = False
+                _settle_lbl = f"Crypto UTC Daily Open Settle ({_settle_mins}m · 05:30 IST)"
         all_checks.append(("openSettleBlock", _settle_lbl, _settle_ok))
     # v119 Institutional Gate 1: BTC Leader / Macro Momentum Gate
     if bool(fl.get("btcLeaderGate", True)):
