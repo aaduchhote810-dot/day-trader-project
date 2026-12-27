@@ -69,7 +69,7 @@
   "dailyLossLimitUsd": 24.0,
   "slSwing": 5.0,
   "slAtrMult": 0.0,
-  "slFallbackAtrMult": 2.0,
+  "slFallbackAtrMult": 2.25,
   "slBufferPct": 0.2,
   "minTp1MovePct": 0.25,
   "minBlendedRR": 0.65,
@@ -94,7 +94,7 @@
     "bufferPct": 15
   },
   "autoExec": {
-    "marginUsd": 40,
+    "marginUsd": 45,
     "maxLossPct": 15,
     "maxOpen": 50,
     "minVolUsd": 20000000,
@@ -177,7 +177,7 @@
         "mtfPureAtrTps": false
       },
       "autoExec": {
-        "marginUsd": 40,
+        "marginUsd": 45,
         "maxLossPct": 15,
         "maxOpen": 50,
         "minVolUsd": 20000000,
@@ -223,7 +223,7 @@
       "minRR": 1.5,
       "coin3LossCooldown24h": true,
       "slSwing": 5.0,
-      "slFallbackAtrMult": 2.0,
+      "slFallbackAtrMult": 2.25,
       "budget": {
         "capital": 30,
         "riskPct": 10,
@@ -241,8 +241,8 @@
       "liqSweepValidBars": 5.0,
       "stPeriod": 10.0,
       "stMult": 2.9,
-      "updated_at_ist": "28 Dec 02:08:33 AM IST",
-      "updated_at_ts": 1798403913138
+      "updated_at_ist": "28 Dec 02:08:47 AM IST",
+      "updated_at_ts": 1798403927941
     },
     "NSE": {
       "filters": {
@@ -372,7 +372,7 @@
       "tp4QtyPct": 0
     }
   },
-  "updated_at_ist": "28 Dec 02:08:33 AM IST",
-  "updated_at_ts": 1798403913138,
+  "updated_at_ist": "28 Dec 02:08:47 AM IST",
+  "updated_at_ts": 1798403927941,
   "github_synced": true
 }
