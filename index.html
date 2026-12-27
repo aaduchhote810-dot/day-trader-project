@@ -469,7 +469,7 @@
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">Trail SL:</span>
           <select id="prefTrailMode" class="font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none">
-            <option value="FOUR_TP_STAIRCASE" selected>4-TP Staircase: TP1(30% Keep SL)→TP2(20% SL→TP1)→TP3(20% SL→TP2)→TP4(0% SL→TP3)+30% ST(10,2.9)</option>
+            <option value="FOUR_TP_STAIRCASE" selected>4-TP Staircase: TP1(40% SL→Entry±0.12%)→TP2(25% SL→TP1)→TP3(20% SL→TP2)→TP4(15% Runner SL→TP3)</option>
             <option value="MODE3_ST_RUNNER">Mode 3: TP1(30% Keep SL)→TP2@TP1→TP3+ST(10,2.9)</option>
             <option value="TP2_TO_TP1">TP1→BE → TP2@TP1 → TP3+ST</option>
             <option value="TP1_TO_BE">TP1@BE → TP2@TP1 → TP3+ST</option>
@@ -500,6 +500,39 @@
       </div>
 
       <div id="filterCheckboxesGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+        <!-- v220 SNIPER-8 ACCURACY TOGGLES (Top-Pinned · All Checked ON in Factory · Live Check/Uncheck) -->
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F5F3FF] border-2 border-[#7C3AED] cursor-pointer" title="Sniper #1 (0% cut, +1.5–2.5% WR): On TP1 hit, immediately shift live CoinSwitch SL to Fee-Covered Entry ± 0.12% (then TP2→TP1, TP3→TP2, TP4→TP3)">
+          <input type="checkbox" data-flt="tp1BeTightSl" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
+          <span class="font-bold text-[#5B21B6]">🎯 Fee-Covered TP1 BE (Entry ± 0.12%)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border-2 border-[#2563EB] cursor-pointer" title="Sniper #2 (-3–5% cut, +2–3% WR): Live Binance Futures Taker Buy/Sell Aggression Delta (≥52% Long / ≤48% Short) + OBV Trend">
+          <input type="checkbox" data-flt="obv" checked class="accent-[#2563EB] w-3.5 h-3.5" />
+          <span class="font-bold text-[#1D4ED8]">📊 Live Taker Delta + OBV</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border-2 border-[#059669] cursor-pointer" title="Sniper #3 (-2–3% cut, +1–2% WR): Fail-Closed 4-Pillar Real OB — blocks blind entries unless ≥2 live institutional feeds respond">
+          <input type="checkbox" data-flt="realObFailClosed" checked class="accent-[#059669] w-3.5 h-3.5" />
+          <span class="font-bold text-[#047857]">🛡️ Fail-Closed Real OB (avail ≥ 2)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FFFBEB] border-2 border-[#D97706] cursor-pointer" title="Sniper #4 (-4–5% cut, +1.5–2.5% WR): Tuned Overextension &amp; Climax Bar Cap (EMA20 dist ≤1.65 ATR · Candle ≤2.4 ATR)">
+          <input type="checkbox" data-flt="earlyEntryGuard" checked class="accent-[#D97706] w-3.5 h-3.5" />
+          <span class="font-bold text-[#B45309]">⚡ Overextension Cap (1.65/2.4 ATR)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border-2 border-[#DC2626] cursor-pointer" title="Sniper #5 (-2–3% cut, +1–2% WR): Auto-mutes any coin for 24h when rolling 5+ trades show PF < 0.85x &amp; Net P&amp;L < $0">
+          <input type="checkbox" data-flt="coinPfMute" checked class="accent-[#DC2626] w-3.5 h-3.5" />
+          <span class="font-bold text-[#B91C1C]">🚫 Rolling Coin PF Mute (&lt;0.85x)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border-2 border-[#4F46E5] cursor-pointer" title="Sniper #6 Pro (-4–6% cut, +1.5–2.5% WR): EMA20 / EMA50 Trend Ribbon (Price > EMA20 > EMA50 Long · Price < EMA20 < EMA50 Short)">
+          <input type="checkbox" data-flt="instEma" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
+          <span class="font-bold text-[#3730A3]">📈 EMA20/50 Trend Ribbon</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border-2 border-[#4338CA] cursor-pointer" title="Sniper #7 Pro (-3–5% cut, +1.5–2.5% WR): Strict Dual-HTF 4h + 1d — blocks 1d:NEUTRAL sideways chop pass-through">
+          <input type="checkbox" data-flt="strictHtf4h1d" checked class="accent-[#4338CA] w-3.5 h-3.5" />
+          <span class="font-bold text-[#312E81]">🔒 Strict 4h+1d (No 1d:NEUTRAL)</span>
+        </label>
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF5FF] border-2 border-[#7C3AED] cursor-pointer" title="Sniper #8 Pro (-3–4% cut, +1.5–2% WR): Requires ≥75% (3/4+) Real OB Institutional Pillars + Tighter L2 Spread ≤ 0.08%">
+          <input type="checkbox" data-flt="realObStrict75" checked class="accent-[#7C3AED] w-3.5 h-3.5" />
+          <span class="font-bold text-[#6D28D9]">💎 Real OB ≥75% + Spread ≤0.08%</span>
+        </label>
         <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
           <input type="checkbox" data-flt="rvol" checked class="accent-[#6D28D9] w-3.5 h-3.5" />
           <span>Volume Surge ≥<span id="lblMinRvolVal">1.35</span>x</span>
@@ -551,8 +584,8 @@
           <span class="font-semibold text-[#B91C1C]">Anti-Chase (≤10%) + Wick ≤48%</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF2FF] border border-[#6366F1] cursor-pointer" title="v129/v130 Dual-HTF Alignment: Requires 4h &amp; 1d trends to align with intraday trade direction (uncheck to allow counter-HTF setups)">
-          <input type="checkbox" data-flt="htfAlign4h1d" class="accent-[#4F46E5] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#3730A3]">Smart HTF 4h/1d (Allow 1d:NEUTRAL)</span>
+          <input type="checkbox" data-flt="htfAlign4h1d" checked class="accent-[#4F46E5] w-3.5 h-3.5" />
+          <span class="font-semibold text-[#3730A3]">HTF 4h/1d Trend Alignment</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FEF2F2] border border-[#EF4444] cursor-pointer" title="v135 Per-Coin 3-Consecutive-Loss Guard: If a coin makes 3 losses in a row (L→L→L), pause ONLY that coin for 24 hours. Any winning trade resets the streak to 0 so it keeps trading.">
           <input type="checkbox" data-flt="coin3LossCooldown24h" checked class="accent-[#DC2626] w-3.5 h-3.5" />
@@ -575,7 +608,7 @@
           <span class="font-semibold text-[#047857]">Double-Close &amp; 30% Runner Lock</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#10B981] cursor-pointer" title="Continuously books partial profits & instantly shifts live CoinSwitch SL (Fee-Adj BE at +0.65R/TP1, then trails 0.45R behind live mark every 2s)">
-          <input type="checkbox" data-flt="fastContinuousProfitSl" checked class="accent-[#059669] w-3.5 h-3.5" />
+          <input type="checkbox" data-flt="fastContinuousProfitSl" class="accent-[#059669] w-3.5 h-3.5" />
           <span class="font-semibold text-[#065F46]">⚡ Fast Continuous Profit-Lock + Instant SL Shift</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F0FDF4] border border-[#22C55E] cursor-pointer" title="Matches MTF v12.7 Indicator: Live Supertrend (10, 2.9) SL ratchet after TP1/TP2/TP3 + instant Market Exit on Supertrend Flip for all current & upcoming trades">
@@ -584,15 +617,11 @@
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#059669] cursor-pointer" title="4-TP Staircase Booking (30/20/20/0% + 30% ST Runner): TP1(30% Keep Initial SL), TP2(20% SL→TP1), TP3(20% SL→TP2), TP4(0% Book · SL→TP3 + 30% Supertrend(10,2.9))">
           <input type="checkbox" data-flt="fiveTpStaircaseSl" checked class="accent-[#059669] w-3.5 h-3.5" />
-          <span class="font-semibold text-[#065F46]">🎯 4-TP Staircase (40/25/20/15% · Keep SL→TP1→TP2→TP3)</span>
+          <span class="font-semibold text-[#065F46]">🎯 4-TP Staircase (40/25/20/15% · Entry→TP1→TP2→TP3)</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] border border-[#2563EB] cursor-pointer" title="Strict CoinSwitch-Confirmed Gate: Shows TP1–TP4 ✓ BOOKED or SL HIT on Desk ONLY after CoinSwitch PRO confirms the actual fill">
           <input type="checkbox" data-flt="strictCsTpConfirmGate" checked class="accent-[#2563EB] w-3.5 h-3.5" />
           <span class="font-semibold text-[#1D4ED8]">🔒 Strict CoinSwitch-Confirmed TP/SL Gate (No Fake Hits)</span>
-        </label>
-        <label class="flex items-center gap-2 p-2 rounded-lg border border-[#DDD4FA] bg-white cursor-pointer hover:bg-[#FAF8FF]">
-          <input type="checkbox" data-flt="tp1BeTightSl" class="accent-[#6D28D9] w-3.5 h-3.5" />
-          <span>🎯 TP1→Breakeven SL + Tight Payoff Shield</span>
         </label>
         <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF5FF] border border-[#C084FC] cursor-pointer" title="Pooled HTTP TCP Reuse + Per-Symbol Thread Lock + Pre-Warmed Decimal Tick/Qty Rounding">
           <input type="checkbox" data-flt="hftFastExec" checked class="accent-[#7C3AED] w-3.5 h-3.5" />
@@ -8297,20 +8326,20 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v220_vibranium_sniper8';
+    const DT_CONFIG_VERSION = 'v220_vibranium_sniper8_top';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
         configVersion: DT_CONFIG_VERSION,
         market: m,
         filters: {
-          orb: false, obv: false, rvol: true, supertrend: true,
+          orb: false, obv: true, rvol: true, supertrend: true,
           adx: true, squeeze: false, minSl: true, minRR: true,
           istGuard: true, obZone: true, preSweepBE: false, dailyBreaker: false,
-          gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
+          gradeAPlusOnly: true, instEma: true, instVwap: true, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
-          antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: true, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: true, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true,
+          antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: true, autoRegimeEarlyCatch: true,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: true, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true, realObFailClosed: true, coinPfMute: true, strictHtf4h1d: true, realObStrict75: true,
         },
         tp1R: 0.8, tp2R: 1.5, tp3R: 2.4, tp4R: 3.5, minRR: 1.5, minRvol: 1.4,
         minSlPct: m === 'CRYPTO' ? 0.85 : (m === 'NSE' ? 0.50 : 0.45),
