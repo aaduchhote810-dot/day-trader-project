@@ -151,6 +151,7 @@
             <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v219</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
+            <span id="topTradeActivePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]" title="Live Trade Execution Gate Status (shows INACTIVE TRADE whenever new entries are blocked)">✅ ACTIVE TRADE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
             <span id="topIst7dShieldPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]" title="Auto-Rolling 7-Day IST Red-Window Shield (Live CoinSwitch PRO)">🛡️ Strict IST Shield: Syncing...</span>
             <span id="topMarketRegimePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]" title="Live BTC/ETH ADX(14) + Choppiness(14) + Wick Ratio auto-toggles Early Catch">🚀 REGIME: Syncing...</span>
@@ -8194,7 +8195,7 @@
             html: `
               <div class="px-4 py-2.5 bg-[#0F172A] text-[#E2E8F0] font-mono-num space-y-1">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <span class="font-bold text-[#38BDF8]">🔍 LIVE CLOUD BOT STATUS (All CoinSwitch Crypto + US Stock Perps)</span>
+                  <span class="font-bold ${_apD.trade_blocked ? 'text-[#FCA5A5]' : 'text-[#38BDF8]'}">${_apD.trade_blocked ? `⛔ INACTIVE TRADE: ${String(_apD.trade_block_reason || 'Blocked').replace(/</g, '&lt;')}` : '✅ ACTIVE TRADE · LAST 24H NOT EXECUTED LOG (Instant · Long & Short)'}</span>
                   <span class="text-[10px] px-2 py-0.5 rounded bg-[#1E293B] text-[#A7F3D0]">Margin $${_mU} (5%) · Risk $${_bR} (A+ $${_aR}) · Heat $${_lH}/$${_mH} (${Number(_apD.max_heat_pct || 4.5).toFixed(1)}%) · Open ${_apD.open_positions || 0}/${_apD.max_open || 22} (${_apD.open_longs || 0}L/${_apD.open_shorts || 0}S)</span>
                 </div>
                 <div class="text-[11px] text-[#FDE68A]">${String(_apD.last_status || 'Scanning 24/7...').replace(/</g, '&lt;')} · Active TFs: ${_tfs}</div>
@@ -8202,8 +8203,14 @@
             `,
           });
         }
-        // 1. Live 24/7 Cloud Bot SKIP/ERR events from /api/autopilot/status
-        (state.cloudAutopilotEvents || []).forEach((ev, idx) => {
+        // 1. Instant Last-24-Hour Not Executed Log (0ms from /api/autopilot/status skip_log_24h + recent_events)
+        const _fast24hSkips = (Array.isArray(state.cloudSkipLog24h) && state.cloudSkipLog24h.length)
+          ? state.cloudSkipLog24h
+          : (state.cloudAutopilotEvents || []);
+        const _cut24hMs = Date.now() - 24 * 3600 * 1000;
+        _fast24hSkips.forEach((ev, idx) => {
+          const _evMs = Number(ev && ev.ts || 0) * 1000;
+          if (_evMs > 0 && _evMs < _cut24hMs) return;
           if (!ev || (ev.kind !== 'SKIP' && ev.kind !== 'ERR')) return;
           const ttl = String(ev.title || `${ev.symbol || ''} ${ev.side || ''} Not Executed`).replace(/</g, '&lt;');
           const msg = String(ev.reason || '').replace(/</g, '&lt;');
@@ -8445,7 +8452,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v219c';
+    const DT_CONFIG_VERSION = 'v219d';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -10724,6 +10731,21 @@
         if (det) det.textContent = `${d.last_status || 'Running 24/7'}${tfTag}${csCnt} · Margin $${_mUsd.toFixed(2)} · Risk $${_bRisk.toFixed(2)} (A+ $${_aRisk.toFixed(2)}) · Heat $${_lHeat.toFixed(2)}/$${_mHeat.toFixed(2)} · Open ${d.open_positions || 0}/${d.max_open || 22} (${d.open_longs || 0}/${d.max_same_side || 7}L · ${d.open_shorts || 0}/${d.max_same_side || 7}S) · Vol ≥$${_volM}M · Scans: ${d.scans_completed || 0}`;
         state.cloudAutopilotStatus = d;
         state.cloudAutopilotEvents = Array.isArray(d.recent_events) ? d.recent_events : [];
+        state.cloudSkipLog24h = Array.isArray(d.skip_log_24h) ? d.skip_log_24h : [];
+        const _taPill = document.getElementById('topTradeActivePill');
+        if (_taPill) {
+          const _isBlk = Boolean(d.trade_blocked) || !Boolean(d.enabled);
+          const _blkRsn = String(d.trade_block_reason || (!d.enabled ? 'Cloud Bot PAUSED' : '')).trim();
+          if (_isBlk) {
+            _taPill.textContent = _blkRsn ? `⛔ INACTIVE TRADE: ${_blkRsn}` : '⛔ INACTIVE TRADE';
+            _taPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#991B1B] shadow-xs';
+            _taPill.title = `New trades blocked: ${_blkRsn || 'Paused'}`;
+          } else {
+            _taPill.textContent = '✅ ACTIVE TRADE';
+            _taPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
+            _taPill.title = '24/7 Cloud Bot actively scanning all CoinSwitch Crypto + US Stock Perps (Long & Short)';
+          }
+        }
         if (typeof window.renderIntelTradeNotifications === 'function' && (state.intelNotifFilter === 'SKIP' || state.intelNotifFilter === 'ALL')) {
           window.renderIntelTradeNotifications();
         }

@@ -5550,7 +5550,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "active_tfs": _get_active_trading_timeframes()[0],
                 "blocked_tfs": _get_active_trading_timeframes()[1],
                 "tf_mode": _get_active_trading_timeframes()[2],
+                "trade_blocked": bool(CLOUD_AUTOPILOT.get("trade_blocked", False)),
+                "trade_block_reason": str(CLOUD_AUTOPILOT.get("trade_block_reason") or ""),
                 "recent_events": CLOUD_AUTOPILOT["recent_events"][:20],
+                "skip_log_24h": (CLOUD_AUTOPILOT.get("skip_log_24h") or [])[:200],
             })
             return
         self.send_error(404, "Not Found")
@@ -9413,7 +9416,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v219c"
+DESK_CONFIG_VERSION = "v219d"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9991,9 +9994,18 @@ CLOUD_AUTOPILOT = {
     "last_status": "Initializing 24/7 Cloud Autopilot...",
     "executed_setup_keys": set(),
     "recent_events": [],
+    "skip_log_24h": [],
+    "trade_blocked": False,
+    "trade_block_reason": "",
     "event_seq": 0,
     "tracked_positions": {},
 }
+
+
+def _ap_set_trade_block(blocked, reason=""):
+    """v219d: Single source of truth for top-header ACTIVE / INACTIVE TRADE status badge."""
+    CLOUD_AUTOPILOT["trade_blocked"] = bool(blocked)
+    CLOUD_AUTOPILOT["trade_block_reason"] = str(reason or "").strip() if blocked else ""
 
 
 def _ap_record_event(kind, symbol, side, title, reason, extra=None):
@@ -10027,6 +10039,22 @@ def _ap_record_event(kind, symbol, side, title, reason, extra=None):
     # Keep strictly Last 24 Hours (cap 500 to bound memory)
     ev_list[:] = [e for e in ev_list if int(e.get("ts") or now_ts) >= cutoff_24h][:500]
     CLOUD_AUTOPILOT["recent_events"] = ev_list[:40]
+    # v219d: Maintain instant Last-24h Not Executed ring buffer (deduped per symbol+side+title within 10m)
+    if str(kind or "").upper() in ("SKIP", "ERR"):
+        sk_list = CLOUD_AUTOPILOT.setdefault("skip_log_24h", [])
+        _dedup_hit = False
+        for _se in sk_list:
+            if (_se.get("symbol") == symbol and _se.get("side") == side and _se.get("title") == title
+                    and (now_ts - int(_se.get("ts") or 0)) < 600):
+                _se["ts"] = now_ts
+                _se["time"] = ist_now
+                _se["reason"] = reason
+                _dedup_hit = True
+                break
+        if not _dedup_hit:
+            sk_list.insert(0, dict(ev))
+        sk_list.sort(key=lambda e: int(e.get("ts") or 0), reverse=True)
+        sk_list[:] = [e for e in sk_list if int(e.get("ts") or now_ts) >= cutoff_24h][:200]
     # v150 Clean, Noise-Free Telegram Push:
     # Sends ONLY: Trade Execution, TP1/TP2/TP3 Hit (with booked profit), Profitable Supertrend Trail SL, and SL/Close!
     # Blocks noisy internal sync events (LIVE SL TIGHTENED, STAGED TP SYNCED, DUPLICATE TP CLEANED, SL UPDATE RETRY).
@@ -15653,6 +15681,7 @@ def _score_global_whale_candidate(sym, side, chg, qv, whale_map):
 def _run_cloud_autopilot_once():
     if not CLOUD_AUTOPILOT["enabled"]:
         CLOUD_AUTOPILOT["last_status"] = "Paused by user"
+        _ap_set_trade_block(True, "Cloud Bot PAUSED by user")
         return
     # v217j Post-Deploy Startup Grace Lock: during first 90s after Render deploy/restart, NEVER execute new entries
     # or disturb existing open positions/orders on CoinSwitch PRO.
@@ -15660,9 +15689,11 @@ def _run_cloud_autopilot_once():
     if _boot_elapsed < _DEPLOY_ENTRY_GRACE_SEC:
         _rem = int(max(1, round(_DEPLOY_ENTRY_GRACE_SEC - _boot_elapsed)))
         CLOUD_AUTOPILOT["last_status"] = f"Deploy Safe Warm-Up ({_rem}s) · Existing positions untouched"
+        _ap_set_trade_block(True, f"Deploy Safe Warm-Up ({_rem}s)")
         return
     if not (os.environ.get("COINSWITCH_API_KEY") and (os.environ.get("COINSWITCH_API_SECRET") or os.environ.get("COINSWITCH_SECRET_KEY"))):
         CLOUD_AUTOPILOT["last_status"] = "Waiting for CoinSwitch API keys in Render"
+        _ap_set_trade_block(True, "CoinSwitch API Keys Missing")
         return
 
     CLOUD_AUTOPILOT["last_scan_utc"] = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -15672,6 +15703,7 @@ def _run_cloud_autopilot_once():
     wc, wd = get_coinswitch_wallet()
     if wc != 200 or not isinstance(wd, dict) or not wd.get("ok") or wd.get("hft_stale") or (not wd.get("hft_ok", True)):
         CLOUD_AUTOPILOT["last_status"] = f"Paused entry (CoinSwitch HFT API retry): {wd.get('hft_error') or 'sync retry'}" if isinstance(wd, dict) else "CoinSwitch wallet sync retry on next cycle"
+        _ap_set_trade_block(True, "CoinSwitch HFT API Retry")
         return
 
     cs_listed = _ap_get_coinswitch_listed_symbols()
@@ -15695,71 +15727,105 @@ def _run_cloud_autopilot_once():
     tickers = uni.get("items") or []
     if not tickers:
         CLOUD_AUTOPILOT["last_status"] = "Multi-exchange ticker fetch retry on next cycle"
+        _ap_set_trade_block(True, "Market Feed Sync Retry")
         return
 
     stable_skip = ("USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT", "EURUSDT", "BUSDUSDT", "DAIUSDT")
     _ud_ws = get_user_defaults()
-    _use_whale_sel = bool((_ud_ws.get("filters") or {}).get("instWhaleSelect", False))
-    _use_news_guard = bool((_ud_ws.get("filters") or {}).get("newsMacroGuard", True))
+    _fl_bot = (_ud_ws.get("filters") or {})
+    _use_whale_sel = bool(_fl_bot.get("instWhaleSelect", False))
+    _use_news_guard = bool(_fl_bot.get("newsMacroGuard", False))
     if _use_news_guard:
         _mg_ok, _mg_msg, _mg_intel = _ap_check_deep_news_macro_guard("BTCUSDT", "BUY")
         if (not _mg_ok) and _mg_intel.get("active_blackout"):
             CLOUD_AUTOPILOT["last_status"] = f"⛔ MACRO EVENT GUARD: {_mg_msg}"
+            _ap_set_trade_block(True, f"Macro Event Blackout: {_mg_msg}")
             _ap_record_event("SKIP", "MACRO", "WAIT", "Macro Event Blackout (±30m)", _mg_msg)
             return
+
+    # v219d: Check global session / market-open / macro locks up front so top-header shows INACTIVE TRADE immediately
+    if bool(_fl_bot.get("istGuard", True)):
+        _ist_hr_blk = datetime.now(IST_TZ).hour
+        if _ist_hr_blk in (1, 4, 6, 7, 8, 17):
+            _ist_msg = f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST · 18/24h Shield)"
+            CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_ist_msg}"
+            _ap_set_trade_block(True, _ist_msg)
+            _ap_record_event("SKIP", "SESSION", "WAIT", f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST)", f"New entries paused during blocked IST hour {_ist_hr_blk:02d}:00 IST (open positions & trailing SL remain active).")
+            return
+    if bool(_fl_bot.get("openSettleBlock", True)):
+        _settle_m_ap = max(5, min(60, int(float(_ud_ws.get("openSettleMins", 20) or 20))))
+        _settle_ok_ap, _settle_lbl_ap = _check_major_market_open_settle(_settle_m_ap)
+        if _settle_ok_ap:
+            _now_ist_ap = datetime.now(IST_TZ)
+            _ist_min_ap = _now_ist_ap.hour * 60 + _now_ist_ap.minute
+            if (5 * 60 + 30) <= _ist_min_ap < (5 * 60 + 30 + _settle_m_ap):
+                _settle_ok_ap = False
+                _settle_lbl_ap = f"Crypto UTC Daily Open Settle ({_settle_m_ap}m · 05:30 IST)"
+        if not _settle_ok_ap:
+            CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_settle_lbl_ap}"
+            _ap_set_trade_block(True, _settle_lbl_ap)
+            _ap_record_event("SKIP", "SESSION", "WAIT", "Market Open Settlement Pause", f"New entries paused during {_settle_lbl_ap} to avoid open-bell stop hunts.")
+            return
+    if bool(_fl_bot.get("macroEventLock", True)):
+        _mac_ok_ap, _mac_lbl_ap = _check_scheduled_macro_event_lock()
+        if not _mac_ok_ap:
+            CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_mac_lbl_ap}"
+            _ap_set_trade_block(True, _mac_lbl_ap)
+            _ap_record_event("SKIP", "MACRO", "WAIT", "Scheduled Macro Lock", f"New entries paused: {_mac_lbl_ap}")
+            return
+
     _whale_map = _fetch_global_whale_bigdata_map() if _use_whale_sel else {}
+    min_vol_gate = _get_adaptive_crypto_min_vol(max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 7_000_000)))
+    _max_chg_cap = 10.0 if bool(_fl_bot.get("antiChaseWick", False)) else 35.0
     cands = []
     for t in tickers:
         sym = str(t.get("symbol", "")).upper()
         _sym_norm = sym.replace(".P", "")
         if not _sym_norm.endswith("USDT") or _sym_norm in stable_skip:
             continue
-        if bool((_ud_ws.get("filters") or {}).get("pureCryptoOnly", True)) and _is_v214_stock_perp(sym):
+        _is_stk_perp = _is_v214_stock_perp(sym)
+        if bool(_fl_bot.get("pureCryptoOnly", False)) and _is_stk_perp:
             continue
         if cs_listed and sym not in cs_listed:
             continue
         try:
-            qv = float(t.get("quoteVolume") or 0)
+            # v219d: Use ACTUAL GLOBAL All-Exchange 24h Volume (Binance Futures + Bybit + Binance Spot + CoinSwitch), not CoinSwitch-only
+            qv = float(t.get("allExchangeVolume") or t.get("quoteVolume") or 0)
             chg = float(t.get("priceChangePercent") or 0)
             lp = float(t.get("lastPrice") or 0)
-            hi = float(t.get("highPrice") or lp)
-            lo = float(t.get("lowPrice") or lp)
         except Exception:
             continue
-        min_vol_gate = _get_adaptive_crypto_min_vol(max(0.0, float(CLOUD_AUTOPILOT.get("min_vol_usd") if CLOUD_AUTOPILOT.get("min_vol_usd") is not None else 20_000_000)))
         if not t.get("csValid", True):
             continue
-        _max_chg_cap = 10.0 if bool((_ud_ws.get("filters") or {}).get("antiChaseWick", False)) else 35.0
-        # v218j 65-75 trades/day optimal mover floor: 0.85% move + 0.58/0.42 range position
-        if lp <= 0 or qv < min_vol_gate or abs(chg) < 0.85 or abs(chg) > _max_chg_cap:
+        # US Stock Perps have billions in real US equity volume; use $50k local liquidity floor so they are never choked by crypto $7M floor
+        _vol_floor = 50_000.0 if _is_stk_perp else min_vol_gate
+        if lp <= 0 or qv < _vol_floor or abs(chg) > _max_chg_cap:
             continue
-        rng = max(1e-10, hi - lo)
-        pos_in_rng = (lp - lo) / rng
-        if chg >= 0.85 and pos_in_rng >= 0.58:
-            sc_val = _score_global_whale_candidate(sym, "BUY", chg, qv, _whale_map) if _use_whale_sel else (abs(chg) + math.log10(max(10.0, qv)))
-            cands.append((sc_val, sym, "BUY", "5m" if abs(chg) >= 4.5 else "15m"))
-        elif chg <= -0.85 and pos_in_rng <= 0.42:
-            sc_val = _score_global_whale_candidate(sym, "SELL", chg, qv, _whale_map) if _use_whale_sel else (abs(chg) + math.log10(max(10.0, qv)))
-            cands.append((sc_val, sym, "SELL", "5m" if abs(chg) >= 4.5 else "15m"))
+        # v219d: ZERO directional interlinkage or 24h bias lock — evaluate BOTH BUY (Long) and SELL (Short) independently on every qualifying coin!
+        sc_val = (abs(chg) + math.log10(max(10.0, qv))) + (2.0 if _is_stk_perp else 0.0)
+        cands.append((sc_val, sym, "BOTH", "5m" if abs(chg) >= 4.5 else "15m"))
 
     cands.sort(key=lambda x: x[0], reverse=True)
-    top_cands = cands  # v219a: scan 100% of ALL qualifying CoinSwitch coins (Crypto + US Stock Perps) simultaneously
+    top_cands = cands  # v219d: scan 100% of ALL qualifying CoinSwitch coins (Crypto + US Stock Perps) in BOTH Long & Short independently
 
     _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes()
     if _tf_mode_now in ("TOP3_AUTO", "TOP2_AUTO", "BEST_POS_AUTO") and (not _TOP2_TF_STATE.get("synced")):
         _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes(force_refresh=True)
         if not _TOP2_TF_STATE.get("synced"):
             CLOUD_AUTOPILOT["last_status"] = "⏳ SYNCING COINSWITCH HISTORY: Waiting for TF accuracy before trading"
+            _ap_set_trade_block(True, "Syncing CoinSwitch TF History")
             return
     if not _act_tfs_now:
         CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe ≥80% accuracy & Net +ve (5m–1d)"
+        _ap_set_trade_block(True, "No Qualified TF ≥80% & Net +ve")
+        _ap_record_event("SKIP", "TF_GATE", "WAIT", "No Qualified Timeframe (≥80% & +$)", "Paused: No timeframe currently has ≥80% accuracy & Net +ve P&L.")
         return
 
     # v180 3-Consecutive-Loss / -$15 (2h) Auto Cool-Down Circuit Breaker (60 min pause on new entries)
-    _fl_bot = (_ud_ws.get("filters") or {})
     _db_blk_ap, _db_net_ap, _db_lim_ap, _db_msg_ap = _check_daily_loss_breaker_v218()
     if _db_blk_ap:
         CLOUD_AUTOPILOT["last_status"] = f"Daily Loss Breaker Active (${_db_net_ap:+.2f} <= -${_db_lim_ap:.0f}) · Resumes 00:00 IST"
+        _ap_set_trade_block(True, f"Daily Loss Breaker (${_db_net_ap:+.2f})")
         _ap_record_event("SKIP", "SHIELD", "WAIT", f"Daily Loss Breaker (-${_db_lim_ap:.0f})", _db_msg_ap)
         return
     if bool(_fl_bot.get("lossStreakCooldown60m", False)):
@@ -15768,6 +15834,7 @@ def _run_cloud_autopilot_once():
         if _now_cb < _cb_until:
             _rem_m = max(1, int((_cb_until - _now_cb) / 60))
             CLOUD_AUTOPILOT["last_status"] = f"❄️ AUTO COOL-DOWN ({_rem_m}m left · 3L / -$15 Shield)"
+            _ap_set_trade_block(True, f"Smart Cool-Down ({_rem_m}m left)")
             return
         try:
             _rt_c = (_CS_RECENT_TRADES_CACHE.get("payload") or {}).get("trades") or []
@@ -15786,6 +15853,7 @@ def _run_cloud_autopilot_once():
                 if (_consec3_loss or _loss_2h <= -15.0) and (_now_cb - _latest_ts_s) < _cd_sec_v218i:
                     CLOUD_AUTOPILOT["loss_cooldown_until"] = _latest_ts_s + _cd_sec_v218i
                     CLOUD_AUTOPILOT["last_status"] = f"❄️ SMART COOL-DOWN TRIGGERED ({_cd_min_v218i}m pause · 3L Shield)"
+                    _ap_set_trade_block(True, f"Smart Cool-Down ({_cd_min_v218i}m)")
                     _ap_record_event("SKIP", "SHIELD", "WAIT", f"Smart Cool-Down ({_cd_min_v218i}m)", f"Triggered: 3L={_consec3_loss}, 2hNet=${_loss_2h:.2f}")
                     return
         except Exception:
@@ -15803,45 +15871,57 @@ def _run_cloud_autopilot_once():
     if len(live_pos) >= _eff_max_open:
         _hol_tag = f"🎄 Holiday Safe-Mode ({_hol_name} · Max 3 Open · 50% Size) · " if _is_hol_now else ""
         CLOUD_AUTOPILOT["last_status"] = f"{_hol_tag}At max open cap ({len(live_pos)}/{_eff_max_open}) · Monitoring {len(cs_listed) or len(cands)} CoinSwitch coins"
+        _ap_set_trade_block(True, f"Max Open Cap Full ({len(live_pos)}/{_eff_max_open})")
         if top_cands:
             _, top_s, top_side, _ = top_cands[0]
-            _ap_record_event("SKIP", top_s, top_side, f"{top_s} Not Executed (Max Open Cap)", f"Skipped: Max Open Trades limit reached ({len(live_pos)}/{CLOUD_AUTOPILOT['max_open']} open on CoinSwitch PRO)")
+            _ap_record_event("SKIP", top_s, top_side, f"{top_s} Not Executed (Max Open Cap)", f"Skipped: Max Open Trades limit reached ({len(live_pos)}/{_eff_max_open} open on CoinSwitch PRO)")
         return
 
-    # Evaluate top 24 CoinSwitch-listed movers in parallel so every CoinSwitch coin gets scanned fast
+    # v219d: Evaluate 100% of qualifying CoinSwitch coins (Crypto + US Stock Perps) in BOTH BUY & SELL independently
     results = []
+    _tf_list_scan, _blocked_tfs_scan, _tf_mode_scan = _get_active_trading_timeframes()
     def _eval_one(item):
-        _, sym, side, _tf_hint = item
+        _, sym, side_req, _tf_hint = item
         if sym in open_syms:
-            return (sym, side, None, 10, ["Already open on CoinSwitch PRO (1-order guard)"])
-        _mf_ok, _mf_boost, _mf_reason, _mf_meta = _v217_evaluate_money_flow_influence(sym, side, market="CRYPTO", fl_cfg=_fl_bot)
-        if (not _mf_ok) and bool(_fl_bot.get("sectorFlowGate", False)):
-            return (sym, side, None, 0, [_mf_reason])
-        if _use_same_side_cap:
-            with _corr_cap_lock:
-                if side == "BUY" and _open_longs_cnt >= _max_same_side:
-                    return (sym, side, None, 0, [f"Same-Side Cap: {_open_longs_cnt}/{_max_same_side} Longs already open"])
-                if side == "SELL" and _open_shorts_cnt >= _max_same_side:
-                    return (sym, side, None, 0, [f"Same-Side Cap: {_open_shorts_cnt}/{_max_same_side} Shorts already open"])
-        tf_list, _blocked_tfs, _tf_mode = _get_active_trading_timeframes()
-        best_pts = -1
-        best_failed = []
-        best_tf = tf_list[0]
-        for tf_try in tf_list:
-            setup, pts, failed = _ap_verify_institutional_aplus(sym, side, interval=tf_try)
-            if setup:
-                if _mf_boost > 0 and isinstance(setup, dict):
-                    setup["money_flow_boost"] = _mf_boost
-                    setup["money_flow_sector"] = _mf_meta.get("sector", "")
-                    setup["money_flow_bias"] = _mf_meta.get("bias", "")
-                return (sym, side, setup, pts + _mf_boost, [])
-            if pts > best_pts:
-                best_pts = pts
-                best_failed = [f"[{tf_try}] " + ", ".join(failed)] if failed else []
-                best_tf = tf_try
-        return (sym, side, None, max(0, best_pts), best_failed or [f"No match on {best_tf}"])
+            return (sym, "BOTH", None, 10, ["Already open on CoinSwitch PRO (1-order guard)"])
+        _sides_to_check = ("BUY", "SELL") if side_req == "BOTH" else (side_req,)
+        best_match = None
+        best_miss = (sym, "BUY", None, -1, [f"No match on {_tf_list_scan[0]}"])
+        for _sd in _sides_to_check:
+            _mf_ok, _mf_boost, _mf_reason, _mf_meta = _v217_evaluate_money_flow_influence(sym, _sd, market="CRYPTO", fl_cfg=_fl_bot)
+            if (not _mf_ok) and bool(_fl_bot.get("sectorFlowGate", False)):
+                if best_miss[3] < 0:
+                    best_miss = (sym, _sd, None, 0, [_mf_reason])
+                continue
+            if _use_same_side_cap:
+                with _corr_cap_lock:
+                    if _sd == "BUY" and _open_longs_cnt >= _max_same_side:
+                        if best_miss[3] < 0:
+                            best_miss = (sym, _sd, None, 0, [f"Same-Side Cap: {_open_longs_cnt}/{_max_same_side} Longs already open"])
+                        continue
+                    if _sd == "SELL" and _open_shorts_cnt >= _max_same_side:
+                        if best_miss[3] < 0:
+                            best_miss = (sym, _sd, None, 0, [f"Same-Side Cap: {_open_shorts_cnt}/{_max_same_side} Shorts already open"])
+                        continue
+            for tf_try in _tf_list_scan:
+                setup, pts, failed = _ap_verify_institutional_aplus(sym, _sd, interval=tf_try)
+                if setup:
+                    if _mf_boost > 0 and isinstance(setup, dict):
+                        setup["money_flow_boost"] = _mf_boost
+                        setup["money_flow_sector"] = _mf_meta.get("sector", "")
+                        setup["money_flow_bias"] = _mf_meta.get("bias", "")
+                    _cand_m = (sym, _sd, setup, pts + _mf_boost, [])
+                    if best_match is None or _cand_m[3] > best_match[3]:
+                        best_match = _cand_m
+                    break
+                if pts > best_miss[3]:
+                    _bf = [f"[{tf_try}] " + ", ".join(failed)] if failed else [f"No match on {tf_try}"]
+                    best_miss = (sym, _sd, None, max(0, pts), _bf)
+        if best_match is not None:
+            return best_match
+        return (best_miss[0], best_miss[1], None, max(0, best_miss[3]), best_miss[4])
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
         results = list(ex.map(_eval_one, top_cands))
     # v217e: Prioritize Money-Flow-Aligned Sector Leaders first
     results.sort(key=lambda r: (1 if r[2] else 0, int((r[2] or {}).get("money_flow_boost", 0)) if isinstance(r[2], dict) else 0, r[3]), reverse=True)
@@ -15888,6 +15968,10 @@ def _run_cloud_autopilot_once():
     CLOUD_AUTOPILOT["open_longs"] = _open_longs_cnt
     CLOUD_AUTOPILOT["open_shorts"] = _open_shorts_cnt
     CLOUD_AUTOPILOT["max_same_side"] = _max_same_side
+    if live_eq > 0 and (_running_heat_usd + _base_cr_risk_live) > _max_heat_usd:
+        _ap_set_trade_block(True, f"{_max_heat_pct_cfg:.1f}% Heat Cap Full (${_running_heat_usd:.2f}/${_max_heat_usd:.2f})")
+    else:
+        _ap_set_trade_block(False, "")
     executed_any = False
     best_near_miss = None
     for sym, side, setup, pts, failed in results:
@@ -16008,12 +16092,12 @@ def _run_cloud_autopilot_once():
             err_msg = (ores.get("error") if isinstance(ores, dict) else str(ores)) or f"HTTP {oc}"
             _ap_record_event("ERR", sym, side, f"{sym} Rejected by CoinSwitch PRO", f"Exchange rejected order: {err_msg}")
 
-    # v219b: Always record top 3 highest-scoring non-executed CoinSwitch coins so Not Executed Reasons tab is never empty
+    # v219d: Record top 5 highest-scoring non-executed CoinSwitch coins (Last 24h instant log)
     near_misses = sorted(
         [(sym, side, pts, failed) for sym, side, setup, pts, failed in results if not setup and failed],
         key=lambda x: x[2],
         reverse=True,
-    )[:3]
+    )[:5]
     for bm_sym, bm_side, bm_pts, bm_failed in near_misses:
         if "Already open" in bm_failed[0]:
             _ap_record_event("SKIP", bm_sym, bm_side, f"{bm_sym} ({bm_side}) Not Executed — Already Open", "Reason: Already has an open position on CoinSwitch PRO (1-order guard)")
