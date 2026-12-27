@@ -69,7 +69,7 @@
   "dailyLossLimitUsd": 24.0,
   "slSwing": 5.0,
   "slAtrMult": 0.0,
-  "slFallbackAtrMult": 2.25,
+  "slFallbackAtrMult": 2.0,
   "slBufferPct": 0.2,
   "minTp1MovePct": 0.25,
   "minBlendedRR": 0.65,
@@ -223,7 +223,7 @@
       "minRR": 1.5,
       "coin3LossCooldown24h": true,
       "slSwing": 5.0,
-      "slFallbackAtrMult": 2.25,
+      "slFallbackAtrMult": 2.0,
       "budget": {
         "capital": 30,
         "riskPct": 10,
@@ -241,8 +241,8 @@
       "liqSweepValidBars": 5.0,
       "stPeriod": 10.0,
       "stMult": 2.9,
-      "updated_at_ist": "28 Dec 02:11:34 AM IST",
-      "updated_at_ts": 1798404094825
+      "updated_at_ist": "28 Dec 02:12:18 AM IST",
+      "updated_at_ts": 1798404138724
     },
     "NSE": {
       "filters": {
@@ -372,7 +372,7 @@
       "tp4QtyPct": 0
     }
   },
-  "updated_at_ist": "28 Dec 02:11:34 AM IST",
-  "updated_at_ts": 1798404094825,
+  "updated_at_ist": "28 Dec 02:12:18 AM IST",
+  "updated_at_ts": 1798404138724,
   "github_synced": true
 }
