@@ -16026,6 +16026,21 @@ def _run_cloud_autopilot_once():
     except Exception:
         pass
 
+    # Pre-flight Insufficient Free Balance guard: pause new entries & show Not Executed notification while keeping open TP/SL active
+    live_avail = float(wd.get("hft_available_balance") or 0.0)
+    if live_eq > 0.0 and live_avail < tier_margin:
+        _insuff_msg = f"Insufficient Balance (Free ${live_avail:.2f} < Required ${tier_margin:.2f})"
+        CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_insuff_msg}"
+        _ap_set_trade_block(True, _insuff_msg)
+        _ap_record_event(
+            "SKIP",
+            "WALLET",
+            "WAIT",
+            "Insufficient Balance — Cannot Take Trade",
+            f"Free wallet balance ${live_avail:.2f} is below required trade margin ${tier_margin:.2f}. New entries paused until an open trade frees margin (open TP/SL management remains active).",
+        )
+        return
+
     # 2. Fetch 100% of ALL CoinSwitch PRO listed coins (Crypto + US Stock/ETF Perps like SNDKUSDT.P)
     _uni_mode_ap = "CRYPTO" if bool(((get_user_defaults().get("filters") or {}).get("pureCryptoOnly", False))) else "ALL"
     uni = get_all_coinswitch_multi_exchange_universe(mode=_uni_mode_ap)
