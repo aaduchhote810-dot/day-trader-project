@@ -3501,12 +3501,17 @@ def _portal_admin_handle_post(path, body, req_handler):
         synced_ok = bool(ok_a and isinstance(res_a, dict) and str(res_a.get("status") or "").lower() == "ok" and (res_a.get("synced") is True or res_a.get("investor_id") or res_a.get("inv_id")))
         if (not synced_ok) and local_item:
             target_iid = exp_inv_id or str(local_item.get("investor_id") or "").strip().upper()
+            amt_inr_f = float(local_item.get("amount_inr") or 0)
             if is_wdr:
                 direct_pl = {
                     "action": "withdraw",
                     "investor_id": target_iid,
                     "telegram_id": str(local_item.get("telegram_id") or ""),
-                    "amount_inr": float(local_item.get("amount_inr") or 0),
+                    "withdrawal_inr": amt_inr_f,
+                    "amount_inr": amt_inr_f,
+                    "withdrawal_timestamp": ap_ist_str,
+                    "withdrawal_date": ap_ist_str,
+                    "approved_at_ist": ap_ist_str,
                     "note": f"Approved {req_id} @ {ap_ist_str}",
                     "timestamp": ap_ist_str,
                 }
@@ -3518,17 +3523,25 @@ def _portal_admin_handle_post(path, body, req_handler):
                     "name": str(local_item.get("name") or ""),
                     "contact": str(local_item.get("contact") or ""),
                     "telegram_id": str(local_item.get("telegram_id") or ""),
-                    "amount_inr": float(local_item.get("amount_inr") or 0),
+                    "invested_inr": amt_inr_f,
+                    "amount_inr": amt_inr_f,
+                    "invested_date": ap_ist_str,
+                    "approved_at_ist": ap_ist_str,
                     "utr": str(local_item.get("utr") or req_id),
                     "timestamp": ap_ist_str,
                 }
             ok_d, res_d = _pool_sheet_post(direct_pl, timeout=25)
             if ok_d and isinstance(res_d, dict) and str(res_d.get("status") or "").lower() == "ok":
-                synced_ok = True
-                res_a = dict(res_d)
-                res_a["synced"] = True
-                res_a["investor_id"] = res_d.get("investor_id") or res_d.get("inv_id") or target_iid
-                res_a["approved_at_ist"] = ap_ist_str
+                # v227: Strictly verify Google Sheet actually applied the non-zero INR deposit/withdrawal!
+                applied_amt = float(res_d.get("added_inr") or res_d.get("withdrawn_now_inr") or 0)
+                if applied_amt > 0:
+                    synced_ok = True
+                    res_a = dict(res_d)
+                    res_a["synced"] = True
+                    res_a["investor_id"] = res_d.get("investor_id") or res_d.get("inv_id") or target_iid
+                    res_a["approved_at_ist"] = res_d.get("effective_timestamp") or res_d.get("withdrawal_timestamp") or ap_ist_str
+                else:
+                    res_a = {"status": "error", "message": f"Google Sheet returned 0 INR applied for {target_iid}. Please retry."}
 
         if synced_ok:
             if local_item:
