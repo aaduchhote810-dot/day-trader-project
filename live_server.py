@@ -9612,27 +9612,27 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_pureswing"
+DESK_CONFIG_VERSION = "v220_vibranium_sweet6"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
     "filters": {
         "orb": False, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
-        "istGuard": True, "obZone": True, "preSweepBE": True, "dailyBreaker": True, "swingTrailSlShift": True, "mtfConfluenceBoost": True, "mtfWeightedScore6": True, "mtfPureAtrTps": False,
+        "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
         "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True, "realObFailClosed": True, "coinPfMute": True, "strictHtf4h1d": False, "realObStrict75": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.4, "minSlPct": 0.85, "minAdx": 20,
-    "minGrade": "A+", "maxSlPct": 12.0, "dailyLossLimitUsd": 24.0, "slSwing": 5, "slAtrMult": 0.0, "slFallbackAtrMult": 2.0, "slBufferPct": 0.20,
+    "minGrade": "A+", "maxSlPct": 2.5, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 20,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 40, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
-        "marginUsd": 40, "maxLossPct": 15, "maxOpen": 50, "minVolUsd": 20000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
+        "marginUsd": 40, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
         "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 100.0,
         "compoundStepUsd": 5.0, "compoundBelowBaseUsd": 30.0, "compoundPct": 10.0, "compoundMaxUsd": 250.0,
@@ -10189,7 +10189,7 @@ CLOUD_AUTOPILOT = {
     "enabled": os.environ.get("AUTO_PILOT_24X7", "true").strip().lower() not in ("0", "false", "off", "no"),
     "interval_sec": max(12, int(os.environ.get("AUTO_PILOT_INTERVAL", "12") or 12)),
     "max_open": max(1, min(50, int(float(_BOOT_AE.get("maxOpen") or os.environ.get("AUTO_PILOT_MAX_OPEN", "50") or 50)))),
-    "max_loss_pct": max(1.0, min(50.0, float(_BOOT_AE.get("maxLossPct") or os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "15") or 15.0))),
+    "max_loss_pct": max(1.0, min(50.0, float(_BOOT_AE.get("maxLossPct") or os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "10") or 10.0))),
     "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 20_000_000)),
     "running": False,
     "last_scan_utc": "",
@@ -13040,150 +13040,6 @@ def _get_ist_7d_shield_status(trades_override=None):
     }
 
 
-def _ap_calc_wilder_atr14(highs, lows, closes, i_last, period=14):
-    """Exact TradingView Pine Script ta.atr(14) using Wilder's RMA smoothing."""
-    n = min(len(highs), len(lows), len(closes))
-    end = min(int(i_last), n - 1)
-    if end < 1:
-        return 0.0
-    trs = []
-    for k in range(1, end + 1):
-        trs.append(max(highs[k] - lows[k], abs(highs[k] - closes[k - 1]), abs(lows[k] - closes[k - 1])))
-    if not trs:
-        return 0.0
-    if len(trs) <= period:
-        return sum(trs) / float(len(trs))
-    rma = sum(trs[:period]) / float(period)
-    alpha = 1.0 / float(period)
-    for tr_v in trs[period:]:
-        rma = (alpha * tr_v) + ((1.0 - alpha) * rma)
-    return rma
-
-
-def _get_tf_native_profile(interval, base_min_sl_pct=0.85, base_max_sl_pct=12.0):
-    """v220_vibranium_pureswing: Native per-TF Swing SL bounds; risk stays fixed at 15% via dynamic leverage = floor(15% / SL%)."""
-    tf = str(interval or "15m").strip().lower()
-    b_min = max(0.45, float(base_min_sl_pct or 0.85))
-    b_max = max(3.0, float(base_max_sl_pct or 12.0))
-    table = {
-        "5m":  {"min_sl": min(b_min, 0.55), "max_sl": max(b_max, 8.0),  "min_atr": 0.0},
-        "15m": {"min_sl": b_min,            "max_sl": max(b_max, 10.0), "min_atr": 0.0},
-        "30m": {"min_sl": max(b_min, 1.00), "max_sl": max(b_max, 11.0), "min_atr": 0.0},
-        "1h":  {"min_sl": max(b_min, 1.15), "max_sl": max(b_max, 12.0), "min_atr": 0.0},
-        "2h":  {"min_sl": max(b_min, 1.35), "max_sl": max(b_max, 13.0), "min_atr": 0.0},
-        "4h":  {"min_sl": max(b_min, 1.60), "max_sl": max(b_max, 14.0), "min_atr": 0.0},
-        "1d":  {"min_sl": max(b_min, 2.00), "max_sl": max(b_max, 15.0), "min_atr": 0.0},
-    }
-    return table.get(tf, {"min_sl": b_min, "max_sl": max(b_max, 12.0), "min_atr": 0.0})
-
-
-def _get_tf_adaptive_max_sl_pct(interval, base_max_sl_pct=4.5):
-    """v220_vibranium_mtftf: Native per-TF structural Max SL ceiling."""
-    return _get_tf_native_profile(interval, base_max_sl_pct=base_max_sl_pct)["max_sl"]
-
-
-def _calc_mtf_v127_swing_sl(highs, lows, i_last, c_now, atr14, is_buy, interval, ud, fl):
-    """Exact MTF Confluence Signal Engine v12.7 Pine Script Swing Structure SL:
-    - Confirmed pivotlow(low, N, N) / pivothigh(high, N, N) across full kline history (default N=5, 11-candle swing).
-    - Adds 0.25 * ATR(14) protective buffer beyond confirmed swing (zero 10-bar local wick fallback!).
-    - If no confirmed swing exists on protective side of entry: fallback = entry -/+ (2.0 + slAtrMult) * ATR(14) (2.25*ATR).
-    - NEVER slices a valid structural Swing SL inside the swing! If structural SL exceeds TF-adaptive MaxSL%, returns ok=False so the trade is skipped cleanly; otherwise dynamic leverage auto-scales (maxLossPct / sl_pct).
-    """
-    _tf_prof = _get_tf_native_profile(interval, base_min_sl_pct=float(ud.get("minSlPct") or 0.85), base_max_sl_pct=float(ud.get("maxSlPct") or 4.5))
-    min_sl_frac = max(0.0045, _tf_prof["min_sl"] / 100.0) if fl.get("minSl", True) else 0.0045
-    tf_max_sl_pct = _tf_prof["max_sl"]
-    max_sl_frac = max(min_sl_frac + 0.002, tf_max_sl_pct / 100.0)
-    sl_swing = max(2, min(15, int(float(ud.get("slSwing") or 5))))
-    sl_atr_m = max(0.0, min(3.0, float(ud.get("slAtrMult") if ud.get("slAtrMult") is not None else 0.0)))
-    _use_confirmed_swing = bool(fl.get("confirmedSwingSl", True))
-
-    confirmed_swing = None
-    if _use_confirmed_swing and i_last >= (2 * sl_swing):
-        _piv_end = i_last - sl_swing
-        _piv_start = sl_swing
-        for _p in range(_piv_end, _piv_start - 1, -1):
-            if _p - sl_swing < 0 or _p + sl_swing > i_last:
-                continue
-            if is_buy:
-                _v = lows[_p]
-                if (_v < c_now
-                        and all(_v <= lows[_k] for _k in range(_p - sl_swing, _p))
-                        and all(_v < lows[_k] for _k in range(_p + 1, _p + sl_swing + 1))):
-                    confirmed_swing = _v
-                    break
-            else:
-                _v = highs[_p]
-                if (_v > c_now
-                        and all(_v >= highs[_k] for _k in range(_p - sl_swing, _p))
-                        and all(_v > highs[_k] for _k in range(_p + 1, _p + sl_swing + 1))):
-                    confirmed_swing = _v
-                    break
-
-    sl_buf_frac = max(0.0, min(0.005, float(ud.get("slBufferPct") if ud.get("slBufferPct") is not None else 0.20) / 100.0))
-    if confirmed_swing is not None:
-        _sw_buf = (confirmed_swing * (1.0 - sl_buf_frac)) if is_buy else (confirmed_swing * (1.0 + sl_buf_frac))
-        raw_sl = (_sw_buf - atr14 * sl_atr_m) if is_buy else (_sw_buf + atr14 * sl_atr_m)
-        sl_method = (
-            f"Swing({sl_swing},{sl_swing}){'-' if is_buy else '+'}{sl_buf_frac*100:.2f}%"
-            if sl_atr_m <= 0.0
-            else f"Swing({sl_swing},{sl_swing}){'-' if is_buy else '+'}{sl_buf_frac*100:.2f}%+{sl_atr_m:.2f}ATR"
-        )
-    else:
-        _fb_mult = 2.0 + sl_atr_m
-        _fb_base = (c_now - atr14 * _fb_mult) if is_buy else (c_now + atr14 * _fb_mult)
-        raw_sl = (_fb_base * (1.0 - sl_buf_frac)) if is_buy else (_fb_base * (1.0 + sl_buf_frac))
-        sl_method = f"MTF Fallback {_fb_mult:.2f}ATR{'-' if is_buy else '+'}{sl_buf_frac*100:.2f}%"
-
-    raw_dist = abs(c_now - raw_sl)
-    # Anti-noise / anti-fee-killer floor: expand outward (never inward) if structural SL is tighter than minSlPct
-    struct_dist = max(c_now * min_sl_frac, raw_dist)
-    struct_pct = (struct_dist / max(1e-9, c_now)) * 100.0
-    if struct_dist > (c_now * max_sl_frac):
-        return {
-            "ok": False,
-            "reason": f"Structural {sl_method} SL {struct_pct:.2f}% > {tf_max_sl_pct:.1f}% ({interval} cap) — skipped (no mid-swing slice)",
-            "sl_dist": struct_dist,
-            "sl_pct": struct_pct,
-            "sl_method": sl_method,
-            "confirmed_swing": confirmed_swing,
-        }
-    sign = 1.0 if is_buy else -1.0
-    return {
-        "ok": True,
-        "sl_px": c_now - sign * struct_dist,
-        "sl_dist": struct_dist,
-        "sl_pct": struct_pct,
-        "sl_method": sl_method,
-        "confirmed_swing": confirmed_swing,
-        "tf_max_sl_pct": tf_max_sl_pct,
-    }
-
-
-def _calc_mtf_weighted_score(all_checks, real_ob_confirmed=False):
-    """MTF v12.7 Weighted Confluence Score (threshold >= 6.0):
-    Core structural pillars (OB +2, Real OB +2, Supertrend +2) + Order-flow/SMC (Taker/OBV +1.5, LiqSweep/FVG +1.5)
-    + Momentum/Context (VWAP +1, ORB +1, Vol +1, ADX +1, HTF 4h/1d +1)."""
-    weights = {
-        "obZone": 2.0,
-        "supertrend": 2.0,
-        "obv": 1.5,
-        "instLiqSweep": 1.5,
-        "instFvg": 1.5,
-        "instVwap": 1.0,
-        "orb": 1.0,
-        "rvol": 1.0,
-        "adx": 1.0,
-        "htfAlign4h1d": 1.0,
-    }
-    score = 2.0 if real_ob_confirmed else 0.0
-    counted = set()
-    for key, _name, ok in (all_checks or []):
-        if ok and key in weights and key not in counted:
-            score += weights[key]
-            counted.add(key)
-    return round(score, 2)
-
-
 def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     """Evaluates ALL 10/10 conditions using high-volume multi-exchange order-flow klines
     (Binance Futures -> Bybit Perps -> Binance Spot -> CoinSwitch HFT) + real Taker Buy/Sell Delta + BTC Regime Guard."""
@@ -13226,7 +13082,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         if str(side).upper() == "SELL" and spy_chg >= 0.30:
             return None, 0, [f"SPY Leader Guard: SPY 15m {spy_chg:+.2f}% >= +0.30% (blocked US SHORT)"]
     # v220_vibranium_pf110: All 7 TFs (5m–1d) are eligible to execute strictly when qualified (>=80% WR, Net +$, PF >= 1.10x)
-    rows, flow_source = _fetch_multi_exchange_klines(sym, interval=interval, limit=100)
+    rows, flow_source = _fetch_multi_exchange_klines(sym, interval=interval, limit=60)
     if not isinstance(rows, list) or len(rows) < 35:
         return None, 0, [f"No {interval} multi-exchange klines available"]
     opens = [float(r[1]) for r in rows]
@@ -13244,9 +13100,10 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     l_bar = lows[i_last]
     is_buy = side == "BUY"
 
-    # v220_vibranium_atrchart: Exact TradingView Pine Script Wilder RMA ta.atr(14)
-    # v220_vibranium_pureswing: Compute Wilder ATR(14) for optional indicators/telemetry only — NEVER blocks valid A+ setups!
-    atr14 = _ap_calc_wilder_atr14(highs, lows, closes, i_last, period=14)
+    tr_sum = 0.0
+    for i in range(i_last - 13, i_last + 1):
+        tr_sum += max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+    atr14 = tr_sum / 14.0
 
     look_hi = max(highs[i_last - 12:i_last])
     look_lo = min(lows[i_last - 12:i_last])
@@ -13423,17 +13280,12 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     _hard_failed = [name for key, name, ok in all_checks if key in _hard_block_keys and fl.get(key, True) and not ok]
     if _hard_failed:
         return None, passed_cnt, _hard_failed
-    # v220_vibranium_mtfpro: Core structural gates (Order-Block + Supertrend(10,2.9) + Real OB) are ALWAYS enforced
+    # adarsh_810v3: Exact v177 (17-Dec) Institutional Order-Block Engine (Candle OB + 4-Pillar Real L2/CVD/OI/Funding + Whale Override)
     ob_failed = fl.get("obZone", True) and ("Order-Block" in failed)
-    st_failed = fl.get("supertrend", True) and any("Supertrend" in str(f_m) for f_m in failed)
-    _wscore6_on = bool(fl.get("mtfWeightedScore6", True))
-    if ob_failed or st_failed:
-        return None, passed_cnt, failed
-    if (not _wscore6_on) and len(failed) > (max_misses + 1):
+    if ob_failed or len(failed) > (max_misses + 1):
         return None, passed_cnt, failed
 
     real_ob_info = None
-    _real_ob_ok = False
     if fl.get("obZone", True):
         real_ob_info = get_real_institutional_orderblock(sym, side)
         _fc_on = bool(fl.get("realObFailClosed", True))
@@ -13444,50 +13296,66 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         if _rob_bad:
             failed.append(f"Real OB Flow {_rob_p}/{_rob_t} (Need >={'75%' if _s75_on else '65%'}, Sprd<={'0.08%' if _s75_on else '0.10%'})")
             return None, passed_cnt, failed
-        _real_ob_ok = bool((real_ob_info or {}).get("confirmed", False))
-
-    _mtf_w_score = _calc_mtf_weighted_score(all_checks, real_ob_confirmed=_real_ob_ok)
     if len(failed) > max_misses:
-        if _wscore6_on:
-            # MTF v12.7 Weighted Score >= 6.0 Mode (Supertrend + OB + Real OB already locked above!)
-            if _mtf_w_score < 6.0:
-                failed.append(f"MTF Score {_mtf_w_score:.1f} < 6.0")
-                return None, passed_cnt, failed
-        else:
-            _conf_boost = bool(fl.get("mtfConfluenceBoost", True))
-            _only_one_soft = (
-                _conf_boost
-                and len(failed) == (max_misses + 1)
-                and all(any(tok in str(f_msg) for tok in ("ADX ", "Vol ")) for f_msg in failed)
-                and (adx14 >= max(15.0, min_adx_cfg - 3.0))
-                and (rel_vol >= max(1.05, min_rvol_cfg - 0.20))
-            )
-            if not _only_one_soft:
-                return None, passed_cnt, failed
+        # v220 Sniper: Hard A+ lock — zero-miss enforcement (1-miss whale override disabled)
+        return None, passed_cnt, failed
 
+    min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.55) / 100.0) if fl.get("minSl", True) else 0.002
+    max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.0) / 100.0)
+    sl_swing = max(2, min(15, int(float(ud.get("slSwing") or 5))))
+    sl_atr_m = max(0.0, min(3.0, float(ud.get("slAtrMult") if ud.get("slAtrMult") is not None else 0.25)))
+    sl_fb_atr = max(1.0, min(4.0, float(ud.get("slFallbackAtrMult") or 2.25)))
     tp1_r = max(0.5, float(ud.get("tp1R") or 1.0))
     tp2_r = max(1.0, float(ud.get("tp2R") or 2.2))
     tp3_r = max(1.5, float(ud.get("tp3R") or 3.5))
-    # v220_vibranium_swingsl: Exact MTF v12.7 Confirmed Swing(5,5) ±0.20% + 0.25*Wilder ATR(14) (Fallback 2.25*ATR, zero mid-swing slicing)
-    _sl_res = _calc_mtf_v127_swing_sl(highs, lows, i_last, c_now, atr14, is_buy, interval, ud, fl)
-    if not _sl_res.get("ok"):
-        failed.append(_sl_res.get("reason") or "Structural Swing SL exceeds TF cap")
-        return None, passed_cnt, failed
-    sl_method = _sl_res["sl_method"]
-    confirmed_swing = _sl_res["confirmed_swing"]
-    buffered_sl_dist = _sl_res["sl_dist"]
+    # v109 11-Candle Confirmed Swing High/Low (pivotlow(low, 5, 5) / pivothigh(high, 5, 5)) + 0.25 * ATR(14)
+    # Fallback (if no valid confirmed swing on the protective side of entry): 2.0*ATR14 + 0.25*ATR14 = 2.25*ATR14
+    confirmed_swing = None
+    _use_confirmed_swing = bool(fl.get("confirmedSwingSl", True))
+    _piv_end = i_last - sl_swing
+    _piv_start = max(sl_swing, i_last - 40)
+    for _p in (range(_piv_end, _piv_start - 1, -1) if _use_confirmed_swing else []):
+        if _p - sl_swing < 0 or _p + sl_swing > i_last:
+            continue
+        if is_buy:
+            _v = lows[_p]
+            if _v < c_now and all(_v <= lows[_k] for _k in range(_p - sl_swing, _p + sl_swing + 1)):
+                confirmed_swing = _v
+                break
+        else:
+            _v = highs[_p]
+            if _v > c_now and all(_v >= highs[_k] for _k in range(_p - sl_swing, _p + sl_swing + 1)):
+                confirmed_swing = _v
+                break
+    # v217k Initial SL: Latest Swing Low - 0.20% (LONG) or Latest Swing High + 0.20% (SHORT)
+    sl_buf_frac = _get_market_sl_buffer_frac(sym, ud)
+    if confirmed_swing is None and _use_confirmed_swing:
+        # Fallback to latest local 10-bar swing low (LONG) / swing high (SHORT) on protective side of entry
+        _loc_start = max(0, i_last - 10)
+        if is_buy:
+            _loc_low = min(lows[_loc_start:i_last + 1])
+            if _loc_low < c_now:
+                confirmed_swing = _loc_low
+        else:
+            _loc_high = max(highs[_loc_start:i_last + 1])
+            if _loc_high > c_now:
+                confirmed_swing = _loc_high
+    if confirmed_swing is not None:
+        raw_sl = (confirmed_swing * (1.0 - sl_buf_frac)) if is_buy else (confirmed_swing * (1.0 + sl_buf_frac))
+        if sl_atr_m > 0.0:
+            raw_sl = (raw_sl - atr14 * sl_atr_m) if is_buy else (raw_sl + atr14 * sl_atr_m)
+        sl_method = f"Swing({sl_swing},{sl_swing}){'-' if is_buy else '+'}{sl_buf_frac*100:.2f}%"
+    else:
+        raw_sl = (c_now - atr14 * sl_fb_atr) if is_buy else (c_now + atr14 * sl_fb_atr)
+        raw_sl = (raw_sl * (1.0 - sl_buf_frac)) if is_buy else (raw_sl * (1.0 + sl_buf_frac))
+        sl_method = f"Fallback {sl_fb_atr:.2f}ATR{'-' if is_buy else '+'}{sl_buf_frac*100:.2f}%"
+    buffered_sl_dist = min(c_now * max_sl_frac, max(c_now * min_sl_frac, abs(c_now - raw_sl)))
     base_dist = buffered_sl_dist
     sign = 1.0 if is_buy else -1.0
-    sl_px = _sl_res["sl_px"]
-    # v220_vibranium_mtfpro: Pure ATR-Multiple TPs (1.25 / 2.4 / 4.0 / 5.5 Wilder ATR) toggle — keeps exact 40/25/20/15% Staircase!
-    if bool(fl.get("mtfPureAtrTps", False)) and atr14 > 0:
-        tp1_px = c_now + sign * atr14 * 1.25
-        tp2_px = c_now + sign * atr14 * 2.40
-        tp3_px = c_now + sign * atr14 * 4.00
-    else:
-        tp1_px = c_now + sign * base_dist * tp1_r
-        tp2_px = c_now + sign * base_dist * tp2_r
-        tp3_px = c_now + sign * base_dist * tp3_r
+    sl_px = c_now - sign * buffered_sl_dist
+    tp1_px = c_now + sign * base_dist * tp1_r
+    tp2_px = c_now + sign * base_dist * tp2_r
+    tp3_px = c_now + sign * base_dist * tp3_r
 
     # v109 Min TP1 Move (>=0.25%) & Blended 30/40/30 R:R (>=0.65:1) Fee-Killer Gate
     min_tp1_move_pct = max(0.0, float(ud.get("minTp1MovePct") if ud.get("minTp1MovePct") is not None else 0.25))
@@ -14954,54 +14822,6 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             updates_made.append({"symbol": sym, "action": _fast_lbl, "new_sl": round(_safe_fast, 6), "ok": True})
 
-        # Stage 3c (v220_vibranium_atrchart): Live Trailing SL Shift to Confirmed Swing(5,5) Low/High with 0.20% Buffer
-        # Continuously ratchets live CoinSwitch SL ONLY in the profitable direction whenever a new confirmed higher Swing Low (LONG)
-        # or lower Swing High (SHORT) forms on the trade's active TF — never loosens SL and respects TP-locked floors!
-        if bool(_u_flts_st.get("swingTrailSlShift", True)) and entry > 0 and mark > 0:
-            try:
-                _sw_tf_raw = str(tr.get("tf") or p.get("tf") or _resolve_trade_tf(sym, entry, mark) or "15m").strip().lower()
-                _sw_tf = _sw_tf_raw if _sw_tf_raw in _ALL_TFS_ORDER else "15m"
-                _sw_rows, _ = _fetch_multi_exchange_klines(sym, interval=_sw_tf, limit=40)
-                if isinstance(_sw_rows, list) and len(_sw_rows) >= 15:
-                    _sw_h = [float(r[2]) for r in _sw_rows]
-                    _sw_l = [float(r[3]) for r in _sw_rows]
-                    _sw_ilast = len(_sw_rows) - 2
-                    _sw_n = max(2, min(10, int(float((_ud or {}).get("slSwing") or 5))))
-                    _sw_buf = max(0.001, min(0.005, float((_ud or {}).get("slBufferPct") if (_ud or {}).get("slBufferPct") is not None else 0.20) / 100.0))
-                    _new_piv = None
-                    for _pp in range(_sw_ilast - _sw_n, _sw_n - 1, -1):
-                        if is_buy:
-                            _pv = _sw_l[_pp]
-                            if _pv < mark and all(_pv <= _sw_l[_kk] for _kk in range(_pp - _sw_n, _pp)) and all(_pv < _sw_l[_kk] for _kk in range(_pp + 1, _pp + _sw_n + 1)):
-                                _new_piv = _pv
-                                break
-                        else:
-                            _pv = _sw_h[_pp]
-                            if _pv > mark and all(_pv >= _sw_h[_kk] for _kk in range(_pp - _sw_n, _pp)) and all(_pv > _sw_h[_kk] for _kk in range(_pp + 1, _pp + _sw_n + 1)):
-                                _new_piv = _pv
-                                break
-                    if _new_piv is not None and _new_piv > 0:
-                        _cand_sw_sl = (_new_piv * (1.0 - _sw_buf)) if is_buy else (_new_piv * (1.0 + _sw_buf))
-                        _cur_sl_sw = float(ex_sl or tr.get("current_sl") or 0.0)
-                        _safe_sw_sl = min(_cand_sw_sl, mark * 0.997) if is_buy else max(_cand_sw_sl, mark * 1.003)
-                        _is_in_profit_sw = (mark > entry * 1.002) if is_buy else (mark < entry * 0.998)
-                        _better_sw = (_safe_sw_sl > _cur_sl_sw * 1.001) if is_buy else (_cur_sl_sw <= 0 or _safe_sw_sl < _cur_sl_sw * 0.999)
-                        if _is_in_profit_sw and _better_sw:
-                            ok_sw, err_sw = _cs_set_trading_stop(sym, _safe_sw_sl, side=side, clear_tp=False, trigger_by="LastPrice")
-                            if ok_sw:
-                                _sw_fmt = float(_cs_fmt_sl_price(_safe_sw_sl, symbol=sym) or _safe_sw_sl)
-                                tr["current_sl"] = _sw_fmt
-                                ex_sl = _sw_fmt
-                                _CS_LIVE_TICK_CACHE["ts"] = 0.0
-                                updates_made.append({"symbol": sym, "action": f"Swing({_sw_n},{_sw_n}) ±{_sw_buf*100:.2f}% SL Shift ({_sw_tf})", "new_sl": round(_sw_fmt, 6), "ok": True})
-                                _ap_record_event(
-                                    "TP", sym, side,
-                                    f"SWING SL SHIFTED · {sym} → ${_cs_fmt_sl_price(_sw_fmt, symbol=sym)}",
-                                    f"Live SL shifted to confirmed {_sw_tf} Swing({'Low' if is_buy else 'High'}) ${_cs_fmt_sl_price(_new_piv, symbol=sym)} {'-' if is_buy else '+'}{_sw_buf*100:.2f}% buffer on CoinSwitch PRO.",
-                                )
-            except Exception:
-                pass
-
         # Stage 4 (v180): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
         # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
         _st_stage_active = (
@@ -15721,7 +15541,8 @@ def run_2day_setup_audit():
             p_ob = (body / rng) >= 0.45 and ((c_bar > o_bar) if is_buy else (c_bar < o_bar))
 
             # Supertrend proxy + ADX
-            atr14 = _ap_calc_wilder_atr14(highs, lows, closes, idx, period=14)
+            tr_sum = sum(max(highs[k] - lows[k], abs(highs[k] - closes[k - 1]), abs(lows[k] - closes[k - 1])) for k in range(idx - 13, idx + 1))
+            atr14 = tr_sum / 14.0
             adx14 = _ap_calc_adx14(highs[idx - 25:idx + 1], lows[idx - 25:idx + 1], closes[idx - 25:idx + 1])
             p_adx = adx14 >= min_adx_cfg
             p_st = (c_bar > ((h_bar + l_bar) / 2.0 - 2.8 * atr14)) if is_buy else (c_bar < ((h_bar + l_bar) / 2.0 + 2.8 * atr14))
@@ -15753,12 +15574,12 @@ def run_2day_setup_audit():
             ob_failed = fl.get("obZone", True) and ("Order-Block" in failed)
 
             if not ob_failed and len(failed) <= max_misses:
-                _aud_sl = _calc_mtf_v127_swing_sl(highs, lows, idx, c_bar, atr14, is_buy, "15m", ud, fl)
-                if not _aud_sl.get("ok"):
-                    continue
-                dist = _aud_sl["sl_dist"]
+                sw_lo = min(lows[idx - 5:idx + 1])
+                sw_hi = max(highs[idx - 5:idx + 1])
+                raw_sl = (sw_lo - atr14 * 0.5) if is_buy else (sw_hi + atr14 * 0.5)
+                dist = min(c_bar * max_sl_frac, max(c_bar * min_sl_frac, abs(c_bar - raw_sl)))
                 sign = 1.0 if is_buy else -1.0
-                sl = _aud_sl["sl_px"]
+                sl = c_bar - sign * dist
                 tp1 = c_bar + sign * dist * tp1_r
                 tp2 = c_bar + sign * dist * tp2_r
                 tp3 = c_bar + sign * dist * tp3_r
