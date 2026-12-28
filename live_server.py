@@ -9,6 +9,7 @@ Deploy cloud: Render / Railway / Ubuntu VPS (reads PORT and broker API keys from
 import concurrent.futures
 import hashlib
 import hmac
+import copy
 import json
 import re
 import math
@@ -2598,14 +2599,38 @@ def _pool_get_live_hft_snapshot():
         return {"open_upnl_usdt": 0.0, "equity_usdt": 0.0, "wallet_usdt": 0.0, "open_positions": 0}
 
 
-def _pool_fetch_investor_live(tg_id):
-    """Fetches investor account from Google Sheet and merges live CoinSwitch PRO open uPnL."""
+_POOL_INV_FAST_CACHE = {}  # clean_id -> {"ts": float, "raw": dict}
+_POOL_ADMIN_PENDING_CACHE = {"ts": 0.0, "data": None}
+
+
+def _pool_invalidate_fast_caches():
+    _POOL_INV_FAST_CACHE.clear()
+    _POOL_ADMIN_PENDING_CACHE["ts"] = 0.0
+    _POOL_ADMIN_PENDING_CACHE["data"] = None
+    try:
+        _GSHEET_POOL_CACHE["ts"] = 0.0
+    except Exception:
+        pass
+
+
+def _pool_fetch_investor_live(tg_id, force_fresh=False):
+    """Fetches investor account (30s RAM cache for <0.3s Telegram speed on Render 0.5c) and merges 0ms live CoinSwitch PRO open uPnL."""
     clean_id = re.sub(r"[^\d\-]", "", str(tg_id or "").strip())
     if not clean_id:
         return False, {"status": "not_found", "message": "Empty Telegram ID"}
-    ok, res = _pool_sheet_get_investor(clean_id, timeout=22)
-    if not ok or not _pool_is_valid_investor_record(res):
-        return False, res if isinstance(res, dict) else {"status": "not_found"}
+    now_t = time.time()
+    cached = _POOL_INV_FAST_CACHE.get(clean_id)
+    if (not force_fresh) and cached and (now_t - float(cached.get("ts") or 0.0) < 30.0) and isinstance(cached.get("raw"), dict):
+        res = copy.deepcopy(cached["raw"])
+    else:
+        ok, res = _pool_sheet_get_investor(clean_id, timeout=18)
+        if not ok or not _pool_is_valid_investor_record(res):
+            if cached and isinstance(cached.get("raw"), dict):
+                res = copy.deepcopy(cached["raw"])
+            else:
+                return False, res if isinstance(res, dict) else {"status": "not_found"}
+        else:
+            _POOL_INV_FAST_CACHE[clean_id] = {"ts": now_t, "raw": copy.deepcopy(res)}
 
     snap = _pool_get_live_hft_snapshot()
     rate = float(res.get("rate") or POOL_DEFAULT_USDT_INR)
@@ -2669,26 +2694,40 @@ _POOL_INVESTOR_KEYBOARD = {
 
 def _pool_format_last10_lines(inv, days_window=10):
     rate = float(inv.get("rate") or POOL_DEFAULT_USDT_INR)
-    dlog = inv.get("investor_daily_log") or []
+    dlog = inv.get("last_10_days_pool_pnl") or inv.get("daily_log") or inv.get("investor_daily_log") or []
     recent = list(dlog)[-days_window:] if isinstance(dlog, list) else []
     recent.reverse()
     if not recent:
-        return "<i>No closed daily P&amp;L entries in the last 10 days yet.</i>"
-    lines = []
+        return "<i>No daily pool P&amp;L entries in the last 10 days yet.</i>"
+    share_pct = float(inv.get("share_pct") or 0.0)
+    lines = ["📊 <b>Last 10 Days Overall Pool P&amp;L (CoinSwitch Synced):</b>"]
     sum_net_u = 0.0
     for d in recent:
         dt = str(d.get("date") or "")
-        nu = float(d.get("net_pnl_usdt") or 0.0)
+        raw_n = d.get("pool_net_pnl_usdt")
+        if raw_n is None:
+            raw_n = d.get("net_pnl_usdt")
+        if raw_n is None:
+            raw_n = d.get("net")
+        nu = float(raw_n or 0.0)
         ni = nu * rate
         sum_net_u += nu
         ic = "🟢" if nu >= 0 else "🔴"
         s_u = "+" if nu >= 0 else "-"
         s_i = "+" if ni >= 0 else "-"
-        lines.append(f"{ic} <code>{dt}</code>: <b>{s_u}${abs(nu):.2f}</b> ({s_i}₹{abs(ni):,.0f})")
+        tag = "LIVE" if (not d.get("locked") and dt == _pool_ist_date_str()) else "LOCKED"
+        lines.append(f"{ic} <code>{dt}</code> [{tag}]: <b>{s_u}${abs(nu):.2f}</b> ({s_i}₹{abs(ni):,.0f})")
     sum_i = sum_net_u * rate
     ts_u = "+" if sum_net_u >= 0 else "-"
     ts_i = "+" if sum_i >= 0 else "-"
-    lines.append(f"<b>10-Day Net Total: {ts_u}${abs(sum_net_u):.2f} ({ts_i}₹{abs(sum_i):,.2f})</b>")
+    lines.append(f"<b>10-Day Overall Pool Total: {ts_u}${abs(sum_net_u):.2f} ({ts_i}₹{abs(sum_i):,.2f})</b>")
+    if recent and share_pct > 0:
+        ld = recent[0]
+        ld_u = float((ld.get("pool_net_pnl_usdt") if ld.get("pool_net_pnl_usdt") is not None else (ld.get("net_pnl_usdt") if ld.get("net_pnl_usdt") is not None else ld.get("net"))) or 0.0)
+        ind_u = ld_u * (share_pct / 100.0)
+        ind_i = ind_u * rate
+        is_u = "+" if ind_u >= 0 else "-"
+        lines.append(f"👤 <b>Last Day Your Individual Share ({share_pct:.2f}%):</b> <b>{is_u}${abs(ind_u):.2f}</b> ({is_u}₹{abs(ind_i):,.2f})")
     return "\n".join(lines)
 
 
@@ -3218,7 +3257,13 @@ def _portal_admin_handle_post(path, body, req_handler):
         return 401, {"ok": False, "status": "error", "message": "Admin 2FA session expired. Please verify OTP again."}
 
     if p == "/api/admin/pending":
-        ok_p, res_p = _pool_sheet_post({"action": "get_pending_requests"}, timeout=20)
+        now_p = time.time()
+        if (not (body or {}).get("force")) and _POOL_ADMIN_PENDING_CACHE["data"] and (now_p - _POOL_ADMIN_PENDING_CACHE["ts"] < 10.0):
+            return 200, _POOL_ADMIN_PENDING_CACHE["data"]
+        ok_p, res_p = _pool_sheet_post({"action": "get_pending_requests"}, timeout=18)
+        if ok_p and isinstance(res_p, dict):
+            _POOL_ADMIN_PENDING_CACHE["ts"] = now_p
+            _POOL_ADMIN_PENDING_CACHE["data"] = res_p
         return (200 if ok_p else 502), (res_p if isinstance(res_p, dict) else {"status": "error"})
 
     if p in ("/api/admin/approve", "/api/admin/approve-deposit", "/api/admin/approve-withdrawal"):
@@ -3236,12 +3281,13 @@ def _portal_admin_handle_post(path, body, req_handler):
             "pnl_count_start_ist": _now_ap_dt.strftime("%Y-%m-%d %H:%M:%S"),
         }, timeout=25)
         if ok_a and isinstance(res_a, dict) and res_a.get("status") == "ok":
-            _GSHEET_POOL_CACHE["ts"] = 0.0
+            _pool_invalidate_fast_caches()
         return (200 if ok_a else 502), (res_a if isinstance(res_a, dict) else {"status": "error"})
 
     if p == "/api/admin/reject":
         req_id = str((body or {}).get("request_id") or (body or {}).get("query") or (body or {}).get("utr") or "").strip().upper()
         ok_r, res_r = _pool_sheet_post({"action": "reject_pending_request", "query": req_id, "request_id": req_id}, timeout=20)
+        _pool_invalidate_fast_caches()
         return (200 if ok_r else 502), (res_r if isinstance(res_r, dict) else {"status": "error"})
 
     return 404, {"ok": False, "status": "error", "message": "Unknown admin endpoint."}
