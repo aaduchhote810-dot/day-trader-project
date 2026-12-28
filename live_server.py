@@ -2431,7 +2431,7 @@ def _totp_otpauth_uri(secret_b32, account="Owner", issuer="AdarshVibraniumDesk")
 # v205 UNIFIED INVESTOR POOL BOT & PORTAL API (MERGED FROM TRADING-BRIDGE)
 # ==============================================================================
 WEB_APP_PUBLIC_URL = os.environ.get("WEB_APP_PUBLIC_URL", "https://alphatradehft.com").rstrip("/")
-POOL_PASSBOOK_DAYS = int(os.environ.get("PASSBOOK_DAYS_WINDOW", "10") or "10")
+POOL_PASSBOOK_DAYS = int(os.environ.get("PASSBOOK_DAYS_WINDOW", "13") or "13")
 POOL_DEFAULT_USDT_INR = float(os.environ.get("DEFAULT_USDT_INR_RATE", "92.85") or "92.85")
 
 
@@ -2885,15 +2885,16 @@ _POOL_INVESTOR_KEYBOARD = {
 }
 
 
-def _pool_format_last10_lines(inv, days_window=10):
+def _pool_format_last10_lines(inv, days_window=13):
     rate = float(inv.get("rate") or POOL_DEFAULT_USDT_INR)
-    dlog = inv.get("last_10_days_pool_pnl") or inv.get("daily_log") or inv.get("investor_daily_log") or []
+    dlog = inv.get("last_13_days_pool_pnl") or inv.get("daily_log") or inv.get("investor_daily_log") or inv.get("last_10_days_pool_pnl") or []
     recent = list(dlog)[-days_window:] if isinstance(dlog, list) else []
     recent.reverse()
     if not recent:
-        return "<i>No daily pool P&amp;L entries in the last 10 days yet.</i>"
+        return f"<i>No daily pool P&amp;L entries in the last {days_window} days yet.</i>"
     share_pct = float(inv.get("share_pct") or 0.0)
-    lines = ["📊 <b>Last 10 Days Overall Pool P&amp;L (CoinSwitch Synced):</b>"]
+    inv_inr_cap = float(inv.get("invested_inr") or 0.0)
+    lines = [f"📊 <b>Last {len(recent)} Days Overall Pool P&amp;L (CoinSwitch Synced):</b>"]
     sum_net_u = 0.0
     for d in recent:
         dt = str(d.get("date") or "")
@@ -2913,14 +2914,19 @@ def _pool_format_last10_lines(inv, days_window=10):
     sum_i = sum_net_u * rate
     ts_u = "+" if sum_net_u >= 0 else "-"
     ts_i = "+" if sum_i >= 0 else "-"
-    lines.append(f"<b>10-Day Overall Pool Total: {ts_u}${abs(sum_net_u):.2f} ({ts_i}₹{abs(sum_i):,.2f})</b>")
+    lines.append(f"<b>{len(recent)}-Day Overall Pool Total: {ts_u}${abs(sum_net_u):.2f} ({ts_i}₹{abs(sum_i):,.2f})</b>")
     if recent and share_pct > 0:
+        ind_win_u = sum_net_u * (share_pct / 100.0)
+        ind_win_i = ind_win_u * rate
+        ind_win_pct = (ind_win_i / inv_inr_cap * 100.0) if inv_inr_cap > 0 else 0.0
+        iw_s = "+" if ind_win_u >= 0 else "-"
+        lines.append(f"📈 <b>Your {len(recent)}-Day Individual Growth ({share_pct:.2f}%):</b> <b>{iw_s}${abs(ind_win_u):.2f}</b> ({iw_s}₹{abs(ind_win_i):,.2f} · {iw_s}{abs(ind_win_pct):.2f}%)")
         ld = recent[0]
         ld_u = float((ld.get("pool_net_pnl_usdt") if ld.get("pool_net_pnl_usdt") is not None else (ld.get("net_pnl_usdt") if ld.get("net_pnl_usdt") is not None else ld.get("net"))) or 0.0)
         ind_u = ld_u * (share_pct / 100.0)
         ind_i = ind_u * rate
         is_u = "+" if ind_u >= 0 else "-"
-        lines.append(f"👤 <b>Last Day Your Individual Share ({share_pct:.2f}%):</b> <b>{is_u}${abs(ind_u):.2f}</b> ({is_u}₹{abs(ind_i):,.2f})")
+        lines.append(f"👤 <b>Today / Last Day Your Share:</b> <b>{is_u}${abs(ind_u):.2f}</b> ({is_u}₹{abs(ind_i):,.2f})")
     return "\n".join(lines)
 
 
@@ -2984,7 +2990,7 @@ def _pool_format_balance_card(inv):
     )
 
 
-def _pool_build_passbook_html(inv, days_window=10):
+def _pool_build_passbook_html(inv, days_window=13):
     name = str(inv.get("name") or "Investor").replace("<", "&lt;").replace(">", "&gt;")
     inv_id = str(inv.get("inv_id") or "INV").upper()
     rate = float(inv.get("rate") or POOL_DEFAULT_USDT_INR)
@@ -3014,7 +3020,7 @@ def _pool_build_passbook_html(inv, days_window=10):
     _m_join = re.search(r"(20\d{2}-\d{2}-\d{2})", _join_raw)
     join_ymd = _m_join.group(1) if _m_join else ""
 
-    dlog = inv.get("last_10_days_pool_pnl") or inv.get("daily_log") or inv.get("investor_daily_log") or []
+    dlog = inv.get("last_13_days_pool_pnl") or inv.get("daily_log") or inv.get("investor_daily_log") or inv.get("last_10_days_pool_pnl") or []
     recent_days = list(dlog)[-days_window:] if isinstance(dlog, list) else []
     recent_days.reverse()
 
@@ -3061,7 +3067,7 @@ def _pool_build_passbook_html(inv, days_window=10):
             f"<td class='{cls}'>{'+' if day_growth >= 0 else ''}{day_growth:.2f}%</td></tr>"
         )
     if not rows_html:
-        rows_html.append("<tr><td colspan='5' style='text-align:center;color:#94a3b8'>No daily entries in the last 10 days yet.</td></tr>")
+        rows_html.append("<tr><td colspan='5' style='text-align:center;color:#94a3b8'>No daily entries in the last 13 days yet.</td></tr>")
     else:
         tot_ind_inr_10d = tot_ind_net_10d * rate
         tot_g_10d = (tot_ind_inr_10d / inv_inr * 100.0) if inv_inr > 0 else 0.0
@@ -3652,7 +3658,7 @@ def _handle_desk_telegram_webhook(update):
             f"Your Telegram ID: <code>{chat_id}</code>\n\n"
             f"💎 <b>24/7 Investor Commands</b>\n"
             f"• /mybalance — Check live HFT-synced balance &amp; open uPnL\n"
-            f"• /passbook — Download official 10-day HTML passbook\n"
+            f"• /passbook — Download official 13-day HTML passbook\n"
             f"• /deposit — UPI QR deposit instructions\n"
             f"• /withdraw — Withdrawal request &amp; FIFO rules\n"
             f"• /myid — Show your Telegram ID\n\n"
@@ -3670,14 +3676,14 @@ def _handle_desk_telegram_webhook(update):
                 "🤖 <b>Adarsh Vibranium Desk v216 — Unified Owner &amp; Pool Commands</b>\n\n"
                 "💎 <b>Investor &amp; Pool Admin</b>\n"
                 "• /mybalance — Your own live investor balance\n"
-                "• /passbook — Your 10-day HTML passbook\n"
+                "• /passbook — Your 13-day HTML passbook\n"
                 "• /investors (or /pool) — All active pool investors &amp; total equity\n"
                 "• /pending — Pending Deposit/Withdrawal requests + Desk devices\n"
                 "• /approve <code>INV002 15000</code> (or <code>DEP-xxx / WDR-xxx / UTR</code>) — Instant deposit/top-up approval synced to Sheet\n"
                 "• /withdraw <code>INV002 5000</code> — Instant withdrawal approval synced to Sheet\n"
                 "• /reject <code>INV002 [15000]</code> (or <code>DEP-xxx / WDR-xxx / UTR</code>) — Reject pending deposit or withdrawal\n"
                 "• /reject <code>DEP-xxx / WDR-xxx / UTR</code> — Reject pending deposit or withdrawal\n"
-                "• /broadcast — Send live balance + 10-day passbook to all linked investors\n\n"
+                "• /broadcast — Send live balance + 13-day passbook to all linked investors\n\n"
                 "📊 <b>CoinSwitch PRO Live</b>\n"
                 "• /live — Complete live CoinSwitch PRO P&amp;L (realized + fees + open UPL)\n"
                 "• /positions — Live open positions &amp; UPL\n"
@@ -3686,7 +3692,7 @@ def _handle_desk_telegram_webhook(update):
                 "• /pnl — Full cumulative P&amp;L (05 Nov → Today)\n"
                 "• /setsheet <code>URL</code> — Link &amp; auto-setup your Desk Google Sheet\n"
                 "• /fixall — One-command permanent sync (CoinSwitch PRO ↔ Desk ↔ Sheet)\n"
-                "• /exportcsv — Export full 5-section CSV (05 Nov → Today)\n\n"
+                "• /exportcsv — Export CoinSwitch PRO HFT transactions CSV (17 Dec → Today)\n\n"
                 "⚡ <b>Live Execution &amp; Settings</b>\n"
                 "• /close <code>SYM</code> | /closeall | /setsl <code>SYM PRICE</code>\n"
                 "• /pause | /resume | /status | /tp <code>30 30</code> | /rr <code>1.0 2.2 3.5</code> | /maxopen <code>N</code>",
@@ -3698,7 +3704,7 @@ def _handle_desk_telegram_webhook(update):
                 f"💎 <b>AlphaTrade HFT Pool — 24/7 Investor Commands</b>\n"
                 f"Your Telegram ID: <code>{chat_id}</code>\n\n"
                 f"• /mybalance — Check live 24/7 HFT-synced balance &amp; P&amp;L\n"
-                f"• /passbook — Download official 10-day HTML passbook\n"
+                f"• /passbook — Download official 13-day HTML passbook\n"
                 f"• /deposit <code>AMOUNT UTR</code> — Submit deposit/top-up request (Owner approval → auto-synced)\n"
                 f"• /withdraw <code>AMOUNT UPI</code> — Submit withdrawal request (Owner approval → auto-synced)\n"
                 f"• /myid — View your Telegram ID\n\n"
@@ -3791,9 +3797,9 @@ def _handle_desk_telegram_webhook(update):
 
             if cmd in ("/exportcsv", "/csv", "/export", "/download", "/historycsv"):
                 _toks = (text or "").strip().split()
-                start_arg = _toks[1].strip() if len(_toks) > 1 else "2026-11-05"
+                start_arg = _toks[1].strip() if len(_toks) > 1 else "2026-12-17"
                 if not re.match(r"^\d{4}-\d{2}-\d{2}$", start_arg):
-                    start_arg = "2026-11-05"
+                    start_arg = "2026-12-17"
                 send_desk_telegram(
                     "🔄 Running <b>4-Way Sync</b> (CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot) &amp; building full 5-section CSV...",
                     chat_id=chat_id,
@@ -5914,9 +5920,20 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/pool/desk-sync":
             qs = urllib.parse.parse_qs(parsed.query)
             force_f = str((qs.get("force") or ["0"])[0]).strip() in ("1", "true", "yes")
+            today_ist_chk = datetime.now(IST_TZ).strftime("%Y-%m-%d")
             snap = _pool_get_live_hft_snapshot()
             _, pnl_d = get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=force_f, _skip_sheet_fetch=True)
             raw_days = (pnl_d or {}).get("days") if isinstance(pnl_d, dict) else []
+            # v222: If cached daily_pnl is missing today or has stale 0s while force=0, auto-force a fresh CoinSwitch pull
+            _td_raw = next((x for x in (raw_days or []) if str(x.get("date") or "")[:10] == today_ist_chk), None)
+            if (not force_f) and (
+                not isinstance(pnl_d, dict)
+                or str(pnl_d.get("today_date") or "") != today_ist_chk
+                or _td_raw is None
+                or (float(_td_raw.get("realized_net") or 0.0) == 0.0 and int(_td_raw.get("fills") or _td_raw.get("trades") or 0) == 0 and float(pnl_d.get("live_unrealized_pnl") or 0.0) == 0.0)
+            ):
+                _, pnl_d = get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=True, _skip_sheet_fetch=True)
+                raw_days = (pnl_d or {}).get("days") if isinstance(pnl_d, dict) else []
             out_days = []
             seen_dates = set()
             for d in (raw_days or []):
@@ -5945,7 +5962,12 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                     "trade_slices": d.get("trade_slices") or [],
                 })
             today_ist_ymd = datetime.now(IST_TZ).strftime("%Y-%m-%d")
-            _live_upnl = round(float(snap.get("open_upnl_usdt", 0.0) or 0.0), 6)
+            _pnl_upnl = float((pnl_d or {}).get("live_unrealized_pnl") or 0.0)
+            _snap_upnl = float(snap.get("open_upnl_usdt", 0.0) or 0.0)
+            _live_upnl = round(_snap_upnl if abs(_snap_upnl) > 0.0001 else _pnl_upnl, 6)
+            _wal_usdt = float(snap.get("wallet_usdt") or (pnl_d or {}).get("wallet_balance") or 0.0)
+            _eq_usdt = float(snap.get("equity_usdt") or (pnl_d or {}).get("wallet_equity") or _wal_usdt)
+            _open_cnt = int(snap.get("open_positions") or (pnl_d or {}).get("open_positions_count") or 0)
             if today_ist_ymd not in seen_dates:
                 out_days.append({
                     "date": today_ist_ymd,
@@ -5973,10 +5995,14 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "status": "ok",
                 "source": "Desk v216 Live Sync",
                 "today_ist": today_ist_ymd,
-                "actual_hft_balance_usdt": snap.get("wallet_usdt", 0.0),
-                "live_equity_usdt": snap.get("equity_usdt", 0.0),
+                "actual_hft_balance_usdt": round(_wal_usdt, 4),
+                "live_equity_usdt": round(_eq_usdt, 4),
                 "open_upnl_usdt": _live_upnl,
-                "open_positions_count": snap.get("open_positions", 0),
+                "open_positions_count": _open_cnt,
+                "today_realized_net": (pnl_d or {}).get("today_realized_net", 0.0),
+                "today_actual_net": (pnl_d or {}).get("today_actual_net", 0.0),
+                "prev_day_date": (pnl_d or {}).get("prev_day_date", ""),
+                "prev_day_realized_net": (pnl_d or {}).get("prev_day_realized_net", 0.0),
                 "synced_ist": _pool_ist_now_str(),
                 "days": out_days,
             })
@@ -9877,6 +9903,14 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
     today_row = next((d for d in full_days if d["is_today"]), None)
     today_realized = round(float((today_row or {}).get("realized_net") or 0.0), 4)
     today_actual = round(today_realized + live_upl, 4)
+    _past_rows = [d for d in full_days if not d.get("is_today") and str(d.get("date") or "") < today_ymd]
+    _prev_row = max(_past_rows, key=lambda x: str(x.get("date") or "")) if _past_rows else None
+    prev_day_date = str((_prev_row or {}).get("date") or "")
+    prev_day_realized = round(float((_prev_row or {}).get("realized_net") or 0.0), 4)
+    try:
+        prev_day_label = datetime.strptime(prev_day_date, "%Y-%m-%d").strftime("%d %b") if prev_day_date else "Prev Day"
+    except Exception:
+        prev_day_label = prev_day_date or "Prev Day"
 
     # v186: Build Live Last-12h Percentage Growth Curve synced 1:1 with CoinSwitch HFT trades + live open uPnL
     _now_ist = datetime.now(IST_TZ)
@@ -9937,6 +9971,9 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
         "open_positions_count": open_positions_count,
         "today_realized_net": round(today_realized, 2),
         "today_actual_net": round(today_actual, 2),
+        "prev_day_date": prev_day_date,
+        "prev_day_label": prev_day_label,
+        "prev_day_realized_net": round(prev_day_realized, 2),
         "last_12h_net": _last12h_net,
         "last_12h_pct": _last12h_pct,
         "last_12h_curve": _last_12h_curve,

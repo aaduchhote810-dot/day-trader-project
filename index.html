@@ -329,6 +329,10 @@
             <span id="heroTodayActualPnl" class="font-mono-num font-bold text-sm text-[#15803D]">+$0.00</span>
           </div>
           <div>
+            <span id="heroPrevDayLabel" class="text-[#635B85] block text-[10px] uppercase tracking-wide">Prev Day Booked</span>
+            <span id="heroPrevDayPnl" class="font-mono-num font-bold text-sm text-[#15803D]">+$0.00</span>
+          </div>
+          <div>
             <span class="text-[#635B85] block text-[10px] uppercase tracking-wide">Live Open P&amp;L</span>
             <span id="heroLiveOpenPnl" class="font-mono-num font-bold text-sm text-[#4C4570]">+$0.00</span>
           </div>
@@ -11812,6 +11816,25 @@
           if (_elTod) {
             _elTod.textContent = _fmtSigned(_tActH);
             _elTod.className = `font-mono-num font-bold text-sm ${_tActH >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+          }
+          const _elPrev = document.getElementById('heroPrevDayPnl');
+          const _elPrevLbl = document.getElementById('heroPrevDayLabel');
+          if (_elPrev) {
+            let _prevNet = Number(data.prev_day_realized_net);
+            let _prevLbl = String(data.prev_day_label || '');
+            if (!Number.isFinite(_prevNet) && Array.isArray(data.days)) {
+              const _past = data.days.filter(d => d && !d.is_today).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+              if (_past.length) {
+                _prevNet = Number(_past[0].realized_net || 0);
+                _prevLbl = String(_past[0].date || '').slice(5);
+              } else {
+                _prevNet = 0;
+              }
+            }
+            if (!Number.isFinite(_prevNet)) _prevNet = 0;
+            _elPrev.textContent = _fmtSigned(_prevNet);
+            _elPrev.className = `font-mono-num font-bold text-sm ${_prevNet >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+            if (_elPrevLbl) _elPrevLbl.textContent = _prevLbl ? `Prev Day (${_prevLbl})` : 'Prev Day Booked';
           }
           const _elOpen = document.getElementById('heroLiveOpenPnl');
           if (_elOpen) {
