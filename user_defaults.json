@@ -3,7 +3,7 @@
   "market": "CRYPTO",
   "filters": {
     "orb": false,
-    "obv": true,
+    "obv": false,
     "rvol": true,
     "supertrend": true,
     "adx": true,
@@ -119,7 +119,7 @@
     "CRYPTO": {
       "filters": {
         "orb": false,
-        "obv": true,
+        "obv": false,
         "rvol": true,
         "supertrend": true,
         "adx": true,
@@ -233,8 +233,8 @@
       "liqSweepValidBars": 5.0,
       "stPeriod": 10.0,
       "stMult": 2.9,
-      "updated_at_ist": "28 Dec 08:30:58 AM IST",
-      "updated_at_ts": 1798426858606
+      "updated_at_ist": "28 Dec 08:31:02 AM IST",
+      "updated_at_ts": 1798426862513
     },
     "NSE": {
       "filters": {
@@ -364,7 +364,7 @@
       "tp4QtyPct": 0
     }
   },
-  "updated_at_ist": "28 Dec 08:30:58 AM IST",
-  "updated_at_ts": 1798426858606,
+  "updated_at_ist": "28 Dec 08:31:02 AM IST",
+  "updated_at_ts": 1798426862513,
   "github_synced": true
 }
