@@ -2523,7 +2523,23 @@ def _pool_sheet_post(payload, timeout=20, url_override=None):
                         return True, gres
                     last_err = res
                     continue
+            # v224: For submit_deposit_request / submit_withdrawal_request, verify request_id or fallback to GET (immune to Apps Script 302 POST redirect)
+            if payload.get("action") in ("submit_deposit_request", "submit_withdrawal_request"):
+                if not (res.get("request_id") or res.get("ok") is True):
+                    sep = "&" if "?" in u else "?"
+                    q_params = urllib.parse.urlencode({k: str(v) for k, v in payload.items() if v is not None})
+                    gc, gres = _http_json(f"{u}{sep}{q_params}", method="GET", timeout=timeout)
+                    if gc == 200 and isinstance(gres, dict) and (gres.get("request_id") or str(gres.get("status") or "").lower() == "ok"):
+                        return True, gres
+                    last_err = res
+                    continue
             return True, res
+        if payload.get("action") in ("submit_deposit_request", "submit_withdrawal_request"):
+            sep = "&" if "?" in u else "?"
+            q_params = urllib.parse.urlencode({k: str(v) for k, v in payload.items() if v is not None})
+            gc, gres = _http_json(f"{u}{sep}{q_params}", method="GET", timeout=timeout)
+            if gc == 200 and isinstance(gres, dict) and (gres.get("request_id") or str(gres.get("status") or "").lower() == "ok"):
+                return True, gres
         if payload.get("action") == "get_pending_requests":
             sep = "&" if "?" in u else "?"
             gc, gres = _http_json(f"{u}{sep}action=get_pending_requests", method="GET", timeout=timeout)
@@ -2810,38 +2826,60 @@ def _pool_build_passbook_html(inv, days_window=10):
     pnl_cls = "pos" if tot_pnl_u >= 0 else "neg"
     sync_ist = str(inv.get("live_sync_ist") or _pool_ist_now_str())
 
-    dlog = inv.get("investor_daily_log") or []
+    # Determine investor's exact post-approval start date (YYYY-MM-DD)
+    _join_raw = str(inv.get("approved_at_ist") or inv.get("joined_ist") or inv.get("first_deposit_ist") or "").strip()
+    if not _join_raw:
+        _evs_tmp = inv.get("events") or []
+        for _ev in _evs_tmp:
+            if float(_ev.get("amount_inr") or _ev.get("delta") or 0) > 0 and _ev.get("ts"):
+                _join_raw = str(_ev.get("ts"))
+                break
+    _m_join = re.search(r"(20\d{2}-\d{2}-\d{2})", _join_raw)
+    join_ymd = _m_join.group(1) if _m_join else ""
+
+    dlog = inv.get("last_10_days_pool_pnl") or inv.get("daily_log") or inv.get("investor_daily_log") or []
     recent_days = list(dlog)[-days_window:] if isinstance(dlog, list) else []
     recent_days.reverse()
 
+    live_pool_eq = float(inv.get("pool_equity_usdt") or inv.get("pool_total_usdt") or 0.0)
     rows_html = []
     tot_pool_10d = 0.0
     tot_ind_net_10d = 0.0
-    tot_ind_fee_10d = 0.0
     for d in recent_days:
         dt = str(d.get("date") or "")
-        fu = float(d.get("fee_usdt") or 0.0)
-        nu = float(d.get("net_pnl_usdt") or 0.0)
-        ni = nu * rate
-        # Pool overall daily P&L: prefer explicit pool field, else derive from investor net & active share %
+        is_locked = bool(d.get("locked"))
+        tag_html = "<span style='font-size:10px;padding:1px 5px;border-radius:4px;margin-left:4px;background:#1e293b;color:#94a3b8'>LOCKED</span>" if is_locked else "<span style='font-size:10px;padding:1px 5px;border-radius:4px;margin-left:4px;background:#064e3b;color:#34d399'>LIVE</span>"
+        # Overall Pool Balance (closing_usdt / pool_balance_usdt)
+        pool_bal = float(d.get("pool_balance_usdt") or d.get("closing_usdt") or 0.0)
+        # Overall Pool Daily P&L
         if d.get("pool_net_pnl_usdt") is not None:
             pool_u = float(d.get("pool_net_pnl_usdt") or 0.0)
         elif d.get("pool_pnl_usdt") is not None:
             pool_u = float(d.get("pool_pnl_usdt") or 0.0)
-        elif share_pct > 0.0:
-            pool_u = nu / (share_pct / 100.0)
+        elif d.get("net_pnl_usdt") is not None:
+            pool_u = float(d.get("net_pnl_usdt") or 0.0)
         else:
-            pool_u = 0.0
+            pool_u = float(d.get("net") or 0.0)
+        # Individual Investor P&L strictly gated by approval date
+        if join_ymd and dt and dt < join_ymd:
+            nu = 0.0
+        elif d.get("ind_net_pnl_usdt") is not None:
+            nu = float(d.get("ind_net_pnl_usdt") or 0.0)
+        elif share_pct > 0.0:
+            nu = pool_u * (share_pct / 100.0)
+        else:
+            nu = 0.0
+        ni = nu * rate
         day_growth = (ni / inv_inr * 100.0) if inv_inr > 0 else 0.0
         tot_pool_10d += pool_u
         tot_ind_net_10d += nu
-        tot_ind_fee_10d += fu
         pcls = "pos" if pool_u >= 0 else "neg"
         cls = "pos" if nu >= 0 else "neg"
+        bal_str = f"${pool_bal:,.2f}" if pool_bal > 0 else "—"
         rows_html.append(
-            f"<tr><td>{dt}</td>"
+            f"<tr><td>{dt}{tag_html}</td>"
+            f"<td style='color:#38bdf8;font-weight:600'>{bal_str}</td>"
             f"<td class='{pcls}'>{'+' if pool_u >= 0 else ''}${pool_u:.2f}</td>"
-            f"<td>-${abs(fu):.4f}</td>"
             f"<td class='{cls}'>{'+' if nu >= 0 else ''}${nu:.4f} ({'+' if ni >= 0 else '-'}₹{abs(ni):,.2f})</td>"
             f"<td class='{cls}'>{'+' if day_growth >= 0 else ''}{day_growth:.2f}%</td></tr>"
         )
@@ -2852,11 +2890,12 @@ def _pool_build_passbook_html(inv, days_window=10):
         tot_g_10d = (tot_ind_inr_10d / inv_inr * 100.0) if inv_inr > 0 else 0.0
         tpcls = "pos" if tot_pool_10d >= 0 else "neg"
         ticls = "pos" if tot_ind_net_10d >= 0 else "neg"
+        eq_disp = f"${live_pool_eq:,.2f}" if live_pool_eq > 0 else (f"${float(recent_days[0].get('pool_balance_usdt') or recent_days[0].get('closing_usdt') or 0):,.2f}" if recent_days else "—")
         rows_html.append(
             f"<tr style='background:#0f172a;font-weight:700'>"
             f"<td>{days_window}D TOTAL</td>"
+            f"<td style='color:#38bdf8'>{eq_disp}</td>"
             f"<td class='{tpcls}'>{'+' if tot_pool_10d >= 0 else ''}${tot_pool_10d:.2f}</td>"
-            f"<td>-${abs(tot_ind_fee_10d):.4f}</td>"
             f"<td class='{ticls}'>{'+' if tot_ind_net_10d >= 0 else ''}${tot_ind_net_10d:.4f} ({'+' if tot_ind_inr_10d >= 0 else '-'}₹{abs(tot_ind_inr_10d):,.2f})</td>"
             f"<td class='{ticls}'>{'+' if tot_g_10d >= 0 else ''}{tot_g_10d:.2f}%</td></tr>"
         )
@@ -2920,7 +2959,7 @@ h3{{margin:18px 0 6px;font-size:14px;color:#cbd5e1}}
   <div class="card"><div class="lbl">Individual Net P&amp;L (Last {days_window} Days)</div><div class="val {'pos' if tot_ind_net_10d >= 0 else 'neg'}">{'+' if tot_ind_net_10d >= 0 else ''}${tot_ind_net_10d:.2f} ({'+' if tot_ind_net_10d * rate >= 0 else '-'}₹{abs(tot_ind_net_10d * rate):,.2f})</div></div>
 </div>
 <h3>Last {days_window} Days — Pool Overall P&amp;L vs. Individual Growth</h3>
-<table><thead><tr><th>Date</th><th>Pool Overall P&amp;L</th><th>HFT Fee</th><th>Individual Net P&amp;L</th><th>Growth %</th></tr></thead>
+<table><thead><tr><th>Date (IST)</th><th>Overall Pool Balance</th><th>Overall Pool P&amp;L</th><th>Your Individual P&amp;L</th><th>Your Growth %</th></tr></thead>
 <tbody>{''.join(rows_html)}</tbody></table>
 {ev_section}
 <div class="foot">100% Live CoinSwitch PRO HFT &amp; Google Sheet Synced &middot; {WEB_APP_PUBLIC_URL}</div>
@@ -5890,6 +5929,11 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             }
             body["action"] = act_map[parsed.path]
             ok_p, res_p = _pool_sheet_post(body, timeout=20)
+            if ok_p:
+                try:
+                    _pool_invalidate_fast_caches()
+                except Exception:
+                    pass
             self._send_json(res_p if isinstance(res_p, dict) else {"status": "error"}, status=200 if ok_p else 502)
             return
 
@@ -10395,6 +10439,13 @@ def _ap_record_event(kind, symbol, side, title, reason, extra=None):
     # Keep strictly Last 24 Hours (cap 500 to bound memory)
     ev_list[:] = [e for e in ev_list if int(e.get("ts") or now_ts) >= cutoff_24h][:500]
     CLOUD_AUTOPILOT["recent_events"] = ev_list[:40]
+    # v224: Immediately bust CoinSwitch P&L & Investor fast caches on TP/SL/CLOSE so post-booking live P&L syncs instantly
+    if str(kind or "").upper() in ("TP", "SL", "CLOSE", "EXIT"):
+        try:
+            _CS_DAILY_PNL_CACHE["ts"] = 0.0
+            _pool_invalidate_fast_caches()
+        except Exception:
+            pass
     # v219d: Maintain instant Last-24h Not Executed ring buffer (deduped per symbol+side+title within 10m)
     if str(kind or "").upper() in ("SKIP", "ERR"):
         sk_list = CLOUD_AUTOPILOT.setdefault("skip_log_24h", [])
