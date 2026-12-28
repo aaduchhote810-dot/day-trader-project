@@ -58,7 +58,7 @@
   "tp4R": 4.0,
   "minRR": 1.5,
   "minRvol": 1.4,
-  "minSlPct": 0.75,
+  "minSlPct": 0.7,
   "minAdx": 20.0,
   "minGrade": "A+",
   "maxSlPct": 2.5,
@@ -208,7 +208,7 @@
       "slBufferPct": 0.18,
       "minGrade": "A+",
       "dailyLossLimitUsd": 18.0,
-      "minSlPct": 0.75,
+      "minSlPct": 0.7,
       "minAdx": 20.0,
       "minRvol": 1.4,
       "openSettleMins": 20,
@@ -233,8 +233,8 @@
       "liqSweepValidBars": 5.0,
       "stPeriod": 10.0,
       "stMult": 2.9,
-      "updated_at_ist": "28 Dec 09:34:17 AM IST",
-      "updated_at_ts": 1798430657962
+      "updated_at_ist": "28 Dec 09:42:14 AM IST",
+      "updated_at_ts": 1798431134148
     },
     "NSE": {
       "filters": {
@@ -364,7 +364,7 @@
       "tp4QtyPct": 0
     }
   },
-  "updated_at_ist": "28 Dec 09:34:17 AM IST",
-  "updated_at_ts": 1798430657962,
+  "updated_at_ist": "28 Dec 09:42:14 AM IST",
+  "updated_at_ts": 1798431134148,
   "github_synced": true
 }
