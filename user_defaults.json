@@ -50,7 +50,7 @@
     "realObFailClosed": false,
     "coinPfMute": false,
     "strictHtf4h1d": false,
-    "realObStrict75": true
+    "realObStrict75": false
   },
   "tp1R": 0.8,
   "tp2R": 1.5,
@@ -166,7 +166,7 @@
         "realObFailClosed": false,
         "coinPfMute": false,
         "strictHtf4h1d": false,
-        "realObStrict75": true
+        "realObStrict75": false
       },
       "autoExec": {
         "marginUsd": 45,
@@ -233,8 +233,8 @@
       "liqSweepValidBars": 5.0,
       "stPeriod": 10.0,
       "stMult": 2.9,
-      "updated_at_ist": "28 Dec 08:32:20 AM IST",
-      "updated_at_ts": 1798426940026
+      "updated_at_ist": "28 Dec 08:32:25 AM IST",
+      "updated_at_ts": 1798426945661
     },
     "NSE": {
       "filters": {
@@ -364,7 +364,7 @@
       "tp4QtyPct": 0
     }
   },
-  "updated_at_ist": "28 Dec 08:32:20 AM IST",
-  "updated_at_ts": 1798426940026,
+  "updated_at_ist": "28 Dec 08:32:25 AM IST",
+  "updated_at_ts": 1798426945661,
   "github_synced": true
 }
