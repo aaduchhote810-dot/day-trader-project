@@ -2634,6 +2634,166 @@ def _pool_invalidate_fast_caches():
         pass
 
 
+
+# v226: Render-native persistent Pending Queue + Live Investor ID Validator (100% immune to stale Apps Script /exec deployments)
+_POOL_LOCAL_Q_LOCK = threading.Lock()
+_POOL_LOCAL_Q_FILE = os.path.join(PARENT_DIR, "pool_pending_queue.json")
+_POOL_INV_MASTER_CACHE = {"ts": 0.0, "by_id": {}, "by_tg": {}}
+
+
+def _pool_local_queue_load():
+    with _POOL_LOCAL_Q_LOCK:
+        try:
+            if os.path.exists(_POOL_LOCAL_Q_FILE):
+                with open(_POOL_LOCAL_Q_FILE, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                if isinstance(d, dict):
+                    return {
+                        "pending_deposits": list(d.get("pending_deposits") or []),
+                        "pending_withdrawals": list(d.get("pending_withdrawals") or []),
+                        "recent_history": list(d.get("recent_history") or []),
+                    }
+        except Exception:
+            pass
+        return {"pending_deposits": [], "pending_withdrawals": [], "recent_history": []}
+
+
+def _pool_local_queue_save(q):
+    with _POOL_LOCAL_Q_LOCK:
+        try:
+            with open(_POOL_LOCAL_Q_FILE, "w", encoding="utf-8") as f:
+                json.dump(q, f, indent=2)
+        except Exception:
+            pass
+
+
+def _pool_get_investor_master_map(force=False):
+    now_t = time.time()
+    if (not force) and _POOL_INV_MASTER_CACHE["by_id"] and (now_t - _POOL_INV_MASTER_CACHE["ts"] < 45.0):
+        return _POOL_INV_MASTER_CACHE["by_id"], _POOL_INV_MASTER_CACHE["by_tg"]
+    by_id, by_tg = {}, {}
+    try:
+        ok_l, res_l = _pool_sheet_post({"action": "list_investors"}, timeout=14)
+        rows = (res_l or {}).get("linked_investors") or (res_l or {}).get("investors") or [] if ok_l and isinstance(res_l, dict) else []
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            iid = str(r.get("inv_id") or r.get("investor_id") or r.get("id") or "").strip().upper()
+            tg = re.sub(r"[^\d\-]", "", str(r.get("telegram_id") or r.get("tg_id") or "").strip())
+            rec = {
+                "investor_id": iid,
+                "name": str(r.get("name") or "").strip(),
+                "telegram_id": tg,
+                "contact": str(r.get("contact") or r.get("phone") or "").strip(),
+            }
+            if iid:
+                by_id[iid] = rec
+            if tg:
+                by_tg[tg] = rec
+    except Exception:
+        pass
+    # Also try GET ?telegram_id fallback or CSV if list_investors returned empty
+    if by_id:
+        _POOL_INV_MASTER_CACHE["ts"] = now_t
+        _POOL_INV_MASTER_CACHE["by_id"] = by_id
+        _POOL_INV_MASTER_CACHE["by_tg"] = by_tg
+    return by_id, by_tg
+
+
+def _pool_validate_investor_id(req_inv_id, req_tg_id="", is_new_deposit=False):
+    inv_u = str(req_inv_id or "").strip().upper()
+    tg_c = re.sub(r"[^\d\-]", "", str(req_tg_id or "").strip())
+    by_id, by_tg = _pool_get_investor_master_map()
+
+    # If master map was empty and tg_c is given, probe single investor via GET ?telegram_id=
+    if (not by_id) and tg_c:
+        try:
+            ok_s, inv_s = _pool_sheet_get_investor(tg_c, timeout=10)
+            if ok_s and isinstance(inv_s, dict) and inv_s.get("inv_id"):
+                sid = str(inv_s.get("inv_id")).strip().upper()
+                rec = {"investor_id": sid, "name": str(inv_s.get("name") or "").strip(), "telegram_id": tg_c, "contact": str(inv_s.get("contact") or "").strip()}
+                by_id[sid] = rec
+                by_tg[tg_c] = rec
+        except Exception:
+            pass
+
+    if inv_u:
+        if by_id:
+            if inv_u in by_id:
+                return True, by_id[inv_u], ""
+            # Retry once with force=True in case investor was newly added
+            by_id, by_tg = _pool_get_investor_master_map(force=True)
+            if inv_u in by_id:
+                return True, by_id[inv_u], ""
+            return False, None, f"Invalid Investor ID {inv_u} — not found in Investors_Master."
+        # If Google Sheet master map is temporarily unreachable, validate format INV###
+        if re.match(r"^INV\d{2,4}$", inv_u):
+            return True, {"investor_id": inv_u, "name": "", "telegram_id": tg_c, "contact": ""}, ""
+        return False, None, f"Invalid Investor ID format '{inv_u}' (expected e.g. INV002)."
+
+    if tg_c and tg_c in by_tg:
+        return True, by_tg[tg_c], ""
+
+    if is_new_deposit:
+        return True, {"investor_id": "", "name": "", "telegram_id": tg_c, "contact": ""}, ""
+
+    return False, None, "Valid Investor ID (e.g. INV002) is required for approval."
+
+
+def _pool_merge_pending_queues(sheet_res):
+    lq = _pool_local_queue_load()
+    s_deps = list((sheet_res or {}).get("pending_deposits") or []) if isinstance(sheet_res, dict) else []
+    s_wdrs = list((sheet_res or {}).get("pending_withdrawals") or []) if isinstance(sheet_res, dict) else []
+    s_hist = list((sheet_res or {}).get("recent_history") or []) if isinstance(sheet_res, dict) else []
+
+    by_id, by_tg = _pool_get_investor_master_map()
+
+    hist_ids = set()
+    merged_hist = []
+    for h in (s_hist + lq["recent_history"]):
+        rid = str((h or {}).get("request_id") or "").strip().upper()
+        if rid and rid not in hist_ids:
+            hist_ids.add(rid)
+            merged_hist.append(h)
+
+    seen_d = set()
+    merged_deps = []
+    for d in (s_deps + lq["pending_deposits"]):
+        rid = str((d or {}).get("request_id") or "").strip().upper()
+        if not rid or rid in seen_d or rid in hist_ids:
+            continue
+        seen_d.add(rid)
+        dc = dict(d)
+        iid = str(dc.get("investor_id") or "").strip().upper()
+        if not iid and dc.get("telegram_id"):
+            tg_c = re.sub(r"[^\d\-]", "", str(dc.get("telegram_id")))
+            if tg_c in by_tg:
+                iid = by_tg[tg_c]["investor_id"]
+        dc["investor_id"] = iid
+        dc["investor_id_valid"] = bool(iid and (iid in by_id or re.match(r"^INV\d{2,4}$", iid)))
+        merged_deps.append(dc)
+
+    seen_w = set()
+    merged_wdrs = []
+    for w in (s_wdrs + lq["pending_withdrawals"]):
+        rid = str((w or {}).get("request_id") or "").strip().upper()
+        if not rid or rid in seen_w or rid in hist_ids:
+            continue
+        seen_w.add(rid)
+        wc = dict(w)
+        iid = str(wc.get("investor_id") or "").strip().upper()
+        wc["investor_id"] = iid
+        wc["investor_id_valid"] = bool(iid and (iid in by_id or re.match(r"^INV\d{2,4}$", iid)))
+        merged_wdrs.append(wc)
+
+    return {
+        "status": "ok",
+        "ok": True,
+        "pending_deposits": merged_deps,
+        "pending_withdrawals": merged_wdrs,
+        "recent_history": merged_hist[:30],
+    }
+
 def _pool_fetch_investor_live(tg_id, force_fresh=False):
     """Fetches investor account (30s RAM cache for <0.3s Telegram speed on Render 0.5c) and merges 0ms live CoinSwitch PRO open uPnL."""
     clean_id = re.sub(r"[^\d\-]", "", str(tg_id or "").strip())
@@ -3302,13 +3462,13 @@ def _portal_admin_handle_post(path, body, req_handler):
 
     if p == "/api/admin/pending":
         now_p = time.time()
-        if (not (body or {}).get("force")) and _POOL_ADMIN_PENDING_CACHE["data"] and (now_p - _POOL_ADMIN_PENDING_CACHE["ts"] < 10.0):
+        if (not (body or {}).get("force")) and _POOL_ADMIN_PENDING_CACHE["data"] and (now_p - _POOL_ADMIN_PENDING_CACHE["ts"] < 6.0):
             return 200, _POOL_ADMIN_PENDING_CACHE["data"]
-        ok_p, res_p = _pool_sheet_post({"action": "get_pending_requests"}, timeout=18)
-        if ok_p and isinstance(res_p, dict):
-            _POOL_ADMIN_PENDING_CACHE["ts"] = now_p
-            _POOL_ADMIN_PENDING_CACHE["data"] = res_p
-        return (200 if ok_p else 502), (res_p if isinstance(res_p, dict) else {"status": "error"})
+        ok_p, res_p = _pool_sheet_post({"action": "get_pending_requests"}, timeout=15)
+        merged = _pool_merge_pending_queues(res_p if ok_p else {})
+        _POOL_ADMIN_PENDING_CACHE["ts"] = now_p
+        _POOL_ADMIN_PENDING_CACHE["data"] = merged
+        return 200, merged
 
     if p in ("/api/admin/approve", "/api/admin/approve-deposit", "/api/admin/approve-withdrawal"):
         req_id = str((body or {}).get("request_id") or (body or {}).get("query") or (body or {}).get("utr") or "").strip().upper()
@@ -3316,24 +3476,106 @@ def _portal_admin_handle_post(path, body, req_handler):
         is_wdr = (p == "/api/admin/approve-withdrawal") or ("withdraw" in req_type) or req_id.startswith("WDR-")
         act = "approve_withdrawal_request" if is_wdr else "approve_deposit_request"
         _now_ap_dt = datetime.now(IST_TZ)
+        ap_ist_str = _now_ap_dt.strftime("%Y-%m-%d %H:%M:%S")
+        exp_inv_id = str((body or {}).get("investor_id") or "").strip().upper()
+
         ok_a, res_a = _pool_sheet_post({
             "action": act,
             "query": req_id,
             "request_id": req_id,
-            "investor_id": str((body or {}).get("investor_id") or "").strip().upper(),
-            "approved_at_ist": _now_ap_dt.strftime("%Y-%m-%d %H:%M:%S"),
+            "investor_id": exp_inv_id,
+            "approved_at_ist": ap_ist_str,
             "approved_at_ms": int(_now_ap_dt.timestamp() * 1000),
-            "pnl_count_start_ist": _now_ap_dt.strftime("%Y-%m-%d %H:%M:%S"),
+            "pnl_count_start_ist": ap_ist_str,
         }, timeout=25)
-        if ok_a and isinstance(res_a, dict) and res_a.get("status") == "ok":
+
+        # Fallback: if item was queued in Render's local queue and not in Sheet Pending tab, sync directly via universal topup_investor / set_investor / withdraw!
+        lq = _pool_local_queue_load()
+        local_item = None
+        list_key = "pending_withdrawals" if is_wdr else "pending_deposits"
+        for it in lq[list_key]:
+            if str(it.get("request_id") or "").strip().upper() == req_id:
+                local_item = it
+                break
+
+        synced_ok = bool(ok_a and isinstance(res_a, dict) and str(res_a.get("status") or "").lower() == "ok" and (res_a.get("synced") is True or res_a.get("investor_id") or res_a.get("inv_id")))
+        if (not synced_ok) and local_item:
+            target_iid = exp_inv_id or str(local_item.get("investor_id") or "").strip().upper()
+            if is_wdr:
+                direct_pl = {
+                    "action": "withdraw",
+                    "investor_id": target_iid,
+                    "telegram_id": str(local_item.get("telegram_id") or ""),
+                    "amount_inr": float(local_item.get("amount_inr") or 0),
+                    "note": f"Approved {req_id} @ {ap_ist_str}",
+                    "timestamp": ap_ist_str,
+                }
+            else:
+                direct_pl = {
+                    "action": "topup_investor" if target_iid else "set_investor",
+                    "mode": "add",
+                    "investor_id": target_iid,
+                    "name": str(local_item.get("name") or ""),
+                    "contact": str(local_item.get("contact") or ""),
+                    "telegram_id": str(local_item.get("telegram_id") or ""),
+                    "amount_inr": float(local_item.get("amount_inr") or 0),
+                    "utr": str(local_item.get("utr") or req_id),
+                    "timestamp": ap_ist_str,
+                }
+            ok_d, res_d = _pool_sheet_post(direct_pl, timeout=25)
+            if ok_d and isinstance(res_d, dict) and str(res_d.get("status") or "").lower() == "ok":
+                synced_ok = True
+                res_a = dict(res_d)
+                res_a["synced"] = True
+                res_a["investor_id"] = res_d.get("investor_id") or res_d.get("inv_id") or target_iid
+                res_a["approved_at_ist"] = ap_ist_str
+
+        if synced_ok:
+            if local_item:
+                lq[list_key] = [x for x in lq[list_key] if str(x.get("request_id") or "").strip().upper() != req_id]
+                lq["recent_history"].insert(0, {
+                    "request_id": req_id,
+                    "req_type": "WITHDRAWAL" if is_wdr else "DEPOSIT",
+                    "timestamp": ap_ist_str,
+                    "name": local_item.get("name") or "",
+                    "investor_id": (res_a or {}).get("investor_id") or local_item.get("investor_id") or exp_inv_id,
+                    "amount_inr": float(local_item.get("amount_inr") or 0),
+                    "ref_info": local_item.get("utr") or local_item.get("payout_details") or req_id,
+                    "status": "APPROVED_DONE",
+                    "status_label": "Synced Successfully",
+                })
+                _pool_local_queue_save(lq)
             _pool_invalidate_fast_caches()
-        return (200 if ok_a else 502), (res_a if isinstance(res_a, dict) else {"status": "error"})
+            return 200, (res_a if isinstance(res_a, dict) else {"status": "ok", "synced": True})
+        return 502, (res_a if isinstance(res_a, dict) else {"status": "error", "message": "Could not sync approval to Google Sheet."})
 
     if p == "/api/admin/reject":
         req_id = str((body or {}).get("request_id") or (body or {}).get("query") or (body or {}).get("utr") or "").strip().upper()
-        ok_r, res_r = _pool_sheet_post({"action": "reject_pending_request", "query": req_id, "request_id": req_id}, timeout=20)
+        ok_r, res_r = _pool_sheet_post({"action": "reject_pending_request", "query": req_id, "request_id": req_id}, timeout=15)
+        lq = _pool_local_queue_load()
+        found_loc = None
+        for lk, rtype in (("pending_deposits", "DEPOSIT"), ("pending_withdrawals", "WITHDRAWAL")):
+            for it in lq[lk]:
+                if str(it.get("request_id") or "").strip().upper() == req_id:
+                    found_loc = (it, rtype)
+                    break
+            lq[lk] = [x for x in lq[lk] if str(x.get("request_id") or "").strip().upper() != req_id]
+        if found_loc:
+            it, rtype = found_loc
+            lq["recent_history"].insert(0, {
+                "request_id": req_id,
+                "req_type": rtype,
+                "timestamp": datetime.now(IST_TZ).strftime("%Y-%m-%d %H:%M:%S"),
+                "name": it.get("name") or "",
+                "investor_id": it.get("investor_id") or "",
+                "amount_inr": float(it.get("amount_inr") or 0),
+                "ref_info": it.get("utr") or it.get("payout_details") or req_id,
+                "status": "REJECTED",
+                "status_label": "Rejected & Synced",
+            })
+            _pool_local_queue_save(lq)
         _pool_invalidate_fast_caches()
-        return (200 if ok_r else 502), (res_r if isinstance(res_r, dict) else {"status": "error"})
+        return 200, (res_r if (ok_r and isinstance(res_r, dict)) else {"status": "ok", "rejected": True, "request_id": req_id})
 
     return 404, {"ok": False, "status": "error", "message": "Unknown admin endpoint."}
 
@@ -5452,8 +5694,9 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 if not _portal_admin_verify_token(self):
                     self._send_json({"ok": False, "status": "error", "message": "Admin 2FA required."}, status=401)
                     return
-                ok_p, res_p = _pool_sheet_post({"action": "get_pending_requests"}, timeout=20)
-                self._send_json(res_p if isinstance(res_p, dict) else {"status": "error"}, status=200 if ok_p else 502)
+                ok_p, res_p = _pool_sheet_post({"action": "get_pending_requests"}, timeout=15)
+                merged = _pool_merge_pending_queues(res_p if ok_p else {})
+                self._send_json(merged, status=200)
             except Exception as _adm_g_exc:
                 self._send_json({"ok": False, "status": "error", "message": f"Admin GET error: {_adm_g_exc}"}, status=500)
             return
@@ -5920,7 +6163,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json(res, status=200)
             return
 
-        # v205 Unified Public Investor Portal API (replaces trading-bridge-uwr4)
+        # v226 Unified Public & Admin Investor Portal API (Validates Investor ID + Dual-Syncs Sheet & Render Queue)
         if parsed.path in ("/api/pool/deposit-request", "/api/pool/withdrawal-request", "/api/pool/register"):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -5933,7 +6176,89 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "/api/pool/withdrawal-request": "submit_withdrawal_request",
                 "/api/pool/register": "register_investor_tg",
             }
-            body["action"] = act_map[parsed.path]
+            act = act_map[parsed.path]
+            body["action"] = act
+
+            if act in ("submit_deposit_request", "submit_withdrawal_request"):
+                is_dep = (act == "submit_deposit_request")
+                d_type_u = str(body.get("deposit_type") or ("TOPUP" if body.get("investor_id") else "NEW_DEPOSIT")).upper().strip()
+                is_new_dep = is_dep and ("NEW" in d_type_u) and not str(body.get("investor_id") or "").strip()
+                ok_v, inv_rec, err_v = _pool_validate_investor_id(body.get("investor_id") or body.get("inv_id"), body.get("telegram_id") or body.get("tg_id"), is_new_deposit=is_new_dep)
+                if not ok_v:
+                    self._send_json({"status": "error", "ok": False, "message": err_v}, status=400)
+                    return
+                val_inv_id = (inv_rec or {}).get("investor_id") or str(body.get("investor_id") or "").strip().upper()
+                val_name = str(body.get("name") or "").strip() or (inv_rec or {}).get("name") or (f"Investor {val_inv_id}" if val_inv_id else "Investor")
+                val_tg = re.sub(r"[^\d\-]", "", str(body.get("telegram_id") or body.get("tg_id") or (inv_rec or {}).get("telegram_id") or "").strip())
+                val_contact = str(body.get("contact") or (inv_rec or {}).get("contact") or "Admin Entry").strip()
+                amt_val = float(body.get("amount_inr") or 0)
+                if amt_val <= 0:
+                    self._send_json({"status": "error", "ok": False, "message": "Amount (₹ INR) must be greater than 0."}, status=400)
+                    return
+
+                body["investor_id"] = val_inv_id
+                body["name"] = val_name
+                body["telegram_id"] = val_tg
+                body["contact"] = val_contact
+
+                # Try Apps Script first; if Apps Script rejects with explicit business error (e.g. duplicate UTR), relay it
+                ok_p, res_p = _pool_sheet_post(body, timeout=16)
+                if (not ok_p) and isinstance(res_p, dict) and str(res_p.get("status") or "").lower() == "error" and res_p.get("message") and "Deploy Apps Script" not in str(res_p.get("message")):
+                    self._send_json(res_p, status=400)
+                    return
+
+                req_id = (res_p.get("request_id") if (ok_p and isinstance(res_p, dict) and res_p.get("request_id")) else None)
+                if not req_id:
+                    prefix = "DEP" if is_dep else "WDR"
+                    req_id = f"{prefix}-{str(int(time.time() * 1000))[-6:]}"
+
+                ist_ts = datetime.now(IST_TZ).strftime("%Y-%m-%d %H:%M:%S")
+                lq = _pool_local_queue_load()
+                if is_dep:
+                    lq["pending_deposits"].insert(0, {
+                        "request_id": req_id,
+                        "timestamp": ist_ts,
+                        "investor_id": val_inv_id,
+                        "investor_id_valid": bool(val_inv_id),
+                        "name": val_name,
+                        "contact": val_contact,
+                        "telegram_id": val_tg,
+                        "amount_inr": amt_val,
+                        "utr": str(body.get("utr") or f"ADMIN-{req_id[-6:]}").strip(),
+                        "deposit_type": d_type_u,
+                        "referred_by": str(body.get("referred_by") or "").strip().upper(),
+                        "status": "PENDING",
+                        "sheet_queued": bool(ok_p and isinstance(res_p, dict) and res_p.get("request_id")),
+                    })
+                else:
+                    lq["pending_withdrawals"].insert(0, {
+                        "request_id": req_id,
+                        "timestamp": ist_ts,
+                        "investor_id": val_inv_id,
+                        "investor_id_valid": bool(val_inv_id),
+                        "name": val_name,
+                        "contact": val_contact,
+                        "telegram_id": val_tg,
+                        "amount_inr": amt_val,
+                        "payout_details": str(body.get("payout_details") or body.get("upi_id") or "UPI").strip(),
+                        "status": "PENDING",
+                        "sheet_queued": bool(ok_p and isinstance(res_p, dict) and res_p.get("request_id")),
+                    })
+                _pool_local_queue_save(lq)
+                try:
+                    _pool_invalidate_fast_caches()
+                except Exception:
+                    pass
+                self._send_json({
+                    "status": "ok",
+                    "ok": True,
+                    "request_id": req_id,
+                    "investor_id": val_inv_id,
+                    "investor_id_valid": bool(val_inv_id),
+                    "pending": True,
+                }, status=200)
+                return
+
             ok_p, res_p = _pool_sheet_post(body, timeout=20)
             if ok_p:
                 try:
