@@ -16,7 +16,7 @@
     "dailyBreaker": true,
     "swingTrailSlShift": true,
     "mtfConfluenceBoost": true,
-    "mtfWeightedScore6": true,
+    "mtfWeightedScore6": false,
     "mtfPureAtrTps": false,
     "gradeAPlusOnly": true,
     "instEma": false,
@@ -173,7 +173,7 @@
         "realObStrict75": false,
         "swingTrailSlShift": true,
         "mtfConfluenceBoost": true,
-        "mtfWeightedScore6": true,
+        "mtfWeightedScore6": false,
         "mtfPureAtrTps": false
       },
       "autoExec": {
@@ -241,8 +241,8 @@
       "liqSweepValidBars": 5.0,
       "stPeriod": 10.0,
       "stMult": 2.9,
-      "updated_at_ist": "28 Dec 08:17:58 AM IST",
-      "updated_at_ts": 1798426078445
+      "updated_at_ist": "28 Dec 08:18:07 AM IST",
+      "updated_at_ts": 1798426087547
     },
     "NSE": {
       "filters": {
@@ -372,7 +372,7 @@
       "tp4QtyPct": 0
     }
   },
-  "updated_at_ist": "28 Dec 08:17:58 AM IST",
-  "updated_at_ts": 1798426078445,
+  "updated_at_ist": "28 Dec 08:18:07 AM IST",
+  "updated_at_ts": 1798426087547,
   "github_synced": true
 }
