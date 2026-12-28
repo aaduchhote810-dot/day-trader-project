@@ -84,8 +84,39 @@ try:
     _hft_adapter = _HTTPAdapter(pool_connections=12, pool_maxsize=16, max_retries=1)
     HFT_HTTP_SESSION.mount("https://", _hft_adapter)
     HFT_HTTP_SESSION.mount("http://", _hft_adapter)
+    # v229: Dedicated pooled sessions so Telegram/Sheet traffic never starves CoinSwitch HFT sockets
+    TG_HTTP_SESSION = _req_mod.Session()
+    _tg_adapter = _HTTPAdapter(pool_connections=8, pool_maxsize=12, max_retries=1)
+    TG_HTTP_SESSION.mount("https://", _tg_adapter)
+    SHEET_HTTP_SESSION = _req_mod.Session()
+    _sheet_adapter = _HTTPAdapter(pool_connections=8, pool_maxsize=12, max_retries=1)
+    SHEET_HTTP_SESSION.mount("https://", _sheet_adapter)
 except Exception:
     HFT_HTTP_SESSION = None
+    TG_HTTP_SESSION = None
+    SHEET_HTTP_SESSION = None
+
+
+def _atomic_json_dump(filepath, data):
+    """v229: Crash-safe atomic JSON write via temp file + fsync + os.replace."""
+    tmp_path = f"{filepath}.tmp.{os.getpid()}.{threading.get_ident()}"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except Exception:
+                pass
+        os.replace(tmp_path, filepath)
+        return True
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except Exception:
+            pass
+        return False
 
 _SYMBOL_LOCKS_MASTER = threading.Lock()
 _SYMBOL_LOCKS = {}
@@ -210,9 +241,15 @@ def _http_json(url, method="GET", headers=None, data=None, timeout=12, payload=N
         hdrs["Content-Type"] = "application/json"
     if headers:
         hdrs.update(headers)
-    if HFT_HTTP_SESSION is not None:
+    _sess = HFT_HTTP_SESSION
+    _u_low = str(url or "").lower()
+    if "api.telegram.org" in _u_low and TG_HTTP_SESSION is not None:
+        _sess = TG_HTTP_SESSION
+    elif ("script.google.com" in _u_low or "script.googleusercontent.com" in _u_low) and SHEET_HTTP_SESSION is not None:
+        _sess = SHEET_HTTP_SESSION
+    if _sess is not None:
         try:
-            resp = HFT_HTTP_SESSION.request(method=method, url=url, headers=hdrs, data=data, timeout=timeout, allow_redirects=True)
+            resp = _sess.request(method=method, url=url, headers=hdrs, data=data, timeout=timeout, allow_redirects=True)
             raw = resp.text or ""
             try:
                 parsed = json.loads(raw) if raw.strip() else {}
@@ -2470,11 +2507,7 @@ def _save_pool_sheet_webhook_url(url_str):
     clean = re.sub(r"[<>\"'\s]", "", str(url_str or "").strip())
     cfg = _load_desk_sheet_config()
     cfg["pool_sheet_webhook_url"] = clean
-    try:
-        with open(os.path.join(PARENT_DIR, "desk_sheet_config.json"), "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2)
-    except Exception:
-        pass
+    _atomic_json_dump(os.path.join(PARENT_DIR, "desk_sheet_config.json"), cfg)
     return clean
 
 
@@ -2514,6 +2547,12 @@ def _pool_sheet_post(payload, timeout=20, url_override=None):
             sep = "&" if "?" in u else "?"
             gc, gres = _http_json(f"{u}{sep}action=get_pending_requests&_t={int(time.time()*1000)}", method="GET", timeout=timeout)
             if gc == 200 and isinstance(gres, dict) and "pending_deposits" in gres:
+                return True, gres
+        elif act_name == "register_investor_tg":
+            sep = "&" if "?" in u else "?"
+            q_params = urllib.parse.urlencode({k: str(v) for k, v in payload.items() if v is not None and str(v) != ""})
+            gc, gres = _http_json(f"{u}{sep}{q_params}", method="GET", timeout=timeout)
+            if gc == 200 and isinstance(gres, dict) and gres.get("investor_id"):
                 return True, gres
         elif act_name in ("topup_investor", "set_investor", "withdraw"):
             # v228: Direct GET first for Deposit/Top-Up/Withdrawal sync (100% immune to Apps Script HTTP 302 POST->GET!)
@@ -2672,11 +2711,7 @@ def _pool_local_queue_load():
 
 def _pool_local_queue_save(q):
     with _POOL_LOCAL_Q_LOCK:
-        try:
-            with open(_POOL_LOCAL_Q_FILE, "w", encoding="utf-8") as f:
-                json.dump(q, f, indent=2)
-        except Exception:
-            pass
+        _atomic_json_dump(_POOL_LOCAL_Q_FILE, q)
 
 
 def _pool_get_investor_master_map(force=False):
@@ -3380,6 +3415,72 @@ def _pool_handle_investor_command(cmd, parts, chat_id, first_name="Investor"):
                 )
                 return
 
+            if cmd in ("/fees", "/fee"):
+                ok, inv = _pool_fetch_investor_live(chat_id)
+                if not ok:
+                    send_desk_telegram(
+                        f"⚠️ <b>No linked investor account found</b> for Telegram ID <code>{chat_id}</code>.\nPortal: {WEB_APP_PUBLIC_URL}",
+                        chat_id=chat_id,
+                        async_send=False,
+                    )
+                    return
+                rate = float(inv.get("rate") or POOL_DEFAULT_USDT_INR)
+                fee_u = abs(float(inv.get("fees_usdt") or 0.0))
+                fee_inr = fee_u * rate
+                comm_u = abs(float(inv.get("perf_comm_usdt") or inv.get("commission_usdt") or 0.0))
+                exit_u = abs(float(inv.get("exit_fee_usdt") or 0.0))
+                send_desk_telegram(
+                    f"⚡ <b>EXACT HFT FEES &amp; CHARGES — {inv.get('name')} ({inv.get('inv_id')})</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                    f"• <b>Exchange HFT Fees (CoinSwitch PRO):</b> <code>-${fee_u:.4f} USDT</code> (₹{fee_inr:,.2f})\n"
+                    f"• <b>Performance Commission (20% on Net Profit):</b> <code>-${comm_u:.4f} USDT</code>\n"
+                    f"• <b>Early Exit Fee:</b> <code>-${exit_u:.4f} USDT</code>\n"
+                    f"• <b>Your Pool Share:</b> {float(inv.get('share_pct') or 0):.2f}%\n"
+                    f"• <b>Maker / Taker Rates:</b> 0.0000% Maker | 0.0350% Taker\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                    f"<i>100% synced 1:1 from CoinSwitch PRO HFT ledger.</i>",
+                    chat_id=chat_id,
+                    async_send=False,
+                    reply_markup=_POOL_INVESTOR_KEYBOARD,
+                )
+                return
+
+            if cmd in ("/tranches", "/capital", "/deposits"):
+                ok, inv = _pool_fetch_investor_live(chat_id)
+                if not ok:
+                    send_desk_telegram(
+                        f"⚠️ <b>No linked investor account found</b> for Telegram ID <code>{chat_id}</code>.\nPortal: {WEB_APP_PUBLIC_URL}",
+                        chat_id=chat_id,
+                        async_send=False,
+                    )
+                    return
+                evs = inv.get("capital_events") or inv.get("tranches") or []
+                lines_t = []
+                for ev in evs[-15:]:
+                    et = str(ev.get("type") or "DEPOSIT").upper()
+                    ts_s = str(ev.get("timestamp") or ev.get("ts") or "")
+                    amt_f = float(ev.get("amount_inr") or 0.0)
+                    ico = "➕" if "DEP" in et or "TOP" in et else "➖"
+                    lines_t.append(f"{ico} <code>{ts_s}</code> — <b>₹{amt_f:,.2f}</b> ({et})")
+                body_t = "\n".join(lines_t) if lines_t else (
+                    f"• Initial / Active Capital: <b>{_pool_fmt_inr(inv.get('invested_inr') or 0)}</b>\n"
+                    f"• Deposit Timestamp: <code>{inv.get('deposit_timestamp') or 'Synced in Master Sheet'}</code>"
+                )
+                send_desk_telegram(
+                    f"🏦 <b>FIFO CAPITAL TRANCHES — {inv.get('name')} ({inv.get('inv_id')})</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                    f"📥 <b>Total Deposited:</b> {_pool_fmt_inr(inv.get('total_deposited_inr') or inv.get('invested_inr') or 0)}\n"
+                    f"📤 <b>Total Withdrawn:</b> {_pool_fmt_inr(inv.get('total_withdrawn_inr') or 0)}\n"
+                    f"💰 <b>Active Capital:</b> {_pool_fmt_inr(inv.get('invested_inr') or 0)}\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                    f"{body_t}\n\n"
+                    f"<i>FIFO Exit Rules: Days 1–7 (0%) · Days 8–30 (2.5% profit ratio) · Day 31+ (0%)</i>",
+                    chat_id=chat_id,
+                    async_send=False,
+                    reply_markup=_POOL_INVESTOR_KEYBOARD,
+                )
+                return
+
             if cmd == "/register":
                 reg_name = " ".join(parts[1:]).strip() if len(parts) > 1 else (first_name or "New Investor")
                 ok, res = _pool_sheet_post(
@@ -3409,11 +3510,41 @@ def _pool_handle_investor_command(cmd, parts, chat_id, first_name="Investor"):
     threading.Thread(target=_worker, name="pool-tg-investor", daemon=True).start()
 
 
-_PORTAL_ADMIN_2FA = {"otp": "", "exp": 0.0, "tokens": {}}
+_PORTAL_ADMIN_2FA = {"otp": "", "exp": 0.0, "tokens": {}, "revoked": set()}
 _PORTAL_ADMIN_LOCK = threading.Lock()
+_PORTAL_ADMIN_RL = {}  # key=(bucket, ip) -> [timestamps]
 
 
-def _portal_admin_verify_token(req_handler, body=None):
+def _portal_client_ip(req_handler):
+    try:
+        xff = str(req_handler.headers.get("X-Forwarded-For") or "").strip()
+        if xff:
+            return xff.split(",")[0].strip()
+        xri = str(req_handler.headers.get("X-Real-IP") or "").strip()
+        if xri:
+            return xri
+        ca = getattr(req_handler, "client_address", None)
+        if ca and len(ca) >= 1:
+            return str(ca[0])
+    except Exception:
+        pass
+    return "unknown"
+
+
+def _portal_admin_rl_check(ip, bucket, max_hits, window_sec=900.0):
+    now = time.time()
+    key = (str(bucket), str(ip or "unknown"))
+    with _PORTAL_ADMIN_LOCK:
+        hits = [t for t in _PORTAL_ADMIN_RL.get(key, []) if (now - t) < window_sec]
+        if len(hits) >= max_hits:
+            _PORTAL_ADMIN_RL[key] = hits
+            return False
+        hits.append(now)
+        _PORTAL_ADMIN_RL[key] = hits
+        return True
+
+
+def _portal_extract_admin_token(req_handler, body=None):
     tok = ""
     if isinstance(body, dict):
         tok = str(body.get("token") or body.get("admin_token") or "").strip()
@@ -3429,12 +3560,64 @@ def _portal_admin_verify_token(req_handler, body=None):
             tok = str((q.get("token") or [""])[0]).strip()
         except Exception:
             pass
+    return tok
+
+
+def _portal_admin_verify_token(req_handler, body=None):
+    tok = _portal_extract_admin_token(req_handler, body)
     now = time.time()
     with _PORTAL_ADMIN_LOCK:
         for k in list(_PORTAL_ADMIN_2FA["tokens"].keys()):
             if _PORTAL_ADMIN_2FA["tokens"][k] < now:
                 _PORTAL_ADMIN_2FA["tokens"].pop(k, None)
-        return bool(tok and tok in _PORTAL_ADMIN_2FA["tokens"])
+        return bool(tok and tok not in _PORTAL_ADMIN_2FA["revoked"] and tok in _PORTAL_ADMIN_2FA["tokens"])
+
+
+def _pool_send_approval_receipt_and_passbook(inv_id, inv_name, tg_id, tx_type, amount_inr, approved_at_ist, new_total_inr=None, req_id=""):
+    """v229: Sends official TX-INVxxx-xxxxxx receipt + refreshed 13-day Passbook to investor on approval."""
+    iid = str(inv_id or "").strip().upper()
+    digits = re.sub(r"[^0-9]", "", str(approved_at_ist or ""))[-6:] or str(int(time.time()))[-6:]
+    tx_ref = f"TX-{iid or 'INV'}-{digits}"
+
+    def _notify_worker():
+        try:
+            target_tg = re.sub(r"[^\d\-]", "", str(tg_id or "").strip())
+            if not target_tg and iid:
+                by_id, _ = _pool_get_investor_master_map(force=True)
+                rec = by_id.get(iid) or {}
+                target_tg = str(rec.get("telegram_id") or "").strip()
+            if not target_tg:
+                return
+            tot_line = f"\n💰 <b>Updated Total Deposited:</b> ₹{float(new_total_inr):,.2f}" if new_total_inr is not None else ""
+            req_line = f"\n🆔 <b>Request Ref:</b> <code>{req_id}</code>" if req_id else ""
+            send_desk_telegram(
+                f"🧾 <b>OFFICIAL {tx_type.upper()} RECEIPT</b>\n"
+                f"━━━━━━━━━━━━━━━━━━━━━━\n"
+                f"🔖 <b>Receipt Ref:</b> <code>{tx_ref}</code>\n"
+                f"👤 <b>Investor:</b> {inv_name or iid} (<code>{iid}</code>)\n"
+                f"💵 <b>Amount:</b> <b>₹{float(amount_inr or 0):,.2f}</b>{tot_line}{req_line}\n"
+                f"🕒 <b>Approved (IST):</b> <code>{approved_at_ist} IST</code>\n"
+                f"📊 <i>Prior P&amp;L is sealed; new capital P&amp;L starts from this exact timestamp.</i>",
+                chat_id=target_tg,
+                async_send=False,
+                reply_markup=_POOL_INVESTOR_KEYBOARD,
+            )
+            ok_i, inv = _pool_fetch_investor_live(target_tg)
+            if ok_i and inv:
+                html_b = _pool_build_passbook_html(inv, days_window=POOL_PASSBOOK_DAYS)
+                fname = f"Passbook_Last{POOL_PASSBOOK_DAYS}Days_{inv.get('inv_id') or iid}_{_pool_ist_date_str()}.html"
+                send_desk_telegram_document(
+                    fname,
+                    html_b,
+                    caption=f"📘 Updated {POOL_PASSBOOK_DAYS}-Day Passbook — {inv.get('name') or inv_name} ({inv.get('inv_id') or iid}) · Ref {tx_ref}",
+                    chat_id=target_tg,
+                    parse_mode="HTML",
+                )
+        except Exception:
+            pass
+
+    threading.Thread(target=_notify_worker, name="pool-approval-receipt", daemon=True).start()
+    return tx_ref
 
 
 def _portal_admin_handle_post(path, body, req_handler):
@@ -3442,7 +3625,21 @@ def _portal_admin_handle_post(path, body, req_handler):
     if p.startswith("/admin/"):
         p = "/api" + p
     now = time.time()
+    client_ip = _portal_client_ip(req_handler)
+
+    if p == "/api/admin/logout":
+        tok = _portal_extract_admin_token(req_handler, body)
+        with _PORTAL_ADMIN_LOCK:
+            if tok:
+                _PORTAL_ADMIN_2FA["tokens"].pop(tok, None)
+                _PORTAL_ADMIN_2FA["revoked"].add(tok)
+                if len(_PORTAL_ADMIN_2FA["revoked"]) > 500:
+                    _PORTAL_ADMIN_2FA["revoked"].clear()
+        return 200, {"ok": True, "status": "ok", "logged_out": True}
+
     if p in ("/api/admin/request-otp", "/api/admin/send-otp", "/api/admin/otp"):
+        if not _portal_admin_rl_check(client_ip, "otp_req", max_hits=5, window_sec=900.0):
+            return 429, {"ok": False, "status": "error", "message": "Too many OTP requests from this IP. Try again in 15 minutes."}
         pin_in = str((body or {}).get("pin") or (body or {}).get("admin_pin") or (body or {}).get("password") or (body or {}).get("secret") or (body or {}).get("webhook_secret") or "").strip()
         expected_pin = str(os.environ.get("ADMIN_DESK_PIN") or os.environ.get("DESK_AUTH_PIN") or os.environ.get("WEBHOOK_SECRET") or "").strip()
         if expected_pin and pin_in != expected_pin:
@@ -3457,6 +3654,8 @@ def _portal_admin_handle_post(path, body, req_handler):
             f"🔐 <b>AlphaTrade Website Admin 2FA OTP</b>\n"
             f"Code: <code>{otp_code}</code>\n"
             f"Valid: 5 minutes\n"
+            f"🌐 Client IP: <code>{client_ip}</code>\n"
+            f"🕒 Time: <code>{_pool_ist_now_str()}</code>\n"
             f"Portal: {WEB_APP_PUBLIC_URL}\n\n"
             f"⚠️ Do NOT share this code with anyone.",
             chat_id=DESK_TG_ADMIN_CHAT_ID,
@@ -3465,6 +3664,8 @@ def _portal_admin_handle_post(path, body, req_handler):
         return 200, {"ok": True, "status": "ok", "message": "6-digit OTP sent to Owner Telegram."}
 
     if p in ("/api/admin/verify-otp", "/api/admin/login"):
+        if not _portal_admin_rl_check(client_ip, "otp_verify", max_hits=10, window_sec=900.0):
+            return 429, {"ok": False, "status": "error", "message": "Too many OTP verification attempts from this IP. Try again in 15 minutes."}
         otp_in = str((body or {}).get("otp") or (body or {}).get("code") or "").strip()
         with _PORTAL_ADMIN_LOCK:
             valid = bool(otp_in and _PORTAL_ADMIN_2FA["otp"] and otp_in == _PORTAL_ADMIN_2FA["otp"] and now <= _PORTAL_ADMIN_2FA["exp"])
@@ -3472,7 +3673,16 @@ def _portal_admin_handle_post(path, body, req_handler):
                 _PORTAL_ADMIN_2FA["otp"] = ""
                 tok = _auth_secrets.token_urlsafe(24)
                 _PORTAL_ADMIN_2FA["tokens"][tok] = now + 7200.0
-                return 200, {"ok": True, "status": "ok", "token": tok, "expires_in": 7200}
+        if valid:
+            send_desk_telegram(
+                f"🛡️ <b>Admin Approval Desk Unlocked</b>\n"
+                f"🌐 Client IP: <code>{client_ip}</code>\n"
+                f"🕒 Time: <code>{_pool_ist_now_str()}</code>\n"
+                f"⏳ Session valid for 2 hours (click Lock anytime to revoke).",
+                chat_id=DESK_TG_ADMIN_CHAT_ID,
+                async_send=True,
+            )
+            return 200, {"ok": True, "status": "ok", "token": tok, "expires_in": 7200}
         return 401, {"ok": False, "status": "error", "message": "Invalid or expired OTP."}
 
     if not _portal_admin_verify_token(req_handler, body):
@@ -3577,7 +3787,18 @@ def _portal_admin_handle_post(path, body, req_handler):
                 })
                 _pool_local_queue_save(lq)
             _pool_invalidate_fast_caches()
-            return 200, (res_a if isinstance(res_a, dict) else {"status": "ok", "synced": True})
+            _ap_iid = str((res_a or {}).get("investor_id") or (res_a or {}).get("inv_id") or (local_item or {}).get("investor_id") or exp_inv_id).upper()
+            _ap_name = str((res_a or {}).get("name") or (local_item or {}).get("name") or _ap_iid)
+            _ap_tg = str((res_a or {}).get("telegram_id") or (local_item or {}).get("telegram_id") or "")
+            _ap_amt = float((res_a or {}).get("added_inr") or (res_a or {}).get("withdrawn_now_inr") or (local_item or {}).get("amount_inr") or 0)
+            _ap_tot = (res_a or {}).get("total_deposited_inr") or (res_a or {}).get("new_deposited_inr")
+            _tx_ref = _pool_send_approval_receipt_and_passbook(
+                _ap_iid, _ap_name, _ap_tg, "WITHDRAWAL" if is_wdr else "DEPOSIT / TOP-UP",
+                _ap_amt, ap_ist_str, new_total_inr=_ap_tot, req_id=req_id
+            )
+            if isinstance(res_a, dict):
+                res_a["tx_ref"] = _tx_ref
+            return 200, (res_a if isinstance(res_a, dict) else {"status": "ok", "synced": True, "tx_ref": _tx_ref})
         return 502, (res_a if isinstance(res_a, dict) else {"status": "error", "message": "Could not sync approval to Google Sheet."})
 
     if p == "/api/admin/reject":
@@ -3645,29 +3866,64 @@ def _handle_desk_telegram_webhook(update):
 
     first_name = str((msg.get("from") or {}).get("first_name") or chat.get("first_name") or "Investor").strip()
 
-    # v205: Open 24/7 Investor Self-Service Commands (available to ALL investors & owner)
-    if cmd in ("/mybalance", "/mybal", "/bal", "/portfolio", "/me", "/passbook", "/history", "/statement", "/report", "/deposit", "/topup", "/withdraw", "/withdrawal", "/register"):
-        _pool_handle_investor_command(cmd, parts, chat_id, first_name=first_name)
-        return {"ok": True}
-
-    if cmd in ("/start", "/myid"):
-        role_lbl = "👑 Owner (Admin)" if is_admin else "💎 Investor"
+    # v229: Strict RBAC guard for Admin-only commands
+    _POOL_ADMIN_ONLY_COMMANDS = {
+        "/approve", "/reject", "/deny", "/pending", "/investors", "/pool", "/broadcast",
+        "/setsheet", "/seturl", "/fixall", "/fixsync", "/3waysync", "/sync3way", "/syncall",
+        "/exportcsv", "/live", "/positions", "/balance", "/today", "/pnl", "/close", "/closeall",
+        "/setsl", "/pause", "/resume", "/status", "/tp", "/rr", "/maxopen",
+    }
+    if (not is_admin) and cmd in _POOL_ADMIN_ONLY_COMMANDS:
         send_desk_telegram(
-            f"🛡️ <b>Adarsh Vibranium Desk &amp; AlphaTrade Pool (v216)</b>\n"
-            f"Role: <b>{role_lbl}</b>\n"
-            f"Your Telegram ID: <code>{chat_id}</code>\n\n"
-            f"💎 <b>24/7 Investor Commands</b>\n"
-            f"• /mybalance — Check live HFT-synced balance &amp; open uPnL\n"
-            f"• /passbook — Download official 13-day HTML passbook\n"
-            f"• /deposit — UPI QR deposit instructions\n"
-            f"• /withdraw — Withdrawal request &amp; FIFO rules\n"
-            f"• /myid — Show your Telegram ID\n\n"
-            f"🌐 Investor Portal: {WEB_APP_PUBLIC_URL}\n"
-            f"Send /help for full command list.",
+            f"🔒 <b>Owner-Only Command</b>\n"
+            f"<code>{cmd}</code> is restricted to the Pool Owner.\n"
+            f"Use /mybalance, /passbook, /fees, /tranches, /deposit, /withdraw, or /help.",
             chat_id=chat_id,
             async_send=True,
             reply_markup=_POOL_INVESTOR_KEYBOARD,
         )
+        return {"ok": True}
+
+    # v205+v229: Open 24/7 Investor Self-Service Commands (available to ALL investors & owner)
+    if cmd in ("/mybalance", "/mybal", "/bal", "/portfolio", "/me", "/passbook", "/history", "/statement", "/report", "/fees", "/fee", "/tranches", "/capital", "/deposits", "/deposit", "/topup", "/withdraw", "/withdrawal", "/register"):
+        _pool_handle_investor_command(cmd, parts, chat_id, first_name=first_name)
+        return {"ok": True}
+
+    if cmd in ("/start", "/myid"):
+        def _start_worker():
+            role_lbl = "👑 Owner (Admin)" if is_admin else "💎 Investor"
+            inv_line = ""
+            if (not is_admin) and cmd == "/start":
+                try:
+                    ok_r, res_r = _pool_sheet_post(
+                        {"action": "register_investor_tg", "telegram_id": chat_id, "name": first_name or "Investor"},
+                        timeout=14,
+                    )
+                    if ok_r and isinstance(res_r, dict) and res_r.get("investor_id"):
+                        st_txt = "Linked" if res_r.get("already_exists") else "Auto-Allotted"
+                        inv_line = f"🏦 Your Investor ID: <code>{res_r.get('investor_id')}</code> ({st_txt})\n"
+                except Exception:
+                    pass
+            send_desk_telegram(
+                f"🛡️ <b>Adarsh Vibranium Desk &amp; AlphaTrade Pool (v229)</b>\n"
+                f"Role: <b>{role_lbl}</b>\n"
+                f"{inv_line}"
+                f"Your Telegram ID: <code>{chat_id}</code>\n\n"
+                f"💎 <b>24/7 Investor Commands</b>\n"
+                f"• /mybalance — Check live HFT-synced balance &amp; open uPnL\n"
+                f"• /passbook — Download official 13-day HTML passbook\n"
+                f"• /fees — Exact CoinSwitch PRO HFT fees &amp; charges\n"
+                f"• /tranches — FIFO capital deposits &amp; exit-window status\n"
+                f"• /deposit — Submit UPI deposit/top-up request\n"
+                f"• /withdraw — Submit withdrawal request &amp; FIFO rules\n"
+                f"• /myid — Show your Telegram ID\n\n"
+                f"🌐 Investor Portal: {WEB_APP_PUBLIC_URL}\n"
+                f"Send /help for full command list.",
+                chat_id=chat_id,
+                async_send=False,
+                reply_markup=_POOL_INVESTOR_KEYBOARD,
+            )
+        threading.Thread(target=_start_worker, name="pool-tg-start", daemon=True).start()
         return {"ok": True}
 
     if cmd == "/help":
@@ -4212,12 +4468,18 @@ def _handle_desk_telegram_webhook(update):
                     _new_tot = _res_s.get("total_deposited_inr") or _res_s.get("new_deposited_inr") or _res_s.get("deposited_inr")
                     _verb_lbl = "Withdrawal Approved" if _is_wdr_cmd else "Deposit / Top-Up Approved"
                     _tot_line = f"\n💰 <b>Updated Total Deposited:</b> ₹{float(_new_tot):,.2f}" if _new_tot is not None else ""
+                    _tx_ref1 = _pool_send_approval_receipt_and_passbook(
+                        _inv_tok, _inv_name, _res_s.get("telegram_id") or "",
+                        "WITHDRAWAL" if _is_wdr_cmd else "DEPOSIT / TOP-UP",
+                        _amt_val, _now_ist_s, new_total_inr=_new_tot
+                    )
                     send_desk_telegram(
                         f"✅ <b>{_verb_lbl} &amp; Synced to Google Sheet!</b>\n"
+                        f"🔖 <b>Receipt Ref:</b> <code>{_tx_ref1}</code>\n"
                         f"🏦 <b>Investor:</b> <code>{_inv_tok}</code> ({_inv_name})\n"
                         f"💵 <b>Amount:</b> ₹{_amt_val:,.2f}{_tot_line}\n"
                         f"🕒 <b>Exact IST Timestamp:</b> <code>{_now_ist_s} IST</code>\n"
-                        f"📊 Prior P&amp;L sealed; new capital P&amp;L starts after this timestamp.",
+                        f"📊 Prior P&amp;L sealed; receipt + 13-day Passbook sent to investor.",
                         chat_id=chat_id,
                         async_send=False,
                     )
@@ -4285,12 +4547,18 @@ def _handle_desk_telegram_webhook(update):
                             _new_tot2 = _res_d.get("total_deposited_inr") or _res_d.get("new_deposited_inr") or _res_d.get("deposited_inr")
                             _verb2 = "Withdrawal Approved" if _is_wdr_direct else "Deposit / Top-Up Approved"
                             _tot_line2 = f"\n💰 <b>Updated Total Deposited:</b> ₹{float(_new_tot2):,.2f}" if _new_tot2 is not None else ""
+                            _tx_ref2 = _pool_send_approval_receipt_and_passbook(
+                                target_tok, _inv_name2, _res_d.get("telegram_id") or "",
+                                "WITHDRAWAL" if _is_wdr_direct else "DEPOSIT / TOP-UP",
+                                _amt_abs, _now_ist_s2, new_total_inr=_new_tot2
+                            )
                             send_desk_telegram(
                                 f"✅ <b>{_verb2} &amp; Synced to Google Sheet!</b>\n"
+                                f"🔖 <b>Receipt Ref:</b> <code>{_tx_ref2}</code>\n"
                                 f"🏦 <b>Investor:</b> <code>{target_tok}</code> ({_inv_name2})\n"
                                 f"💵 <b>Amount:</b> ₹{_amt_abs:,.2f}{_tot_line2}\n"
                                 f"🕒 <b>Exact IST Timestamp:</b> <code>{_now_ist_s2} IST</code>\n"
-                                f"📊 Prior P&amp;L sealed; new capital P&amp;L starts after this timestamp.",
+                                f"📊 Prior P&amp;L sealed; receipt + 13-day Passbook sent to investor.",
                                 chat_id=chat_id,
                                 async_send=False,
                             )
@@ -9255,10 +9523,12 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
     now_dt = datetime.now(IST_TZ)
     s_ms_all = int(start_dt.timestamp() * 1000)
     e_ms_all = int(now_dt.timestamp() * 1000)
-    seven_d_ms = 7 * 86400 * 1000
+    seven_d_ms = 6 * 86400 * 1000  # v229: 6-day safe windows inside CoinSwitch PRO 7-day cap
 
     by_date = {}
     tx_by_date = {}
+    slices_by_date = {}      # dk -> { "YYYY-MM-DD HH:MM:00": {"gross": float, "fee": float} }
+    seen_fee_dedup = set()   # (orderId, minute_ts, symbol) for SETTLEMENT/FUNDING vs execution fee dedup
     seen_tx = set()
     seen_cp = set()
     seen_ex = set()
@@ -9325,6 +9595,14 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 if "SETTLEMENT" in t_type and abs(fund_v) < 1e-12:
                     fund_v = chg
                 gross_v = chg + fee_v
+                _min_ts = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%Y-%m-%d %H:%M:00")
+                _dedup_k = (str(r.get("orderId") or r.get("tradeId") or ""), _min_ts, str(r.get("symbol") or "").upper())
+                if fee_v > 0 and _dedup_k[0]:
+                    seen_fee_dedup.add(_dedup_k)
+                _sl_d = slices_by_date.setdefault(dk, {})
+                _sl_b = _sl_d.setdefault(_min_ts, {"gross": 0.0, "fee": 0.0})
+                _sl_b["gross"] += gross_v
+                _sl_b["fee"] += fee_v
                 trec["net"] += chg
                 trec["gross"] += gross_v
                 trec["fees"] += fee_v
@@ -9341,7 +9619,7 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
             nxt = str(r_obj.get("nextPageCursor") or "").strip()
             if nxt and nxt != cursor:
                 cursor = nxt
-            elif len(rows) >= 50 and page_min_ts and page_min_ts > c_start and (page_min_ts - 1) < page_end:
+            elif len(rows) >= 40 and chunk_hits > 0 and page_min_ts and page_min_ts > c_start and (page_min_ts - 1) < page_end:
                 page_end = page_min_ts - 1
                 cursor = ""
             else:
@@ -9465,7 +9743,11 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                         dk,
                         {"net": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0},
                     )
-                    rec["fees"] += abs(float(r.get("execFee") or 0.0))
+                    _ex_fee_v = abs(float(r.get("execFee") or 0.0))
+                    _ex_min = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%Y-%m-%d %H:%M:00")
+                    _ex_dk = (str(r.get("orderId") or ""), _ex_min, str(r.get("symbol") or "").upper())
+                    if not (_ex_dk[0] and _ex_dk in seen_fee_dedup):
+                        rec["fees"] += _ex_fee_v
                     rec["fills"] += 1
                     if r.get("isMaker"):
                         rec["maker"] += 1
@@ -9522,6 +9804,30 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 rec["gross"] = round(float(rec["net"]) + float(rec["fees"]), 6)
                 rec["tx_count"] = int(trec["tx_count"])
                 rec["tx_synced"] = False
+
+    # v229: Attach reconciled minute-level trade_slices to every live day for mid-day investor P&L gating
+    for _dk_s, _rec_s in by_date.items():
+        _raw_sl = slices_by_date.get(_dk_s) or {}
+        _target_g = round(float(_rec_s.get("gross") if _rec_s.get("gross") is not None else (float(_rec_s.get("net") or 0.0) + float(_rec_s.get("fees") or 0.0))), 6)
+        _target_f = round(abs(float(_rec_s.get("fees") or 0.0)), 6)
+        if _raw_sl:
+            _ordered = [
+                {"ts": ts_k, "gross": round(float(v["gross"]), 6), "fee": round(abs(float(v["fee"])), 6)}
+                for ts_k, v in sorted(_raw_sl.items(), key=lambda kv: kv[0])
+            ]
+            _sum_g = sum(x["gross"] for x in _ordered)
+            _sum_f = sum(x["fee"] for x in _ordered)
+            _diff_g = round(_target_g - _sum_g, 6)
+            _diff_f = round(_target_f - _sum_f, 6)
+            if abs(_diff_g) > 1e-6:
+                _ordered[-1]["gross"] = round(_ordered[-1]["gross"] + _diff_g, 6)
+            if abs(_diff_f) > 1e-6:
+                _ordered[-1]["fee"] = round(max(0.0, _ordered[-1]["fee"] + _diff_f), 6)
+            _rec_s["trade_slices"] = _ordered
+        elif abs(_target_g) > 1e-6 or _target_f > 1e-6:
+            _rec_s["trade_slices"] = [{"ts": f"{_dk_s} 23:59:00", "gross": _target_g, "fee": _target_f}]
+        else:
+            _rec_s["trade_slices"] = []
 
     if by_date:
         earliest = min(by_date.keys())
@@ -9592,7 +9898,7 @@ def run_desk_3way_sync(force=True, push=True):
                     "exact_fee_usdt": round(abs(float(d.get("fees") or 0.0)), 6),
                     "maker_trades": int(d.get("maker") or 0),
                     "taker_trades": int(d.get("taker") or d.get("fills") or 0),
-                    "trade_slices": [],
+                    "trade_slices": d.get("trade_slices") or [],
                 })
             body = {
                 "action": "sync_days_batch",
@@ -9868,6 +10174,7 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
             "taker": tk_c,
             "is_today": is_today,
             "source_tag": src_tag,
+            "trade_slices": (lp.get("trade_slices") if isinstance(lp, dict) else []) or [],
         })
         cur_dt += timedelta(days=1)
 
@@ -10014,7 +10321,7 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
     }
 
 
-def _fetch_cs_windowed_list(endpoint, categories, start_ms, end_ms, extra_params="", max_windows=60, max_pages=25):
+def _fetch_cs_windowed_list(endpoint, categories, start_ms, end_ms, extra_params="", max_windows=60, max_pages=40):
     """Fetches CoinSwitch PRO DMA paginated history across 6-day windows from start_ms -> end_ms."""
     six_d_ms = 6 * 86400 * 1000
     all_rows = []
@@ -10045,6 +10352,7 @@ def _fetch_cs_windowed_list(endpoint, categories, start_ms, end_ms, extra_params
                 if not rows:
                     break
                 page_min_ts = None
+                new_in_page = 0
                 for r in rows:
                     _ts_raw = r.get("execTime") or r.get("transactionTime") or r.get("updatedTime") or r.get("createdTime") or 0
                     try:
@@ -10056,17 +10364,18 @@ def _fetch_cs_windowed_list(endpoint, categories, start_ms, end_ms, extra_params
                     uid = str(
                         r.get("execId")
                         or r.get("id")
-                        or f"{r.get('orderId','')}-{r.get('symbol','')}-{r.get('updatedTime','')}-{r.get('execTime','')}-{r.get('closedPnl','')}"
+                        or f"{r.get('orderId','')}-{r.get('symbol','')}-{r.get('updatedTime','')}-{r.get('execTime','')}-{r.get('closedPnl','')}-{r.get('transactionTime','')}"
                     )
                     if uid in seen:
                         continue
                     seen.add(uid)
                     r["_category"] = cat or "account"
                     all_rows.append(r)
+                    new_in_page += 1
                 next_c = str(r_obj.get("nextPageCursor") or "").strip()
                 if next_c and next_c != cursor:
                     cursor = next_c
-                elif len(rows) >= page_limit and page_min_ts and page_min_ts > c_start and (page_min_ts - 1) < page_end:
+                elif new_in_page > 0 and len(rows) >= max(20, int(page_limit * 0.8)) and page_min_ts and page_min_ts > c_start and (page_min_ts - 1) < page_end:
                     page_end = page_min_ts - 1
                     cursor = ""
                 else:
