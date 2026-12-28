@@ -2498,7 +2498,23 @@ def _pool_sheet_post(payload, timeout=20, url_override=None):
     if not urls:
         return False, {"status": "error", "message": "Google Sheet webhook URL is not configured."}
     last_err = {"status": "error", "message": "No response from Google Sheet"}
+    act_name = str((payload or {}).get("action") or "").strip()
     for u in urls:
+        # v225: Direct GET first for queue/submit actions (100% immune to Apps Script HTTP 302 POST->GET redirect!)
+        if act_name in ("submit_deposit_request", "submit_withdrawal_request"):
+            sep = "&" if "?" in u else "?"
+            q_params = urllib.parse.urlencode({k: str(v) for k, v in payload.items() if v is not None})
+            gc, gres = _http_json(f"{u}{sep}{q_params}", method="GET", timeout=timeout)
+            if gc == 200 and isinstance(gres, dict):
+                if gres.get("request_id"):
+                    return True, gres
+                if str(gres.get("status") or "").lower() == "error":
+                    return False, gres
+        elif act_name == "get_pending_requests":
+            sep = "&" if "?" in u else "?"
+            gc, gres = _http_json(f"{u}{sep}action=get_pending_requests&_t={int(time.time()*1000)}", method="GET", timeout=timeout)
+            if gc == 200 and isinstance(gres, dict) and "pending_deposits" in gres:
+                return True, gres
         code, res = _http_json(u, method="POST", payload=payload, timeout=timeout)
         if code == 200 and isinstance(res, dict) and str(res.get("status") or "").lower() in ("ok", "not_found"):
             # For list_investors, ensure linked_investors actually exists before accepting
@@ -2523,23 +2539,12 @@ def _pool_sheet_post(payload, timeout=20, url_override=None):
                         return True, gres
                     last_err = res
                     continue
-            # v224: For submit_deposit_request / submit_withdrawal_request, verify request_id or fallback to GET (immune to Apps Script 302 POST redirect)
-            if payload.get("action") in ("submit_deposit_request", "submit_withdrawal_request"):
-                if not (res.get("request_id") or res.get("ok") is True):
-                    sep = "&" if "?" in u else "?"
-                    q_params = urllib.parse.urlencode({k: str(v) for k, v in payload.items() if v is not None})
-                    gc, gres = _http_json(f"{u}{sep}{q_params}", method="GET", timeout=timeout)
-                    if gc == 200 and isinstance(gres, dict) and (gres.get("request_id") or str(gres.get("status") or "").lower() == "ok"):
-                        return True, gres
-                    last_err = res
+            # v225: Strictly require real request_id for submit_* (never accept generic Apps Script active banner)
+            if act_name in ("submit_deposit_request", "submit_withdrawal_request"):
+                if not res.get("request_id"):
+                    last_err = res if str(res.get("status") or "").lower() == "error" else {"status": "error", "message": "Google Sheet did not return a Request ID. Deploy Apps Script V19.5."}
                     continue
             return True, res
-        if payload.get("action") in ("submit_deposit_request", "submit_withdrawal_request"):
-            sep = "&" if "?" in u else "?"
-            q_params = urllib.parse.urlencode({k: str(v) for k, v in payload.items() if v is not None})
-            gc, gres = _http_json(f"{u}{sep}{q_params}", method="GET", timeout=timeout)
-            if gc == 200 and isinstance(gres, dict) and (gres.get("request_id") or str(gres.get("status") or "").lower() == "ok"):
-                return True, gres
         if payload.get("action") == "get_pending_requests":
             sep = "&" if "?" in u else "?"
             gc, gres = _http_json(f"{u}{sep}action=get_pending_requests", method="GET", timeout=timeout)
@@ -3315,6 +3320,7 @@ def _portal_admin_handle_post(path, body, req_handler):
             "action": act,
             "query": req_id,
             "request_id": req_id,
+            "investor_id": str((body or {}).get("investor_id") or "").strip().upper(),
             "approved_at_ist": _now_ap_dt.strftime("%Y-%m-%d %H:%M:%S"),
             "approved_at_ms": int(_now_ap_dt.timestamp() * 1000),
             "pnl_count_start_ist": _now_ap_dt.strftime("%Y-%m-%d %H:%M:%S"),
