@@ -10268,14 +10268,18 @@ def _ap_record_event(kind, symbol, side, title, reason, extra=None):
     k_up = str(kind or "").upper()
     t_up = str(title or "").upper()
     _blocked_tg = (
-        "LIVE SL TIGHTENED",
         "POSITION NOT OPEN ON COINSWITCH",
         "STAGED TP SYNCED",
         "DUPLICATE TP CLEANED",
         "SL UPDATE RETRY",
     )
     if k_up in ("EXEC", "OPEN", "TP", "SL", "CLOSE") and not any(b in t_up for b in _blocked_tg):
-        em = "🚀" if k_up in ("EXEC", "OPEN") else ("📈" if "SUPERTREND SL UPDATED" in t_up else ("🎯" if k_up == "TP" else "🛑"))
+        em = (
+            "🚀" if k_up in ("EXEC", "OPEN")
+            else ("🛡️" if ("SL TIGHTENED" in t_up or "SL SHIFTED" in t_up or "PRE-SWEEP BE" in t_up)
+            else ("📈" if "SUPERTREND SL UPDATED" in t_up
+            else ("🎯" if k_up == "TP" else "🛑")))
+        )
         send_desk_telegram(
             f"{em} <b>{title}</b>\n"
             f"Pair: <b>{symbol}</b> ({side})\n"
@@ -14831,6 +14835,11 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             ex_sl = _safe_fast
                             _CS_LIVE_TICK_CACHE["ts"] = 0.0
                             updates_made.append({"symbol": sym, "action": _fast_lbl, "new_sl": round(_safe_fast, 6), "ok": True})
+                            _ap_record_event(
+                                "SL", sym, side,
+                                f"SL SHIFTED ({_fast_lbl}) · {sym} → ${_cs_fmt_sl_price(_safe_fast, symbol=sym)}",
+                                f"Live CoinSwitch PRO SL shifted to ${_cs_fmt_sl_price(_safe_fast, symbol=sym)} · Mark ${_cs_fmt_sl_price(mark, symbol=sym)}",
+                            )
 
         # Stage 4 (v180): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
         # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
@@ -14907,12 +14916,11 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     ex_sl = target_st_sl
                     _CS_LIVE_TICK_CACHE["ts"] = 0.0
                     updates_made.append({"symbol": sym, "action": f"{st_reason} SL", "new_sl": round(target_st_sl, 6), "ok": True})
-                    if upl > 0:
-                        _ap_record_event(
-                            "TP", sym, side,
-                            f"SUPERTREND SL UPDATED · {sym} → ${_cs_fmt_sl_price(target_st_sl, symbol=sym)}",
-                            f"In Profit (+${upl:.2f}) · Live CoinSwitch PRO SL trailed by {st_reason} · Mark ${_cs_fmt_sl_price(mark, symbol=sym)}",
-                        )
+                    _ap_record_event(
+                        "SL", sym, side,
+                        f"SUPERTREND SL UPDATED · {sym} → ${_cs_fmt_sl_price(target_st_sl, symbol=sym)}",
+                        f"Live CoinSwitch PRO SL trailed by {st_reason} · Mark ${_cs_fmt_sl_price(mark, symbol=sym)} · Unrealized {upl:+.2f} USDT",
+                    )
                 else:
                     updates_made.append({"symbol": sym, "action": "Supertrend SL RETRY", "error": err_st, "ok": False})
     # v79 Fast Orphan Margin Sweeper (runs every 15s on live 5s tick to release frozen margin immediately)
