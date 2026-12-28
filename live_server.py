@@ -2515,6 +2515,16 @@ def _pool_sheet_post(payload, timeout=20, url_override=None):
             gc, gres = _http_json(f"{u}{sep}action=get_pending_requests&_t={int(time.time()*1000)}", method="GET", timeout=timeout)
             if gc == 200 and isinstance(gres, dict) and "pending_deposits" in gres:
                 return True, gres
+        elif act_name in ("topup_investor", "set_investor", "withdraw"):
+            # v228: Direct GET first for Deposit/Top-Up/Withdrawal sync (100% immune to Apps Script HTTP 302 POST->GET!)
+            sep = "&" if "?" in u else "?"
+            q_params = urllib.parse.urlencode({k: str(v) for k, v in payload.items() if v is not None and str(v) != ""})
+            gc, gres = _http_json(f"{u}{sep}{q_params}", method="GET", timeout=timeout)
+            if gc == 200 and isinstance(gres, dict):
+                if float(gres.get("added_inr") or gres.get("withdrawn_now_inr") or 0) > 0:
+                    return True, gres
+                if str(gres.get("status") or "").lower() == "error":
+                    return False, gres
         code, res = _http_json(u, method="POST", payload=payload, timeout=timeout)
         if code == 200 and isinstance(res, dict) and str(res.get("status") or "").lower() in ("ok", "not_found"):
             # For list_investors, ensure linked_investors actually exists before accepting
