@@ -46,7 +46,7 @@
     "ultimateSessionShield": false,
     "sameSideCorrCap": false,
     "lossStreakCooldown60m": false,
-    "tp1BeTightSl": true,
+    "tp1BeTightSl": false,
     "realObFailClosed": true,
     "coinPfMute": false,
     "strictHtf4h1d": false,
@@ -159,7 +159,7 @@
         "ultimateSessionShield": false,
         "sameSideCorrCap": false,
         "lossStreakCooldown60m": false,
-        "tp1BeTightSl": true,
+        "tp1BeTightSl": false,
         "pureCryptoOnly": true,
         "sectorFlowGate": false,
         "autoSectorFlowGate": false,
@@ -233,8 +233,8 @@
       "liqSweepValidBars": 5.0,
       "stPeriod": 10.0,
       "stMult": 2.9,
-      "updated_at_ist": "28 Dec 08:30:57 AM IST",
-      "updated_at_ts": 1798426857903
+      "updated_at_ist": "28 Dec 08:30:58 AM IST",
+      "updated_at_ts": 1798426858606
     },
     "NSE": {
       "filters": {
@@ -364,7 +364,7 @@
       "tp4QtyPct": 0
     }
   },
-  "updated_at_ist": "28 Dec 08:30:57 AM IST",
-  "updated_at_ts": 1798426857903,
+  "updated_at_ist": "28 Dec 08:30:58 AM IST",
+  "updated_at_ts": 1798426858606,
   "github_synced": true
 }
