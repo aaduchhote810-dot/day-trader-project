@@ -396,7 +396,7 @@
           </label>
           <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
             <span class="text-[#635B85]">MinSL%:</span>
-            <input id="prefMinSlPct" type="number" step="0.05" min="0.0" max="5.0" value="0.75" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
+            <input id="prefMinSlPct" type="number" step="0.05" min="0.0" max="5.0" value="0.85" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
           </label>
           <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
             <span class="text-[#635B85]">ADX≥</span>
@@ -1282,7 +1282,7 @@
               <span>⚡ Step-Compounding Auto-Scaling (All Markets)</span>
             </label>
             <select id="autoCompoundMode" class="text-[11px] font-mono-num font-bold bg-white border border-[#C4B5FD] rounded-lg px-2 py-1 text-[#5B21B6] focus:outline-none">
-              <option value="EQUITY_PCT" selected>5% Dynamic Equity · 0.50% Risk · 1.4× A+ · 4.5% Heat Cap ($800 Cap)</option>
+              <option value="EQUITY_PCT" selected>6.0% Dynamic Equity · 0.60% Risk · 8% DD Brake→3.5% ($2,000 Cap)</option>
               <option value="STEP_LADDER">Step Ladder (&lt;$1,000 → $30 | $1k–$1.25k → $40 | +$10 per +$250)</option>
               <option value="WALLET_PCT">10% Wallet Equity (Capped)</option>
               <option value="FIXED">Fixed Base Margin Only</option>
@@ -1303,11 +1303,11 @@
             </label>
             <label class="space-y-0.5">
               <span class="text-[10px] text-[#635B85]">Max Margin Cap ($)</span>
-              <input id="autoCompoundMaxUsd" type="number" min="30" step="10" value="800" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#059669]" />
+              <input id="autoCompoundMaxUsd" type="number" min="30" step="10" value="2000" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#059669]" />
             </label>
           </div>
           <div id="autoMarginTierInfo" class="text-[11px] font-mono-num px-3 py-1.5 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] font-medium">
-            Step Ladder Active: &lt;$1,000 → $30/tr · $1,000–$1,250 → $40/tr · $1,250–$1,500 → $50/tr · +$10 per +$250 (Cap $250) · Strict 10% Max Loss
+            Dynamic 6.0% Equity Active (Cap $2,000) · 8% Auto Drawdown Brake → 3.5% · Strict 10% Max Loss / Trade
           </div>
           <div id="autoMarginLadderGrid" class="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[10px] font-mono-num">
             <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">&lt; $1,000</div><div class="font-bold text-[#4C1D95]">$30 / trade</div></div>
@@ -8294,7 +8294,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v220_vibranium_dec16_sl075';
+    const DT_CONFIG_VERSION = 'v220_vibranium_dyn6_sl085';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8310,7 +8310,7 @@
           feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: true, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: false, realObFailClosed: false, coinPfMute: false, strictHtf4h1d: false, realObStrict75: false,
         },
         tp1R: 1.0, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0, minRR: 1.5, minRvol: 1.6,
-        minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
+        minSlPct: m === 'CRYPTO' ? 0.85 : (m === 'NSE' ? 0.50 : 0.45),
         minAdx: 22, minGrade: 'A+',
         maxSlPct: m === 'CRYPTO' ? 2.5 : (m === 'NSE' ? 1.8 : 1.6),
         slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
@@ -8328,13 +8328,13 @@
           minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 20000000),
           constantRBaseRiskUsd: 4.20, constantRBaseRiskPct: 0.35, constantRMaxRiskUsd: 50.0, maxPortfolioHeatPct: 8.5, aPlusMoneyFlowMult: 1.0, maxSameSideOpen: 18, lossCooldownMin: 0,
           entryOrderType: 'MAKER_POST_ONLY', autoCompound: true,
-          compoundMode: 'STEP_LADDER',
+          compoundMode: 'EQUITY_PCT',
           compoundBaseBal: m === 'NSE' ? 100000 : 1000,
           compoundStepBal: m === 'NSE' ? 50000 : 100,
           compoundStepUsd: m === 'NSE' ? 1000 : 5,
           compoundBelowBaseUsd: m === 'NSE' ? 3000 : 30,
-          compoundPct: 10,
-          compoundMaxUsd: m === 'NSE' ? 25000 : 250,
+          compoundPct: 6,
+          compoundMaxUsd: m === 'NSE' ? 25000 : 2000,
         },
         topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
       };
@@ -8482,11 +8482,11 @@
           maxOpen: numVal('autoMaxOpen', 50),
           minVolUsd: Math.max(0, numVal('autoMinVolM', 20)) * 1000000,
           autoCompound: Boolean((document.getElementById('autoCompoundEnabled') || { checked: true }).checked),
-          compoundMode: String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER'),
+          compoundMode: String((document.getElementById('autoCompoundMode') || {}).value || 'EQUITY_PCT'),
           compoundBaseBal: numVal('autoCompoundBaseBal', 1000),
           compoundStepBal: numVal('autoCompoundStepBal', 250),
           compoundStepUsd: numVal('autoCompoundStepUsd', 10),
-          compoundMaxUsd: numVal('autoCompoundMaxUsd', 250),
+          compoundMaxUsd: numVal('autoCompoundMaxUsd', 2000),
         },
         topBar: {
           timeframe: tfEl ? tfEl.value : 'AUTO',
@@ -12199,7 +12199,7 @@
       const pill = document.getElementById('v217FilterSummaryPill');
       if (!pill) return;
       const g = (id, fb) => { const e = document.getElementById(id); return e && e.value ? e.value : fb; };
-      pill.textContent = `TP ${g('prefTp1R','1.0')}/${g('prefTp2R','1.8')}/${g('prefTp3R','2.8')}/${g('prefTp4R','4.0')}R (30/35/20/15%) · MinSL ${g('prefMinSlPct','0.75')}% · MaxSL ${g('prefMaxSlPct','2.5')}% · ADX≥${g('prefMinAdx','22')} · RVOL≥${g('prefMinRvol','1.60')}`;
+      pill.textContent = `TP ${g('prefTp1R','1.0')}/${g('prefTp2R','1.8')}/${g('prefTp3R','2.8')}/${g('prefTp4R','4.0')}R (30/35/20/15%) · MinSL ${g('prefMinSlPct','0.85')}% · MaxSL ${g('prefMaxSlPct','2.5')}% · ADX≥${g('prefMinAdx','22')} · RVOL≥${g('prefMinRvol','1.60')}`;
     }
     window.refreshV217MoneyFlow = async function() { return; };
     setTimeout(() => { _syncFilterSummary(); }, 1200);

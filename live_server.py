@@ -9612,7 +9612,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_dec16_sl075"
+DESK_CONFIG_VERSION = "v220_vibranium_dyn6_sl085"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9625,7 +9625,7 @@ DEFAULT_USER_SETTINGS = {
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
         "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": False, "realObFailClosed": False, "coinPfMute": False, "strictHtf4h1d": False, "realObStrict75": False,
     },
-    "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.75, "minAdx": 22,
+    "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.85, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 2.5, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 20,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 35, "tp3QtyPct": 20, "tp4QtyPct": 0,
@@ -9634,8 +9634,8 @@ DEFAULT_USER_SETTINGS = {
     "autoExec": {
         "marginUsd": 40, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
-        "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 100.0,
-        "compoundStepUsd": 5.0, "compoundBelowBaseUsd": 30.0, "compoundPct": 10.0, "compoundMaxUsd": 250.0,
+        "compoundMode": "EQUITY_PCT", "compoundBaseBal": 1000.0, "compoundStepBal": 100.0,
+        "compoundStepUsd": 5.0, "compoundBelowBaseUsd": 30.0, "compoundPct": 6.0, "compoundMaxUsd": 2000.0, "compoundDrawdownBrakePct": 8.0, "compoundDrawdownReducedPct": 3.5,
     },
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "marketProfiles": {},
@@ -11224,39 +11224,49 @@ def _is_global_market_holiday_ist(dt_ist=None):
     return False, ""
 
 
+_AP_PEAK_EQUITY_USD = 0.0
+
+
 def _ap_wallet_margin_tier(wallet_usd):
-    """v109 Step-Compounding Ladder (Adarsh Vibranium Desk):
-    - Balance <= $1,000 (up to $1,499.99) -> $30/trade (base marginUsd)
-    - Balance $1,500 -> $40/trade
-    - Balance $2,000 -> $50/trade (+$10/trade for every +$500 above $1,000, capped at compoundMaxUsd)
-    - When autoCompound is OFF: stays fixed at user's base marginUsd ($30)."""
+    """v220 Dynamic Equity Compounding + 8% Auto Drawdown Brake (Adarsh Vibranium Desk):
+    - EQUITY_PCT (default): 6.0% of live wallet equity (strict 10% maxLoss = 0.60% portfolio risk/trade), capped at $2,000.
+    - 8% Auto Drawdown Brake: if live wallet dips >8% below peak equity, margin auto-scales down to 3.5% (0.35% portfolio risk/trade) until equity recovers.
+    - STEP_LADDER / FIXED modes remain supported if selected in UI."""
+    global _AP_PEAK_EQUITY_USD
     ud = get_user_defaults()
     ae = ud.get("autoExec") or {}
-    base_m = max(10.0, float(ae.get("marginUsd") or 30.0))
+    base_m = max(10.0, float(ae.get("marginUsd") or 40.0))
     _is_hol_m, _ = _is_global_market_holiday_ist()
     _sniper_half = 0.5 if (_is_hol_m or (bool((ud.get("filters") or {}).get("ultimateSessionShield", True)) and datetime.now(IST_TZ).hour in (19, 20))) else 1.0
     if not bool(ae.get("autoCompound", True)):
         return round(max(10.0, base_m * _sniper_half), 2)
-    cap_m = max(base_m, float(ae.get("compoundMaxUsd") or 250.0))
+    cap_m = max(base_m, float(ae.get("compoundMaxUsd") or 2000.0))
     w = float(wallet_usd or 0.0)
     if w <= 0.0:
         return round(max(10.0, float(ae.get("compoundBelowBaseUsd") or 30.0)), 2)
-    mode = str(ae.get("compoundMode") or "STEP_LADDER").upper()
-    if mode == "STEP_LADDER":
+    if w > _AP_PEAK_EQUITY_USD:
+        _AP_PEAK_EQUITY_USD = w
+    mode = str(ae.get("compoundMode") or "EQUITY_PCT").upper()
+    if mode == "FIXED":
+        _final_m = round(min(cap_m, base_m), 2)
+    elif mode == "STEP_LADDER":
         base_bal = max(100.0, float(ae.get("compoundBaseBal") or 1000.0))
         step_bal = max(50.0, float(ae.get("compoundStepBal") or 250.0))
         step_usd = max(1.0, float(ae.get("compoundStepUsd") or 10.0))
         below_base_m = max(10.0, float(ae.get("compoundBelowBaseUsd") or 30.0))
         if w < base_bal:
-            # Below $1,000 wallet: $30 margin per trade
             _final_m = round(min(cap_m, below_base_m), 2)
         else:
-            # $1,000-$1,249.99 -> $40 | $1,250-$1,499.99 -> $50 | +$10 per +$250 up to cap
             steps = int((w - base_bal) // step_bal)
             scaled = max(40.0, base_m) + (steps * step_usd)
             _final_m = round(min(cap_m, max(40.0, scaled)), 2)
     else:
-        pct = max(2.0, min(25.0, float(ae.get("compoundPct") or 5.0))) / 100.0
+        pct_val = max(2.0, min(25.0, float(ae.get("compoundPct") or 6.0)))
+        dd_brake_pct = max(2.0, min(50.0, float(ae.get("compoundDrawdownBrakePct") or 8.0)))
+        dd_reduced_pct = max(1.0, min(pct_val, float(ae.get("compoundDrawdownReducedPct") or 3.5)))
+        if _AP_PEAK_EQUITY_USD > 0.0 and w < _AP_PEAK_EQUITY_USD * (1.0 - dd_brake_pct / 100.0):
+            pct_val = dd_reduced_pct
+        pct = pct_val / 100.0
         below_floor = max(15.0, float(ae.get("compoundBelowBaseUsd") or 30.0))
         scaled = round(w * pct, 2)
         _final_m = round(min(cap_m, max(below_floor, scaled)), 2)
