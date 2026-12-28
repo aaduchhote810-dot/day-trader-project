@@ -9612,18 +9612,18 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_orig_swing"
+DESK_CONFIG_VERSION = "v220_vibranium_sweet6"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
     "filters": {
-        "orb": False, "obv": False, "rvol": True, "supertrend": True,
+        "orb": False, "obv": True, "rvol": True, "supertrend": True,
         "adx": True, "squeeze": False, "minSl": True, "minRR": True,
         "istGuard": True, "obZone": True, "preSweepBE": False, "dailyBreaker": False,
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
-        "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": False, "realObFailClosed": False, "coinPfMute": False, "strictHtf4h1d": False, "realObStrict75": False,
+        "antiChaseWick": True, "earlyEntryGuard": True, "autoRegimeEarlyCatch": True,
+        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True, "realObFailClosed": True, "coinPfMute": True, "strictHtf4h1d": False, "realObStrict75": True,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.4, "minSlPct": 0.85, "minAdx": 20,
     "minGrade": "A+", "maxSlPct": 2.5, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
@@ -12123,7 +12123,7 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
     if l2:
         imb = float(l2["imbalance_pct"])
         _rob_fl = ((get_user_defaults().get("filters") or {}))
-        _strict_75 = bool(_rob_fl.get("realObStrict75", False))
+        _strict_75 = bool(_rob_fl.get("realObStrict75", True))
         sp_pct = float(l2.get("spread_pct") or 0.0)
         spread_ok = (sp_pct <= (0.08 if _strict_75 else 0.10))
         l2_ok = ((imb >= 3.0) if is_buy else (imb <= -3.0)) and spread_ok
@@ -12895,7 +12895,7 @@ def _check_coin_3loss_cooldown(sym, cooldown_hours=24.0):
             rem_txt = f"{rem_h}h {rem_m}m" if rem_h > 0 else f"{rem_m}m"
             return True, rem_min, consec_losses, f"2-Loss Toxic-Coin Mute (24h): {s} made {consec_losses} consecutive losses — paused for {rem_txt}"
     # v220_vibranium_sniper8: Rolling Coin Profit-Factor Mute (PF < 0.85x & Net < $0 over 5+ recent trades -> 24h mute)
-    if bool(fl.get("coinPfMute", False)) and len(events) >= 5:
+    if bool(fl.get("coinPfMute", True)) and len(events) >= 5:
         _rec = events[:10]
         _gw = sum(p for _, p in _rec if p > 0.0)
         _gl = abs(sum(p for _, p in _rec if p < 0.0))
@@ -13016,7 +13016,7 @@ def _get_ist_7d_shield_status(trades_override=None):
     except Exception:
         _enabled = False
         _entry_guard_on = True
-    _entry_blk = [4, 8, 16, 18, 20, 21]
+    _entry_blk = [4, 10, 18, 20, 21]
     _entry_open = [h for h in range(24) if h not in _entry_blk]
     _entry_now_blk = bool(_entry_guard_on and (_hr_now in _entry_blk))
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
@@ -13203,7 +13203,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     # v218f TRUE Entry-Time Dead Hours IST Shield (blocks 00, 03-04, 06-08, 10, 16-17, 22-23 IST; keeps 01-02, 05, 09, 11-15, 18-21 IST open)
     if bool(fl.get("istGuard", True)):
         _ist_hr_now = datetime.now(IST_TZ).hour
-        _ist_ok = _ist_hr_now not in (4, 8, 16, 18, 20, 21)
+        _ist_ok = _ist_hr_now not in (4, 10, 18, 20, 21)
         all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
     # v185 Ultimate Red-Window IST Shield (17-18 Dec verified: blocks 03-04 & 06-10 IST; 21:00-21:59 IST open for trading)
     if bool(fl.get("ultimateSessionShield", True)):
@@ -13288,8 +13288,8 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     real_ob_info = None
     if fl.get("obZone", True):
         real_ob_info = get_real_institutional_orderblock(sym, side)
-        _fc_on = bool(fl.get("realObFailClosed", False))
-        _s75_on = bool(fl.get("realObStrict75", False))
+        _fc_on = bool(fl.get("realObFailClosed", True))
+        _s75_on = bool(fl.get("realObStrict75", True))
         _rob_t = int((real_ob_info or {}).get("total", 0))
         _rob_p = int((real_ob_info or {}).get("passed", 0))
         _rob_bad = ((not real_ob_info) or (_rob_t < 2) or (not real_ob_info.get("confirmed", False))) if _fc_on else (bool(real_ob_info) and _rob_t >= 2 and (not real_ob_info.get("confirmed", True)))
@@ -16041,8 +16041,8 @@ def _run_cloud_autopilot_once():
     # v219d: Check global session / market-open / macro locks up front so top-header shows INACTIVE TRADE immediately
     if bool(_fl_bot.get("istGuard", True)):
         _ist_hr_blk = datetime.now(IST_TZ).hour
-        if _ist_hr_blk in (4, 8, 16, 18, 20, 21):
-            _ist_msg = f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST · 18/24h Shield)"
+        if _ist_hr_blk in (4, 10, 18, 20, 21):
+            _ist_msg = f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST · 19/24h Shield)"
             CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_ist_msg}"
             _ap_set_trade_block(True, _ist_msg)
             _ap_record_event("SKIP", "SESSION", "WAIT", f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST)", f"New entries paused during blocked IST hour {_ist_hr_blk:02d}:00 IST (open positions & trailing SL remain active).")
