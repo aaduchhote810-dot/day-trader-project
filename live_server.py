@@ -9612,7 +9612,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_clean_swing"
+DESK_CONFIG_VERSION = "v220_vibranium_orig_swing"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9626,7 +9626,7 @@ DEFAULT_USER_SETTINGS = {
         "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": False, "realObFailClosed": False, "coinPfMute": False, "strictHtf4h1d": False, "realObStrict75": False,
     },
     "tp1R": 0.8, "tp2R": 1.5, "tp3R": 2.4, "tp4R": 3.5, "minRR": 1.5, "minRvol": 1.4, "minSlPct": 0.85, "minAdx": 20,
-    "minGrade": "A+", "maxSlPct": 4.5, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
+    "minGrade": "A+", "maxSlPct": 2.5, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 20,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 40, "tp2QtyPct": 25, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
@@ -13016,7 +13016,7 @@ def _get_ist_7d_shield_status(trades_override=None):
     except Exception:
         _enabled = False
         _entry_guard_on = True
-    _entry_blk = [4, 10, 18, 20, 21]
+    _entry_blk = [4, 8, 16, 18, 20, 21]
     _entry_open = [h for h in range(24) if h not in _entry_blk]
     _entry_now_blk = bool(_entry_guard_on and (_hr_now in _entry_blk))
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
@@ -13037,90 +13037,6 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_holiday_active": _is_hol_now,
         "ist_holiday_name": _hol_name,
         "ist_session_mode": "PAUSED" if (_now_blk or _entry_now_blk) else ("HOLIDAY_50" if _is_hol_now else ("US_OPEN_50" if (_enabled and _hr_now in _half) else "FULL_100")),
-    }
-
-
-def _ap_calc_wilder_atr14(highs, lows, closes, i_last, period=14):
-    """Exact TradingView Pine Script ta.atr(14) using Wilder's RMA smoothing."""
-    n = min(len(highs), len(lows), len(closes))
-    end = min(int(i_last), n - 1)
-    if end < 1:
-        return 0.0
-    trs = []
-    for k in range(1, end + 1):
-        trs.append(max(highs[k] - lows[k], abs(highs[k] - closes[k - 1]), abs(lows[k] - closes[k - 1])))
-    if not trs:
-        return 0.0
-    if len(trs) <= period:
-        return sum(trs) / float(len(trs))
-    rma = sum(trs[:period]) / float(period)
-    alpha = 1.0 / float(period)
-    for tr_v in trs[period:]:
-        rma = (alpha * tr_v) + ((1.0 - alpha) * rma)
-    return rma
-
-
-def _calc_mtf_v127_indicator_swing_sl(highs, lows, i_last, c_now, atr14, is_buy, interval, ud, fl):
-    """Exact MTF Confluence Signal Engine v12.7 Pine Script Swing Structure SL:
-    - Confirmed pivotlow(low, 5, 5) / pivothigh(high, 5, 5) with strict right-side confirmation across 100-bar history.
-    - Adds 0.25 * Wilder ATR(14) protective buffer beyond confirmed swing (removes tight 10-bar local wick fallback).
-    - Fallback when no confirmed swing exists on protective side of entry: entry -/+ (2.0 + 0.25) * ATR(14) = 2.25 * ATR(14).
-    - Never slices a real structural Swing SL inside the swing (TF-adaptive ceiling: 4.5% 5m/15m, 6.5% 30m/1h/2h, 10.0% 4h/1d).
-    """
-    tf = str(interval or "15m").strip().lower()
-    min_sl_frac = max(0.0045, float(ud.get("minSlPct") or 0.85) / 100.0) if fl.get("minSl", True) else 0.0045
-    base_max = max(1.5, float(ud.get("maxSlPct") or 4.5))
-    tf_max_sl_pct = max(base_max, 10.0) if tf in ("4h", "6h", "8h", "12h", "1d", "1w") else (max(base_max, 6.5) if tf in ("30m", "1h", "2h") else max(base_max, 4.5))
-    max_sl_frac = max(min_sl_frac + 0.002, tf_max_sl_pct / 100.0)
-    sl_swing = max(2, min(15, int(float(ud.get("slSwing") or 5))))
-    sl_atr_m = max(0.0, min(3.0, float(ud.get("slAtrMult") if ud.get("slAtrMult") is not None else 0.25)))
-    _use_confirmed_swing = bool(fl.get("confirmedSwingSl", True))
-
-    confirmed_swing = None
-    if _use_confirmed_swing and i_last >= (2 * sl_swing):
-        for _p in range(i_last - sl_swing, sl_swing - 1, -1):
-            if is_buy:
-                _v = lows[_p]
-                if (_v < c_now
-                        and all(_v <= lows[_k] for _k in range(_p - sl_swing, _p))
-                        and all(_v < lows[_k] for _k in range(_p + 1, _p + sl_swing + 1))):
-                    confirmed_swing = _v
-                    break
-            else:
-                _v = highs[_p]
-                if (_v > c_now
-                        and all(_v >= highs[_k] for _k in range(_p - sl_swing, _p))
-                        and all(_v > highs[_k] for _k in range(_p + 1, _p + sl_swing + 1))):
-                    confirmed_swing = _v
-                    break
-
-    if confirmed_swing is not None:
-        raw_sl = (confirmed_swing - atr14 * sl_atr_m) if is_buy else (confirmed_swing + atr14 * sl_atr_m)
-        sl_method = f"MTF Swing({sl_swing},{sl_swing}){'-' if is_buy else '+'}{sl_atr_m:.2f}ATR"
-    else:
-        _fb_mult = 2.0 + sl_atr_m
-        raw_sl = (c_now - atr14 * _fb_mult) if is_buy else (c_now + atr14 * _fb_mult)
-        sl_method = f"MTF Fallback {_fb_mult:.2f}ATR"
-
-    struct_dist = max(c_now * min_sl_frac, abs(c_now - raw_sl))
-    struct_pct = (struct_dist / max(1e-9, c_now)) * 100.0
-    if struct_dist > (c_now * max_sl_frac):
-        return {
-            "ok": False,
-            "reason": f"Structural {sl_method} SL {struct_pct:.2f}% > {tf_max_sl_pct:.1f}% ({interval} cap — no mid-swing slice)",
-            "sl_dist": struct_dist,
-            "sl_pct": struct_pct,
-            "sl_method": sl_method,
-            "confirmed_swing": confirmed_swing,
-        }
-    sign = 1.0 if is_buy else -1.0
-    return {
-        "ok": True,
-        "sl_px": c_now - sign * struct_dist,
-        "sl_dist": struct_dist,
-        "sl_pct": struct_pct,
-        "sl_method": sl_method,
-        "confirmed_swing": confirmed_swing,
     }
 
 
@@ -13166,7 +13082,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         if str(side).upper() == "SELL" and spy_chg >= 0.30:
             return None, 0, [f"SPY Leader Guard: SPY 15m {spy_chg:+.2f}% >= +0.30% (blocked US SHORT)"]
     # v220_vibranium_pf110: All 7 TFs (5m–1d) are eligible to execute strictly when qualified (>=80% WR, Net +$, PF >= 1.10x)
-    rows, flow_source = _fetch_multi_exchange_klines(sym, interval=interval, limit=100)
+    rows, flow_source = _fetch_multi_exchange_klines(sym, interval=interval, limit=60)
     if not isinstance(rows, list) or len(rows) < 35:
         return None, 0, [f"No {interval} multi-exchange klines available"]
     opens = [float(r[1]) for r in rows]
@@ -13184,7 +13100,10 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     l_bar = lows[i_last]
     is_buy = side == "BUY"
 
-    atr14 = _ap_calc_wilder_atr14(highs, lows, closes, i_last, period=14)
+    tr_sum = 0.0
+    for i in range(i_last - 13, i_last + 1):
+        tr_sum += max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+    atr14 = tr_sum / 14.0
 
     look_hi = max(highs[i_last - 12:i_last])
     look_lo = min(lows[i_last - 12:i_last])
@@ -13284,7 +13203,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     # v218f TRUE Entry-Time Dead Hours IST Shield (blocks 00, 03-04, 06-08, 10, 16-17, 22-23 IST; keeps 01-02, 05, 09, 11-15, 18-21 IST open)
     if bool(fl.get("istGuard", True)):
         _ist_hr_now = datetime.now(IST_TZ).hour
-        _ist_ok = _ist_hr_now not in (4, 10, 18, 20, 21)
+        _ist_ok = _ist_hr_now not in (4, 8, 16, 18, 20, 21)
         all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
     # v185 Ultimate Red-Window IST Shield (17-18 Dec verified: blocks 03-04 & 06-10 IST; 21:00-21:59 IST open for trading)
     if bool(fl.get("ultimateSessionShield", True)):
@@ -13381,20 +13300,59 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         # v220 Sniper: Hard A+ lock — zero-miss enforcement (1-miss whale override disabled)
         return None, passed_cnt, failed
 
+    min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.55) / 100.0) if fl.get("minSl", True) else 0.002
+    max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.0) / 100.0)
+    sl_swing = max(2, min(15, int(float(ud.get("slSwing") or 5))))
+    sl_atr_m = max(0.0, min(3.0, float(ud.get("slAtrMult") if ud.get("slAtrMult") is not None else 0.25)))
+    sl_fb_atr = max(1.0, min(4.0, float(ud.get("slFallbackAtrMult") or 2.25)))
     tp1_r = max(0.5, float(ud.get("tp1R") or 1.0))
     tp2_r = max(1.0, float(ud.get("tp2R") or 2.2))
     tp3_r = max(1.5, float(ud.get("tp3R") or 3.5))
-    # Exact MTF v12.7 Indicator Swing Low/High SL: pivotlow/pivothigh(5,5) + 0.25*Wilder ATR(14) (fallback 2.25*ATR, no mid-swing slice)
-    _sl_res = _calc_mtf_v127_indicator_swing_sl(highs, lows, i_last, c_now, atr14, is_buy, interval, ud, fl)
-    if not _sl_res.get("ok"):
-        failed.append(_sl_res.get("reason") or "Structural Swing SL exceeds TF cap")
-        return None, passed_cnt, failed
-    sl_method = _sl_res["sl_method"]
-    confirmed_swing = _sl_res["confirmed_swing"]
-    buffered_sl_dist = _sl_res["sl_dist"]
+    # v109 11-Candle Confirmed Swing High/Low (pivotlow(low, 5, 5) / pivothigh(high, 5, 5)) + 0.25 * ATR(14)
+    # Fallback (if no valid confirmed swing on the protective side of entry): 2.0*ATR14 + 0.25*ATR14 = 2.25*ATR14
+    confirmed_swing = None
+    _use_confirmed_swing = bool(fl.get("confirmedSwingSl", True))
+    _piv_end = i_last - sl_swing
+    _piv_start = max(sl_swing, i_last - 40)
+    for _p in (range(_piv_end, _piv_start - 1, -1) if _use_confirmed_swing else []):
+        if _p - sl_swing < 0 or _p + sl_swing > i_last:
+            continue
+        if is_buy:
+            _v = lows[_p]
+            if _v < c_now and all(_v <= lows[_k] for _k in range(_p - sl_swing, _p + sl_swing + 1)):
+                confirmed_swing = _v
+                break
+        else:
+            _v = highs[_p]
+            if _v > c_now and all(_v >= highs[_k] for _k in range(_p - sl_swing, _p + sl_swing + 1)):
+                confirmed_swing = _v
+                break
+    # v217k Initial SL: Latest Swing Low - 0.20% (LONG) or Latest Swing High + 0.20% (SHORT)
+    sl_buf_frac = _get_market_sl_buffer_frac(sym, ud)
+    if confirmed_swing is None and _use_confirmed_swing:
+        # Fallback to latest local 10-bar swing low (LONG) / swing high (SHORT) on protective side of entry
+        _loc_start = max(0, i_last - 10)
+        if is_buy:
+            _loc_low = min(lows[_loc_start:i_last + 1])
+            if _loc_low < c_now:
+                confirmed_swing = _loc_low
+        else:
+            _loc_high = max(highs[_loc_start:i_last + 1])
+            if _loc_high > c_now:
+                confirmed_swing = _loc_high
+    if confirmed_swing is not None:
+        raw_sl = (confirmed_swing * (1.0 - sl_buf_frac)) if is_buy else (confirmed_swing * (1.0 + sl_buf_frac))
+        if sl_atr_m > 0.0:
+            raw_sl = (raw_sl - atr14 * sl_atr_m) if is_buy else (raw_sl + atr14 * sl_atr_m)
+        sl_method = f"Swing({sl_swing},{sl_swing}){'-' if is_buy else '+'}{sl_buf_frac*100:.2f}%"
+    else:
+        raw_sl = (c_now - atr14 * sl_fb_atr) if is_buy else (c_now + atr14 * sl_fb_atr)
+        raw_sl = (raw_sl * (1.0 - sl_buf_frac)) if is_buy else (raw_sl * (1.0 + sl_buf_frac))
+        sl_method = f"Fallback {sl_fb_atr:.2f}ATR{'-' if is_buy else '+'}{sl_buf_frac*100:.2f}%"
+    buffered_sl_dist = min(c_now * max_sl_frac, max(c_now * min_sl_frac, abs(c_now - raw_sl)))
     base_dist = buffered_sl_dist
     sign = 1.0 if is_buy else -1.0
-    sl_px = _sl_res["sl_px"]
+    sl_px = c_now - sign * buffered_sl_dist
     tp1_px = c_now + sign * base_dist * tp1_r
     tp2_px = c_now + sign * base_dist * tp2_r
     tp3_px = c_now + sign * base_dist * tp3_r
@@ -16083,8 +16041,8 @@ def _run_cloud_autopilot_once():
     # v219d: Check global session / market-open / macro locks up front so top-header shows INACTIVE TRADE immediately
     if bool(_fl_bot.get("istGuard", True)):
         _ist_hr_blk = datetime.now(IST_TZ).hour
-        if _ist_hr_blk in (4, 10, 18, 20, 21):
-            _ist_msg = f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST · 19/24h Shield)"
+        if _ist_hr_blk in (4, 8, 16, 18, 20, 21):
+            _ist_msg = f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST · 18/24h Shield)"
             CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_ist_msg}"
             _ap_set_trade_block(True, _ist_msg)
             _ap_record_event("SKIP", "SESSION", "WAIT", f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST)", f"New entries paused during blocked IST hour {_ist_hr_blk:02d}:00 IST (open positions & trailing SL remain active).")
