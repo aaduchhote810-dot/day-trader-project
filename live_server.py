@@ -2624,6 +2624,22 @@ def _pool_fetch_investor_live(tg_id):
     res["live_current_usdt"] = live_usdt
     res["live_current_inr"] = live_inr
     res["live_sync_ist"] = _pool_ist_now_str()
+    inv_inr_val = float(res.get("invested_inr") or 0.0)
+    res["actual_growth_pct"] = round(((live_inr - inv_inr_val) / inv_inr_val * 100.0), 2) if inv_inr_val > 0 else 0.0
+    _dlog_f = res.get("investor_daily_log") or []
+    if isinstance(_dlog_f, list) and _dlog_f:
+        _last_d = _dlog_f[-1]
+        _ld_ind_u = float(_last_d.get("net_pnl_usdt") or 0.0)
+        if _last_d.get("pool_net_pnl_usdt") is not None:
+            _ld_pool_u = float(_last_d.get("pool_net_pnl_usdt") or 0.0)
+        elif share_pct > 0.0:
+            _ld_pool_u = round(_ld_ind_u / (share_pct / 100.0), 2)
+        else:
+            _ld_pool_u = 0.0
+        res["last_day_date"] = str(_last_d.get("date") or "")
+        res["last_day_pool_pnl_usdt"] = round(_ld_pool_u, 2)
+        res["last_day_investor_pnl_usdt"] = round(_ld_ind_u, 4)
+        res["last_day_investor_pnl_inr"] = round(_ld_ind_u * rate, 2)
     res["live_hft_equity_usdt"] = float(snap.get("equity_usdt") or 0.0)
     res["live_open_positions"] = int(snap.get("open_positions") or 0)
     return True, res
@@ -2743,9 +2759,16 @@ def _pool_build_passbook_html(inv, days_window=10):
     live_inr = float(inv.get("live_current_inr") or inv.get("payoff_inr") or 0.0)
     live_u = float(inv.get("live_current_usdt") or inv.get("closing_usdt") or 0.0)
     inv_inr = float(inv.get("invested_inr") or 0.0)
+    inv_usdt = float(inv.get("invested_usdt") or (inv_inr / rate if rate > 0 else 0.0))
     net_u = float(inv.get("net_pnl_usdt") or 0.0)
+    upnl_u = float(inv.get("live_open_upnl_usdt") or 0.0)
+    tot_pnl_u = net_u + upnl_u
+    tot_pnl_inr = tot_pnl_u * rate
     fee_u = float(inv.get("fees_usdt") or 0.0)
     share_pct = float(inv.get("share_pct") or 0.0)
+    growth_pct = ((live_inr - inv_inr) / inv_inr * 100.0) if inv_inr > 0 else 0.0
+    growth_cls = "pos" if growth_pct >= 0 else "neg"
+    pnl_cls = "pos" if tot_pnl_u >= 0 else "neg"
     sync_ist = str(inv.get("live_sync_ist") or _pool_ist_now_str())
 
     dlog = inv.get("investor_daily_log") or []
@@ -2753,20 +2776,51 @@ def _pool_build_passbook_html(inv, days_window=10):
     recent_days.reverse()
 
     rows_html = []
+    tot_pool_10d = 0.0
+    tot_ind_net_10d = 0.0
+    tot_ind_fee_10d = 0.0
     for d in recent_days:
         dt = str(d.get("date") or "")
-        gu = float(d.get("gross_pnl_usdt") or 0.0)
         fu = float(d.get("fee_usdt") or 0.0)
         nu = float(d.get("net_pnl_usdt") or 0.0)
         ni = nu * rate
+        # Pool overall daily P&L: prefer explicit pool field, else derive from investor net & active share %
+        if d.get("pool_net_pnl_usdt") is not None:
+            pool_u = float(d.get("pool_net_pnl_usdt") or 0.0)
+        elif d.get("pool_pnl_usdt") is not None:
+            pool_u = float(d.get("pool_pnl_usdt") or 0.0)
+        elif share_pct > 0.0:
+            pool_u = nu / (share_pct / 100.0)
+        else:
+            pool_u = 0.0
+        day_growth = (ni / inv_inr * 100.0) if inv_inr > 0 else 0.0
+        tot_pool_10d += pool_u
+        tot_ind_net_10d += nu
+        tot_ind_fee_10d += fu
+        pcls = "pos" if pool_u >= 0 else "neg"
         cls = "pos" if nu >= 0 else "neg"
         rows_html.append(
-            f"<tr><td>{dt}</td><td>{'+' if gu >= 0 else ''}${gu:.4f}</td>"
-            f"<td>-${abs(fu):.4f}</td><td class='{cls}'>{'+' if nu >= 0 else ''}${nu:.4f}</td>"
-            f"<td class='{cls}'>{'+' if ni >= 0 else '-'}₹{abs(ni):,.2f}</td></tr>"
+            f"<tr><td>{dt}</td>"
+            f"<td class='{pcls}'>{'+' if pool_u >= 0 else ''}${pool_u:.2f}</td>"
+            f"<td>-${abs(fu):.4f}</td>"
+            f"<td class='{cls}'>{'+' if nu >= 0 else ''}${nu:.4f} ({'+' if ni >= 0 else '-'}₹{abs(ni):,.2f})</td>"
+            f"<td class='{cls}'>{'+' if day_growth >= 0 else ''}{day_growth:.2f}%</td></tr>"
         )
     if not rows_html:
         rows_html.append("<tr><td colspan='5' style='text-align:center;color:#94a3b8'>No daily entries in the last 10 days yet.</td></tr>")
+    else:
+        tot_ind_inr_10d = tot_ind_net_10d * rate
+        tot_g_10d = (tot_ind_inr_10d / inv_inr * 100.0) if inv_inr > 0 else 0.0
+        tpcls = "pos" if tot_pool_10d >= 0 else "neg"
+        ticls = "pos" if tot_ind_net_10d >= 0 else "neg"
+        rows_html.append(
+            f"<tr style='background:#0f172a;font-weight:700'>"
+            f"<td>{days_window}D TOTAL</td>"
+            f"<td class='{tpcls}'>{'+' if tot_pool_10d >= 0 else ''}${tot_pool_10d:.2f}</td>"
+            f"<td>-${abs(tot_ind_fee_10d):.4f}</td>"
+            f"<td class='{ticls}'>{'+' if tot_ind_net_10d >= 0 else ''}${tot_ind_net_10d:.4f} ({'+' if tot_ind_inr_10d >= 0 else '-'}₹{abs(tot_ind_inr_10d):,.2f})</td>"
+            f"<td class='{ticls}'>{'+' if tot_g_10d >= 0 else ''}{tot_g_10d:.2f}%</td></tr>"
+        )
 
     ev_rows = []
     for ev in (inv.get("events") or [])[-10:]:
@@ -2787,11 +2841,15 @@ def _pool_build_passbook_html(inv, days_window=10):
 <title>AlphaTrade HFT Passbook — {inv_id}</title>
 <style>
 body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:18px}}
-.wrap{{max-width:760px;margin:0 auto;background:#111827;border:1px solid #1f2937;border-radius:14px;padding:20px}}
+.wrap{{max-width:860px;margin:0 auto;background:#111827;border:1px solid #1f2937;border-radius:14px;padding:20px}}
 h1{{margin:0 0 4px;font-size:20px;color:#38bdf8}} .sub{{font-size:12px;color:#94a3b8;margin-bottom:16px}}
-.grid{{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:18px}}
+.grid3{{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}}
+.grid2{{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:18px}}
+@media(max-width:640px){{.grid3,.grid2{{grid-template-columns:1fr}}}}
 .card{{background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:12px}}
-.lbl{{font-size:11px;color:#94a3b8;text-transform:uppercase}} .val{{font-size:17px;font-weight:700;margin-top:4px}}
+.lbl{{font-size:11px;color:#94a3b8;text-transform:uppercase;letter-spacing:.4px}}
+.val{{font-size:18px;font-weight:700;margin-top:4px}}
+.subval{{font-size:11px;color:#94a3b8;margin-top:3px}}
 table{{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}}
 th,td{{padding:9px 8px;border-bottom:1px solid #1e293b;text-align:right}}
 th:first-child,td:first-child{{text-align:left}} th{{color:#94a3b8;font-weight:600;background:#0f172a}}
@@ -2801,14 +2859,29 @@ h3{{margin:18px 0 6px;font-size:14px;color:#cbd5e1}}
 </style></head><body><div class="wrap">
 <h1>AlphaTrade HFT DMA — Official Passbook</h1>
 <div class="sub">{name} ({inv_id}) &middot; Synced {sync_ist} &middot; Rate ₹{rate:.2f}/USDT</div>
-<div class="grid">
-  <div class="card"><div class="lbl">Live Current Balance</div><div class="val">₹{live_inr:,.2f} (${live_u:,.2f})</div></div>
-  <div class="card"><div class="lbl">Active Capital / Share</div><div class="val">₹{inv_inr:,.2f} ({share_pct:.2f}%)</div></div>
-  <div class="card"><div class="lbl">Net Realized P&amp;L</div><div class="val {'pos' if net_u >= 0 else 'neg'}">{'+' if net_u >= 0 else ''}${net_u:.2f}</div></div>
-  <div class="card"><div class="lbl">Exact HFT Fees</div><div class="val">-${abs(fee_u):.4f} (-₹{abs(fee_u * rate):,.2f})</div></div>
+<div class="grid3">
+  <div class="card">
+    <div class="lbl">Actual Balance (Live)</div>
+    <div class="val">₹{live_inr:,.2f}</div>
+    <div class="subval">${live_u:,.2f} USDT &middot; Invested ₹{inv_inr:,.2f} ({share_pct:.2f}%)</div>
+  </div>
+  <div class="card">
+    <div class="lbl">Actual Growth</div>
+    <div class="val {growth_cls}">{'+' if growth_pct >= 0 else ''}{growth_pct:.2f}%</div>
+    <div class="subval">On ₹{inv_inr:,.2f} (${inv_usdt:,.2f}) active capital</div>
+  </div>
+  <div class="card">
+    <div class="lbl">Individual P&amp;L (Realized + Open)</div>
+    <div class="val {pnl_cls}">{'+' if tot_pnl_inr >= 0 else '-'}₹{abs(tot_pnl_inr):,.2f}</div>
+    <div class="subval">{'+' if tot_pnl_u >= 0 else ''}${tot_pnl_u:.2f} USDT (Fees: -${abs(fee_u):.4f})</div>
+  </div>
 </div>
-<h3>Last {days_window} Days Daily Performance</h3>
-<table><thead><tr><th>Date</th><th>Gross (USDT)</th><th>HFT Fee</th><th>Net (USDT)</th><th>Net (INR)</th></tr></thead>
+<div class="grid2">
+  <div class="card"><div class="lbl">Pool Overall P&amp;L (Last {days_window} Days)</div><div class="val {'pos' if tot_pool_10d >= 0 else 'neg'}">{'+' if tot_pool_10d >= 0 else ''}${tot_pool_10d:,.2f} USDT</div></div>
+  <div class="card"><div class="lbl">Individual Net P&amp;L (Last {days_window} Days)</div><div class="val {'pos' if tot_ind_net_10d >= 0 else 'neg'}">{'+' if tot_ind_net_10d >= 0 else ''}${tot_ind_net_10d:.2f} ({'+' if tot_ind_net_10d * rate >= 0 else '-'}₹{abs(tot_ind_net_10d * rate):,.2f})</div></div>
+</div>
+<h3>Last {days_window} Days — Pool Overall P&amp;L vs. Individual Growth</h3>
+<table><thead><tr><th>Date</th><th>Pool Overall P&amp;L</th><th>HFT Fee</th><th>Individual Net P&amp;L</th><th>Growth %</th></tr></thead>
 <tbody>{''.join(rows_html)}</tbody></table>
 {ev_section}
 <div class="foot">100% Live CoinSwitch PRO HFT &amp; Google Sheet Synced &middot; {WEB_APP_PUBLIC_URL}</div>
@@ -3153,7 +3226,15 @@ def _portal_admin_handle_post(path, body, req_handler):
         req_type = str((body or {}).get("type") or "").strip().lower()
         is_wdr = (p == "/api/admin/approve-withdrawal") or ("withdraw" in req_type) or req_id.startswith("WDR-")
         act = "approve_withdrawal_request" if is_wdr else "approve_deposit_request"
-        ok_a, res_a = _pool_sheet_post({"action": act, "query": req_id, "request_id": req_id}, timeout=25)
+        _now_ap_dt = datetime.now(IST_TZ)
+        ok_a, res_a = _pool_sheet_post({
+            "action": act,
+            "query": req_id,
+            "request_id": req_id,
+            "approved_at_ist": _now_ap_dt.strftime("%Y-%m-%d %H:%M:%S"),
+            "approved_at_ms": int(_now_ap_dt.timestamp() * 1000),
+            "pnl_count_start_ist": _now_ap_dt.strftime("%Y-%m-%d %H:%M:%S"),
+        }, timeout=25)
         if ok_a and isinstance(res_a, dict) and res_a.get("status") == "ok":
             _GSHEET_POOL_CACHE["ts"] = 0.0
         return (200 if ok_a else 502), (res_a if isinstance(res_a, dict) else {"status": "error"})
@@ -8283,6 +8364,24 @@ def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-05"):
             tk_c = int(d.get("taker_trades") or d.get("taker") or 0)
             if (mk_c + tk_c) == 0 and fills_tot > 0:
                 tk_c = fills_tot
+            # Compact trade_slices into hourly IST buckets (<=24 rows, <3,000 chars) so Google Sheets NEVER hits the 50,000-char single-cell limit
+            _raw_slices = d.get("trade_slices") or []
+            _hr_buckets = {}
+            for _sl in _raw_slices:
+                try:
+                    _ts_raw = str(_sl.get("ts") or "")
+                    _hr_key = _ts_raw[:13] if len(_ts_raw) >= 13 else ymd
+                    _b = _hr_buckets.setdefault(_hr_key, {"ts": f"{_hr_key}:00:00", "gross": 0.0, "fee": 0.0})
+                    _b["gross"] = round(_b["gross"] + float(_sl.get("gross") or 0.0), 6)
+                    _b["fee"] = round(_b["fee"] + abs(float(_sl.get("fee") or 0.0)), 6)
+                except Exception:
+                    continue
+            _compact_slices = [_hr_buckets[k] for k in sorted(_hr_buckets.keys())][:24]
+            if len(json.dumps(_compact_slices)) > 8000:
+                _compact_slices = _compact_slices[-12:]
+            _now_ist_dt = datetime.now(IST_TZ)
+            _now_ist_ymd = _now_ist_dt.strftime("%Y-%m-%d")
+            _is_locked_day = (ymd < _now_ist_ymd) or (ymd == _now_ist_ymd and _now_ist_dt.hour == 23 and _now_ist_dt.minute >= 59)
             merged_days[ymd] = {
                 "date": ymd,
                 "net_pnl_usdt": round(net_v, 6),
@@ -8291,7 +8390,9 @@ def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-05"):
                 "taker_trades": tk_c,
                 "wins": int(d.get("wins") or 0),
                 "losses": int(d.get("losses") or 0),
-                "trade_slices": d.get("trade_slices") or [],
+                "locked": bool(_is_locked_day),
+                "synced_at_ist": _now_ist_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                "trade_slices": _compact_slices,
                 "closed_trades": [],
             }
         # v205: Always include today's IST date row so Google Sheet Daily_Log stays live every calendar day
@@ -8305,6 +8406,8 @@ def push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-11-05"):
                 "taker_trades": 0,
                 "wins": 0,
                 "losses": 0,
+                "locked": False,
+                "synced_at_ist": datetime.now(IST_TZ).strftime("%Y-%m-%d %H:%M:%S"),
                 "trade_slices": [],
                 "closed_trades": [],
             }
@@ -9612,7 +9715,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_dyn6_sl085"
+DESK_CONFIG_VERSION = "v220_vibranium_dyn_ladder"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -9632,10 +9735,10 @@ DEFAULT_USER_SETTINGS = {
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
-        "marginUsd": 40, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
+        "marginUsd": 35, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
-        "compoundMode": "EQUITY_PCT", "compoundBaseBal": 1000.0, "compoundStepBal": 100.0,
-        "compoundStepUsd": 5.0, "compoundBelowBaseUsd": 30.0, "compoundPct": 6.0, "compoundMaxUsd": 2000.0, "compoundDrawdownBrakePct": 8.0, "compoundDrawdownReducedPct": 3.5,
+        "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 100.0,
+        "compoundStepUsd": 5.0, "compoundBelowBaseUsd": 30.0, "compoundLowTierUsd": 20.0, "compoundPct": 6.0, "compoundMaxUsd": 2000.0,
     },
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "marketProfiles": {},
@@ -11250,20 +11353,28 @@ def _ap_wallet_margin_tier(wallet_usd):
         return round(max(10.0, float(ae.get("compoundBelowBaseUsd") or 30.0)), 2)
     if w > _AP_PEAK_EQUITY_USD:
         _AP_PEAK_EQUITY_USD = w
-    mode = str(ae.get("compoundMode") or "EQUITY_PCT").upper()
+    mode = str(ae.get("compoundMode") or "STEP_LADDER").upper()
     if mode == "FIXED":
         _final_m = round(min(cap_m, base_m), 2)
     elif mode == "STEP_LADDER":
+        # Dynamic Vibranium Step-Ladder (auto-scales UP on gains & DOWN on drawdowns, strict 10% maxLoss per trade):
+        # $0-$499.99 -> $20 | $500-$999.99 -> $30 | $1,000-$1,099.99 -> $35 | $1,100-$1,199.99 -> $40 | +$5 per +$100 (Cap $2,000)
+        # Uses smooth dynamic progression inside >= $1,000 so margin updates continuously with live wallet balance.
         base_bal = max(100.0, float(ae.get("compoundBaseBal") or 1000.0))
-        step_bal = max(50.0, float(ae.get("compoundStepBal") or 250.0))
-        step_usd = max(1.0, float(ae.get("compoundStepUsd") or 10.0))
+        step_bal = max(50.0, float(ae.get("compoundStepBal") or 100.0))
+        step_usd = max(1.0, float(ae.get("compoundStepUsd") or 5.0))
+        low_tier_m = max(10.0, float(ae.get("compoundLowTierUsd") or 20.0))
         below_base_m = max(10.0, float(ae.get("compoundBelowBaseUsd") or 30.0))
-        if w < base_bal:
+        if w < 500.0:
+            _final_m = round(min(cap_m, low_tier_m), 2)
+        elif w < base_bal:
             _final_m = round(min(cap_m, below_base_m), 2)
         else:
             steps = int((w - base_bal) // step_bal)
-            scaled = max(40.0, base_m) + (steps * step_usd)
-            _final_m = round(min(cap_m, max(40.0, scaled)), 2)
+            # Dynamic up/down tiering strictly anchored to user's base margin (default $35 at $1,000, +$5 per +$100)
+            tier_base = max(10.0, float(ae.get("marginUsd") or 35.0))
+            scaled = tier_base + (steps * step_usd)
+            _final_m = round(min(cap_m, max(tier_base, scaled)), 2)
     else:
         pct_val = max(2.0, min(25.0, float(ae.get("compoundPct") or 6.0)))
         dd_brake_pct = max(2.0, min(50.0, float(ae.get("compoundDrawdownBrakePct") or 8.0)))

@@ -1282,8 +1282,8 @@
               <span>⚡ Step-Compounding Auto-Scaling (All Markets)</span>
             </label>
             <select id="autoCompoundMode" class="text-[11px] font-mono-num font-bold bg-white border border-[#C4B5FD] rounded-lg px-2 py-1 text-[#5B21B6] focus:outline-none">
-              <option value="EQUITY_PCT" selected>6.0% Dynamic Equity · 0.60% Risk · 8% DD Brake→3.5% ($2,000 Cap)</option>
-              <option value="STEP_LADDER">Step Ladder (&lt;$1,000 → $30 | $1k–$1.25k → $40 | +$10 per +$250)</option>
+              <option value="STEP_LADDER" selected>Dynamic Step Ladder ($0–500→$20 | $500–1k→$30 | $1k–1.1k→$35 | +$5 per +$100 · Auto Up/Down · 10% Risk)</option>
+              <option value="EQUITY_PCT">6.0% Dynamic Equity · 0.60% Risk · 8% DD Brake→3.5% ($2,000 Cap)</option>
               <option value="WALLET_PCT">10% Wallet Equity (Capped)</option>
               <option value="FIXED">Fixed Base Margin Only</option>
             </select>
@@ -1295,11 +1295,11 @@
             </label>
             <label class="space-y-0.5">
               <span class="text-[10px] text-[#635B85]">Step Every (+$)</span>
-              <input id="autoCompoundStepBal" type="number" min="50" step="50" value="250" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#1E1B4B]" />
+              <input id="autoCompoundStepBal" type="number" min="50" step="50" value="100" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#1E1B4B]" />
             </label>
             <label class="space-y-0.5">
               <span class="text-[10px] text-[#635B85]">Add Margin (+$/tr)</span>
-              <input id="autoCompoundStepUsd" type="number" min="1" step="5" value="10" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#6D28D9]" />
+              <input id="autoCompoundStepUsd" type="number" min="1" step="5" value="5" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#6D28D9]" />
             </label>
             <label class="space-y-0.5">
               <span class="text-[10px] text-[#635B85]">Max Margin Cap ($)</span>
@@ -1307,14 +1307,14 @@
             </label>
           </div>
           <div id="autoMarginTierInfo" class="text-[11px] font-mono-num px-3 py-1.5 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] font-medium">
-            Dynamic 6.0% Equity Active (Cap $2,000) · 8% Auto Drawdown Brake → 3.5% · Strict 10% Max Loss / Trade
+            Dynamic Step Ladder Active (Auto Up/Down): $0–$500 → $20 · $500–$1,000 → $30 · $1,000–$1,100 → $35 · $1,100–$1,200 → $40 · +$5 per +$100 (Cap $2,000) · Strict 10% Max Loss
           </div>
           <div id="autoMarginLadderGrid" class="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[10px] font-mono-num">
-            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">&lt; $1,000</div><div class="font-bold text-[#4C1D95]">$30 / trade</div></div>
-            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">$1,000–$1,250</div><div class="font-bold text-[#4C1D95]">$40 / trade</div></div>
-            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">$1,250–$1,500</div><div class="font-bold text-[#4C1D95]">$50 / trade</div></div>
-            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">$1,500–$1,750</div><div class="font-bold text-[#4C1D95]">$60 / trade</div></div>
-            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">$1,750–$2,000+</div><div class="font-bold text-[#059669]">$70+ (+$10/$250)</div></div>
+            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">$0–$500</div><div class="font-bold text-[#4C1D95]">$20 / tr (Max -$2)</div></div>
+            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">$500–$1,000</div><div class="font-bold text-[#4C1D95]">$30 / tr (Max -$3)</div></div>
+            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">$1,000–$1,100</div><div class="font-bold text-[#4C1D95]">$35 / tr (Max -$3.5)</div></div>
+            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">$1,100–$1,200</div><div class="font-bold text-[#4C1D95]">$40 / tr (Max -$4)</div></div>
+            <div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">$1,200–$1,300+</div><div class="font-bold text-[#059669]">$45+ (+$5/$100)</div></div>
           </div>
         </div>
       </div>
@@ -8294,7 +8294,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v220_vibranium_dyn6_sl085';
+    const DT_CONFIG_VERSION = 'v220_vibranium_dyn_ladder';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8328,7 +8328,7 @@
           minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 20000000),
           constantRBaseRiskUsd: 4.20, constantRBaseRiskPct: 0.35, constantRMaxRiskUsd: 50.0, maxPortfolioHeatPct: 8.5, aPlusMoneyFlowMult: 1.0, maxSameSideOpen: 18, lossCooldownMin: 0,
           entryOrderType: 'MAKER_POST_ONLY', autoCompound: true,
-          compoundMode: 'EQUITY_PCT',
+          compoundMode: 'STEP_LADDER',
           compoundBaseBal: m === 'NSE' ? 100000 : 1000,
           compoundStepBal: m === 'NSE' ? 50000 : 100,
           compoundStepUsd: m === 'NSE' ? 1000 : 5,
@@ -8482,7 +8482,7 @@
           maxOpen: numVal('autoMaxOpen', 50),
           minVolUsd: Math.max(0, numVal('autoMinVolM', 20)) * 1000000,
           autoCompound: Boolean((document.getElementById('autoCompoundEnabled') || { checked: true }).checked),
-          compoundMode: String((document.getElementById('autoCompoundMode') || {}).value || 'EQUITY_PCT'),
+          compoundMode: String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER'),
           compoundBaseBal: numVal('autoCompoundBaseBal', 1000),
           compoundStepBal: numVal('autoCompoundStepBal', 250),
           compoundStepUsd: numVal('autoCompoundStepUsd', 10),
@@ -12203,6 +12203,51 @@
     }
     window.refreshV217MoneyFlow = async function() { return; };
     setTimeout(() => { _syncFilterSummary(); }, 1200);
+  })();
+  </script>
+
+  <script>
+  (function initDynamicStepLadderSync() {
+    function _calcLadder(bal, baseBal, stepBal, stepUsd, capUsd) {
+      if (bal < 500) return 20;
+      if (bal < baseBal) return 30;
+      const steps = Math.floor((bal - baseBal) / stepBal);
+      return Math.min(capUsd, 35 + (steps * stepUsd));
+    }
+    function _refreshLadderUI() {
+      const modeEl = document.getElementById('autoCompoundMode');
+      if (!modeEl || modeEl.value !== 'STEP_LADDER') return;
+      const baseBal = Math.max(100, Number((document.getElementById('autoCompoundBaseBal') || {}).value || 1000));
+      const stepBal = Math.max(50, Number((document.getElementById('autoCompoundStepBal') || {}).value || 100));
+      const stepUsd = Math.max(1, Number((document.getElementById('autoCompoundStepUsd') || {}).value || 5));
+      const capUsd = Math.max(35, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 2000));
+      const info = document.getElementById('autoMarginTierInfo');
+      if (info) {
+        const w = Number((window.state && (window.state.csLiveEquity || window.state.liveWalletUsd)) || 0);
+        const curM = w > 0 ? _calcLadder(w, baseBal, stepBal, stepUsd, capUsd) : 35;
+        const maxSl = (curM * 0.10).toFixed(2);
+        const liveTxt = w > 0 ? ` · Live Wallet $${w.toFixed(2)} → Active Margin $${curM}/tr (Max -$${maxSl})` : '';
+        info.textContent = `Dynamic Step Ladder Active (Auto Up/Down): $0–$500 → $20 · $500–$${baseBal.toLocaleString()} → $30 · $${baseBal.toLocaleString()}–$${(baseBal+stepBal).toLocaleString()} → $35 · +$${stepUsd}/+$${stepBal} (Cap $${capUsd.toLocaleString()}) · Strict 10% Risk${liveTxt}`;
+      }
+      const grid = document.getElementById('autoMarginLadderGrid');
+      if (grid) {
+        const tiers = [
+          { lbl: '$0–$500', m: 20 },
+          { lbl: `$500–$${baseBal.toLocaleString()}`, m: 30 },
+          { lbl: `$${baseBal.toLocaleString()}–$${(baseBal+stepBal).toLocaleString()}`, m: 35 },
+          { lbl: `$${(baseBal+stepBal).toLocaleString()}–$${(baseBal+2*stepBal).toLocaleString()}`, m: 35 + stepUsd },
+          { lbl: `$${(baseBal+2*stepBal).toLocaleString()}+`, m: 35 + 2*stepUsd, plus: true },
+        ];
+        grid.innerHTML = tiers.map(t => `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${t.lbl}</div><div class="font-bold text-[#4C1D95]">$${Math.min(capUsd, t.m)}${t.plus?'+':''} / tr (Max -$${(Math.min(capUsd, t.m)*0.10).toFixed(1)})</div></div>`).join('');
+      }
+    }
+    ['autoCompoundMode','autoCompoundBaseBal','autoCompoundStepBal','autoCompoundStepUsd','autoCompoundMaxUsd'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', _refreshLadderUI);
+      if (el) el.addEventListener('input', _refreshLadderUI);
+    });
+    setInterval(_refreshLadderUI, 5000);
+    setTimeout(_refreshLadderUI, 1000);
   })();
   </script>
 </body>
