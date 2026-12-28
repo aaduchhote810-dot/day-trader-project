@@ -1,5 +1,5 @@
 {
-  "configVersion": "v220_vibranium_dyn_ladder",
+  "configVersion": "v221_vibranium_step_ladder",
   "market": "CRYPTO",
   "filters": {
     "orb": false,

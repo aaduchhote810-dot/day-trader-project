@@ -3673,7 +3673,9 @@ def _handle_desk_telegram_webhook(update):
                 "• /passbook — Your 10-day HTML passbook\n"
                 "• /investors (or /pool) — All active pool investors &amp; total equity\n"
                 "• /pending — Pending Deposit/Withdrawal requests + Desk devices\n"
-                "• /approve <code>DEP-xxx / WDR-xxx / UTR / CODE</code> — Approve deposit, withdrawal, or device\n"
+                "• /approve <code>INV002 15000</code> (or <code>DEP-xxx / WDR-xxx / UTR</code>) — Instant deposit/top-up approval synced to Sheet\n"
+                "• /withdraw <code>INV002 5000</code> — Instant withdrawal approval synced to Sheet\n"
+                "• /reject <code>INV002 [15000]</code> (or <code>DEP-xxx / WDR-xxx / UTR</code>) — Reject pending deposit or withdrawal\n"
                 "• /reject <code>DEP-xxx / WDR-xxx / UTR</code> — Reject pending deposit or withdrawal\n"
                 "• /broadcast — Send live balance + 10-day passbook to all linked investors\n\n"
                 "📊 <b>CoinSwitch PRO Live</b>\n"
@@ -4145,8 +4147,154 @@ def _handle_desk_telegram_webhook(update):
                 send_desk_telegram("\n".join(lines), chat_id=chat_id, async_send=False)
                 return
 
+            if cmd in ("/deposit", "/topup", "/withdraw", "/approvew") and len(parts) >= 3:
+                _inv_tok = parts[1].strip().upper()
+                _amt_raw = parts[2].strip().replace(",", "").replace("₹", "").replace("INR", "").replace("inr", "")
+                try:
+                    _amt_val = abs(float(_amt_raw))
+                except Exception:
+                    _amt_val = 0.0
+                if not _inv_tok.startswith("INV") or _amt_val <= 0:
+                    send_desk_telegram(
+                        "⚠️ Usage: <code>/approve INV002 15000</code> (deposit/top-up) or <code>/withdraw INV002 5000</code> (withdrawal)",
+                        chat_id=chat_id,
+                        async_send=False,
+                    )
+                    return
+                _now_ist_dt = datetime.now(IST_TZ)
+                _now_ist_s = _now_ist_dt.strftime("%Y-%m-%d %H:%M:%S")
+                _is_wdr_cmd = cmd in ("/withdraw", "/approvew")
+                if _is_wdr_cmd:
+                    _ok_s, _res_s = _pool_sheet_post({
+                        "action": "withdraw",
+                        "investor_id": _inv_tok,
+                        "withdrawal_inr": _amt_val,
+                        "withdrawal_timestamp": _now_ist_s,
+                        "approved_at_ist": _now_ist_s,
+                    }, timeout=25)
+                else:
+                    _ok_s, _res_s = _pool_sheet_post({
+                        "action": "topup_investor",
+                        "mode": "add",
+                        "investor_id": _inv_tok,
+                        "invested_inr": _amt_val,
+                        "invested_date": _now_ist_s,
+                        "approved_at_ist": _now_ist_s,
+                        "deposit_type": "Existing Investor Top-Up",
+                    }, timeout=25)
+                if _ok_s and isinstance(_res_s, dict) and str(_res_s.get("status") or "").lower() == "ok":
+                    _GSHEET_POOL_CACHE["ts"] = 0.0
+                    _POOL_ADMIN_PENDING_CACHE["ts"] = 0.0
+                    try:
+                        _lq = _pool_local_queue_load()
+                        _lk = "pending_withdrawals" if _is_wdr_cmd else "pending_deposits"
+                        _kept = []
+                        for _it in _lq.get(_lk, []):
+                            _it_inv = str(_it.get("investor_id") or "").strip().upper()
+                            _it_amt = float(_it.get("amount_inr") or 0)
+                            if _it_inv == _inv_tok and abs(_it_amt - _amt_val) < 1.0:
+                                _it["status"] = "APPROVED_DONE"
+                                _it["approved_at_ist"] = _now_ist_s
+                                _lq.setdefault("history", []).insert(0, _it)
+                            else:
+                                _kept.append(_it)
+                        _lq[_lk] = _kept
+                        _pool_local_queue_save(_lq)
+                    except Exception:
+                        pass
+                    _inv_name = str(_res_s.get("name") or _inv_tok)
+                    _new_tot = _res_s.get("total_deposited_inr") or _res_s.get("new_deposited_inr") or _res_s.get("deposited_inr")
+                    _verb_lbl = "Withdrawal Approved" if _is_wdr_cmd else "Deposit / Top-Up Approved"
+                    _tot_line = f"\n💰 <b>Updated Total Deposited:</b> ₹{float(_new_tot):,.2f}" if _new_tot is not None else ""
+                    send_desk_telegram(
+                        f"✅ <b>{_verb_lbl} &amp; Synced to Google Sheet!</b>\n"
+                        f"🏦 <b>Investor:</b> <code>{_inv_tok}</code> ({_inv_name})\n"
+                        f"💵 <b>Amount:</b> ₹{_amt_val:,.2f}{_tot_line}\n"
+                        f"🕒 <b>Exact IST Timestamp:</b> <code>{_now_ist_s} IST</code>\n"
+                        f"📊 Prior P&amp;L sealed; new capital P&amp;L starts after this timestamp.",
+                        chat_id=chat_id,
+                        async_send=False,
+                    )
+                    return
+                send_desk_telegram(
+                    f"⚠️ Could not sync <code>{_inv_tok}</code> ₹{_amt_val:,.2f} to Google Sheet: {(_res_s or {}).get('message', 'Sheet error')}",
+                    chat_id=chat_id,
+                    async_send=False,
+                )
+                return
+
             if cmd in ("/approve", "/deny") and len(parts) >= 2:
                 target_tok = parts[1].strip().upper()
+                # v221: Direct Owner Telegram approval by Investor ID + Amount: /approve INV002 15000 (or negative for withdrawal)
+                if cmd == "/approve" and target_tok.startswith("INV") and len(parts) >= 3:
+                    _amt_raw2 = parts[2].strip().replace(",", "").replace("₹", "").replace("INR", "").replace("inr", "")
+                    try:
+                        _amt_signed = float(_amt_raw2)
+                    except Exception:
+                        _amt_signed = 0.0
+                    if _amt_signed != 0.0:
+                        _is_wdr_direct = _amt_signed < 0.0
+                        _amt_abs = abs(_amt_signed)
+                        _now_ist_dt2 = datetime.now(IST_TZ)
+                        _now_ist_s2 = _now_ist_dt2.strftime("%Y-%m-%d %H:%M:%S")
+                        if _is_wdr_direct:
+                            _ok_d, _res_d = _pool_sheet_post({
+                                "action": "withdraw",
+                                "investor_id": target_tok,
+                                "withdrawal_inr": _amt_abs,
+                                "withdrawal_timestamp": _now_ist_s2,
+                                "approved_at_ist": _now_ist_s2,
+                            }, timeout=25)
+                        else:
+                            _ok_d, _res_d = _pool_sheet_post({
+                                "action": "topup_investor",
+                                "mode": "add",
+                                "investor_id": target_tok,
+                                "invested_inr": _amt_abs,
+                                "invested_date": _now_ist_s2,
+                                "approved_at_ist": _now_ist_s2,
+                                "deposit_type": "Existing Investor Top-Up",
+                            }, timeout=25)
+                        if _ok_d and isinstance(_res_d, dict) and str(_res_d.get("status") or "").lower() == "ok":
+                            _GSHEET_POOL_CACHE["ts"] = 0.0
+                            _POOL_ADMIN_PENDING_CACHE["ts"] = 0.0
+                            try:
+                                _lq2 = _pool_local_queue_load()
+                                _lk2 = "pending_withdrawals" if _is_wdr_direct else "pending_deposits"
+                                _kept2 = []
+                                for _it2 in _lq2.get(_lk2, []):
+                                    _it_inv2 = str(_it2.get("investor_id") or "").strip().upper()
+                                    _it_amt2 = float(_it2.get("amount_inr") or 0)
+                                    if _it_inv2 == target_tok and abs(_it_amt2 - _amt_abs) < 1.0:
+                                        _it2["status"] = "APPROVED_DONE"
+                                        _it2["approved_at_ist"] = _now_ist_s2
+                                        _lq2.setdefault("history", []).insert(0, _it2)
+                                    else:
+                                        _kept2.append(_it2)
+                                _lq2[_lk2] = _kept2
+                                _pool_local_queue_save(_lq2)
+                            except Exception:
+                                pass
+                            _inv_name2 = str(_res_d.get("name") or target_tok)
+                            _new_tot2 = _res_d.get("total_deposited_inr") or _res_d.get("new_deposited_inr") or _res_d.get("deposited_inr")
+                            _verb2 = "Withdrawal Approved" if _is_wdr_direct else "Deposit / Top-Up Approved"
+                            _tot_line2 = f"\n💰 <b>Updated Total Deposited:</b> ₹{float(_new_tot2):,.2f}" if _new_tot2 is not None else ""
+                            send_desk_telegram(
+                                f"✅ <b>{_verb2} &amp; Synced to Google Sheet!</b>\n"
+                                f"🏦 <b>Investor:</b> <code>{target_tok}</code> ({_inv_name2})\n"
+                                f"💵 <b>Amount:</b> ₹{_amt_abs:,.2f}{_tot_line2}\n"
+                                f"🕒 <b>Exact IST Timestamp:</b> <code>{_now_ist_s2} IST</code>\n"
+                                f"📊 Prior P&amp;L sealed; new capital P&amp;L starts after this timestamp.",
+                                chat_id=chat_id,
+                                async_send=False,
+                            )
+                            return
+                        send_desk_telegram(
+                            f"⚠️ Direct approval failed for <code>{target_tok}</code> ₹{_amt_abs:,.2f}: {(_res_d or {}).get('message', 'Sheet error')}",
+                            chat_id=chat_id,
+                            async_send=False,
+                        )
+                        return
                 matched_id = ""
                 matched_req = None
                 notify_tg = ""
@@ -4228,9 +4376,46 @@ def _handle_desk_telegram_webhook(update):
 
             if cmd == "/reject" and len(parts) >= 2:
                 target_tok = parts[1].strip().upper()
-                ok_r, res_r = _pool_sheet_post({"action": "reject_pending_request", "query": target_tok, "request_id": target_tok}, timeout=20)
-                if ok_r and isinstance(res_r, dict) and res_r.get("status") == "ok":
-                    send_desk_telegram(f"❌ <b>Pool Request Rejected:</b> <code>{target_tok}</code>", chat_id=chat_id, async_send=False)
+                _rej_amt = 0.0
+                if len(parts) >= 3:
+                    try:
+                        _rej_amt = abs(float(parts[2].strip().replace(",", "").replace("₹", "").replace("INR", "").replace("inr", "")))
+                    except Exception:
+                        _rej_amt = 0.0
+                ok_r, res_r = _pool_sheet_post({
+                    "action": "reject_pending_request",
+                    "query": target_tok,
+                    "request_id": target_tok,
+                    "investor_id": target_tok if target_tok.startswith("INV") else "",
+                    "amount_inr": _rej_amt,
+                }, timeout=20)
+                _local_rej = 0
+                try:
+                    _lqr = _pool_local_queue_load()
+                    _now_rj = datetime.now(IST_TZ).strftime("%Y-%m-%d %H:%M:%S")
+                    for _lkr in ("pending_deposits", "pending_withdrawals"):
+                        _keepr = []
+                        for _itr in _lqr.get(_lkr, []):
+                            _rid_m = str(_itr.get("request_id") or "").strip().upper() == target_tok
+                            _utr_m = str(_itr.get("utr") or "").strip().upper() == target_tok
+                            _inv_m = (str(_itr.get("investor_id") or "").strip().upper() == target_tok and (_rej_amt <= 0 or abs(float(_itr.get("amount_inr") or 0) - _rej_amt) < 1.0))
+                            if _rid_m or _utr_m or _inv_m:
+                                _itr["status"] = "REJECTED"
+                                _itr["rejected_at_ist"] = _now_rj
+                                _lqr.setdefault("history", []).insert(0, _itr)
+                                _local_rej += 1
+                            else:
+                                _keepr.append(_itr)
+                        _lqr[_lkr] = _keepr
+                    if _local_rej:
+                        _pool_local_queue_save(_lqr)
+                except Exception:
+                    pass
+                _GSHEET_POOL_CACHE["ts"] = 0.0
+                _POOL_ADMIN_PENDING_CACHE["ts"] = 0.0
+                if (ok_r and isinstance(res_r, dict) and res_r.get("status") == "ok") or _local_rej > 0:
+                    _amt_lbl = f" (₹{_rej_amt:,.2f})" if _rej_amt > 0 else ""
+                    send_desk_telegram(f"❌ <b>Pool Request Rejected:</b> <code>{target_tok}</code>{_amt_lbl}", chat_id=chat_id, async_send=False)
                 else:
                     send_desk_telegram(f"⚠️ Reject failed for <code>{target_tok}</code>: {(res_r or {}).get('message', 'Not found')}", chat_id=chat_id, async_send=False)
                 return
@@ -7162,7 +7347,7 @@ def _resolve_live_pos_timestamps(sym, p, tr_info=None):
 # During Render deploy/restart, NEVER execute new entries or disturb existing CoinSwitch PRO positions/orders.
 _DEPLOY_BOOT_TS = time.time()
 _DEPLOY_ENTRY_GRACE_SEC = 90.0
-_CS_AUDITED_CLOSED_DAYS = {"2026-11-05":{"gross":14.6509,"fees":1.0359,"net":13.615,"trades":30,"wins":26,"losses":4,"fills":74,"maker":19,"taker":55},"2026-11-06":{"gross":-9.2327,"fees":2.0724,"net":-11.3051,"trades":54,"wins":40,"losses":14,"fills":198,"maker":36,"taker":162},"2026-11-07":{"gross":2.7592,"fees":1.0183,"net":1.7409,"trades":12,"wins":10,"losses":2,"fills":89,"maker":10,"taker":79},"2026-11-08":{"gross":-26.2164,"fees":1.3183,"net":-27.5347,"trades":19,"wins":12,"losses":7,"fills":96,"maker":9,"taker":87},"2026-11-09":{"gross":23.929,"fees":1.1132,"net":22.8158,"trades":38,"wins":35,"losses":3,"fills":107,"maker":39,"taker":68},"2026-11-10":{"gross":-11.9551,"fees":1.3244,"net":-13.2795,"trades":29,"wins":22,"losses":7,"fills":94,"maker":11,"taker":83},"2026-11-11":{"gross":10.4025,"fees":0.7042,"net":9.6983,"trades":22,"wins":16,"losses":6,"fills":90,"maker":20,"taker":70},"2026-11-12":{"gross":-9.9716,"fees":0.8159,"net":-10.7875,"trades":15,"wins":7,"losses":8,"fills":64,"maker":6,"taker":58},"2026-11-13":{"gross":1.0661,"fees":1.6571,"net":-0.591,"trades":27,"wins":19,"losses":8,"fills":84,"maker":22,"taker":62},"2026-11-14":{"gross":27.0321,"fees":1.4833,"net":25.5488,"trades":33,"wins":30,"losses":3,"fills":110,"maker":18,"taker":92},"2026-11-15":{"gross":16.1459,"fees":1.028,"net":15.1179,"trades":23,"wins":20,"losses":3,"fills":103,"maker":11,"taker":92},"2026-11-16":{"gross":-7.9637,"fees":0.1924,"net":-8.1561,"trades":3,"wins":1,"losses":2,"fills":10,"maker":0,"taker":10},"2026-11-17":{"gross":26.7452,"fees":1.066,"net":25.6792,"trades":25,"wins":23,"losses":2,"fills":93,"maker":13,"taker":80},"2026-11-18":{"gross":-4.5789,"fees":2.5164,"net":-7.0953,"trades":37,"wins":30,"losses":7,"fills":154,"maker":0,"taker":154},"2026-11-19":{"gross":0.8312,"fees":3.8028,"net":-2.9716,"trades":35,"wins":31,"losses":4,"fills":167,"maker":0,"taker":167},"2026-11-20":{"gross":-7.9167,"fees":1.1403,"net":-9.057,"trades":17,"wins":14,"losses":3,"fills":82,"maker":0,"taker":82},"2026-11-21":{"gross":0.4628,"fees":1.2605,"net":-0.7977,"trades":13,"wins":11,"losses":2,"fills":70,"maker":0,"taker":70},"2026-11-22":{"gross":53.2873,"fees":3.5909,"net":49.6964,"trades":37,"wins":36,"losses":1,"fills":196,"maker":0,"taker":196},"2026-11-23":{"gross":-23.8747,"fees":4.2737,"net":-28.1484,"trades":47,"wins":37,"losses":10,"fills":230,"maker":0,"taker":230},"2026-11-24":{"gross":-2.1396,"fees":2.1167,"net":-4.2563,"trades":11,"wins":9,"losses":2,"fills":19,"maker":0,"taker":19},"2026-11-25":{"gross":8.6832,"fees":4.7751,"net":3.9081,"trades":35,"wins":30,"losses":5,"fills":237,"maker":0,"taker":237},"2026-11-26":{"gross":13.2496,"fees":14.0598,"net":-0.8102,"trades":71,"wins":63,"losses":8,"fills":485,"maker":18,"taker":467},"2026-11-27":{"gross":58.4274,"fees":13.1028,"net":45.3246,"trades":77,"wins":69,"losses":8,"fills":444,"maker":58,"taker":386},"2026-11-28":{"gross":-12.4943,"fees":3.9219,"net":-16.4162,"trades":12,"wins":6,"losses":6,"fills":139,"maker":5,"taker":134},"2026-11-29":{"gross":75.1492,"fees":23.7691,"net":51.3801,"trades":88,"wins":74,"losses":14,"fills":630,"maker":85,"taker":545},"2026-11-30":{"gross":-47.5598,"fees":11.2764,"net":-58.8362,"trades":58,"wins":44,"losses":14,"fills":408,"maker":43,"taker":365},"2026-12-01":{"gross":-46.2472,"fees":7.8731,"net":-54.1203,"trades":41,"wins":31,"losses":10,"fills":288,"maker":39,"taker":249},"2026-12-02":{"gross":-52.5873,"fees":6.2916,"net":-58.8789,"trades":40,"wins":30,"losses":10,"fills":310,"maker":34,"taker":276},"2026-12-03":{"gross":-7.7326,"fees":2.0704,"net":-9.803,"trades":18,"wins":13,"losses":5,"fills":93,"maker":15,"taker":78},"2026-12-04":{"gross":-11.6669,"fees":0.9359,"net":-12.6028,"trades":5,"wins":2,"losses":3,"fills":83,"maker":11,"taker":72},"2026-12-05":{"gross":-1.7078,"fees":5.647,"net":-7.3548,"trades":20,"wins":16,"losses":4,"fills":170,"maker":17,"taker":153},"2026-12-06":{"gross":15.395,"fees":8.1132,"net":7.2818,"trades":29,"wins":21,"losses":8,"fills":218,"maker":17,"taker":201},"2026-12-07":{"gross":9.8903,"fees":5.6647,"net":4.2256,"trades":35,"wins":30,"losses":5,"fills":235,"maker":24,"taker":211},"2026-12-08":{"gross":-3.7458,"fees":6.7631,"net":-10.5089,"trades":50,"wins":44,"losses":6,"fills":275,"maker":38,"taker":237},"2026-12-09":{"gross":-30.3237,"fees":3.502,"net":-33.8257,"trades":44,"wins":35,"losses":9,"fills":280,"maker":28,"taker":252},"2026-12-10":{"gross":-9.6353,"fees":0.0277,"net":-9.663,"trades":24,"wins":15,"losses":9,"fills":13,"maker":4,"taker":9},"2026-12-11":{"gross":-50.027,"fees":4.783,"net":-54.81,"trades":74,"wins":46,"losses":28,"fills":133,"maker":13,"taker":120},"2026-12-12":{"gross":-13.2273,"fees":2.492,"net":-15.7193,"trades":227,"wins":150,"losses":77,"fills":664,"maker":180,"taker":484},"2026-12-13":{"gross":38.7473,"fees":0.1162,"net":38.6311,"trades":87,"wins":74,"losses":13,"fills":234,"maker":105,"taker":129},"2026-12-14":{"gross":-92.0222,"fees":1.554,"net":-93.5762,"trades":198,"wins":107,"losses":91,"fills":637,"maker":266,"taker":371},"2026-12-15":{"gross":8.5084,"fees":4.3576,"net":4.1508,"trades":265,"wins":205,"losses":60,"fills":518,"maker":198,"taker":320},"2026-12-16":{"gross":25.2908,"fees":0.7719,"net":24.5189,"trades":122,"wins":92,"losses":30,"fills":321,"maker":138,"taker":183},"2026-12-17":{"gross":97.3913,"fees":0.0,"net":97.3913,"trades":223,"wins":179,"losses":44,"fills":543,"maker":202,"taker":341},"2026-12-18":{"gross":-44.2252,"fees":0.3194,"net":-44.5446,"trades":162,"wins":106,"losses":56,"fills":20,"maker":4,"taker":16},"2026-12-19":{"gross":7.6754,"fees":0.1212,"net":7.5542,"trades":14,"wins":12,"losses":2,"fills":32,"maker":10,"taker":22},"2026-12-20":{"gross":8.3987,"fees":0.1002,"net":8.2985,"trades":20,"wins":16,"losses":4,"fills":55,"maker":31,"taker":24},"2026-12-21":{"gross":0.87,"fees":0.4651,"net":0.4049,"trades":60,"wins":43,"losses":17,"fills":159,"maker":73,"taker":86},"2026-12-22":{"gross":37.5529,"fees":0.309,"net":37.2439,"trades":100,"wins":77,"losses":23,"fills":84,"maker":42,"taker":42},"2026-12-23":{"gross":37.3599,"fees":0.0,"net":37.3599,"trades":79,"wins":61,"losses":18,"fills":158,"maker":61,"taker":97},"2026-12-24":{"gross":1.8999,"fees":0.0,"net":1.8999,"trades":65,"wins":41,"losses":24,"fills":130,"maker":41,"taker":89},"2026-12-25":{"gross":-45.249,"fees":0.0,"net":-45.249,"trades":55,"wins":25,"losses":30,"fills":110,"maker":27,"taker":83},"2026-12-26":{"gross":-34.9735,"fees":0.0,"net":-34.9735,"trades":66,"wins":35,"losses":31,"fills":132,"maker":31,"taker":101},"2026-12-27":{"gross":-11.7406,"fees":0.389,"net":-12.1296,"trades":100,"wins":76,"losses":24,"fills":100,"maker":40,"taker":60}}
+_CS_AUDITED_CLOSED_DAYS = {"2026-11-05":{"gross":14.6509,"fees":1.0359,"net":13.615,"trades":30,"wins":26,"losses":4,"fills":74,"maker":19,"taker":55},"2026-11-06":{"gross":-9.2327,"fees":2.0724,"net":-11.3051,"trades":54,"wins":40,"losses":14,"fills":198,"maker":36,"taker":162},"2026-11-07":{"gross":2.7592,"fees":1.0183,"net":1.7409,"trades":12,"wins":10,"losses":2,"fills":89,"maker":10,"taker":79},"2026-11-08":{"gross":-26.2164,"fees":1.3183,"net":-27.5347,"trades":19,"wins":12,"losses":7,"fills":96,"maker":9,"taker":87},"2026-11-09":{"gross":23.929,"fees":1.1132,"net":22.8158,"trades":38,"wins":35,"losses":3,"fills":107,"maker":39,"taker":68},"2026-11-10":{"gross":-11.9551,"fees":1.3244,"net":-13.2795,"trades":29,"wins":22,"losses":7,"fills":94,"maker":11,"taker":83},"2026-11-11":{"gross":10.4025,"fees":0.7042,"net":9.6983,"trades":22,"wins":16,"losses":6,"fills":90,"maker":20,"taker":70},"2026-11-12":{"gross":-9.9716,"fees":0.8159,"net":-10.7875,"trades":15,"wins":7,"losses":8,"fills":64,"maker":6,"taker":58},"2026-11-13":{"gross":1.0661,"fees":1.6571,"net":-0.591,"trades":27,"wins":19,"losses":8,"fills":84,"maker":22,"taker":62},"2026-11-14":{"gross":27.0321,"fees":1.4833,"net":25.5488,"trades":33,"wins":30,"losses":3,"fills":110,"maker":18,"taker":92},"2026-11-15":{"gross":16.1459,"fees":1.028,"net":15.1179,"trades":23,"wins":20,"losses":3,"fills":103,"maker":11,"taker":92},"2026-11-16":{"gross":-7.9637,"fees":0.1924,"net":-8.1561,"trades":3,"wins":1,"losses":2,"fills":10,"maker":0,"taker":10},"2026-11-17":{"gross":26.7452,"fees":1.066,"net":25.6792,"trades":25,"wins":23,"losses":2,"fills":93,"maker":13,"taker":80},"2026-11-18":{"gross":-4.5789,"fees":2.5164,"net":-7.0953,"trades":37,"wins":30,"losses":7,"fills":154,"maker":0,"taker":154},"2026-11-19":{"gross":0.8312,"fees":3.8028,"net":-2.9716,"trades":35,"wins":31,"losses":4,"fills":167,"maker":0,"taker":167},"2026-11-20":{"gross":-7.9167,"fees":1.1403,"net":-9.057,"trades":17,"wins":14,"losses":3,"fills":82,"maker":0,"taker":82},"2026-11-21":{"gross":0.4628,"fees":1.2605,"net":-0.7977,"trades":13,"wins":11,"losses":2,"fills":70,"maker":0,"taker":70},"2026-11-22":{"gross":53.2873,"fees":3.5909,"net":49.6964,"trades":37,"wins":36,"losses":1,"fills":196,"maker":0,"taker":196},"2026-11-23":{"gross":-23.8747,"fees":4.2737,"net":-28.1484,"trades":47,"wins":37,"losses":10,"fills":230,"maker":0,"taker":230},"2026-11-24":{"gross":-2.1396,"fees":2.1167,"net":-4.2563,"trades":11,"wins":9,"losses":2,"fills":19,"maker":0,"taker":19},"2026-11-25":{"gross":8.6832,"fees":4.7751,"net":3.9081,"trades":35,"wins":30,"losses":5,"fills":237,"maker":0,"taker":237},"2026-11-26":{"gross":13.2496,"fees":14.0598,"net":-0.8102,"trades":71,"wins":63,"losses":8,"fills":485,"maker":18,"taker":467},"2026-11-27":{"gross":58.4274,"fees":13.1028,"net":45.3246,"trades":77,"wins":69,"losses":8,"fills":444,"maker":58,"taker":386},"2026-11-28":{"gross":-12.4943,"fees":3.9219,"net":-16.4162,"trades":12,"wins":6,"losses":6,"fills":139,"maker":5,"taker":134},"2026-11-29":{"gross":75.1492,"fees":23.7691,"net":51.3801,"trades":88,"wins":74,"losses":14,"fills":630,"maker":85,"taker":545},"2026-11-30":{"gross":-47.5598,"fees":11.2764,"net":-58.8362,"trades":58,"wins":44,"losses":14,"fills":408,"maker":43,"taker":365},"2026-12-01":{"gross":-46.2472,"fees":7.8731,"net":-54.1203,"trades":41,"wins":31,"losses":10,"fills":288,"maker":39,"taker":249},"2026-12-02":{"gross":-52.5873,"fees":6.2916,"net":-58.8789,"trades":40,"wins":30,"losses":10,"fills":310,"maker":34,"taker":276},"2026-12-03":{"gross":-7.7326,"fees":2.0704,"net":-9.803,"trades":18,"wins":13,"losses":5,"fills":93,"maker":15,"taker":78},"2026-12-04":{"gross":-11.6669,"fees":0.9359,"net":-12.6028,"trades":5,"wins":2,"losses":3,"fills":83,"maker":11,"taker":72},"2026-12-05":{"gross":-1.7078,"fees":5.647,"net":-7.3548,"trades":20,"wins":16,"losses":4,"fills":170,"maker":17,"taker":153},"2026-12-06":{"gross":15.395,"fees":8.1132,"net":7.2818,"trades":29,"wins":21,"losses":8,"fills":218,"maker":17,"taker":201},"2026-12-07":{"gross":9.8903,"fees":5.6647,"net":4.2256,"trades":35,"wins":30,"losses":5,"fills":235,"maker":24,"taker":211},"2026-12-08":{"gross":-3.7458,"fees":6.7631,"net":-10.5089,"trades":50,"wins":44,"losses":6,"fills":275,"maker":38,"taker":237},"2026-12-09":{"gross":-30.3237,"fees":3.502,"net":-33.8257,"trades":44,"wins":35,"losses":9,"fills":280,"maker":28,"taker":252},"2026-12-10":{"gross":-9.6353,"fees":0.0277,"net":-9.663,"trades":24,"wins":15,"losses":9,"fills":13,"maker":4,"taker":9},"2026-12-11":{"gross":-50.027,"fees":4.783,"net":-54.81,"trades":74,"wins":46,"losses":28,"fills":133,"maker":13,"taker":120},"2026-12-12":{"gross":-13.2273,"fees":2.492,"net":-15.7193,"trades":227,"wins":150,"losses":77,"fills":664,"maker":180,"taker":484},"2026-12-13":{"gross":38.7473,"fees":0.1162,"net":38.6311,"trades":87,"wins":74,"losses":13,"fills":234,"maker":105,"taker":129},"2026-12-14":{"gross":-92.0222,"fees":1.554,"net":-93.5762,"trades":198,"wins":107,"losses":91,"fills":637,"maker":266,"taker":371},"2026-12-15":{"gross":8.5084,"fees":4.3576,"net":4.1508,"trades":265,"wins":205,"losses":60,"fills":518,"maker":198,"taker":320},"2026-12-16":{"gross":25.2908,"fees":0.7719,"net":24.5189,"trades":122,"wins":92,"losses":30,"fills":321,"maker":138,"taker":183},"2026-12-17":{"gross":97.3913,"fees":0.0,"net":97.3913,"trades":223,"wins":179,"losses":44,"fills":543,"maker":202,"taker":341},"2026-12-18":{"gross":-44.2252,"fees":0.3194,"net":-44.5446,"trades":162,"wins":106,"losses":56,"fills":20,"maker":4,"taker":16},"2026-12-19":{"gross":7.6754,"fees":0.1212,"net":7.5542,"trades":14,"wins":12,"losses":2,"fills":32,"maker":10,"taker":22},"2026-12-20":{"gross":8.3987,"fees":0.1002,"net":8.2985,"trades":20,"wins":16,"losses":4,"fills":55,"maker":31,"taker":24},"2026-12-21":{"gross":0.87,"fees":0.4651,"net":0.4049,"trades":60,"wins":43,"losses":17,"fills":159,"maker":73,"taker":86},"2026-12-22":{"gross":37.5529,"fees":0.309,"net":37.2439,"trades":100,"wins":77,"losses":23,"fills":84,"maker":42,"taker":42},"2026-12-23":{"gross":37.3599,"fees":0.0,"net":37.3599,"trades":79,"wins":61,"losses":18,"fills":158,"maker":61,"taker":97},"2026-12-24":{"gross":1.8999,"fees":0.0,"net":1.8999,"trades":65,"wins":41,"losses":24,"fills":130,"maker":41,"taker":89},"2026-12-25":{"gross":-45.249,"fees":0.0,"net":-45.249,"trades":55,"wins":25,"losses":30,"fills":110,"maker":27,"taker":83},"2026-12-26":{"gross":-34.9735,"fees":0.0,"net":-34.9735,"trades":66,"wins":35,"losses":31,"fills":132,"maker":31,"taker":101},"2026-12-27":{"gross":-11.7406,"fees":0.389,"net":-12.1296,"trades":100,"wins":76,"losses":24,"fills":100,"maker":40,"taker":60},"2026-12-28":{"gross":42.608,"fees":0.6567,"net":41.9513,"trades":100,"wins":75,"losses":25,"fills":100,"maker":15,"taker":56}}
 _CS_PARTIAL_DAY_BASELINE = {}
 _CS_PARTIAL_CUTOFF_MS = 1797340320000
 
@@ -10161,7 +10346,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v220_vibranium_dyn_ladder"
+DESK_CONFIG_VERSION = "v221_vibranium_step_ladder"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",

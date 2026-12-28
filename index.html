@@ -6124,8 +6124,8 @@
           if (mInp) mInp.value = String(tierMargin);
           const tierEl = document.getElementById('autoMarginTierInfo');
           if (tierEl) {
-            const _cm = String((document.getElementById('autoCompoundMode') || {}).value || 'EQUITY_PCT').toUpperCase();
-            const _capM = Math.max(40, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 800));
+            const _cm = String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER').toUpperCase();
+            const _capM = Math.max(35, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 2000));
             if (_cm === 'EQUITY_PCT') {
               const _baseRisk = Math.min(50, Math.max(1.5, liveEq * 0.005));
               const _apMargin = Math.min(_capM, tierMargin * 1.4);
@@ -6133,11 +6133,11 @@
               const _heatCap = liveEq * 0.055;
               tierEl.textContent = `Live HFT Wallet $${liveEq.toFixed(2)} → Margin: $${tierMargin.toFixed(2)} (5% eq) · Base Risk: $${_baseRisk.toFixed(2)} (0.50%) · A+ 1.4×: $${_apMargin.toFixed(2)} ($${_apRisk.toFixed(2)} risk) · 5.5% Heat Cap: $${_heatCap.toFixed(2)} · Cap: $${_capM}`;
             } else {
-              const _sBase = Number((document.getElementById('autoCompoundBaseBal') || {}).value || 1000); const _sEv = Math.max(50, Number((document.getElementById('autoCompoundStepBal') || {}).value || 250)); const nextThreshold = liveEq < _sBase ? _sBase : (_sBase + (Math.floor((liveEq - _sBase) / _sEv) + 1) * _sEv);
+              const _sBase = Number((document.getElementById('autoCompoundBaseBal') || {}).value || 1000); const _sEv = Math.max(50, Number((document.getElementById('autoCompoundStepBal') || {}).value || 100)); const nextThreshold = liveEq < 500 ? 500 : (liveEq < _sBase ? _sBase : (_sBase + (Math.floor((liveEq - _sBase) / _sEv) + 1) * _sEv));
               const nextMargin = computeWalletMarginTier(nextThreshold);
               const curMaxLossPct = Number((document.getElementById('autoMaxLossPct') || {}).value || 10);
               const maxLossUsd = (tierMargin * curMaxLossPct / 100).toFixed(2);
-              tierEl.textContent = `Live HFT Wallet $${liveEq.toFixed(2)} → Auto-Tier Margin: $${tierMargin}/trade · Strict Max Loss: ${curMaxLossPct}% ($${maxLossUsd}) · Next Tier: $${nextMargin} @ $${nextThreshold.toLocaleString()}`;
+              tierEl.textContent = `Live HFT Wallet $${liveEq.toFixed(2)} → Step-Ladder Margin: $${tierMargin}/trade · Strict Max Loss: ${curMaxLossPct}% ($${maxLossUsd}) · Next Tier: $${nextMargin} @ $${nextThreshold.toLocaleString()} (Cap $${_capM.toLocaleString()})`;
             }
           }
         }
@@ -6742,8 +6742,8 @@
     state.hftPositions = [];
     function computeWalletMarginTier(walletUsd) {
       const w = Number(walletUsd || 0);
-      const mode = String((document.getElementById('autoCompoundMode') || {}).value || 'EQUITY_PCT').toUpperCase();
-      const capM = Math.max(40, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 800));
+      const mode = String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER').toUpperCase();
+      const capM = Math.max(35, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 2000));
       if (mode === 'EQUITY_PCT') {
         if (!Number.isFinite(w) || w <= 0) return 30;
         return Math.min(capM, Math.max(30, Math.round(w * 0.05 * 100) / 100));
@@ -6752,12 +6752,16 @@
         if (!Number.isFinite(w) || w <= 0) return 30;
         return Math.min(capM, Math.max(30, Math.round(w * 0.10 * 100) / 100));
       }
+      if (mode === 'FIXED') {
+        return Math.max(10, Number((document.getElementById('autoTradeUsd') || {}).value || 35));
+      }
       const baseB = Math.max(100, Number((document.getElementById('autoCompoundBaseBal') || {}).value || 1000));
-      const stepB = Math.max(50, Number((document.getElementById('autoCompoundStepBal') || {}).value || 250));
-      const stepU = Math.max(1, Number((document.getElementById('autoCompoundStepUsd') || {}).value || 10));
-      if (!Number.isFinite(w) || w < baseB) return 30;
+      const stepB = Math.max(50, Number((document.getElementById('autoCompoundStepBal') || {}).value || 100));
+      const stepU = Math.max(1, Number((document.getElementById('autoCompoundStepUsd') || {}).value || 5));
+      if (!Number.isFinite(w) || w < 500) return 20;
+      if (w < baseB) return 30;
       const steps = Math.floor((w - baseB) / stepB);
-      return Math.min(capM, 40 + steps * stepU);
+      return Math.min(capM, 35 + steps * stepU);
     }
     state.hftEquity = null;
     state.optionsWalletBal = null;
@@ -8294,7 +8298,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v220_vibranium_dyn_ladder';
+    const DT_CONFIG_VERSION = 'v221_vibranium_step_ladder';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8323,7 +8327,7 @@
           : (m === 'US' ? { capital: 25000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
                         : { capital: 30, riskPct: 10, maxPosPct: 100, bufferPct: 15 }),
         autoExec: {
-          marginUsd: m === 'NSE' ? 5000 : (m === 'US' ? 100 : 40),
+          marginUsd: m === 'NSE' ? 5000 : (m === 'US' ? 100 : 35),
           maxLossPct: 10, maxOpen: 50,
           minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 20000000),
           constantRBaseRiskUsd: 4.20, constantRBaseRiskPct: 0.35, constantRMaxRiskUsd: 50.0, maxPortfolioHeatPct: 8.5, aPlusMoneyFlowMult: 1.0, maxSameSideOpen: 18, lossCooldownMin: 0,
@@ -8362,13 +8366,13 @@
       if (!el) return;
       const curSym = state.market === 'NSE' ? '₹' : '$';
       const on = Boolean((document.getElementById('autoCompoundEnabled') || {}).checked);
-      const mode = String((document.getElementById('autoCompoundMode') || {}).value || 'EQUITY_PCT');
-      const baseM = 40;
+      const mode = String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER');
+      const baseM = 35;
       const belowM = state.market === 'NSE' ? 3000 : 30;
       const baseB = Math.max(100, parseFloat((document.getElementById('autoCompoundBaseBal') || {}).value) || 1000);
-      const stepB = Math.max(50, parseFloat((document.getElementById('autoCompoundStepBal') || {}).value) || 250);
-      const stepU = Math.max(1, parseFloat((document.getElementById('autoCompoundStepUsd') || {}).value) || 10);
-      const capM = Math.max(baseM, parseFloat((document.getElementById('autoCompoundMaxUsd') || {}).value) || 250);
+      const stepB = Math.max(50, parseFloat((document.getElementById('autoCompoundStepBal') || {}).value) || 100);
+      const stepU = Math.max(1, parseFloat((document.getElementById('autoCompoundStepUsd') || {}).value) || 5);
+      const capM = Math.max(baseM, parseFloat((document.getElementById('autoCompoundMaxUsd') || {}).value) || 2000);
       const gridEl = document.getElementById('autoMarginLadderGrid');
       if (on && mode === 'EQUITY_PCT') {
         const w = Number(state.hftEquity || 1200);
@@ -8399,16 +8403,18 @@
         const t1 = Math.min(capM, baseM);
         const t2 = Math.min(capM, baseM + stepU);
         const t3 = Math.min(capM, baseM + stepU * 2);
-        const t4 = Math.min(capM, baseM + stepU * 3);
-        el.textContent = `Step Ladder (${state.market}): <${curSym}${baseB.toLocaleString()} → ${curSym}${belowM}/tr · ${curSym}${baseB.toLocaleString()}–${curSym}${(baseB + stepB).toLocaleString()} → ${curSym}${t1}/tr · ${curSym}${(baseB + stepB).toLocaleString()}–${curSym}${(baseB + stepB * 2).toLocaleString()} → ${curSym}${t2}/tr · +${curSym}${stepU}/+${curSym}${stepB} (Cap ${curSym}${capM})`;
+        const liveW = Number(state.hftEquity || 0);
+        const curM = liveW > 0 ? computeWalletMarginTier(liveW) : t1;
+        const liveTxt = liveW > 0 ? ` · Live Wallet ${curSym}${liveW.toFixed(2)} → ${curSym}${curM}/tr (Max -${curSym}${(curM * 0.10).toFixed(2)})` : '';
+        el.textContent = `Dynamic Step Ladder Active (Auto Up/Down): ${curSym}0–${curSym}500 → ${curSym}20 · ${curSym}500–${curSym}${baseB.toLocaleString()} → ${curSym}${belowM} · ${curSym}${baseB.toLocaleString()}–${curSym}${(baseB + stepB).toLocaleString()} → ${curSym}${t1} · +${curSym}${stepU}/+${curSym}${stepB} (Cap ${curSym}${capM.toLocaleString()}) · Strict 10% Risk${liveTxt}`;
         if (gridEl) {
           gridEl.style.display = '';
           gridEl.innerHTML = [
-            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">&lt; ${curSym}${baseB.toLocaleString()}</div><div class="font-bold text-[#4C1D95]">${curSym}${belowM} / trade</div></div>`,
-            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${curSym}${baseB.toLocaleString()}–${curSym}${(baseB + stepB).toLocaleString()}</div><div class="font-bold text-[#4C1D95]">${curSym}${t1} / trade</div></div>`,
-            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${curSym}${(baseB + stepB).toLocaleString()}–${curSym}${(baseB + stepB * 2).toLocaleString()}</div><div class="font-bold text-[#4C1D95]">${curSym}${t2} / trade</div></div>`,
-            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${curSym}${(baseB + stepB * 2).toLocaleString()}–${curSym}${(baseB + stepB * 3).toLocaleString()}</div><div class="font-bold text-[#4C1D95]">${curSym}${t3} / trade</div></div>`,
-            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${curSym}${(baseB + stepB * 3).toLocaleString()}+</div><div class="font-bold text-[#059669]">${curSym}${t4}+ (+${curSym}${stepU}/${curSym}${stepB})</div></div>`
+            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${curSym}0–${curSym}500</div><div class="font-bold text-[#4C1D95]">${curSym}20 / tr (Max -${curSym}2.0)</div></div>`,
+            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${curSym}500–${curSym}${baseB.toLocaleString()}</div><div class="font-bold text-[#4C1D95]">${curSym}${belowM} / tr (Max -${curSym}${(belowM * 0.10).toFixed(1)})</div></div>`,
+            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${curSym}${baseB.toLocaleString()}–${curSym}${(baseB + stepB).toLocaleString()}</div><div class="font-bold text-[#4C1D95]">${curSym}${t1} / tr (Max -${curSym}${(t1 * 0.10).toFixed(1)})</div></div>`,
+            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${curSym}${(baseB + stepB).toLocaleString()}–${curSym}${(baseB + stepB * 2).toLocaleString()}</div><div class="font-bold text-[#4C1D95]">${curSym}${t2} / tr (Max -${curSym}${(t2 * 0.10).toFixed(1)})</div></div>`,
+            `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${curSym}${(baseB + stepB * 2).toLocaleString()}+</div><div class="font-bold text-[#059669]">${curSym}${t3}+ (+${curSym}${stepU}/${curSym}${stepB})</div></div>`
           ].join('');
         }
       }
@@ -8601,13 +8607,13 @@
         }
         const _cbComp = document.getElementById('autoCompoundEnabled');
         if (_cbComp && cfg.autoExec.autoCompound !== undefined) _cbComp.checked = Boolean(cfg.autoExec.autoCompound);
-        setV('autoCompoundMode', cfg.autoExec.compoundMode || 'EQUITY_PCT');
+        setV('autoCompoundMode', cfg.autoExec.compoundMode || 'STEP_LADDER');
         setV('autoCompoundBaseBal', cfg.autoExec.compoundBaseBal !== undefined ? cfg.autoExec.compoundBaseBal : 1000);
-        var _sb = (cfg.autoExec.compoundStepBal !== undefined ? cfg.autoExec.compoundStepBal : 250);
-        var _su = (cfg.autoExec.compoundStepUsd !== undefined ? cfg.autoExec.compoundStepUsd : 10);
+        var _sb = (cfg.autoExec.compoundStepBal !== undefined ? cfg.autoExec.compoundStepBal : 100);
+        var _su = (cfg.autoExec.compoundStepUsd !== undefined ? cfg.autoExec.compoundStepUsd : 5);
         setV('autoCompoundStepBal', _sb);
         setV('autoCompoundStepUsd', _su);
-        setV('autoCompoundMaxUsd', cfg.autoExec.compoundMaxUsd !== undefined ? cfg.autoExec.compoundMaxUsd : 800);
+        setV('autoCompoundMaxUsd', cfg.autoExec.compoundMaxUsd !== undefined ? cfg.autoExec.compoundMaxUsd : 2000);
         refreshBrokerCompoundingPreview();
       }
       if (cfg.topBar) {
@@ -12223,7 +12229,7 @@
       const capUsd = Math.max(35, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 2000));
       const info = document.getElementById('autoMarginTierInfo');
       if (info) {
-        const w = Number((window.state && (window.state.csLiveEquity || window.state.liveWalletUsd)) || 0);
+        const w = Number((window.state && (window.state.hftEquity || window.state.csLiveEquity || window.state.liveWalletUsd)) || 0);
         const curM = w > 0 ? _calcLadder(w, baseBal, stepBal, stepUsd, capUsd) : 35;
         const maxSl = (curM * 0.10).toFixed(2);
         const liveTxt = w > 0 ? ` · Live Wallet $${w.toFixed(2)} → Active Margin $${curM}/tr (Max -$${maxSl})` : '';
