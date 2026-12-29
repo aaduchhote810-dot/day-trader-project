@@ -6204,9 +6204,9 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             force_f = str((qs.get("force") or ["0"])[0]).strip() in ("1", "true", "yes")
             today_ist_chk = datetime.now(IST_TZ).strftime("%Y-%m-%d")
             snap = _pool_get_live_hft_snapshot()
-            _, pnl_d = get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=force_f, _skip_sheet_fetch=True)
+            _, pnl_d = get_coinswitch_daily_pnl(start_date="2026-12-17", end_date=None, force=force_f, _skip_sheet_fetch=True)
             raw_days = (pnl_d or {}).get("days") if isinstance(pnl_d, dict) else []
-            # v222: If cached daily_pnl is missing today or has stale 0s while force=0, auto-force a fresh CoinSwitch pull
+            # v222/v53: If cached daily_pnl is missing today or has stale 0s while force=0, auto-force a fresh CoinSwitch pull
             _td_raw = next((x for x in (raw_days or []) if str(x.get("date") or "")[:10] == today_ist_chk), None)
             if (not force_f) and (
                 not isinstance(pnl_d, dict)
@@ -6214,7 +6214,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 or _td_raw is None
                 or (float(_td_raw.get("realized_net") or 0.0) == 0.0 and int(_td_raw.get("fills") or _td_raw.get("trades") or 0) == 0 and float(pnl_d.get("live_unrealized_pnl") or 0.0) == 0.0)
             ):
-                _, pnl_d = get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=True, _skip_sheet_fetch=True)
+                _, pnl_d = get_coinswitch_daily_pnl(start_date="2026-12-17", end_date=None, force=True, _skip_sheet_fetch=True)
                 raw_days = (pnl_d or {}).get("days") if isinstance(pnl_d, dict) else []
             out_days = []
             seen_dates = set()
@@ -6234,14 +6234,20 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 tk_c = int(d.get("taker_trades") or d.get("taker") or 0)
                 if (mk_c + tk_c) == 0 and fills_tot > 0:
                     tk_c = fills_tot
+                _is_td_row = (ymd == today_ist_chk)
+                _td_live_upl = float((pnl_d or {}).get("live_unrealized_pnl") or snap.get("open_upnl_usdt") or 0.0)
+                _live_net_v = round(net_v + _td_live_upl, 6) if _is_td_row else round(net_v, 6)
                 out_days.append({
                     "date": ymd,
                     "net_pnl_usdt": round(net_v, 6),
+                    "realized_net_usdt": round(net_v, 6),
+                    "live_net_usdt": _live_net_v,
                     "realized_pnl_usdt": round(gross_v, 6),
                     "exact_fee_usdt": round(fee_v, 6),
                     "maker_trades": mk_c,
                     "taker_trades": tk_c,
                     "trade_slices": d.get("trade_slices") or [],
+                    "locked": (not _is_td_row),
                 })
             today_ist_ymd = datetime.now(IST_TZ).strftime("%Y-%m-%d")
             _pnl_upnl = float((pnl_d or {}).get("live_unrealized_pnl") or 0.0)
@@ -9650,6 +9656,36 @@ def _aggregate_tx_rows_for_day(raw_rows, target_dk=None):
             "order_id": str(r.get("tradeId") or r.get("orderId") or r.get("id") or ""),
         })
 
+    # v53: Exact Binance/CoinSwitch cashBalance NAV Reconciliation:
+    # Ending cashBalance - Starting cashBalance - Net Inflow == True Realized Net (100% immune to same-ms page splits!)
+    _bal_pts = []
+    for _rr in (raw_rows or []):
+        _ts_b = int(float(_rr.get("transactionTime") or 0))
+        if _ts_b <= 0:
+            continue
+        if target_dk and _ist_trading_day_ymd(_ts_b) != target_dk:
+            continue
+        try:
+            _cb = float(_rr.get("cashBalance") or 0.0)
+            _cg = float(_rr.get("change") or 0.0)
+            if _cb > 0:
+                _bal_pts.append((_ts_b, _cb, _cg))
+        except Exception:
+            pass
+    if len(_bal_pts) >= 2:
+        _bal_pts.sort(key=lambda x: x[0])
+        _start_bal = _bal_pts[0][1] - _bal_pts[0][2]
+        _end_bal = _bal_pts[-1][1]
+        _true_nav_net = round((_end_bal - _start_bal) - float(trec["net_inflow"]), 6)
+        _nav_diff = round(_true_nav_net - float(trec["net"]), 6)
+        # Apply NAV reconciliation when genuine same-ms page boundary drift exists (capped safely against cross-day transfer anomalies)
+        if abs(_nav_diff) > 0.005 and abs(_nav_diff) < 500.0:
+            trec["net"] = _true_nav_net
+            if _nav_diff > 0:
+                trec["profit_booked"] = round(trec["profit_booked"] + _nav_diff, 6)
+            else:
+                trec["loss_booked"] = round(trec["loss_booked"] + abs(_nav_diff), 6)
+
     _target_g = round(trec["net"] + trec["fees"], 6)
     _target_f = round(abs(trec["fees"]), 6)
     ordered_sl = []
@@ -9858,7 +9894,7 @@ def run_desk_3way_sync(force=True, push=True, force_reaudit=False):
         bot_ok, bot_payload = _fetch_bridge_bot_3way_status()
 
         # Recompute merged daily P&L (Audited 5 Nov-14 Dec + Live CoinSwitch + Sheet backfill)
-        _, pnl_data = get_coinswitch_daily_pnl(start_date="2026-12-15", end_date=None, force=force, _skip_sheet_fetch=False)
+        _, pnl_data = get_coinswitch_daily_pnl(start_date="2026-12-17", end_date=None, force=force, _skip_sheet_fetch=False)
 
         # Leg 3: Push live CoinSwitch PRO days + wallet/equity/open uPnL back to Google Sheet
         push_ok = False
@@ -9875,10 +9911,14 @@ def run_desk_3way_sync(force=True, push=True, force_reaudit=False):
                 _tk = int(d.get("taker") or 0)
                 if (_mk + _tk) == 0:
                     _tk = int(d.get("fills") or d.get("trades") or 0)
+                _r_net = round(float(d.get("realized_net") or 0.0), 6)
+                _l_net = round(_r_net + open_upnl, 6) if d.get("is_today") else _r_net
                 days_payload.append({
                     "date": ymd,
-                    "net_pnl_usdt": round(float(d.get("realized_net") or 0.0), 6),
-                    "realized_pnl_usdt": round(float(d.get("booked") or (float(d.get("realized_net") or 0.0) + abs(float(d.get("fees") or 0.0)))), 6),
+                    "net_pnl_usdt": _l_net if d.get("is_today") else _r_net,
+                    "realized_net_usdt": _r_net,
+                    "live_net_usdt": _l_net,
+                    "realized_pnl_usdt": round(_l_net + abs(float(d.get("fees") or 0.0)), 6) if d.get("is_today") else round(float(d.get("booked") or (_r_net + abs(float(d.get("fees") or 0.0)))), 6),
                     "exact_fee_usdt": round(abs(float(d.get("fees") or 0.0)), 6),
                     "maker_trades": _mk,
                     "taker_trades": _tk,
@@ -10966,7 +11006,7 @@ DEFAULT_USER_SETTINGS = {
     "minGrade": "A+", "maxSlPct": 2.5, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 15,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 35, "tp3QtyPct": 20, "tp4QtyPct": 0,
-    "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
+    "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-12-17",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
         "marginUsd": 35, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,

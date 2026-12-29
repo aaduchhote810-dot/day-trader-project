@@ -7104,7 +7104,7 @@
         return new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
       }
     }
-    let DAILY_PNL_START_DATE = _defaultCsLast7StartYmd();
+    let DAILY_PNL_START_DATE = '2026-12-17'; let DAILY_PNL_END_DATE = '';
     state.dailyPnlMode = 'combo'; // 'combo' | 'bars' | 'curve'
     state.dailyPnlData = null;
     state.dailyPnlHoverIdx = -1;
@@ -7250,7 +7250,7 @@
 
     async function fetchDailyOverallPnl(force = false) {
       try {
-        const url = `/api/brokers/coinswitch/daily-pnl?start=${DAILY_PNL_START_DATE}${force ? '&force=1' : ''}`;
+        const url = `/api/brokers/coinswitch/daily-pnl?start=${encodeURIComponent(DAILY_PNL_START_DATE || '2026-12-17')}${DAILY_PNL_END_DATE ? '&end=' + encodeURIComponent(DAILY_PNL_END_DATE) : ''}${force ? '&force=1' : ''}`;
         const resp = await fetch(url);
         if (!resp.ok) throw new Error('offline');
         const data = await resp.json();
@@ -11649,6 +11649,7 @@
       </div>
       <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num">
         <button type="button" onclick="setCsPnlPreset('1y')" class="px-2 py-0.5 rounded bg-[#FEF3C7] border border-[#F59E0B] hover:bg-[#FDE68A] text-[#92400E] font-bold" title="Pull full Last 1 Year (365 days) direct from CoinSwitch PRO HFT API">Last 1 Year (365d)</button>
+        <button type="button" onclick="setCsPnlPreset('dec17')" class="px-2 py-0.5 rounded bg-[#EDE9FE] border border-[#7C3AED] hover:bg-[#DDD6FE] text-[#4C1D95] font-bold" title="Exact 13-Day Pool &amp; CoinSwitch Ledger (17 Dec → Today)">17 Dec → Today</button>
         <button type="button" onclick="setCsPnlPreset('all')" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">All (5 Nov → Today)</button>
         <button type="button" onclick="setCsPnlPreset('audited')" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">5 Nov – 14 Dec</button>
         <button type="button" onclick="setCsPnlPreset('last7')" class="px-2 py-0.5 rounded bg-[#EEF2FF] border border-[#A5B4FC] hover:bg-[#E0E7FF] text-[#3730A3] font-bold">Last 7 Days (CS Live)</button>
@@ -11832,6 +11833,9 @@
           dt.setUTCDate(dt.getUTCDate() - 365);
           fromEl.value = dt.toISOString().slice(0, 10);
           toEl.value = today;
+        } else if (mode === 'dec17') {
+          fromEl.value = '2026-12-17';
+          toEl.value = today;
         } else if (mode === 'all') {
           fromEl.value = '2026-11-05';
           toEl.value = today;
@@ -11866,13 +11870,15 @@
           const _d1y = new Date(_td + 'T00:00:00Z'); _d1y.setUTCDate(_d1y.getUTCDate() - 365);
           s = _d1y.toISOString().slice(0, 10);
         }
-        const m = (mode === 'summary') ? 'summary' : ((mode === 'full') ? 'full' : 'transactions');
+        const m = (mode === 'raw_tx') ? 'raw_tx' : ((mode === 'summary') ? 'summary' : ((mode === 'full') ? 'full' : 'transactions'));
         const url = `/api/brokers/coinswitch/daily-pnl.csv?start=${encodeURIComponent(s)}&end=${encodeURIComponent(e)}&mode=${encodeURIComponent(m)}`;
         const a = document.createElement('a');
         a.href = url;
-        a.download = m === 'transactions'
-          ? `CoinSwitch_PRO_Transactions_${s}_to_${e}.csv`
-          : (m === 'full' ? `CoinSwitch_PRO_FULL_5Section_${s}_to_${e}.csv` : `CoinSwitch_PRO_Daily_Summary_${s}_to_${e}.csv`);
+        a.download = m === 'raw_tx'
+          ? `CoinSwitch_PRO_RAW_Unrestricted_TX_${s}_to_${e}.csv`
+          : (m === 'transactions'
+            ? `CoinSwitch_PRO_Transactions_${s}_to_${e}.csv`
+            : (m === 'full' ? `CoinSwitch_PRO_FULL_5Section_${s}_to_${e}.csv` : `CoinSwitch_PRO_Daily_Summary_${s}_to_${e}.csv`));
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -12504,6 +12510,14 @@
           const resp = await fetch(`/api/brokers/coinswitch/daily-pnl?start=${encodeURIComponent(s)}&end=${encodeURIComponent(e)}${force ? '&force=1' : ''}`);
           if (!resp.ok) return;
           const data = await resp.json();
+          // v53: Reactive 1:1 Sync — whatever date range you click in Ledger immediately syncs Desk Hero Strip & P&L Analysis!
+          DAILY_PNL_START_DATE = s;
+          DAILY_PNL_END_DATE = (e && e !== today) ? e : '';
+          if (data && data.ok && Array.isArray(data.days) && data.days.length) {
+            state.dailyPnlData = data;
+            if (typeof updateDailyPnlKpiStrip === 'function') updateDailyPnlKpiStrip();
+            if (typeof drawWinStatsEquityGraph === 'function') drawWinStatsEquityGraph();
+          }
           window._renderCsPnlViews(data);
         } catch (_) {}
       };
@@ -12515,9 +12529,7 @@
         const toEl = document.getElementById('csPnlToDate');
         if (toEl && !toEl.value) toEl.value = today;
         if (fromEl) {
-          const dt = new Date(today + 'T00:00:00Z');
-          dt.setUTCDate(dt.getUTCDate() - 6);
-          fromEl.value = dt.toISOString().slice(0, 10);
+          fromEl.value = '2026-12-17';
         }
         setInterval(() => {
           const drw = document.getElementById('csPnlCornerDrawer');

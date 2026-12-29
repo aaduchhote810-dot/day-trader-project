@@ -76,7 +76,7 @@
   "trailMode": "FOUR_TP_STAIRCASE",
   "cloudTf": "TOP3_AUTO",
   "htfAlign4h1d": true,
-  "pnlStartDate": "2026-11-05",
+  "pnlStartDate": "2026-12-17",
   "budget": {
     "capital": 30,
     "riskPct": 10,
