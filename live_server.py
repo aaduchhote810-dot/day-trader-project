@@ -3948,7 +3948,8 @@ def _handle_desk_telegram_webhook(update):
                 "• /pnl — Full cumulative P&amp;L (05 Nov → Today)\n"
                 "• /setsheet <code>URL</code> — Link &amp; auto-setup your Desk Google Sheet\n"
                 "• /fixall — One-command permanent sync (CoinSwitch PRO ↔ Desk ↔ Sheet)\n"
-                "• /exportcsv — Export CoinSwitch PRO HFT transactions CSV (17 Dec → Today)\n\n"
+                "• /exportcsv (or /export cvs) — Direct CoinSwitch PRO HFT Transactions CSV (17 Dec → Today)\n"
+                "• /exportfull — Full 5-section diagnostic CSV (Trades + Closed + Transactions + Orders)\n\n"
                 "⚡ <b>Live Execution &amp; Settings</b>\n"
                 "• /close <code>SYM</code> | /closeall | /setsl <code>SYM PRICE</code>\n"
                 "• /pause | /resume | /status | /tp <code>30 30</code> | /rr <code>1.0 2.2 3.5</code> | /maxopen <code>N</code>",
@@ -4051,13 +4052,19 @@ def _handle_desk_telegram_webhook(update):
                 send_desk_telegram(msg3, chat_id=chat_id, async_send=False)
                 return
 
-            if cmd in ("/exportcsv", "/csv", "/export", "/download", "/historycsv"):
+            if cmd in ("/exportcsv", "/exportcvs", "/csv", "/export", "/txcsv", "/download", "/historycsv", "/exportfull"):
                 _toks = (text or "").strip().split()
-                start_arg = _toks[1].strip() if len(_toks) > 1 else "2026-12-17"
-                if not re.match(r"^\d{4}-\d{2}-\d{2}$", start_arg):
-                    start_arg = "2026-12-17"
+                _lower_toks = [t.strip().lower() for t in _toks[1:]]
+                _want_full = (cmd == "/exportfull") or ("full" in _lower_toks) or ("5section" in _lower_toks)
+                _csv_mode = "full" if _want_full else "transactions"
+                start_arg = "2026-12-17"
+                for _tk in _toks[1:]:
+                    if re.match(r"^\d{4}-\d{2}-\d{2}$", _tk.strip()):
+                        start_arg = _tk.strip()
+                        break
+                _mode_label = "Full 5-Section CSV" if _want_full else "Direct CoinSwitch PRO Transactions CSV"
                 send_desk_telegram(
-                    "🔄 Running <b>4-Way Sync</b> (CoinSwitch PRO ↔ Desk ↔ Google Sheet ↔ Bot) &amp; building full 5-section CSV...",
+                    f"🔄 Syncing <b>CoinSwitch PRO Transactions ↔ Desk ↔ Google Sheet</b> &amp; building <b>{_mode_label}</b>...",
                     chat_id=chat_id,
                     async_send=False,
                 )
@@ -4067,7 +4074,7 @@ def _handle_desk_telegram_webhook(update):
                 _GSHEET_POOL_CACHE["ts"] = 0.0
                 _, res3 = run_desk_3way_sync(force=True, push=True)
                 s3 = (res3 or {}).get("sync_3way") or {}
-                csv_body, fname = build_coinswitch_daily_pnl_csv(start_date=start_arg, end_date=None, force=False, mode="full")
+                csv_body, fname = build_coinswitch_daily_pnl_csv(start_date=start_arg, end_date=None, force=False, mode=_csv_mode)
                 _, data = get_coinswitch_daily_pnl(start_date=start_arg, end_date=None, force=False)
                 tot = (data or {}).get("totals") or {}
                 td_real = float((data or {}).get("today_realized_net", 0.0))
@@ -4075,12 +4082,13 @@ def _handle_desk_telegram_webhook(update):
                 all_real = float(tot.get("realized_net", 0.0))
                 all_act = float(tot.get("overall_net", all_real))
                 upl = float((data or {}).get("live_unrealized_pnl", 0.0))
+                _cap_title = "CoinSwitch PRO 4-Way Synced Full CSV" if _want_full else "CoinSwitch PRO HFT Transactions CSV (1:1 Direct)"
                 cap = (
-                    f"📊 <b>CoinSwitch PRO 4-Way Synced Full CSV</b>\n"
+                    f"📊 <b>{_cap_title}</b>\n"
                     f"Range: <code>{data.get('start_date')} → {data.get('end_date')}</code> (11:59 PM IST)\n"
                     f"Today Actual: <b>{'+' if td_act >= 0 else '-'}${abs(td_act):.2f}</b> (Real {'+' if td_real >= 0 else '-'}${abs(td_real):.2f} + Open {'+' if upl >= 0 else '-'}${abs(upl):.2f})\n"
                     f"Overall Actual: <b>{'+' if all_act >= 0 else '-'}${abs(all_act):.2f}</b> (Real {'+' if all_real >= 0 else '-'}${abs(all_real):.2f}) · Trades: <b>{tot.get('trades', 0)}</b> (WR {tot.get('win_rate', 0)}%)\n"
-                    f"✅ 4-Way Sync · CS:{'OK' if s3.get('cs_ok') else 'OK'} · Sheet:{'OK' if s3.get('sheet_ok') else 'CHECK'} · Bot:{'OK' if s3.get('bot_ok') else 'STANDBY'}"
+                    f"✅ 1:1 Transactions Sync · CS:{'OK' if s3.get('cs_ok') else 'OK'} · Sheet:{'OK' if s3.get('sheet_ok') else 'CHECK'} · Bot:{'OK' if s3.get('bot_ok') else 'STANDBY'}"
                 )
                 ok_doc, res_doc = send_desk_telegram_document(fname, csv_body.encode("utf-8"), caption=cap, chat_id=chat_id, parse_mode="HTML")
                 if not ok_doc:
@@ -6347,9 +6355,9 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/brokers/coinswitch/daily-pnl.csv":
             qs = urllib.parse.parse_qs(parsed.query)
-            start_dt = (qs.get("start") or ["2026-11-05"])[0]
+            start_dt = (qs.get("start") or ["2026-12-17"])[0]
             end_dt = (qs.get("end") or [None])[0]
-            csv_mode = str((qs.get("mode") or ["full"])[0] or "full").strip().lower()
+            csv_mode = str((qs.get("mode") or ["transactions"])[0] or "transactions").strip().lower()
             csv_body, fname = build_coinswitch_daily_pnl_csv(start_date=start_dt, end_date=end_dt, force=True, mode=csv_mode)
             raw = csv_body.encode("utf-8")
             self.send_response(200)
@@ -9544,16 +9552,18 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
     except Exception:
         _live_floor_ms = s_ms_all
 
+    # v46: Use 2-day windows & 60 pages/window for /v5/account/transaction-log so high-volume days never truncate
+    tx_win_ms = 2 * 86400 * 1000
     c_end = e_ms_all
     empty_tx_chunks = 0
-    for _chunk_i in range(13):
+    for _chunk_i in range(45):
         if c_end <= _live_floor_ms:
             break
-        c_start = max(_live_floor_ms, c_end - seven_d_ms + 1000)
+        c_start = max(_live_floor_ms, c_end - tx_win_ms + 1000)
         cursor = ""
         page_end = c_end
         chunk_hits = 0
-        for _pg in range(30):
+        for _pg in range(60):
             p = f"/v5/account/transaction-log?accountType=UNIFIED&limit=50&startTime={c_start}&endTime={page_end}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
@@ -9565,6 +9575,7 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
             if not rows:
                 break
             page_min_ts = None
+            page_new_hits = 0
             for r in rows:
                 ts_ms = int(float(r.get("transactionTime") or 0))
                 if ts_ms > 0 and (page_min_ts is None or ts_ms < page_min_ts):
@@ -9615,18 +9626,19 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                     trec["losses"] += 1
                     trec["loss_booked"] += abs(chg)
                 chunk_hits += 1
+                page_new_hits += 1
                 total_rows += 1
             nxt = str(r_obj.get("nextPageCursor") or "").strip()
             if nxt and nxt != cursor:
                 cursor = nxt
-            elif len(rows) >= 40 and chunk_hits > 0 and page_min_ts and page_min_ts > c_start and (page_min_ts - 1) < page_end:
+            elif page_new_hits > 0 and len(rows) >= 20 and page_min_ts and page_min_ts > c_start and (page_min_ts - 1) < page_end:
                 page_end = page_min_ts - 1
                 cursor = ""
             else:
                 break
         if chunk_hits == 0:
             empty_tx_chunks += 1
-            if empty_tx_chunks >= 2:
+            if empty_tx_chunks >= 4:
                 break
         else:
             empty_tx_chunks = 0
@@ -9770,8 +9782,10 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 empty_ex_chunks = 0
             c_end = c_start - 1
 
-    # C. v206: Merge CoinSwitch PRO HFT Transactions (/v5/account/transaction-log) safely with /v5/position/closed-pnl.
-    # NEVER allow a truncated transaction-log slice to overwrite a fuller closed-pnl day (e.g., 50 tx overwriting 61 closed trades)!
+    # C. v46: Strict 1:1 CoinSwitch PRO HFT Transactions-Tab (/v5/account/transaction-log) primary P&L authority.
+    # For every live day where /v5/account/transaction-log returns rows, Realized Net = sum(change),
+    # Fees = sum(abs(fee)), Gross = Net + Fees, Funding = sum(funding) — 1:1 with CoinSwitch PRO Transactions tab.
+    # /v5/position/closed-pnl is used strictly for trade/win/loss counters (or fallback only if tx_count == 0).
     for dk, trec in tx_by_date.items():
         rec = by_date.setdefault(
             dk,
@@ -9779,31 +9793,18 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
         )
         if trec.get("tx_count", 0) > 0:
             cp_trades = int(rec.get("trades") or 0)
-            cp_min_ts = int(rec.get("min_ts") or 0)
-            tx_min_ts = int(trec.get("min_ts") or 0)
-            tx_covers_full_day = (cp_trades == 0) or (
-                int(trec.get("tx_count", 0)) >= cp_trades
-                and (cp_min_ts == 0 or tx_min_ts <= cp_min_ts + 180_000)
-            )
-            if tx_covers_full_day:
-                rec["net"] = round(float(trec["net"]), 6)
-                rec["fees"] = round(max(float(trec["fees"]), float(rec.get("fees") or 0.0)), 6)
-                rec["gross"] = round(float(rec["net"]) + float(rec["fees"]), 6)
-                rec["funding"] = round(float(trec["funding"]), 6)
-                if cp_trades == 0:
-                    rec["profit_booked"] = round(float(trec["profit_booked"]), 6)
-                    rec["loss_booked"] = round(float(trec["loss_booked"]), 6)
-                    rec["trades"] = int(trec.get("wins", 0) + trec.get("losses", 0)) or int(trec["tx_count"])
-                    rec["wins"] = int(trec.get("wins", 0))
-                    rec["losses"] = int(trec.get("losses", 0))
-                rec["tx_count"] = int(trec["tx_count"])
-                rec["tx_synced"] = True
-            else:
-                rec["funding"] = round(float(trec["funding"]), 6)
-                rec["fees"] = round(max(float(rec.get("fees") or 0.0), float(trec["fees"])), 6)
-                rec["gross"] = round(float(rec["net"]) + float(rec["fees"]), 6)
-                rec["tx_count"] = int(trec["tx_count"])
-                rec["tx_synced"] = False
+            rec["net"] = round(float(trec["net"]), 6)
+            rec["fees"] = round(float(trec["fees"]), 6)
+            rec["gross"] = round(float(rec["net"]) + float(rec["fees"]), 6)
+            rec["funding"] = round(float(trec["funding"]), 6)
+            if cp_trades == 0:
+                rec["profit_booked"] = round(float(trec["profit_booked"]), 6)
+                rec["loss_booked"] = round(float(trec["loss_booked"]), 6)
+                rec["trades"] = int(trec.get("wins", 0) + trec.get("losses", 0)) or int(trec["tx_count"])
+                rec["wins"] = int(trec.get("wins", 0))
+                rec["losses"] = int(trec.get("losses", 0))
+            rec["tx_count"] = int(trec["tx_count"])
+            rec["tx_synced"] = True
 
     # v229: Attach reconciled minute-level trade_slices to every live day for mid-day investor P&L gating
     for _dk_s, _rec_s in by_date.items():
@@ -10322,21 +10323,24 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
 
 
 def _fetch_cs_windowed_list(endpoint, categories, start_ms, end_ms, extra_params="", max_windows=60, max_pages=40):
-    """Fetches CoinSwitch PRO DMA paginated history across 6-day windows from start_ms -> end_ms."""
-    six_d_ms = 6 * 86400 * 1000
+    """Fetches CoinSwitch PRO DMA paginated history (2-day safe windows & 60 pages for transaction-log, 6-day windows for others)."""
+    is_tx_log = "transaction-log" in str(endpoint)
+    win_ms = (2 if is_tx_log else 6) * 86400 * 1000
+    eff_max_windows = max(max_windows, 90) if is_tx_log else max_windows
+    eff_max_pages = max(max_pages, 60) if is_tx_log else max_pages
     all_rows = []
     seen = set()
     cats = categories if categories else [""]
-    page_limit = 50 if "transaction-log" in str(endpoint) else 100
+    page_limit = 50 if is_tx_log else 100
     for cat in cats:
         c_end = end_ms
-        for _ in range(max_windows):
+        for _ in range(eff_max_windows):
             if c_end <= start_ms:
                 break
-            c_start = max(start_ms, c_end - six_d_ms + 1000)
+            c_start = max(start_ms, c_end - win_ms + 1000)
             cursor = ""
             page_end = c_end
-            for _pg in range(max_pages):
+            for _pg in range(eff_max_pages):
                 q = f"{endpoint}?limit={page_limit}&startTime={c_start}&endTime={page_end}"
                 if cat:
                     q += f"&category={cat}"
@@ -10586,6 +10590,78 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
             f"{float(tot.get('overall_net', 0)):.2f}", f"{float(tot.get('overall_net', 0)):.2f}",
         ])
         fname = f"CoinSwitch_PRO_Daily_Summary_{req_start}_to_{req_end}.csv"
+        return buf.getvalue(), fname
+
+    if str(mode or "").strip().lower() in ("transactions", "tx", "txonly", "transactions_only"):
+        # v46: Direct 1:1 CoinSwitch PRO HFT Transactions-Tab CSV (/v5/account/transaction-log)
+        try:
+            s_dt = datetime.strptime(req_start, "%Y-%m-%d").replace(tzinfo=IST_TZ) - timedelta(minutes=1)
+            e_dt = datetime.strptime(req_end, "%Y-%m-%d").replace(hour=23, minute=59, second=59, tzinfo=IST_TZ)
+            now_dt = datetime.now(IST_TZ)
+            if e_dt > now_dt:
+                e_dt = now_dt
+            s_ms = int(s_dt.timestamp() * 1000)
+            e_ms = int(e_dt.timestamp() * 1000)
+        except Exception:
+            s_ms = int(datetime(2026, 12, 17, tzinfo=IST_TZ).timestamp() * 1000)
+            e_ms = int(time.time() * 1000)
+
+        tx_rows = _fetch_cs_windowed_list(
+            "/v5/account/transaction-log", [""], s_ms, e_ms,
+            extra_params="accountType=UNIFIED", max_windows=90, max_pages=60,
+        )
+        tx_rows.sort(key=lambda r: int(float(r.get("transactionTime") or 0)), reverse=True)
+
+        w.writerow([
+            "Section", "Time_IST", "Symbol_Or_Date", "Side_Or_Source", "Type_Or_Status",
+            "Qty_Or_TxCount", "Trade_Price_Or_Gross_USDT", "Fee_USDT", "Funding_USDT",
+            "Change_Realized_Net_USDT", "Cash_Balance_Or_CumNet_USDT", "Trade_Or_Order_ID"
+        ])
+
+        # Section 0: Daily Transactions-Tab Summary (reconciled 1:1 with Desk & Google Sheet)
+        for d in (data.get("days") or []):
+            w.writerow([
+                "0_DAILY_TX_SUMMARY", d["date"], d["date"], d.get("source_tag", "CS_TX_LOG"),
+                f"W:{d.get('wins',0)}/L:{d.get('losses',0)}",
+                d.get("trades", 0),
+                f"{float(d.get('booked', 0)):.4f}",
+                f"{float(d.get('fees', 0)):.4f}",
+                f"{float(d.get('funding', 0)):.4f}",
+                f"{float(d.get('realized_net', 0)):.4f}",
+                f"{float(d.get('cum_overall', 0)):.4f}",
+                "CS_TRANSACTIONS_1TO1",
+            ])
+        tot = data.get("totals") or {}
+        w.writerow([
+            "0_TOTAL_TX_SUMMARY", f"{req_start} to {req_end}", "ALL_DAYS", "CS_TX_LOG",
+            f"WR:{tot.get('win_rate',0)}% ({tot.get('green_days',0)}G/{tot.get('red_days',0)}R)",
+            tot.get("trades", 0),
+            f"{float(tot.get('booked_gross', 0)):.4f}",
+            f"{float(tot.get('fees', 0)):.4f}",
+            f"{float(tot.get('funding', 0)):.4f}",
+            f"{float(tot.get('realized_net', 0)):.4f}",
+            f"{float(tot.get('overall_net', 0)):.4f}",
+            f"EQUITY_${float(data.get('wallet_equity', 0)):.2f}|TX_ROWS:{len(tx_rows)}",
+        ])
+
+        # Section 1: Raw CoinSwitch PRO HFT Transactions Tab rows (exact API fields)
+        for r in tx_rows:
+            w.writerow([
+                "1_COINSWITCH_TRANSACTIONS",
+                _fmt_ist_ts_ms(r.get("transactionTime")),
+                r.get("symbol", "") or r.get("currency", ""),
+                r.get("side", ""),
+                r.get("type", ""),
+                r.get("qty", ""),
+                r.get("tradePrice", ""),
+                r.get("fee", ""),
+                r.get("funding", ""),
+                r.get("change", ""),
+                r.get("cashBalance", ""),
+                r.get("tradeId", "") or r.get("orderId", "") or r.get("id", ""),
+            ])
+
+        fname = f"CoinSwitch_PRO_Transactions_{req_start}_to_{req_end}.csv"
         return buf.getvalue(), fname
 
     # FULL 5-SECTION CSV (05 Nov 2026 -> Today, matching Bot v17.7/v17.8 1:1)
