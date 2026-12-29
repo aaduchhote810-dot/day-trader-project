@@ -4024,7 +4024,8 @@ def _handle_desk_telegram_webhook(update):
                 _CS_DAILY_PNL_CACHE["ts"] = 0.0; _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0; _CS_APP_ACTIVITY_CACHE["ts"] = 0.0; _CS_RECENT_TRADES_CACHE["ts"] = 0.0
                 _CS_LIVE_DAILY_ROLLUP_CACHE["ts"] = 0.0
                 _GSHEET_POOL_CACHE["ts"] = 0.0
-                _, res3 = run_desk_3way_sync(force=True, push=True)
+                _fetch_live_daily_rollup_from_dec15(force=True, force_reaudit=True)
+                _, res3 = run_desk_3way_sync(force=True, push=True, force_reaudit=True)
                 s3 = (res3 or {}).get("sync_3way") or {}
                 pnl_d = (res3 or {}).get("daily_pnl") or {}
                 if not pnl_d:
@@ -4056,7 +4057,8 @@ def _handle_desk_telegram_webhook(update):
                 _toks = (text or "").strip().split()
                 _lower_toks = [t.strip().lower() for t in _toks[1:]]
                 _want_full = (cmd == "/exportfull") or ("full" in _lower_toks) or ("5section" in _lower_toks)
-                _csv_mode = "full" if _want_full else "transactions"
+                _want_norm_tx = ("tx" in _lower_toks) or ("summary" in _lower_toks)
+                _csv_mode = "full" if _want_full else ("summary" if ("summary" in _lower_toks) else ("transactions" if ("tx" in _lower_toks) else "raw_tx"))
                 start_arg = "2026-12-17"
                 for _tk in _toks[1:]:
                     _tkl = _tk.strip().lower()
@@ -4066,7 +4068,7 @@ def _handle_desk_telegram_webhook(update):
                     if re.match(r"^\d{4}-\d{2}-\d{2}$", _tk.strip()):
                         start_arg = _tk.strip()
                         break
-                _mode_label = "Full 5-Section CSV" if _want_full else "Direct CoinSwitch PRO Transactions CSV"
+                _mode_label = "Full 5-Section CSV" if _want_full else ("Raw Unrestricted CoinSwitch PRO Transactions CSV" if _csv_mode == "raw_tx" else "Direct CoinSwitch PRO Transactions CSV")
                 send_desk_telegram(
                     f"🔄 Syncing <b>CoinSwitch PRO Transactions ↔ Desk ↔ Google Sheet</b> &amp; building <b>{_mode_label}</b>...",
                     chat_id=chat_id,
@@ -9518,357 +9520,291 @@ def _ist_trading_day_ymd(ts_ms=None):
 
 
 _CS_LIVE_DAILY_ROLLUP_CACHE = {"ts": 0.0, "by_date": {}, "rows": 0, "earliest_date": "", "window_days": 7, "_bg": False}
+_CS_CLOSED_DAYS_CACHE_FILE = os.path.join(ROOT_DIR, "cs_closed_days_cache.json")
+_CS_CLOSED_DAYS_LOCK = threading.Lock()
+_CS_CLOSED_DAYS_CACHE = {}
 
-def _fetch_live_daily_rollup_from_dec15(force=False):
-    """v180 Max-Window CoinSwitch PRO HFT Live Daily Sync (Full Last 7 Days + Auto-Walkback to Max Allowed Limit back to 05 Nov 2026):
-    Walks backwards in 7-day chunks across:
-      1) /v5/account/transaction-log (CoinSwitch PRO HFT Transactions area - exact cashFlow, fees, funding/settlements)
-      2) /v5/position/closed-pnl (Futures + Options - exact trades, wins/losses, profit/loss booked)
-      3) /v5/execution/list (Futures + Options - exact maker/taker fills & real execution fees)
-    Automatically stops walking when CoinSwitch PRO HFT's maximum API retention limit is reached (2 consecutive empty 7-day chunks),
-    ensuring 100% of the last 7 days AND every earlier day allowed by CoinSwitch PRO HFT is synced live!"""
-    now_t = time.time()
-    if (not force) and _CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") and (now_t - float(_CS_LIVE_DAILY_ROLLUP_CACHE.get("ts") or 0.0)) < 12.0:
-        return _CS_LIVE_DAILY_ROLLUP_CACHE["by_date"], int(_CS_LIVE_DAILY_ROLLUP_CACHE.get("rows") or 0)
+def _load_cs_closed_days_cache():
+    global _CS_CLOSED_DAYS_CACHE
+    with _CS_CLOSED_DAYS_LOCK:
+        if _CS_CLOSED_DAYS_CACHE:
+            return _CS_CLOSED_DAYS_CACHE
+        try:
+            if os.path.exists(_CS_CLOSED_DAYS_CACHE_FILE):
+                with open(_CS_CLOSED_DAYS_CACHE_FILE, "r", encoding="utf-8") as _cf:
+                    loaded = json.load(_cf)
+                if isinstance(loaded, dict):
+                    _CS_CLOSED_DAYS_CACHE = {
+                        k: v for k, v in loaded.items()
+                        if isinstance(v, dict) and v.get("complete") is True and re.match(r"^\d{4}-\d{2}-\d{2}$", str(k))
+                    }
+        except Exception:
+            pass
+        return _CS_CLOSED_DAYS_CACHE
 
-    start_dt = datetime(2026, 11, 5, 0, 0, 0, tzinfo=IST_TZ)
-    now_dt = datetime.now(IST_TZ)
-    s_ms_all = int(start_dt.timestamp() * 1000)
-    e_ms_all = int(now_dt.timestamp() * 1000)
-    seven_d_ms = 6 * 86400 * 1000  # v229: 6-day safe windows inside CoinSwitch PRO 7-day cap
+def _save_cs_closed_days_cache():
+    with _CS_CLOSED_DAYS_LOCK:
+        try:
+            tmp_path = _CS_CLOSED_DAYS_CACHE_FILE + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as _cf:
+                json.dump(_CS_CLOSED_DAYS_CACHE, _cf, separators=(",", ":"))
+            os.replace(tmp_path, _CS_CLOSED_DAYS_CACHE_FILE)
+        except Exception:
+            pass
 
-    by_date = {}
-    tx_by_date = {}
-    today_ymd_rollup = now_dt.strftime("%Y-%m-%d")
-    today_tx_rows = []       # v47: Every single CoinSwitch PRO transaction today (00:00-23:59 IST, ZERO 100-cap)
-    slices_by_date = {}      # dk -> { "YYYY-MM-DD HH:MM:00": {"gross": float, "fee": float} }
-    seen_fee_dedup = set()   # (orderId, minute_ts, symbol) for SETTLEMENT/FUNDING vs execution fee dedup
-    seen_tx = set()
-    seen_cp = set()
-    seen_ex = set()
-    total_rows = 0
+def _cs_dma_get_safe(path, max_retries=3):
+    """v51: Rate-limit-safe CoinSwitch PRO DMA GET with HTTP 429 / retCode backoff.
+    Returns (ok_bool, http_code, json_dict). Never silently turns a rate limit into an empty page."""
+    last_code, last_res = 0, {}
+    for attempt in range(max_retries + 1):
+        code, res = _cs_dma_get(path)
+        last_code, last_res = code, res
+        ret_code = -1
+        if isinstance(res, dict) and res.get("retCode") is not None:
+            try:
+                ret_code = int(res.get("retCode"))
+            except Exception:
+                ret_code = -1
+        if code == 200 and isinstance(res, dict) and ret_code == 0:
+            return True, code, res
+        # Rate limit / transient server error -> polite exponential backoff
+        msg_l = str((res or {}).get("retMsg") or (res or {}).get("message") or "").lower()
+        is_transient = (code in (0, 429, 500, 502, 503, 504)) or ("rate" in msg_l) or ("limit" in msg_l) or ("busy" in msg_l) or (ret_code in (10006, 10018, 429))
+        if attempt < max_retries and is_transient:
+            time.sleep(0.45 * (2 ** attempt))
+            continue
+        break
+    return False, last_code, last_res
 
-    # A0. v50: Ultra-Fast Parallel 14-Day Live CoinSwitch PRO HFT Transactions Sync (/v5/account/transaction-log)
-    # Scans the full last 14 days in parallel 2-day windows with pure timestamp-sliding pagination (NO cursor bug,
-    # ZERO 50/100 cap, NO hardcoded AUDITED overrides on live days like 27 Dec & 28 Dec!).
-    _live_floor_ms = max(s_ms_all, int((now_dt - timedelta(days=14)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000))
-    tx_win_ms = 2 * 86400 * 1000
-    _tx_windows = []
-    _we = e_ms_all
-    while _we > _live_floor_ms and len(_tx_windows) < 8:
-        _ws = max(_live_floor_ms, _we - tx_win_ms + 1000)
-        _tx_windows.append((_ws, _we))
-        _we = _ws - 1
-
-    def _fetch_tx_window_fast(win_bounds):
-        w_start, w_end = win_bounds
-        w_rows = []
-        w_seen = set()
-        page_end = w_end
-        for _pg in range(60):
-            p = f"/v5/account/transaction-log?accountType=UNIFIED&limit=50&startTime={w_start}&endTime={page_end}"
-            code, res = _cs_dma_get(p)
-            if code != 200 or not isinstance(res, dict) or int(res.get("retCode", -1)) != 0:
-                break
-            rows = ((res.get("result") or {}).get("list") or [])
-            if not rows:
-                break
-            page_min_ts = None
-            page_new = 0
-            for r in rows:
-                ts_ms = int(float(r.get("transactionTime") or 0))
-                if ts_ms > 0 and (page_min_ts is None or ts_ms < page_min_ts):
-                    page_min_ts = ts_ms
-                uid = str(r.get("id") or f"{ts_ms}-{r.get('symbol')}-{r.get('change')}-{r.get('fee')}")
-                if uid in w_seen:
-                    continue
-                w_seen.add(uid)
-                w_rows.append(r)
-                page_new += 1
-            if page_new > 0 and len(rows) >= 40 and page_min_ts and page_min_ts > w_start:
-                next_end = (page_min_ts - 1) if page_min_ts <= page_end else (page_end - 1)
-                if next_end < page_end and next_end >= w_start:
-                    page_end = next_end
-                else:
-                    break
-            else:
-                break
-        return w_rows
-
-    _all_tx_raw = []
-    with ThreadPoolExecutor(max_workers=4) as _tx_pool:
-        for _wr in _tx_pool.map(_fetch_tx_window_fast, _tx_windows):
-            _all_tx_raw.extend(_wr)
-
-    for r in _all_tx_raw:
+def _aggregate_tx_rows_for_day(raw_rows, target_dk=None):
+    """v51: Pure single-source aggregation of CoinSwitch PRO /v5/account/transaction-log rows.
+    Guarantees Total Profit - Total Loss == Realized Net ALWAYS."""
+    seen = set()
+    trec = {
+        "net": 0.0, "gross": 0.0, "fees": 0.0, "funding": 0.0,
+        "deposits": 0.0, "withdrawals": 0.0, "net_inflow": 0.0,
+        "tx_count": 0, "wins": 0, "losses": 0,
+        "profit_booked": 0.0, "loss_booked": 0.0,
+        "maker": 0, "taker": 0, "fills": 0,
+    }
+    sl_map = {}
+    tx_out = []
+    for r in (raw_rows or []):
         ts_ms = int(float(r.get("transactionTime") or 0))
-        if ts_ms < _live_floor_ms:
+        if ts_ms <= 0:
+            continue
+        dk = _ist_trading_day_ymd(ts_ms)
+        if target_dk and dk != target_dk:
             continue
         t_type = str(r.get("type") or "").upper()
-        if any(skip_k in t_type for skip_k in ("TRANSFER", "DEPOSIT", "WITHDRAW")):
-            _inf_id = str(r.get("id") or f"inf-{ts_ms}-{r.get('change')}")
-            if _inf_id not in seen_tx:
-                seen_tx.add(_inf_id)
-                _inf_dk = _ist_trading_day_ymd(ts_ms)
-                _inf_chg = float(r.get("change") or 0.0)
-                _ir = tx_by_date.setdefault(
-                    _inf_dk,
-                    {"net": 0.0, "gross": 0.0, "fees": 0.0, "funding": 0.0, "deposits": 0.0, "withdrawals": 0.0, "net_inflow": 0.0, "tx_count": 0, "wins": 0, "losses": 0, "profit_booked": 0.0, "loss_booked": 0.0, "min_ts": ts_ms, "max_ts": ts_ms},
-                )
-                if _inf_chg > 0:
-                    _ir["deposits"] = round(float(_ir.get("deposits") or 0.0) + _inf_chg, 6)
-                elif _inf_chg < 0:
-                    _ir["withdrawals"] = round(float(_ir.get("withdrawals") or 0.0) + abs(_inf_chg), 6)
-                _ir["net_inflow"] = round(float(_ir.get("net_inflow") or 0.0) + _inf_chg, 6)
+        uid = str(r.get("id") or f"{ts_ms}-{r.get('symbol')}-{r.get('change')}-{r.get('fee')}-{t_type}")
+        if uid in seen:
             continue
-        tx_id = str(r.get("id") or f"{ts_ms}-{r.get('symbol')}-{r.get('change')}-{r.get('fee')}")
-        if tx_id in seen_tx:
-            continue
-        seen_tx.add(tx_id)
-        dk = _ist_trading_day_ymd(ts_ms)
-        if dk < "2026-11-05":
-            continue
-        trec = tx_by_date.setdefault(
-            dk,
-            {"net": 0.0, "gross": 0.0, "fees": 0.0, "funding": 0.0, "deposits": 0.0, "withdrawals": 0.0, "net_inflow": 0.0, "tx_count": 0, "wins": 0, "losses": 0, "profit_booked": 0.0, "loss_booked": 0.0, "min_ts": ts_ms, "max_ts": ts_ms},
-        )
-        if ts_ms < trec["min_ts"]:
-            trec["min_ts"] = ts_ms
-        if ts_ms > trec["max_ts"]:
-            trec["max_ts"] = ts_ms
+        seen.add(uid)
         chg = float(r.get("change") or 0.0)
+        if any(skip_k in t_type for skip_k in ("TRANSFER", "DEPOSIT", "WITHDRAW")):
+            if chg > 0:
+                trec["deposits"] += chg
+            elif chg < 0:
+                trec["withdrawals"] += abs(chg)
+            trec["net_inflow"] += chg
+            continue
         fee_v = abs(float(r.get("fee") or 0.0))
         fund_v = float(r.get("funding") or 0.0)
         if "SETTLEMENT" in t_type and abs(fund_v) < 1e-12:
             fund_v = chg
         gross_v = chg + fee_v
         _min_ts = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%Y-%m-%d %H:%M:00")
-        _dedup_k = (str(r.get("orderId") or r.get("tradeId") or ""), _min_ts, str(r.get("symbol") or "").upper())
-        if fee_v > 0 and _dedup_k[0]:
-            seen_fee_dedup.add(_dedup_k)
-        _sl_d = slices_by_date.setdefault(dk, {})
-        _sl_b = _sl_d.setdefault(_min_ts, {"gross": 0.0, "fee": 0.0})
-        _sl_b["gross"] += gross_v
-        _sl_b["fee"] += fee_v
+        _sb = sl_map.setdefault(_min_ts, {"gross": 0.0, "fee": 0.0})
+        _sb["gross"] += gross_v
+        _sb["fee"] += fee_v
         trec["net"] += chg
         trec["gross"] += gross_v
         trec["fees"] += fee_v
         trec["funding"] += fund_v
         trec["tx_count"] += 1
+        trec["fills"] += 1
+        if fee_v <= 1e-12 and "TRADE" in t_type:
+            trec["maker"] += 1
+        else:
+            trec["taker"] += 1
         if chg > 0:
             trec["wins"] += 1
             trec["profit_booked"] += chg
         elif chg < 0:
             trec["losses"] += 1
             trec["loss_booked"] += abs(chg)
-        if dk == today_ymd_rollup:
-            today_tx_rows.append({
-                "id": tx_id,
-                "ts_ms": ts_ms,
-                "time_ist": datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else "",
-                "symbol": str(r.get("symbol") or r.get("currency") or "USDT").upper(),
-                "side": str(r.get("side") or "").upper(),
-                "type": t_type or "TRADE",
-                "qty": float(r.get("qty") or 0.0),
-                "price": float(r.get("tradePrice") or 0.0),
-                "fee": round(fee_v, 6),
-                "funding": round(fund_v, 6),
-                "change": round(chg, 6),
-                "cash_balance": round(float(r.get("cashBalance") or 0.0), 4),
-                "order_id": str(r.get("tradeId") or r.get("orderId") or r.get("id") or ""),
-            })
-        total_rows += 1
+        tx_out.append({
+            "id": uid,
+            "ts_ms": ts_ms,
+            "time_ist": datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p"),
+            "symbol": str(r.get("symbol") or r.get("currency") or "USDT").upper(),
+            "side": str(r.get("side") or "").upper(),
+            "type": t_type or "TRADE",
+            "qty": float(r.get("qty") or 0.0),
+            "price": float(r.get("tradePrice") or 0.0),
+            "fee": round(fee_v, 6),
+            "funding": round(fund_v, 6),
+            "change": round(chg, 6),
+            "cash_balance": round(float(r.get("cashBalance") or 0.0), 4),
+            "order_id": str(r.get("tradeId") or r.get("orderId") or r.get("id") or ""),
+        })
 
-    # A. v206: Fetch 100% real closed-pnl across BOTH Futures (linear) & Options (option) with time-sliding pagination fallback
-    for _cat_cp in (("linear", "option") if not tx_by_date else ()):
-        c_end = e_ms_all
-        empty_cp_chunks = 0
-        for _ in range(13):
-            if c_end <= _live_floor_ms:
-                break
-            c_start = max(_live_floor_ms, c_end - seven_d_ms + 1000)
-            cursor = ""
-            page_end = c_end
-            chunk_hits = 0
-            for _pg in range(50):
-                # v48: Pure timestamp-sliding pagination (NO cursor param -> fetches 100% of all closed-pnl rows!)
-                p = f"/v5/position/closed-pnl?category={_cat_cp}&limit=100&startTime={c_start}&endTime={page_end}"
-                code, res = _cs_dma_get(p)
-                if code != 200 or not isinstance(res, dict) or int(res.get("retCode", -1)) != 0:
-                    break
-                r_obj = res.get("result") or {}
-                rows = r_obj.get("list") or []
-                if not rows:
-                    break
-                page_min_ts = None
-                page_new_cp = 0
-                for r in rows:
-                    ts_ms = int(float(r.get("updatedTime") or r.get("createdTime") or 0))
-                    if ts_ms > 0 and (page_min_ts is None or ts_ms < page_min_ts):
-                        page_min_ts = ts_ms
-                    if ts_ms < _live_floor_ms:
-                        continue
-                    tid = f"{r.get('orderId') or ts_ms}-{r.get('symbol')}-{r.get('closedPnl')}-{ts_ms}"
-                    if tid in seen_cp:
-                        continue
-                    seen_cp.add(tid)
-                    dk = _ist_trading_day_ymd(ts_ms)
-                    if dk < "2026-11-05":
-                        continue
-                    rec = by_date.setdefault(
-                        dk,
-                        {"net": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0, "min_ts": ts_ms, "max_ts": ts_ms},
-                    )
-                    if ts_ms < rec.get("min_ts", ts_ms):
-                        rec["min_ts"] = ts_ms
-                    if ts_ms > rec.get("max_ts", ts_ms):
-                        rec["max_ts"] = ts_ms
-                    cpnl = float(r.get("closedPnl") or 0.0)
-                    rec["net"] += cpnl
-                    rec["trades"] += 1
-                    if cpnl > 0:
-                        rec["wins"] += 1
-                        rec["profit_booked"] += cpnl
-                    elif cpnl < 0:
-                        rec["losses"] += 1
-                        rec["loss_booked"] += abs(cpnl)
-                    chunk_hits += 1
-                    page_new_cp += 1
-                    total_rows += 1
-                if page_new_cp > 0 and len(rows) >= 80 and page_min_ts and page_min_ts > c_start:
-                    next_end = (page_min_ts - 1) if page_min_ts <= page_end else (page_end - 1)
-                    if next_end < page_end and next_end >= c_start:
-                        page_end = next_end
-                    else:
-                        break
-                else:
-                    break
-            if chunk_hits == 0:
-                empty_cp_chunks += 1
-                if empty_cp_chunks >= 2:
-                    break
+    _target_g = round(trec["net"] + trec["fees"], 6)
+    _target_f = round(abs(trec["fees"]), 6)
+    ordered_sl = []
+    if sl_map:
+        ordered_sl = [
+            {"ts": k, "gross": round(v["gross"], 6), "fee": round(abs(v["fee"]), 6)}
+            for k, v in sorted(sl_map.items(), key=lambda kv: kv[0])
+        ]
+        _dg = round(_target_g - sum(x["gross"] for x in ordered_sl), 6)
+        _df = round(_target_f - sum(x["fee"] for x in ordered_sl), 6)
+        if abs(_dg) > 1e-6:
+            ordered_sl[-1]["gross"] = round(ordered_sl[-1]["gross"] + _dg, 6)
+        if abs(_df) > 1e-6:
+            ordered_sl[-1]["fee"] = round(max(0.0, ordered_sl[-1]["fee"] + _df), 6)
+    elif target_dk and (abs(_target_g) > 1e-6 or _target_f > 1e-6):
+        ordered_sl = [{"ts": f"{target_dk} 23:59:00", "gross": _target_g, "fee": _target_f}]
+
+    rec = {
+        "net": round(trec["net"], 6),
+        "gross": _target_g,
+        "fees": _target_f,
+        "funding": round(trec["funding"], 6),
+        "deposits": round(trec["deposits"], 6),
+        "withdrawals": round(trec["withdrawals"], 6),
+        "net_inflow": round(trec["net_inflow"], 6),
+        "profit_booked": round(trec["profit_booked"], 6),
+        "loss_booked": round(trec["loss_booked"], 6),
+        "wins": int(trec["wins"]),
+        "losses": int(trec["losses"]),
+        "trades": int(trec["wins"] + trec["losses"]) or int(trec["tx_count"]),
+        "tx_count": int(trec["tx_count"]),
+        "fills": int(trec["fills"]),
+        "maker": int(trec["maker"]),
+        "taker": int(trec["taker"]),
+        "tx_synced": True,
+        "trade_slices": ordered_sl,
+        "complete": True,
+    }
+    return rec, tx_out
+
+def _fetch_single_tx_window_complete(w_start, w_end, max_pages=80, pace_sec=0.12):
+    """v51: Sequential, rate-limit-safe pure timestamp-sliding pagination (NO cursor param).
+    Returns (rows_list, is_complete_bool). If any page errors after retries, is_complete_bool is False."""
+    w_rows = []
+    w_seen = set()
+    page_end = w_end
+    complete = True
+    for _pg in range(max_pages):
+        p = f"/v5/account/transaction-log?accountType=UNIFIED&limit=50&startTime={w_start}&endTime={page_end}"
+        ok, code, res = _cs_dma_get_safe(p, max_retries=3)
+        if not ok:
+            complete = False
+            break
+        rows = ((res.get("result") or {}).get("list") or [])
+        if not rows:
+            break
+        page_min_ts = None
+        page_new = 0
+        for r in rows:
+            ts_ms = int(float(r.get("transactionTime") or 0))
+            if ts_ms > 0 and (page_min_ts is None or ts_ms < page_min_ts):
+                page_min_ts = ts_ms
+            uid = str(r.get("id") or f"{ts_ms}-{r.get('symbol')}-{r.get('change')}-{r.get('fee')}-{r.get('type')}")
+            if uid in w_seen:
+                continue
+            w_seen.add(uid)
+            w_rows.append(r)
+            page_new += 1
+        if page_new > 0 and len(rows) >= 40 and page_min_ts and page_min_ts > w_start:
+            next_end = (page_min_ts - 1) if page_min_ts <= page_end else (page_end - 1)
+            if next_end < page_end and next_end >= w_start:
+                page_end = next_end
+                if pace_sec > 0:
+                    time.sleep(pace_sec)
             else:
-                empty_cp_chunks = 0
-            c_end = c_start - 1
-
-    # B. v206: Fetch 100% real execution fees across BOTH Futures (linear) & Options (option) with time-sliding pagination fallback
-    for _cat_ex in (("linear", "option") if not tx_by_date else ()):
-        c_end = e_ms_all
-        empty_ex_chunks = 0
-        for _ in range(13):
-            if c_end <= _live_floor_ms:
                 break
-            c_start = max(_live_floor_ms, c_end - seven_d_ms + 1000)
-            cursor = ""
-            page_end = c_end
-            chunk_hits = 0
-            for _pg in range(50):
-                # v48: Pure timestamp-sliding pagination (NO cursor param)
-                p = f"/v5/execution/list?category={_cat_ex}&limit=100&startTime={c_start}&endTime={page_end}"
-                code, res = _cs_dma_get(p)
-                if code != 200 or not isinstance(res, dict) or int(res.get("retCode", -1)) != 0:
-                    break
-                r_obj = res.get("result") or {}
-                rows = r_obj.get("list") or []
-                if not rows:
-                    break
-                page_min_ts = None
-                page_new_ex = 0
-                for r in rows:
-                    ts_ms = int(float(r.get("execTime") or 0))
-                    if ts_ms > 0 and (page_min_ts is None or ts_ms < page_min_ts):
-                        page_min_ts = ts_ms
-                    if ts_ms < _live_floor_ms:
-                        continue
-                    ex_id = str(r.get("execId") or f"{r.get('orderId')}-{ts_ms}-{r.get('execQty')}")
-                    if ex_id in seen_ex:
-                        continue
-                    seen_ex.add(ex_id)
-                    dk = _ist_trading_day_ymd(ts_ms)
-                    if dk < "2026-11-05":
-                        continue
-                    rec = by_date.setdefault(
-                        dk,
-                        {"net": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0},
-                    )
-                    _ex_fee_v = abs(float(r.get("execFee") or 0.0))
-                    _ex_min = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%Y-%m-%d %H:%M:00")
-                    _ex_dk = (str(r.get("orderId") or ""), _ex_min, str(r.get("symbol") or "").upper())
-                    if not (_ex_dk[0] and _ex_dk in seen_fee_dedup):
-                        rec["fees"] += _ex_fee_v
-                    rec["fills"] += 1
-                    if r.get("isMaker"):
-                        rec["maker"] += 1
-                    else:
-                        rec["taker"] += 1
-                    chunk_hits += 1
-                    page_new_ex += 1
-                if page_new_ex > 0 and len(rows) >= 80 and page_min_ts and page_min_ts > c_start:
-                    next_end = (page_min_ts - 1) if page_min_ts <= page_end else (page_end - 1)
-                    if next_end < page_end and next_end >= c_start:
-                        page_end = next_end
-                    else:
-                        break
-                else:
-                    break
-            if chunk_hits == 0:
-                empty_ex_chunks += 1
-                if empty_ex_chunks >= 2:
-                    break
-            else:
-                empty_ex_chunks = 0
-            c_end = c_start - 1
-
-    # C. v46: Strict 1:1 CoinSwitch PRO HFT Transactions-Tab (/v5/account/transaction-log) primary P&L authority.
-    # For every live day where /v5/account/transaction-log returns rows, Realized Net = sum(change),
-    # Fees = sum(abs(fee)), Gross = Net + Fees, Funding = sum(funding) — 1:1 with CoinSwitch PRO Transactions tab.
-    # /v5/position/closed-pnl is used strictly for trade/win/loss counters (or fallback only if tx_count == 0).
-    for dk, trec in tx_by_date.items():
-        rec = by_date.setdefault(
-            dk,
-            {"net": 0.0, "gross": 0.0, "profit_booked": 0.0, "loss_booked": 0.0, "fees": 0.0, "funding": 0.0, "deposits": 0.0, "withdrawals": 0.0, "net_inflow": 0.0, "trades": 0, "wins": 0, "losses": 0, "fills": 0, "maker": 0, "taker": 0},
-        )
-        rec["deposits"] = round(float(trec.get("deposits") or 0.0), 6)
-        rec["withdrawals"] = round(float(trec.get("withdrawals") or 0.0), 6)
-        rec["net_inflow"] = round(float(trec.get("net_inflow") or 0.0), 6)
-        if trec.get("tx_count", 0) > 0:
-            # v49: Unified single-source accounting identity: Total Profit - Total Loss == Realized Net ALWAYS!
-            rec["net"] = round(float(trec["net"]), 6)
-            rec["fees"] = round(float(trec["fees"]), 6)
-            rec["gross"] = round(float(rec["net"]) + float(rec["fees"]), 6)
-            rec["funding"] = round(float(trec["funding"]), 6)
-            rec["profit_booked"] = round(float(trec["profit_booked"]), 6)
-            rec["loss_booked"] = round(float(trec["loss_booked"]), 6)
-            rec["wins"] = int(trec.get("wins", 0))
-            rec["losses"] = int(trec.get("losses", 0))
-            rec["trades"] = int(trec.get("wins", 0) + trec.get("losses", 0)) or int(trec["tx_count"])
-            rec["tx_count"] = int(trec["tx_count"])
-            rec["tx_synced"] = True
-
-    # v229: Attach reconciled minute-level trade_slices to every live day for mid-day investor P&L gating
-    for _dk_s, _rec_s in by_date.items():
-        _raw_sl = slices_by_date.get(_dk_s) or {}
-        _target_g = round(float(_rec_s.get("gross") if _rec_s.get("gross") is not None else (float(_rec_s.get("net") or 0.0) + float(_rec_s.get("fees") or 0.0))), 6)
-        _target_f = round(abs(float(_rec_s.get("fees") or 0.0)), 6)
-        if _raw_sl:
-            _ordered = [
-                {"ts": ts_k, "gross": round(float(v["gross"]), 6), "fee": round(abs(float(v["fee"])), 6)}
-                for ts_k, v in sorted(_raw_sl.items(), key=lambda kv: kv[0])
-            ]
-            _sum_g = sum(x["gross"] for x in _ordered)
-            _sum_f = sum(x["fee"] for x in _ordered)
-            _diff_g = round(_target_g - _sum_g, 6)
-            _diff_f = round(_target_f - _sum_f, 6)
-            if abs(_diff_g) > 1e-6:
-                _ordered[-1]["gross"] = round(_ordered[-1]["gross"] + _diff_g, 6)
-            if abs(_diff_f) > 1e-6:
-                _ordered[-1]["fee"] = round(max(0.0, _ordered[-1]["fee"] + _diff_f), 6)
-            _rec_s["trade_slices"] = _ordered
-        elif abs(_target_g) > 1e-6 or _target_f > 1e-6:
-            _rec_s["trade_slices"] = [{"ts": f"{_dk_s} 23:59:00", "gross": _target_g, "fee": _target_f}]
         else:
-            _rec_s["trade_slices"] = []
+            break
+    return w_rows, complete
 
+def _fetch_live_daily_rollup_from_dec15(force=False, force_reaudit=False):
+    """v51: Rock-steady, rate-limit-safe CoinSwitch PRO HFT Live Daily Sync:
+      1) Closed past days (dk < today IST) are fetched ONCE sequentially with 429 retry/backoff,
+         verified complete, and frozen permanently in memory + cs_closed_days_cache.json.
+         A rate-limited or partial response NEVER overwrites a closed past day!
+      2) Only TODAY (00:00 -> 23:59:59 IST) is polled live every 12 seconds.
+      3) Pure timestamp-sliding pagination (zero cursor bug, zero 50/100 cap)."""
+    now_t = time.time()
+    if (not force) and (not force_reaudit) and _CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") and (now_t - float(_CS_LIVE_DAILY_ROLLUP_CACHE.get("ts") or 0.0)) < 12.0:
+        return _CS_LIVE_DAILY_ROLLUP_CACHE["by_date"], int(_CS_LIVE_DAILY_ROLLUP_CACHE.get("rows") or 0)
+
+    now_dt = datetime.now(IST_TZ)
+    today_ymd_rollup = now_dt.strftime("%Y-%m-%d")
+    e_ms_all = int(now_dt.timestamp() * 1000)
+
+    closed_cache = _load_cs_closed_days_cache()
+    if force_reaudit:
+        with _CS_CLOSED_DAYS_LOCK:
+            closed_cache = {}
+            _CS_CLOSED_DAYS_CACHE.clear()
+
+    # 1. Sequential fetch of ONLY uncached closed past days (last 14 days, strictly < today)
+    cache_dirty = False
+    _days_back_limit = 14
+    for d_off in range(1, _days_back_limit + 1):
+        d_dt = (now_dt - timedelta(days=d_off)).replace(hour=0, minute=0, second=0, microsecond=0)
+        dk = d_dt.strftime("%Y-%m-%d")
+        if dk < "2026-11-05":
+            continue
+        if (not force_reaudit) and isinstance(closed_cache.get(dk), dict) and closed_cache[dk].get("complete") is True:
+            continue
+        # Fetch full IST trading day boundary: (dk 00:00 - 1 min) -> (dk 23:59:00)
+        ds_ms = int((d_dt - timedelta(minutes=1)).timestamp() * 1000)
+        de_ms = int(d_dt.replace(hour=23, minute=59, second=59, microsecond=999000).timestamp() * 1000)
+        d_rows, d_ok = _fetch_single_tx_window_complete(ds_ms, de_ms, max_pages=80, pace_sec=0.14)
+        if d_ok:
+            d_rec, _ = _aggregate_tx_rows_for_day(d_rows, target_dk=dk)
+            if d_rec.get("tx_count", 0) > 0 or d_rec.get("deposits", 0) > 0 or d_rec.get("withdrawals", 0) > 0:
+                with _CS_CLOSED_DAYS_LOCK:
+                    _CS_CLOSED_DAYS_CACHE[dk] = d_rec
+                cache_dirty = True
+            elif dk in _CS_CLOSED_DAYS_CACHE:
+                # Never wipe an existing populated closed day with an empty response
+                pass
+        # If not d_ok (rate limited / network error), discard partial slice completely!
+
+    if cache_dirty:
+        _save_cs_closed_days_cache()
+
+    # 2. Fetch TODAY live sequentially (00:00 - 1 min -> now)
+    today_start_dt = now_dt.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(minutes=1)
+    t_rows, t_ok = _fetch_single_tx_window_complete(int(today_start_dt.timestamp() * 1000), e_ms_all, max_pages=80, pace_sec=0.10)
+    today_tx_rows = list(_CS_LIVE_DAILY_ROLLUP_CACHE.get("today_tx_rows") or []) if _CS_LIVE_DAILY_ROLLUP_CACHE.get("today_tx_ymd") == today_ymd_rollup else []
+    prev_by_date = dict(_CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") or {})
+
+    # Merge immutable closed days first
+    by_date = {}
+    with _CS_CLOSED_DAYS_LOCK:
+        for dk, rec in _CS_CLOSED_DAYS_CACHE.items():
+            if dk < today_ymd_rollup and isinstance(rec, dict) and rec.get("complete") is True:
+                by_date[dk] = dict(rec)
+
+    if t_ok:
+        today_rec, today_tx_rows = _aggregate_tx_rows_for_day(t_rows, target_dk=today_ymd_rollup)
+        by_date[today_ymd_rollup] = today_rec
+    elif today_ymd_rollup in prev_by_date:
+        # Keep previous complete snapshot of Today if CoinSwitch rate-limited this tick
+        by_date[today_ymd_rollup] = prev_by_date[today_ymd_rollup]
+
+    # Fallback: preserve any older already-merged non-cached day only if not overwritten
+    for dk_p, rec_p in prev_by_date.items():
+        if dk_p not in by_date and dk_p < today_ymd_rollup:
+            by_date[dk_p] = rec_p
+
+    total_rows = sum(int(v.get("tx_count") or 0) for v in by_date.values())
     if by_date:
         earliest = min(by_date.keys())
         try:
@@ -9898,7 +9834,7 @@ def _get_sheet_daily_backfill_map(force=False):
     return {}, {}
 
 
-def run_desk_3way_sync(force=True, push=True):
+def run_desk_3way_sync(force=True, push=True, force_reaudit=False):
     """v155: True Bidirectional 4-Way Sync across CoinSwitch PRO HFT <-> Vibranium Desk <-> Google Sheet <-> AlphaTrade Bot."""
     now = time.time()
     if (not force) and _DESK_3WAY_SYNC_STATE.get("last_sync_ts") and (now - float(_DESK_3WAY_SYNC_STATE["last_sync_ts"])) < 25.0:
@@ -9922,7 +9858,7 @@ def run_desk_3way_sync(force=True, push=True):
         bot_ok, bot_payload = _fetch_bridge_bot_3way_status()
 
         # Recompute merged daily P&L (Audited 5 Nov-14 Dec + Live CoinSwitch + Sheet backfill)
-        _, pnl_data = get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=force, _skip_sheet_fetch=False)
+        _, pnl_data = get_coinswitch_daily_pnl(start_date="2026-12-15", end_date=None, force=force, _skip_sheet_fetch=False)
 
         # Leg 3: Push live CoinSwitch PRO days + wallet/equity/open uPnL back to Google Sheet
         push_ok = False
@@ -9935,13 +9871,19 @@ def run_desk_3way_sync(force=True, push=True):
                 ymd = d.get("date")
                 if not ymd or ymd < "2026-11-05":
                     continue
+                _mk = int(d.get("maker") or 0)
+                _tk = int(d.get("taker") or 0)
+                if (_mk + _tk) == 0:
+                    _tk = int(d.get("fills") or d.get("trades") or 0)
                 days_payload.append({
                     "date": ymd,
                     "net_pnl_usdt": round(float(d.get("realized_net") or 0.0), 6),
+                    "realized_pnl_usdt": round(float(d.get("booked") or (float(d.get("realized_net") or 0.0) + abs(float(d.get("fees") or 0.0)))), 6),
                     "exact_fee_usdt": round(abs(float(d.get("fees") or 0.0)), 6),
-                    "maker_trades": int(d.get("maker") or 0),
-                    "taker_trades": int(d.get("taker") or d.get("fills") or 0),
+                    "maker_trades": _mk,
+                    "taker_trades": _tk,
                     "trade_slices": d.get("trade_slices") or [],
+                    "locked": bool(not d.get("is_today")),
                 })
             body = {
                 "action": "sync_days_batch",
@@ -9949,10 +9891,15 @@ def run_desk_3way_sync(force=True, push=True):
                 "live_equity_usdt": live_eq,
                 "open_upnl_usdt": open_upnl,
                 "open_positions_count": open_cnt,
+                "force_reaudit": bool(force_reaudit),
                 "days": days_payload,
             }
-            code_p, resp_p = _http_json(webhook_url, method="POST", payload=body, timeout=20)
+            code_p, resp_p = _http_json(webhook_url, method="POST", payload=body, timeout=30)
             push_ok = (code_p == 200 and isinstance(resp_p, dict) and str(resp_p.get("status") or "").lower() in ("ok", "success"))
+            if not push_ok:
+                time.sleep(0.5)
+                code_p, resp_p = _http_json(webhook_url, method="POST", payload=body, timeout=30)
+                push_ok = (code_p == 200 and isinstance(resp_p, dict) and str(resp_p.get("status") or "").lower() in ("ok", "success"))
             if push_ok:
                 days_pushed = len(days_payload)
                 _GSHEET_POOL_CACHE["ts"] = 0.0
@@ -10516,9 +10463,10 @@ def _fetch_cs_windowed_list(endpoint, categories, start_ms, end_ms, extra_params
                     q += f"&category={cat}"
                 if extra_params:
                     q += f"&{extra_params}"
-                code, res = _cs_dma_get(q)
-                if code != 200 or not isinstance(res, dict) or int(res.get("retCode", -1)) != 0:
+                ok_q, code, res = _cs_dma_get_safe(q, max_retries=3)
+                if not ok_q:
                     break
+                time.sleep(0.08)
                 r_obj = res.get("result") or {}
                 rows = r_obj.get("list") or []
                 if not rows:
@@ -10767,6 +10715,68 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
         fname = f"CoinSwitch_PRO_Daily_Summary_{req_start}_to_{req_end}.csv"
         return buf.getvalue(), fname
 
+    if str(mode or "").strip().lower() in ("raw_tx", "raw", "raw_transactions", "unrestricted"):
+        # v51: 100% UNRESTRICTED RAW CoinSwitch PRO HFT Transactions CSV (/v5/account/transaction-log)
+        # Zero column restrictions, zero row filtering (includes TRADE, SETTLEMENT, FUNDING, DEPOSIT, WITHDRAW, TRANSFER).
+        try:
+            s_dt = datetime.strptime(req_start, "%Y-%m-%d").replace(tzinfo=IST_TZ) - timedelta(minutes=1)
+            e_dt = datetime.strptime(req_end, "%Y-%m-%d").replace(hour=23, minute=59, second=59, tzinfo=IST_TZ)
+            now_dt = datetime.now(IST_TZ)
+            if e_dt > now_dt:
+                e_dt = now_dt
+            s_ms = int(s_dt.timestamp() * 1000)
+            e_ms = int(e_dt.timestamp() * 1000)
+        except Exception:
+            s_ms = int(datetime(2026, 12, 17, tzinfo=IST_TZ).timestamp() * 1000)
+            e_ms = int(time.time() * 1000)
+
+        raw_rows = []
+        raw_seen = set()
+        win_ms = 2 * 86400 * 1000
+        c_end = e_ms
+        while c_end > s_ms:
+            c_start = max(s_ms, c_end - win_ms + 1000)
+            chunk_rows, _ = _fetch_single_tx_window_complete(c_start, c_end, max_pages=120, pace_sec=0.10)
+            for rr in chunk_rows:
+                _uid = str(rr.get("id") or f"{rr.get('transactionTime')}-{rr.get('symbol')}-{rr.get('change')}-{rr.get('fee')}-{rr.get('type')}")
+                if _uid in raw_seen:
+                    continue
+                raw_seen.add(_uid)
+                raw_rows.append(rr)
+            c_end = c_start - 1
+
+        raw_rows.sort(key=lambda r: int(float(r.get("transactionTime") or 0)), reverse=True)
+        # Collect EVERY unique raw JSON key returned by CoinSwitch PRO API across all rows
+        preferred_first = [
+            "Time_IST", "transactionTime", "id", "symbol", "currency", "side", "type",
+            "qty", "tradePrice", "change", "fee", "funding", "bonusChange", "cashBalance",
+            "orderId", "tradeId", "category", "basePrecision"
+        ]
+        all_keys_set = set()
+        for rr in raw_rows:
+            if isinstance(rr, dict):
+                all_keys_set.update(rr.keys())
+        header_cols = ["Time_IST"]
+        for k in preferred_first:
+            if k != "Time_IST" and k in all_keys_set and k not in header_cols:
+                header_cols.append(k)
+        for k in sorted(all_keys_set):
+            if k not in header_cols:
+                header_cols.append(k)
+
+        w.writerow(header_cols)
+        for rr in raw_rows:
+            out_row = [_fmt_ist_ts_ms(rr.get("transactionTime"))]
+            for col in header_cols[1:]:
+                val = rr.get(col, "")
+                if isinstance(val, (dict, list)):
+                    val = json.dumps(val, separators=(",", ":"))
+                out_row.append(val)
+            w.writerow(out_row)
+
+        fname = f"CoinSwitch_PRO_RAW_Unrestricted_TX_{req_start}_to_{req_end}.csv"
+        return buf.getvalue(), fname
+
     if str(mode or "").strip().lower() in ("transactions", "tx", "txonly", "transactions_only"):
         # v46: Direct 1:1 CoinSwitch PRO HFT Transactions-Tab CSV (/v5/account/transaction-log)
         try:
@@ -10885,16 +10895,12 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
         s_ms = int(datetime(2026, 11, 5, tzinfo=IST_TZ).timestamp() * 1000)
         e_ms = int(time.time() * 1000)
 
-    # v205: Pull all 4 actual raw CoinSwitch PRO HFT endpoints in parallel (3-4x faster for both Desk & Telegram /exportcsv)
-    with ThreadPoolExecutor(max_workers=4) as _ex_csv:
-        _f_exec = _ex_csv.submit(_fetch_cs_windowed_list, "/v5/execution/list", ["linear", "option"], s_ms, e_ms)
-        _f_cp   = _ex_csv.submit(_fetch_cs_windowed_list, "/v5/position/closed-pnl", ["linear", "option"], s_ms, e_ms)
-        _f_tx   = _ex_csv.submit(_fetch_cs_windowed_list, "/v5/account/transaction-log", [""], s_ms, e_ms, "accountType=UNIFIED")
-        _f_ord  = _ex_csv.submit(_fetch_cs_windowed_list, "/v5/order/history", ["linear", "option"], s_ms, e_ms)
-        exec_rows = _f_exec.result()
-        cp_rows   = _f_cp.result()
-        tx_rows   = _f_tx.result()
-        ord_rows  = _f_ord.result()
+    # v52: Sequential rate-limit-safe fetch across all 4 CoinSwitch PRO HFT endpoints
+    # (prevents HTTP 429 truncation & RAM spikes on Render 0.5c-512mb; matches Raw CSV & Desk 1:1)
+    tx_rows   = _fetch_cs_windowed_list("/v5/account/transaction-log", [""], s_ms, e_ms, "accountType=UNIFIED")
+    exec_rows = _fetch_cs_windowed_list("/v5/execution/list", ["linear", "option"], s_ms, e_ms)
+    cp_rows   = _fetch_cs_windowed_list("/v5/position/closed-pnl", ["linear", "option"], s_ms, e_ms)
+    ord_rows  = _fetch_cs_windowed_list("/v5/order/history", ["linear", "option"], s_ms, e_ms)
 
     # SECTION 1: 1_TRADES_TAB (/v5/execution/list across linear & option)
     exec_rows.sort(key=lambda r: int(float(r.get("execTime") or 0)), reverse=True)

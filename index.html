@@ -7256,7 +7256,9 @@
         const data = await resp.json();
         if (data && data.ok && Array.isArray(data.days) && data.days.length) {
           state.dailyPnlData = data;
-          if (typeof window._renderCsPnlViews === 'function') window._renderCsPnlViews(data);
+          const _csDrwEl = document.getElementById('csPnlCornerDrawer');
+          const _csDrwOpen = Boolean(_csDrwEl && !_csDrwEl.classList.contains('hidden'));
+          if (!_csDrwOpen && typeof window._renderCsPnlViews === 'function') window._renderCsPnlViews(data);
           if (state.hftLiveOpenPnl !== null && Number.isFinite(state.hftLiveOpenPnl)) {
             applyLiveUnrealizedToDailySeries(state.hftLiveOpenPnl);
           } else {
@@ -11652,6 +11654,7 @@
         <button type="button" onclick="setCsPnlPreset('last7')" class="px-2 py-0.5 rounded bg-[#EEF2FF] border border-[#A5B4FC] hover:bg-[#E0E7FF] text-[#3730A3] font-bold">Last 7 Days (CS Live)</button>
         <button type="button" onclick="setCsPnlPreset('last3')" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">Last 3 Days</button>
         <button type="button" onclick="setCsPnlPreset('today')" class="px-2 py-0.5 rounded bg-[#ECFDF5] border border-[#86EFAC] hover:bg-[#DCFCE7] text-[#15803D] font-bold">Today Live</button>
+        <button type="button" onclick="downloadCsPnlCsv('raw_tx')" class="px-2 py-0.5 rounded bg-[#0F766E] hover:bg-[#115E59] text-white font-bold" title="Download 100% Unrestricted RAW CoinSwitch PRO Transactions CSV (every column &amp; row incl. balance/inflows)">↓ Raw CS CSV</button>
         <button type="button" onclick="downloadCsPnlCsv('transactions')" class="px-2 py-0.5 rounded bg-[#ECFDF5] border border-[#15803D] hover:bg-[#DCFCE7] text-[#15803D] font-bold" title="Download all CoinSwitch PRO HFT Transactions + P&L CSV for selected dates">↓ Tx + P&amp;L CSV</button>
         <button type="button" onclick="downloadCsPnlCsv('transactions', '1y')" class="px-2 py-0.5 rounded bg-[#FFFBEB] border border-[#D97706] hover:bg-[#FEF3C7] text-[#B45309] font-bold" title="Download Last 1 Year (365d) CoinSwitch PRO HFT Transactions + P&L CSV">↓ 1Y Tx + P&amp;L CSV</button>
         <button type="button" onclick="downloadCsPnlCsv('summary')" class="px-2 py-0.5 rounded bg-white border border-[#86EFAC] hover:bg-[#ECFDF5] text-[#15803D] font-semibold" title="Download compact daily summary CSV">Daily CSV</button>
