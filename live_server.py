@@ -9535,6 +9535,8 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
 
     by_date = {}
     tx_by_date = {}
+    today_ymd_rollup = now_dt.strftime("%Y-%m-%d")
+    today_tx_rows = []       # v47: Every single CoinSwitch PRO transaction today (00:00-23:59 IST, ZERO 100-cap)
     slices_by_date = {}      # dk -> { "YYYY-MM-DD HH:MM:00": {"gross": float, "fee": float} }
     seen_fee_dedup = set()   # (orderId, minute_ts, symbol) for SETTLEMENT/FUNDING vs execution fee dedup
     seen_tx = set()
@@ -9625,6 +9627,22 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
                 elif chg < 0:
                     trec["losses"] += 1
                     trec["loss_booked"] += abs(chg)
+                if dk == today_ymd_rollup:
+                    today_tx_rows.append({
+                        "id": tx_id,
+                        "ts_ms": ts_ms,
+                        "time_ist": datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else "",
+                        "symbol": str(r.get("symbol") or r.get("currency") or "USDT").upper(),
+                        "side": str(r.get("side") or "").upper(),
+                        "type": t_type or "TRADE",
+                        "qty": float(r.get("qty") or 0.0),
+                        "price": float(r.get("tradePrice") or 0.0),
+                        "fee": round(fee_v, 6),
+                        "funding": round(fund_v, 6),
+                        "change": round(chg, 6),
+                        "cash_balance": round(float(r.get("cashBalance") or 0.0), 4),
+                        "order_id": str(r.get("tradeId") or r.get("orderId") or r.get("id") or ""),
+                    })
                 chunk_hits += 1
                 page_new_hits += 1
                 total_rows += 1
@@ -9841,6 +9859,9 @@ def _fetch_live_daily_rollup_from_dec15(force=False):
         _CS_LIVE_DAILY_ROLLUP_CACHE["rows"] = total_rows
         _CS_LIVE_DAILY_ROLLUP_CACHE["earliest_date"] = earliest
         _CS_LIVE_DAILY_ROLLUP_CACHE["window_days"] = w_days
+    today_tx_rows.sort(key=lambda x: int(x.get("ts_ms") or 0), reverse=True)
+    _CS_LIVE_DAILY_ROLLUP_CACHE["today_tx_rows"] = today_tx_rows
+    _CS_LIVE_DAILY_ROLLUP_CACHE["today_tx_ymd"] = today_ymd_rollup
     return (_CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") or by_date), total_rows
 
 
@@ -10264,6 +10285,32 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
         _last_12h_curve.append({"label": _lbl, "pct": _pct, "usdt": round(_val, 2)})
     _last12h_pct = _last_12h_curve[-1]["pct"] if _last_12h_curve else 0.0
 
+    # v47: Binance Futures-Style Asset Overview & Full 24h P&L Analysis (ZERO 100-trade cap!)
+    _avail_bal = round(float((tick or {}).get("available_balance") or (tick or {}).get("availableBalance") or wallet_balance), 2) if tick_ok else wallet_balance
+    _used_margin = round(max(0.0, wallet_equity - _avail_bal), 2)
+    _today_tx_list = list(_CS_LIVE_DAILY_ROLLUP_CACHE.get("today_tx_rows") or []) if _CS_LIVE_DAILY_ROLLUP_CACHE.get("today_tx_ymd") == today_ymd else []
+    _t_wins = int((today_row or {}).get("wins") or 0)
+    _t_losses = int((today_row or {}).get("losses") or 0)
+    _t_trades = int((today_row or {}).get("trades") or 0)
+    _t_dec = _t_wins + _t_losses
+    _t_wr = round((_t_wins / _t_dec * 100.0), 1) if _t_dec > 0 else 0.0
+    _t_prof = round(float((today_row or {}).get("profit_booked") or 0.0), 4)
+    _t_loss = round(abs(float((today_row or {}).get("loss_booked") or 0.0)), 4)
+    _t_fees = round(float((today_row or {}).get("fees") or 0.0), 4)
+    _t_fund = round(float((today_row or {}).get("funding") or 0.0), 4)
+    _t_avg_w = round(_t_prof / _t_wins, 4) if _t_wins > 0 else 0.0
+    _t_avg_l = round(_t_loss / _t_losses, 4) if _t_losses > 0 else 0.0
+    _t_plr = round(_t_avg_w / _t_avg_l, 2) if _t_avg_l > 0 else (99.99 if _t_avg_w > 0 else 0.0)
+    _t_pf = round(_t_prof / _t_loss, 2) if _t_loss > 0 else (99.99 if _t_prof > 0 else 0.0)
+    _t_base_eq = (wallet_equity - today_actual) if (wallet_equity - today_actual) > 50.0 else max(wallet_equity, 1000.0)
+    _t_roe = round((today_actual / _t_base_eq) * 100.0, 2) if _t_base_eq > 0 else 0.0
+
+    _p_avg_w = round(rng_profit_booked / rng_wins, 4) if rng_wins > 0 else 0.0
+    _p_avg_l = round(rng_loss_booked / rng_losses, 4) if rng_losses > 0 else 0.0
+    _p_plr = round(_p_avg_w / _p_avg_l, 2) if _p_avg_l > 0 else (99.99 if _p_avg_w > 0 else 0.0)
+    _p_pf = round(rng_profit_booked / rng_loss_booked, 2) if rng_loss_booked > 0 else (99.99 if rng_profit_booked > 0 else 0.0)
+    _be_days = max(0, len(filtered_days) - green_days - red_days)
+
     return 200, {
         "ok": True,
         "start_date": req_start,
@@ -10276,9 +10323,65 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
         "live_unrealized_pnl": round(live_upl, 4),
         "wallet_equity": wallet_equity,
         "wallet_balance": wallet_balance,
+        "available_balance": _avail_bal,
+        "used_margin": _used_margin,
         "open_positions_count": open_positions_count,
         "today_realized_net": round(today_realized, 2),
         "today_actual_net": round(today_actual, 2),
+        "today_trades": _t_trades,
+        "today_wins": _t_wins,
+        "today_losses": _t_losses,
+        "today_win_rate": _t_wr,
+        "asset_overview": {
+            "margin_balance": wallet_equity,
+            "wallet_balance": wallet_balance,
+            "unrealized_pnl": round(live_upl, 4),
+            "available_balance": _avail_bal,
+            "used_margin": _used_margin,
+            "open_positions_count": open_positions_count,
+        },
+        "binance_today": {
+            "date": today_ymd,
+            "realized_net": round(today_realized, 4),
+            "unrealized_pnl": round(live_upl, 4),
+            "total_pnl": round(today_actual, 4),
+            "roe_pct": _t_roe,
+            "total_profit": _t_prof,
+            "total_loss": _t_loss,
+            "fees": _t_fees,
+            "funding": _t_fund,
+            "trades": _t_trades,
+            "tx_count": len(_today_tx_list),
+            "wins": _t_wins,
+            "losses": _t_losses,
+            "win_rate": _t_wr,
+            "avg_profit": _t_avg_w,
+            "avg_loss": _t_avg_l,
+            "pl_ratio": _t_plr,
+            "profit_factor": _t_pf,
+        },
+        "binance_period": {
+            "start_date": req_start,
+            "end_date": req_end,
+            "total_profit": round(rng_profit_booked, 4),
+            "total_loss": round(rng_loss_booked, 4),
+            "realized_net": round(rng_cum, 4),
+            "overall_pnl": round(rng_cum + (live_upl if rng_includes_today else 0.0), 4),
+            "fees": round(rng_fees, 4),
+            "funding": round(rng_funding, 4),
+            "trades": rng_trades,
+            "wins": rng_wins,
+            "losses": rng_losses,
+            "win_rate": rng_wr,
+            "avg_profit": _p_avg_w,
+            "avg_loss": _p_avg_l,
+            "pl_ratio": _p_plr,
+            "profit_factor": _p_pf,
+            "winning_days": green_days,
+            "losing_days": red_days,
+            "breakeven_days": _be_days,
+        },
+        "today_transactions": _today_tx_list,
         "prev_day_date": prev_day_date,
         "prev_day_label": prev_day_label,
         "prev_day_realized_net": round(prev_day_realized, 2),
@@ -16181,30 +16284,38 @@ def get_coinswitch_recent_trades(days=0, force=False):
     s_ms = int(start_dt.timestamp() * 1000)
     e_ms = int(now_dt.timestamp() * 1000)
 
-    # Chunk into 7-day windows across BOTH linear (Futures) & option (Options) up to CoinSwitch PRO HFT's max allowed limit
+    # v47: Chunk into 2-day windows with time-sliding pagination across linear & option (ZERO 100-trade cap!)
     trades = []
     seen_ids = set()
-    chunk_step = 7 * 24 * 3600 * 1000
+    chunk_step = 2 * 24 * 3600 * 1000
     for _tf_cat in ("linear", "option"):
       chunk_end = e_ms
       _empty_tf_chunks = 0
-      for _win in range(13):
+      for _win in range(45):
         if chunk_end <= s_ms:
             break
         chunk_start = max(s_ms, chunk_end - chunk_step + 1000)
         cursor = ""
+        page_end = chunk_end
         _win_hits = 0
-        for _ in range(20):
-            p = f"/v5/position/closed-pnl?category={_tf_cat}&limit=100&startTime={chunk_start}&endTime={chunk_end}"
+        for _ in range(40):
+            p = f"/v5/position/closed-pnl?category={_tf_cat}&limit=100&startTime={chunk_start}&endTime={page_end}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
             code, res = _cs_dma_get(p)
             if code != 200 or not isinstance(res, dict) or res.get("retCode") != 0:
                 break
             r_obj = res.get("result") or {}
-            for r in (r_obj.get("list") or []):
+            _cp_rows = r_obj.get("list") or []
+            if not _cp_rows:
+                break
+            _cp_min_ts = None
+            _cp_new = 0
+            for r in _cp_rows:
                 cr_ms = int(float(r.get("createdTime") or 0))
                 ts_ms = int(float(r.get("updatedTime") or cr_ms or 0))
+                if ts_ms > 0 and (_cp_min_ts is None or ts_ms < _cp_min_ts):
+                    _cp_min_ts = ts_ms
                 _sym_u = str(r.get("symbol") or "").upper()
                 tid = f"cp-{r.get('orderId') or ts_ms}-{_sym_u}"
                 if tid in seen_ids:
@@ -16246,13 +16357,18 @@ def get_coinswitch_recent_trades(days=0, force=False):
                     "status": "PROFIT BOOKED" if cpnl >= 0 else "LOSS BOOKED",
                 })
                 _win_hits += 1
+                _cp_new += 1
             nxt = str(r_obj.get("nextPageCursor") or "").strip()
-            if not nxt or nxt == cursor:
+            if nxt and nxt != cursor:
+                cursor = nxt
+            elif _cp_new > 0 and len(_cp_rows) >= 80 and _cp_min_ts and _cp_min_ts > chunk_start and (_cp_min_ts - 1) < page_end:
+                page_end = _cp_min_ts - 1
+                cursor = ""
+            else:
                 break
-            cursor = nxt
         if _win_hits == 0:
             _empty_tf_chunks += 1
-            if _empty_tf_chunks >= 2:
+            if _empty_tf_chunks >= 4:
                 break
         else:
             _empty_tf_chunks = 0
@@ -16265,14 +16381,15 @@ def get_coinswitch_recent_trades(days=0, force=False):
     live_fees_after_cutoff = 0.0
     exec_trades = []
     _exec_chunk_end = e_ms
-    _seven_days_ms = 7 * 86400 * 1000
-    for _chunk_idx in range(12):
+    _seven_days_ms = 2 * 86400 * 1000
+    for _chunk_idx in range(45):
         if _exec_chunk_end <= s_ms:
             break
         _exec_chunk_start = max(s_ms, _exec_chunk_end - _seven_days_ms + 1000)
         cursor = ""
-        for _ in range(8):
-            p = f"/v5/execution/list?category=linear&limit=100&startTime={_exec_chunk_start}&endTime={_exec_chunk_end}"
+        _ex_page_end = _exec_chunk_end
+        for _ in range(30):
+            p = f"/v5/execution/list?category=linear&limit=100&startTime={_exec_chunk_start}&endTime={_ex_page_end}"
             if cursor:
                 p += f"&cursor={urllib.parse.quote(cursor)}"
             code, res = _cs_dma_get(p)
@@ -16282,7 +16399,12 @@ def get_coinswitch_recent_trades(days=0, force=False):
             rows_ex = r_obj.get("list") or []
             if not rows_ex:
                 break
+            _ex_min_ts = None
+            _ex_new = 0
             for r in rows_ex:
+                _ex_ts_i = int(float(r.get("execTime") or 0))
+                if _ex_ts_i > 0 and (_ex_min_ts is None or _ex_ts_i < _ex_min_ts):
+                    _ex_min_ts = _ex_ts_i
                 ex_id = str(r.get("execId") or f"{r.get('orderId')}-{r.get('execTime')}-{r.get('execQty')}")
                 if ex_id in seen_exec_ids:
                     continue
@@ -16293,6 +16415,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
                 total_live_hft_fees += efee
                 if ts_ms > int(_CSV_VERIFIED_BASELINE["cutoff_ms"]):
                     live_fees_after_cutoff += efee
+                _ex_new += 1
                 fee_by_sym_window[sym] = fee_by_sym_window.get(sym, 0.0) + efee
                 if not trades:
                     t_ist = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else ""
@@ -16313,9 +16436,13 @@ def get_coinswitch_recent_trades(days=0, force=False):
                         "status": "PROFIT BOOKED" if epnl > 0 else ("LOSS BOOKED" if epnl < 0 else "EXECUTED"),
                     })
             nxt = str(r_obj.get("nextPageCursor") or "").strip()
-            if not nxt or nxt == cursor:
+            if nxt and nxt != cursor:
+                cursor = nxt
+            elif _ex_new > 0 and len(rows_ex) >= 80 and _ex_min_ts and _ex_min_ts > _exec_chunk_start and (_ex_min_ts - 1) < _ex_page_end:
+                _ex_page_end = _ex_min_ts - 1
+                cursor = ""
+            else:
                 break
-            cursor = nxt
         _exec_chunk_end = _exec_chunk_start - 1
 
     # 2B. Live transaction-log fee fallback (7-day chunks) ONLY if execution/list returned 0 fees (100% real exchange fees, no estimates)
@@ -16611,7 +16738,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
             "total_fees": tot_fees,
         },
         "trades": trades,
-        "trades_2d": trades[:120],
+        "trades_2d": [t for t in trades if int(t.get("ts_ms") or 0) >= (int(time.time() * 1000) - 48 * 3600 * 1000)],
         "autopilot_events": [e for e in (CLOUD_AUTOPILOT.get("events") or CLOUD_AUTOPILOT.get("recent_events") or []) if int(e.get("ts") or (int(time.time()) - 86400)) >= (int(time.time()) - 86400)][:300],
     }
     _CS_RECENT_TRADES_CACHE["ts"] = now

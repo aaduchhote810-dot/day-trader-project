@@ -337,6 +337,10 @@
             <span id="heroLiveOpenPnl" class="font-mono-num font-bold text-sm text-[#4C4570]">+$0.00</span>
           </div>
           <div>
+            <span class="text-[#635B85] block text-[10px] uppercase tracking-wide">Today Accuracy (All 24h)</span>
+            <span id="heroTodayAccuracy" class="font-mono-num font-bold text-xs text-[#15803D]">— (0W/0L)</span>
+          </div>
+          <div>
             <span class="text-[#635B85] block text-[10px] uppercase tracking-wide">Overall Accuracy</span>
             <span id="heroOverallAccuracy" class="font-mono-num font-bold text-xs text-[#15803D]">— (0W/0L)</span>
           </div>
@@ -355,6 +359,113 @@
           <span id="stripBookedLbl"></span><span id="stripRealizedPnl"></span><span id="stripOpenLbl"></span>
           <span id="stripOpenPnl"></span><span id="stripWinLoss"></span><span id="stripAccLbl"></span>
           <span id="cornerOverallAccuracy"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- v47: Binance Futures-Style Asset & P&L Analysis + Full 24h Transactions Ledger (ZERO 100-Trade Cap) -->
+    <section id="binanceAssetPnlPanel" class="card px-4 py-3 bg-[#FCFBFD] space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]">Binance-Style Asset &amp; P&amp;L Analysis</span>
+          <span id="bnSyncBadge" class="text-[10px] font-mono-num font-semibold text-[#15803D]">● CoinSwitch PRO Transactions 1:1 (No 100-Cap)</span>
+        </div>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button type="button" id="bnModeTodayBtn" onclick="window.setBinancePnlScope && window.setBinancePnlScope('today')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#6D28D9] text-white">Today (Full 24h IST)</button>
+          <button type="button" id="bnModePeriodBtn" onclick="window.setBinancePnlScope && window.setBinancePnlScope('period')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]">Selected Period</button>
+          <button type="button" id="bnToggleTxBtn" onclick="window.toggleBinanceTxTable && window.toggleBinanceTxTable()" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white text-[#1E1B4B] border border-[#DDD4FA] hover:bg-[#F5F3FF]">
+            Transactions (<span id="bnTxCountBtn">0</span>) ▾
+          </button>
+        </div>
+      </div>
+
+      <!-- Asset Section (Binance Futures Asset Overview) -->
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+        <div class="p-2 rounded-lg bg-white border border-[#DDD4FA]">
+          <span class="text-[10px] text-[#635B85] block uppercase">Margin Balance (Equity)</span>
+          <span id="bnMarginBalance" class="font-mono-num font-bold text-sm text-[#1E1B4B]">$0.00</span>
+        </div>
+        <div class="p-2 rounded-lg bg-white border border-[#DDD4FA]">
+          <span class="text-[10px] text-[#635B85] block uppercase">Wallet Balance</span>
+          <span id="bnWalletBalance" class="font-mono-num font-bold text-sm text-[#1E1B4B]">$0.00</span>
+        </div>
+        <div class="p-2 rounded-lg bg-white border border-[#DDD4FA]">
+          <span class="text-[10px] text-[#635B85] block uppercase">Unrealized P&amp;L</span>
+          <span id="bnUnrealizedPnl" class="font-mono-num font-bold text-sm text-[#4C4570]">+$0.00</span>
+        </div>
+        <div class="p-2 rounded-lg bg-white border border-[#DDD4FA]">
+          <span class="text-[10px] text-[#635B85] block uppercase">Available Balance</span>
+          <span id="bnAvailBalance" class="font-mono-num font-bold text-sm text-[#1E1B4B]">$0.00</span>
+        </div>
+        <div class="p-2 rounded-lg bg-white border border-[#DDD4FA]">
+          <span class="text-[10px] text-[#635B85] block uppercase">Used Margin · Open</span>
+          <span id="bnUsedMargin" class="font-mono-num font-bold text-sm text-[#6D28D9]">$0.00 · 0</span>
+        </div>
+      </div>
+
+      <!-- Binance Futures P&L Analysis KPI Grid -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-xs">
+        <div class="p-2 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0]">
+          <span class="text-[10px] text-[#166534] block uppercase">Total Profit</span>
+          <span id="bnTotalProfit" class="font-mono-num font-bold text-sm text-[#15803D]">+$0.00</span>
+        </div>
+        <div class="p-2 rounded-lg bg-[#FEF2F2] border border-[#FECACA]">
+          <span class="text-[10px] text-[#991B1B] block uppercase">Total Loss</span>
+          <span id="bnTotalLoss" class="font-mono-num font-bold text-sm text-[#DC2626]">-$0.00</span>
+        </div>
+        <div class="p-2 rounded-lg bg-white border border-[#DDD4FA]">
+          <span class="text-[10px] text-[#635B85] block uppercase">Net Profit / Loss</span>
+          <span id="bnNetPnl" class="font-mono-num font-bold text-sm text-[#15803D]">+$0.00</span>
+        </div>
+        <div class="p-2 rounded-lg bg-white border border-[#DDD4FA]">
+          <span class="text-[10px] text-[#635B85] block uppercase">Win Rate (All Trades)</span>
+          <span id="bnWinRate" class="font-mono-num font-bold text-sm text-[#15803D]">—%</span>
+        </div>
+        <div class="p-2 rounded-lg bg-white border border-[#DDD4FA]">
+          <span class="text-[10px] text-[#635B85] block uppercase">Avg Profit / Loss</span>
+          <span id="bnAvgWinLoss" class="font-mono-num font-bold text-xs text-[#1E1B4B]">+$0 / -$0</span>
+        </div>
+        <div class="p-2 rounded-lg bg-white border border-[#DDD4FA]">
+          <span class="text-[10px] text-[#635B85] block uppercase">P/L Ratio · PF</span>
+          <span id="bnPlRatioPf" class="font-mono-num font-bold text-xs text-[#6D28D9]">0.00 · 0.00x</span>
+        </div>
+        <div class="p-2 rounded-lg bg-white border border-[#DDD4FA]">
+          <span class="text-[10px] text-[#635B85] block uppercase">Fees · Funding</span>
+          <span id="bnFeesFunding" class="font-mono-num font-bold text-xs text-[#C2410C]">$0.00 · $0.00</span>
+        </div>
+        <div class="p-2 rounded-lg bg-white border border-[#DDD4FA]">
+          <span id="bnDaysOrTxLabel" class="text-[10px] text-[#635B85] block uppercase">Today W / L · Tx</span>
+          <span id="bnDaysOrTxVal" class="font-mono-num font-bold text-xs text-[#1E1B4B]">0W/0L · 0</span>
+        </div>
+      </div>
+
+      <!-- Expandable Full 24h Transactions Ledger (ZERO 100-Row Cap) -->
+      <div id="bnTxTableWrap" class="hidden border-t border-[#DDD4FA] pt-2.5 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="font-semibold text-[#1E1B4B]">
+            Every CoinSwitch PRO HFT Transaction Today (00:00 → 23:59 IST)
+            <span id="bnTxBadge" class="ml-1.5 text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#EDE9FE] text-[#6D28D9]">0 rows · Uncapped</span>
+          </div>
+          <input id="bnTxFilterInput" type="text" oninput="window.renderBinanceTxRows && window.renderBinanceTxRows()" placeholder="Filter coin or type (e.g. BTC, TRADE, SETTLEMENT)..." class="px-2.5 py-1 text-xs rounded-lg border border-[#DDD4FA] bg-white text-[#1E1B4B] w-64" />
+        </div>
+        <div class="max-h-72 overflow-y-auto rounded-lg border border-[#DDD4FA] bg-white">
+          <table class="w-full text-[11px] font-mono-num text-left border-collapse">
+            <thead class="sticky top-0 bg-[#F3EEFF] text-[#4C4570] text-[10px] uppercase">
+              <tr>
+                <th class="px-2 py-1.5">Time (IST)</th>
+                <th class="px-2 py-1.5">Symbol</th>
+                <th class="px-2 py-1.5">Side</th>
+                <th class="px-2 py-1.5">Type</th>
+                <th class="px-2 py-1.5 text-right">Qty</th>
+                <th class="px-2 py-1.5 text-right">Price</th>
+                <th class="px-2 py-1.5 text-right">Fee</th>
+                <th class="px-2 py-1.5 text-right">Funding</th>
+                <th class="px-2 py-1.5 text-right">Net Change</th>
+                <th class="px-2 py-1.5 text-right">Cash Balance</th>
+              </tr>
+            </thead>
+            <tbody id="bnTxTableBody" class="divide-y divide-[#F3EEFF]"></tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -2845,10 +2956,13 @@
           market: om,
         });
       });
-      // 3. Recent CoinSwitch Closed/Filled Trades — Strictly Last 24 Hours (CRYPTO ONLY)
-      if (sc === 'CRYPTO' && state.recentTrades2d && Array.isArray(state.recentTrades2d.trades_2d)) {
+      // 3. v47: ALL Recent CoinSwitch Closed/Filled Trades — Full Last 24 Hours (ZERO 100-Trade Cap!)
+      const _allCsTrades = (state.recentTrades2d && Array.isArray(state.recentTrades2d.trades) && state.recentTrades2d.trades.length)
+        ? state.recentTrades2d.trades
+        : ((state.recentTrades2d && Array.isArray(state.recentTrades2d.trades_2d)) ? state.recentTrades2d.trades_2d : []);
+      if (sc === 'CRYPTO' && _allCsTrades.length) {
         const _cut24h = Date.now() - 24 * 3600 * 1000;
-        state.recentTrades2d.trades_2d.filter(t => Number(t.ts_ms || 0) >= _cut24h).slice(0, 100).forEach(t => {
+        _allCsTrades.filter(t => Number(t.ts_ms || 0) >= _cut24h).forEach(t => {
           const _eMs = Number(t.entry_ts_ms || 0);
           const _xMs = Number(t.ts_ms || 0);
           const _calcSec = (_eMs > 0 && _xMs > _eMs) ? Math.floor((_xMs - _eMs) / 1000) : Number(t.duration_sec || 0);
@@ -2888,9 +3002,9 @@
       const curSym = (scope === 'NSE' || scope === 'OPTIONS') ? '₹' : '$';
       const scBadge = document.getElementById('recentExecScopeBadge');
       if (scBadge) scBadge.textContent = scope;
-      const list = getRecentlyExecutedForScope(scope).slice(0, 100);
+      const list = getRecentlyExecutedForScope(scope);
       const cntEl = document.getElementById('recentExecCount');
-      if (cntEl) cntEl.textContent = `${list.length} · Last 24h`;
+      if (cntEl) cntEl.textContent = `${list.length} · All 24h (No Cap)`;
       const box = document.getElementById('recentlyExecutedSidebar');
       if (!box) return;
       if (!list.length) {
@@ -11841,12 +11955,115 @@
             _elOpen.textContent = _fmtSigned(upl);
             _elOpen.className = `font-mono-num font-bold text-sm ${upl >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
           }
+          const _elTodAcc = document.getElementById('heroTodayAccuracy');
+          if (_elTodAcc) {
+            const _tw = Number(data.today_wins || (todayRow ? todayRow.wins : 0) || 0);
+            const _tl = Number(data.today_losses || (todayRow ? todayRow.losses : 0) || 0);
+            const _twr = Number(data.today_win_rate || ((_tw + _tl) > 0 ? (_tw / (_tw + _tl) * 100) : 0));
+            _elTodAcc.textContent = (_tw + _tl) > 0 ? `${_twr.toFixed(1)}% (${_tw}W/${_tl}L)` : '— (0W/0L)';
+            _elTodAcc.className = `font-mono-num font-bold text-xs ${_twr >= 75 ? 'text-[#15803D]' : (_twr >= 55 ? 'text-[#6D28D9]' : 'text-[#DC2626]')}`;
+          }
           const _elAcc = document.getElementById('heroOverallAccuracy');
           if (_elAcc) {
             const _w = Number(tot.wins || 0), _l = Number(tot.losses || 0), _wr = Number(tot.win_rate || 0);
             _elAcc.textContent = (_w + _l) > 0 ? `${_wr.toFixed(1)}% (${_w}W/${_l}L)` : '— (0W/0L)';
             _elAcc.className = `font-mono-num font-bold text-xs ${_wr >= 75 ? 'text-[#15803D]' : (_wr >= 55 ? 'text-[#6D28D9]' : 'text-[#DC2626]')}`;
           }
+          // v47: Update Binance Futures-Style Asset & P&L Analysis + Uncapped Transactions Table
+          window._binancePnlLatestData = data;
+          if (!window._binancePnlScope) window._binancePnlScope = 'today';
+          window.renderBinanceAssetPnlPanel = function() {
+            const d = window._binancePnlLatestData;
+            if (!d) return;
+            const ao = d.asset_overview || {};
+            const bt = d.binance_today || {};
+            const bp = d.binance_period || {};
+            const sc = window._binancePnlScope || 'today';
+            const setTxt = (id, val, cls) => {
+              const el = document.getElementById(id);
+              if (el) { el.textContent = val; if (cls) el.className = cls; }
+            };
+            const fUsd = (v) => `$${Number(v || 0).toFixed(2)}`;
+            const fSign = (v) => `${Number(v || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(v || 0)).toFixed(2)}`;
+            setTxt('bnMarginBalance', fUsd(ao.margin_balance ?? d.wallet_equity));
+            setTxt('bnWalletBalance', fUsd(ao.wallet_balance ?? d.wallet_balance));
+            const _u = Number(ao.unrealized_pnl ?? d.live_unrealized_pnl ?? 0);
+            setTxt('bnUnrealizedPnl', fSign(_u), `font-mono-num font-bold text-sm ${_u >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`);
+            setTxt('bnAvailBalance', fUsd(ao.available_balance ?? d.available_balance ?? d.wallet_balance));
+            setTxt('bnUsedMargin', `${fUsd(ao.used_margin ?? d.used_margin ?? 0)} · ${Number(ao.open_positions_count ?? d.open_positions_count ?? 0)}`);
+
+            const m = (sc === 'today') ? bt : bp;
+            const _net = (sc === 'today') ? Number(m.total_pnl ?? m.realized_net ?? 0) : Number(m.overall_pnl ?? m.realized_net ?? 0);
+            const _wrM = Number(m.win_rate || 0);
+            setTxt('bnTotalProfit', `+$${Math.abs(Number(m.total_profit || 0)).toFixed(2)}`);
+            setTxt('bnTotalLoss', `-$${Math.abs(Number(m.total_loss || 0)).toFixed(2)}`);
+            setTxt('bnNetPnl', fSign(_net), `font-mono-num font-bold text-sm ${_net >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`);
+            setTxt('bnWinRate', `${_wrM.toFixed(1)}%`, `font-mono-num font-bold text-sm ${_wrM >= 75 ? 'text-[#15803D]' : (_wrM >= 55 ? 'text-[#6D28D9]' : 'text-[#DC2626]')}`);
+            setTxt('bnAvgWinLoss', `+$${Number(m.avg_profit || 0).toFixed(2)} / -$${Number(m.avg_loss || 0).toFixed(2)}`);
+            setTxt('bnPlRatioPf', `${Number(m.pl_ratio || 0).toFixed(2)} · ${Number(m.profit_factor || 0).toFixed(2)}x`);
+            setTxt('bnFeesFunding', `$${Number(m.fees || 0).toFixed(2)} · ${fSign(m.funding || 0)}`);
+            if (sc === 'today') {
+              setTxt('bnDaysOrTxLabel', 'Today W / L · Tx');
+              setTxt('bnDaysOrTxVal', `${Number(m.wins || 0)}W/${Number(m.losses || 0)}L · ${Number(m.tx_count || 0)} tx`);
+            } else {
+              setTxt('bnDaysOrTxLabel', 'Win / Loss Days');
+              setTxt('bnDaysOrTxVal', `${Number(m.winning_days || 0)}G / ${Number(m.losing_days || 0)}R (${Number(m.trades || 0)} tr)`);
+            }
+            const txs = Array.isArray(d.today_transactions) ? d.today_transactions : [];
+            setTxt('bnTxCountBtn', String(txs.length));
+            setTxt('bnTxBadge', `${txs.length} rows · Uncapped`);
+            if (typeof window.renderBinanceTxRows === 'function') window.renderBinanceTxRows();
+          };
+          window.setBinancePnlScope = function(sc) {
+            window._binancePnlScope = sc;
+            const b1 = document.getElementById('bnModeTodayBtn');
+            const b2 = document.getElementById('bnModePeriodBtn');
+            if (b1 && b2) {
+              b1.className = sc === 'today' ? 'text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#6D28D9] text-white' : 'text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]';
+              b2.className = sc === 'period' ? 'text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#6D28D9] text-white' : 'text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]';
+            }
+            if (typeof window.renderBinanceAssetPnlPanel === 'function') window.renderBinanceAssetPnlPanel();
+          };
+          window.toggleBinanceTxTable = function() {
+            const w = document.getElementById('bnTxTableWrap');
+            if (w) {
+              w.classList.toggle('hidden');
+              if (!w.classList.contains('hidden') && typeof window.renderBinanceTxRows === 'function') window.renderBinanceTxRows();
+            }
+          };
+          window.renderBinanceTxRows = function() {
+            const tbody = document.getElementById('bnTxTableBody');
+            if (!tbody) return;
+            const d = window._binancePnlLatestData || {};
+            const allTx = Array.isArray(d.today_transactions) ? d.today_transactions : [];
+            const q = String((document.getElementById('bnTxFilterInput') || {}).value || '').trim().toUpperCase();
+            const rows = q ? allTx.filter(r => String(r.symbol || '').toUpperCase().includes(q) || String(r.type || '').toUpperCase().includes(q) || String(r.side || '').toUpperCase().includes(q)) : allTx;
+            if (!rows.length) {
+              tbody.innerHTML = '<tr><td colspan="10" class="px-3 py-4 text-center text-[#635B85]">No CoinSwitch PRO transactions found for today yet.</td></tr>';
+              return;
+            }
+            tbody.innerHTML = rows.map(r => {
+              const ch = Number(r.change || 0);
+              const chCls = ch > 0 ? 'text-[#15803D] font-bold' : (ch < 0 ? 'text-[#DC2626] font-bold' : 'text-[#4C4570]');
+              const sd = String(r.side || '—');
+              const sdCls = (sd === 'BUY' || sd === 'LONG') ? 'text-[#15803D] font-bold' : ((sd === 'SELL' || sd === 'SHORT') ? 'text-[#DC2626] font-bold' : 'text-[#635B85]');
+              const px = Number(r.price || 0);
+              const pxStr = px > 0 ? (px < 1 ? px.toFixed(5) : px.toFixed(2)) : '—';
+              return `<tr class="hover:bg-[#FAF8FF]">
+                <td class="px-2 py-1 text-[#4C4570] whitespace-nowrap">${r.time_ist || ''}</td>
+                <td class="px-2 py-1 font-bold text-[#1E1B4B]">${r.symbol || ''}</td>
+                <td class="px-2 py-1 ${sdCls}">${sd}</td>
+                <td class="px-2 py-1 text-[#635B85]">${r.type || ''}</td>
+                <td class="px-2 py-1 text-right">${Number(r.qty || 0) || '—'}</td>
+                <td class="px-2 py-1 text-right">${pxStr}</td>
+                <td class="px-2 py-1 text-right text-[#C2410C]">$${Number(r.fee || 0).toFixed(4)}</td>
+                <td class="px-2 py-1 text-right">${Number(r.funding || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(r.funding || 0)).toFixed(4)}</td>
+                <td class="px-2 py-1 text-right ${chCls}">${ch >= 0 ? '+' : '-'}$${Math.abs(ch).toFixed(4)}</td>
+                <td class="px-2 py-1 text-right text-[#1E1B4B]">$${Number(r.cash_balance || 0).toFixed(2)}</td>
+              </tr>`;
+            }).join('');
+          };
+          window.renderBinanceAssetPnlPanel();
           const _elSync = document.getElementById('hero12hSyncTime');
           if (_elSync && data.updated_ist) _elSync.textContent = `· ${data.updated_ist}`;
 
