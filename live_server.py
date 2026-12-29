@@ -6046,7 +6046,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             return
 
         # v95 Server-Side Gate: Protect /, /index.html, and ALL /api/* routes (except /health & PWA icons)
-        _public_get = parsed.path in ("/health", "/manifest.json", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/icon.svg", "/sw.js", "/api/pool/investor", "/api/pool/stats", "/api/pool/desk-sync", "/api/admin/pending", "/api/pool/admin/pending", "/admin/pending")
+        _public_get = parsed.path in ("/health", "/manifest.json", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/icon.svg", "/sw.js", "/api/pool/investor", "/api/pool/stats", "/api/pool/desk-sync", "/api/admin/pending", "/api/pool/admin/pending", "/admin/pending", "/api/brokers/coinswitch/daily-pnl", "/api/brokers/coinswitch/live-pnl-tick", "/api/brokers/coinswitch/app-activity", "/api/sheets/pool-sync")
         if not _public_get:
             _chk = _auth_check_request(self)
             if not _chk.get("ok"):
