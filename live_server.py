@@ -17489,7 +17489,7 @@ def _run_cloud_autopilot_once():
     if bool(_fl_bot.get("istGuard", True)):
         _ist_hr_blk = datetime.now(IST_TZ).hour
         if _ist_hr_blk in (0, 1, 4, 5, 6, 7, 16, 18, 20, 21, 22):
-            _ist_msg = f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST · 15/24h Shield)"
+            _ist_msg = f"DEAD HOUR ZONE ({_ist_hr_blk:02d}:00 IST · 13h Active / 11h Blocked)"
             CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_ist_msg}"
             _ap_set_trade_block(True, _ist_msg)
             _ap_record_event("SKIP", "SESSION", "WAIT", f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST)", f"New entries paused during blocked IST hour {_ist_hr_blk:02d}:00 IST (open positions & trailing SL remain active).")
