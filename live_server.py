@@ -14422,7 +14422,7 @@ def _get_ist_7d_shield_status(trades_override=None):
     except Exception:
         _enabled = False
         _entry_guard_on = True
-    _entry_blk = [0, 3, 4, 7, 8, 9, 16, 18]
+    _entry_blk = [0, 1, 4, 5, 6, 7, 16, 18, 20, 21, 22]
     _entry_open = [h for h in range(24) if h not in _entry_blk]
     _entry_now_blk = bool(_entry_guard_on and (_hr_now in _entry_blk))
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
@@ -14609,7 +14609,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     # v218f TRUE Entry-Time Dead Hours IST Shield (blocks 00, 03-04, 06-08, 10, 16-17, 22-23 IST; keeps 01-02, 05, 09, 11-15, 18-21 IST open)
     if bool(fl.get("istGuard", True)):
         _ist_hr_now = datetime.now(IST_TZ).hour
-        _ist_ok = _ist_hr_now not in (0, 3, 4, 7, 8, 9, 16, 18)
+        _ist_ok = _ist_hr_now not in (0, 1, 4, 5, 6, 7, 16, 18, 20, 21, 22)
         all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
     # v185 Ultimate Red-Window IST Shield (17-18 Dec verified: blocks 03-04 & 06-10 IST; 21:00-21:59 IST open for trading)
     if bool(fl.get("ultimateSessionShield", True)):
@@ -17488,7 +17488,7 @@ def _run_cloud_autopilot_once():
     # v219d: Check global session / market-open / macro locks up front so top-header shows INACTIVE TRADE immediately
     if bool(_fl_bot.get("istGuard", True)):
         _ist_hr_blk = datetime.now(IST_TZ).hour
-        if _ist_hr_blk in (0, 3, 4, 7, 8, 9, 16, 18):
+        if _ist_hr_blk in (0, 1, 4, 5, 6, 7, 16, 18, 20, 21, 22):
             _ist_msg = f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST · 15/24h Shield)"
             CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_ist_msg}"
             _ap_set_trade_block(True, _ist_msg)
