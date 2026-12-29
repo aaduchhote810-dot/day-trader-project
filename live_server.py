@@ -10989,7 +10989,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v221_vibranium_step_ladder"
+DESK_CONFIG_VERSION = "v222_smooth_taper_15h_shield"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11011,8 +11011,9 @@ DEFAULT_USER_SETTINGS = {
     "autoExec": {
         "marginUsd": 35, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
-        "compoundMode": "STEP_LADDER", "compoundBaseBal": 1000.0, "compoundStepBal": 100.0,
-        "compoundStepUsd": 5.0, "compoundBelowBaseUsd": 30.0, "compoundLowTierUsd": 20.0, "compoundPct": 6.0, "compoundMaxUsd": 2000.0,
+        "compoundMode": "SMOOTH_TAPER", "compoundBaseBal": 1000.0, "compoundStepBal": 100.0,
+        "compoundStepUsd": 5.0, "compoundBelowBaseUsd": 30.0, "compoundLowTierUsd": 20.0, "compoundPct": 4.5, "compoundMaxUsd": 1500.0,
+        "ddBrakeStage1Pct": 6.0, "ddBrakeStage1Mult": 0.65, "ddBrakeStage2Pct": 10.0, "ddBrakeStage2Mult": 0.45,
     },
     "topBar": {"timeframe": "AUTO", "signalDir": "BOTH"},
     "marketProfiles": {},
@@ -12613,34 +12614,90 @@ def _is_global_market_holiday_ist(dt_ist=None):
 
 
 _AP_PEAK_EQUITY_USD = 0.0
+_AP_TAPER_STATUS = {
+    "mode": "SMOOTH_TAPER",
+    "wallet_usd": 0.0,
+    "peak_equity_usd": 0.0,
+    "dd_pct": 0.0,
+    "dd_stage": 0,
+    "dd_mult": 1.0,
+    "dd_label": "NORMAL (100%)",
+    "taper_tier": "4.5% (≤$5k)",
+    "base_margin_usd": 65.0,
+    "active_margin_usd": 65.0,
+    "cap_usd": 1500.0,
+}
 
 
 def _ap_wallet_margin_tier(wallet_usd):
-    """v220 Dynamic Equity Compounding + 8% Auto Drawdown Brake (Adarsh Vibranium Desk):
-    - EQUITY_PCT (default): 6.0% of live wallet equity (strict 10% maxLoss = 0.60% portfolio risk/trade), capped at $2,000.
-    - 8% Auto Drawdown Brake: if live wallet dips >8% below peak equity, margin auto-scales down to 3.5% (0.35% portfolio risk/trade) until equity recovers.
-    - STEP_LADDER / FIXED modes remain supported if selected in UI."""
-    global _AP_PEAK_EQUITY_USD
+    """v222 Smooth Taper Step-Ladder + 2-Stage Drawdown Brake (Factory Default):
+    - SMOOTH_TAPER (default):
+        <$500: 4.0% (min $15)
+        $500-$5,000: 4.5% of equity (rounded to nearest $5 -> $65 at $1,390)
+        $5,000-$20,000: $225 + 3.5% above $5k ($400 at $10k)
+        >$20,000: $750 + 2.5% above $20k (hard cap $1,500)
+    - 2-Stage Auto DD Brake:
+        DD >= 6.0%: Stage 1 (-35% size -> 0.65x)
+        DD >= 10.0%: Stage 2 (-55% size -> 0.45x)
+    - Legacy STEP_LADDER / EQUITY_PCT / FIXED modes preserved if manually selected."""
+    global _AP_PEAK_EQUITY_USD, _AP_TAPER_STATUS
     ud = get_user_defaults()
     ae = ud.get("autoExec") or {}
-    base_m = max(10.0, float(ae.get("marginUsd") or 40.0))
+    base_m = max(10.0, float(ae.get("marginUsd") or 35.0))
     _is_hol_m, _ = _is_global_market_holiday_ist()
-    _sniper_half = 0.5 if (_is_hol_m or (bool((ud.get("filters") or {}).get("ultimateSessionShield", True)) and datetime.now(IST_TZ).hour in (19, 20))) else 1.0
+    _sniper_half = 0.5 if (_is_hol_m or (bool((ud.get("filters") or {}).get("ultimateSessionShield", False)) and datetime.now(IST_TZ).hour in (19, 20))) else 1.0
     if not bool(ae.get("autoCompound", True)):
         return round(max(10.0, base_m * _sniper_half), 2)
-    cap_m = max(base_m, float(ae.get("compoundMaxUsd") or 2000.0))
+    mode = str(ae.get("compoundMode") or "SMOOTH_TAPER").upper()
+    cap_m = max(base_m, float(ae.get("compoundMaxUsd") or (1500.0 if mode == "SMOOTH_TAPER" else 2000.0)))
     w = float(wallet_usd or 0.0)
     if w <= 0.0:
-        return round(max(10.0, float(ae.get("compoundBelowBaseUsd") or 30.0)), 2)
+        return round(max(15.0, float(ae.get("compoundBelowBaseUsd") or 30.0)), 2)
     if w > _AP_PEAK_EQUITY_USD:
         _AP_PEAK_EQUITY_USD = w
-    mode = str(ae.get("compoundMode") or "STEP_LADDER").upper()
+    dd_pct = max(0.0, ((_AP_PEAK_EQUITY_USD - w) / _AP_PEAK_EQUITY_USD) * 100.0) if _AP_PEAK_EQUITY_USD > 0.0 else 0.0
+    s1_pct = max(1.0, float(ae.get("ddBrakeStage1Pct") or 6.0))
+    s1_mult = max(0.1, min(1.0, float(ae.get("ddBrakeStage1Mult") or 0.65)))
+    s2_pct = max(s1_pct + 0.5, float(ae.get("ddBrakeStage2Pct") or 10.0))
+    s2_mult = max(0.1, min(s1_mult, float(ae.get("ddBrakeStage2Mult") or 0.45)))
+
     if mode == "FIXED":
         _final_m = round(min(cap_m, base_m), 2)
+    elif mode == "SMOOTH_TAPER":
+        if w < 500.0:
+            raw_b = max(15.0, w * 0.04)
+            t_lbl = "4.0% (<$500)"
+        elif w <= 5000.0:
+            raw_b = w * 0.045
+            t_lbl = "4.5% (≤$5k)"
+        elif w <= 20000.0:
+            raw_b = 225.0 + (w - 5000.0) * 0.035
+            t_lbl = "3.5% ($5k–$20k)"
+        else:
+            raw_b = 750.0 + (w - 20000.0) * 0.025
+            t_lbl = "2.5% ($20k+)"
+        rounded_b = max(15.0, min(cap_m, round(raw_b / 5.0) * 5.0))
+        if dd_pct >= s2_pct:
+            dd_stage, dd_mult, dd_lbl = 2, s2_mult, f"STAGE 2 BRAKE (-{int(round((1-s2_mult)*100))}% · DD {dd_pct:.1f}%)"
+        elif dd_pct >= s1_pct:
+            dd_stage, dd_mult, dd_lbl = 1, s1_mult, f"STAGE 1 BRAKE (-{int(round((1-s1_mult)*100))}% · DD {dd_pct:.1f}%)"
+        else:
+            dd_stage, dd_mult, dd_lbl = 0, 1.0, f"NORMAL 100% (DD {dd_pct:.1f}%)"
+        _final_m = round(max(15.0, min(cap_m, rounded_b * dd_mult)), 2)
+        _AP_TAPER_STATUS = {
+            "mode": "SMOOTH_TAPER",
+            "wallet_usd": round(w, 2),
+            "peak_equity_usd": round(_AP_PEAK_EQUITY_USD, 2),
+            "dd_pct": round(dd_pct, 2),
+            "dd_stage": dd_stage,
+            "dd_mult": dd_mult,
+            "dd_label": dd_lbl,
+            "taper_tier": t_lbl,
+            "base_margin_usd": round(rounded_b, 2),
+            "active_margin_usd": _final_m,
+            "cap_usd": round(cap_m, 2),
+        }
     elif mode == "STEP_LADDER":
-        # Dynamic Vibranium Step-Ladder (auto-scales UP on gains & DOWN on drawdowns, strict 10% maxLoss per trade):
-        # $0-$499.99 -> $20 | $500-$999.99 -> $30 | $1,000-$1,099.99 -> $35 | $1,100-$1,199.99 -> $40 | +$5 per +$100 (Cap $2,000)
-        # Uses smooth dynamic progression inside >= $1,000 so margin updates continuously with live wallet balance.
         base_bal = max(100.0, float(ae.get("compoundBaseBal") or 1000.0))
         step_bal = max(50.0, float(ae.get("compoundStepBal") or 100.0))
         step_usd = max(1.0, float(ae.get("compoundStepUsd") or 5.0))
@@ -12652,7 +12709,6 @@ def _ap_wallet_margin_tier(wallet_usd):
             _final_m = round(min(cap_m, below_base_m), 2)
         else:
             steps = int((w - base_bal) // step_bal)
-            # Dynamic up/down tiering strictly anchored to user's base margin (default $35 at $1,000, +$5 per +$100)
             tier_base = max(10.0, float(ae.get("marginUsd") or 35.0))
             scaled = tier_base + (steps * step_usd)
             _final_m = round(min(cap_m, max(tier_base, scaled)), 2)
@@ -12666,8 +12722,7 @@ def _ap_wallet_margin_tier(wallet_usd):
         below_floor = max(15.0, float(ae.get("compoundBelowBaseUsd") or 30.0))
         scaled = round(w * pct, 2)
         _final_m = round(min(cap_m, max(below_floor, scaled)), 2)
-    # v212b Sniper Mode: 50% margin during 23:00-02:59 & 10:00 IST when IST Shield is ON
-    if bool((ud.get("filters") or {}).get("ultimateSessionShield", True)) and datetime.now(IST_TZ).hour in (23, 0, 1, 2, 10):
+    if bool((ud.get("filters") or {}).get("ultimateSessionShield", False)) and datetime.now(IST_TZ).hour in (23, 0, 1, 2, 10):
         return round(max(10.0, _final_m * 0.5), 2)
     return _final_m
 
@@ -14422,9 +14477,12 @@ def _get_ist_7d_shield_status(trades_override=None):
     except Exception:
         _enabled = False
         _entry_guard_on = True
-    _entry_blk = [0, 1, 4, 5, 6, 7, 16, 18, 20, 21, 22]
+    _entry_blk = [0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 20, 21, 22, 23]
     _entry_open = [h for h in range(24) if h not in _entry_blk]
     _entry_now_blk = bool(_entry_guard_on and (_hr_now in _entry_blk))
+    _now_ist_dt = datetime.now(IST_TZ)
+    _pre_dead_on = bool(_fl_ist.get("preSweepBE", True)) if "_fl_ist" in locals() else True
+    _pre_dead_active = bool(_pre_dead_on and (_now_ist_dt.hour in (15, 19)) and (_now_ist_dt.minute >= 50))
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
     _now_blk = bool(_enabled and (_hr_now in _blk_set))
     _now_half = bool((_enabled and (_hr_now in _half)) or _is_hol_now)
@@ -14442,6 +14500,10 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_now_half_size": _now_half,
         "ist_holiday_active": _is_hol_now,
         "ist_holiday_name": _hol_name,
+        "pre_dead_guard_enabled": _pre_dead_on,
+        "pre_dead_guard_active": _pre_dead_active,
+        "pre_dead_guard_windows": "15:50 & 19:50 IST",
+        "smooth_taper_status": dict(_AP_TAPER_STATUS),
         "ist_session_mode": "PAUSED" if (_now_blk or _entry_now_blk) else ("HOLIDAY_50" if _is_hol_now else ("US_OPEN_50" if (_enabled and _hr_now in _half) else "FULL_100")),
     }
 
@@ -14609,7 +14671,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     # v218f TRUE Entry-Time Dead Hours IST Shield (blocks 00, 03-04, 06-08, 10, 16-17, 22-23 IST; keeps 01-02, 05, 09, 11-15, 18-21 IST open)
     if bool(fl.get("istGuard", True)):
         _ist_hr_now = datetime.now(IST_TZ).hour
-        _ist_ok = _ist_hr_now not in (0, 1, 4, 5, 6, 7, 16, 18, 20, 21, 22)
+        _ist_ok = _ist_hr_now not in (0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 20, 21, 22, 23)
         all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
     # v185 Ultimate Red-Window IST Shield (17-18 Dec verified: blocks 03-04 & 06-10 IST; 21:00-21:59 IST open for trading)
     if bool(fl.get("ultimateSessionShield", True)):
@@ -15885,28 +15947,57 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
         except Exception:
             pass
 
-        # v212b Pre-Sweep Profit Lock (22:55 / 03:55 / 07:55 IST): Move SL to Fee-BE on profitable open trades right before sweep windows
+        # v222 Pre-Dead-Hour Carryover SL Guard (15:50 & 19:50 IST):
+        # 10 minutes before Dead-Hour Zones (16:00 & 20:00 IST):
+        #   - Profitable open positions -> move SL to Fee-Adjusted Breakeven
+        #   - Losing open positions     -> tighten SL 50% closer to current mark price
         try:
-            if bool((_ud.get("filters") or {}).get("preSweepBE", True)) and (not tr.get("tp1_hit")) and (not tr.get("sweep_be_applied")):
+            if bool((_ud.get("filters") or {}).get("preSweepBE", True)):
                 _ps_now = datetime.now(IST_TZ)
-                if _ps_now.hour in (22, 3, 7) and _ps_now.minute >= 55:
-                    _ps_in_profit = (mark > entry * 1.002) if is_buy else (mark < entry * 0.998)
-                    if _ps_in_profit:
-                        _ps_be = (entry * 1.0016) if is_buy else (entry * 0.9984)
-                        _ps_better = (ex_sl <= 0) or (is_buy and _ps_be > ex_sl) or ((not is_buy) and _ps_be < ex_sl)
-                        _ps_valid = (is_buy and _ps_be < mark * 0.999) or ((not is_buy) and _ps_be > mark * 1.001)
-                        if _ps_better and _ps_valid:
-                            ok_ps, err_ps = _cs_set_trading_stop(sym, _ps_be, side=side, clear_tp=False, trigger_by="LastPrice")
-                            if ok_ps:
-                                tr["current_sl"] = float(_cs_fmt_sl_price(_ps_be, symbol=sym) or _ps_be)
-                                tr["sweep_be_applied"] = True
-                                ex_sl = tr["current_sl"]
-                                updates_made.append({"symbol": sym, "action": f"PRE-SWEEP BE ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)", "new_sl": round(ex_sl, 6), "ok": True})
-                                _ap_record_event(
-                                    "TP", sym, side,
-                                    f"🛡️ PRE-SWEEP BE · {sym} SL → ${ex_sl:.6g} ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)",
-                                    f"Locked profitable trade to Fee-Adjusted Breakeven before {_ps_now.hour+1:02d}:00 IST liquidity sweep.",
-                                )
+                if _ps_now.hour in (15, 19) and _ps_now.minute >= 50:
+                    _pd_tag = f"{_ps_now.strftime('%Y-%m-%d')}_{_ps_now.hour:02d}"
+                    if tr.get("pre_dead_guard_tag") != _pd_tag:
+                        _ps_in_profit = (mark > entry * 1.0015) if is_buy else (mark < entry * 0.9985)
+                        if _ps_in_profit:
+                            _ps_be = (entry * 1.0012) if is_buy else (entry * 0.9988)
+                            _ps_better = (ex_sl <= 0) or (is_buy and _ps_be > ex_sl) or ((not is_buy) and _ps_be < ex_sl)
+                            _ps_valid = (is_buy and _ps_be < mark * 0.999) or ((not is_buy) and _ps_be > mark * 1.001)
+                            if _ps_better and _ps_valid:
+                                ok_ps, err_ps = _cs_set_trading_stop(sym, _ps_be, side=side, clear_tp=False, trigger_by="LastPrice")
+                                if ok_ps:
+                                    tr["current_sl"] = float(_cs_fmt_sl_price(_ps_be, symbol=sym) or _ps_be)
+                                    tr["sweep_be_applied"] = True
+                                    tr["pre_dead_guard_tag"] = _pd_tag
+                                    ex_sl = tr["current_sl"]
+                                    updates_made.append({"symbol": sym, "action": f"PRE-DEAD BE ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)", "new_sl": round(ex_sl, 6), "ok": True})
+                                    _ap_record_event(
+                                        "TP", sym, side,
+                                        f"🛡️ PRE-DEAD-HOUR BE · {sym} SL → ${ex_sl:.6g} ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)",
+                                        f"Moved profitable position SL to Fee-Adjusted Breakeven 10m before {_ps_now.hour+1:02d}:00 IST Dead Hour Zone.",
+                                    )
+                            else:
+                                tr["pre_dead_guard_tag"] = _pd_tag
+                        elif ex_sl > 0:
+                            # Losing open position: tighten SL 50% closer to mark price (min 0.25% safe distance from mark)
+                            _tight_sl = (mark - 0.50 * (mark - ex_sl)) if is_buy else (mark + 0.50 * (ex_sl - mark))
+                            _min_gap_sl = (mark * 0.9975) if is_buy else (mark * 1.0025)
+                            _tight_sl = min(_tight_sl, _min_gap_sl) if is_buy else max(_tight_sl, _min_gap_sl)
+                            _ps_better = (is_buy and _tight_sl > ex_sl * 1.0005) or ((not is_buy) and _tight_sl < ex_sl * 0.9995)
+                            _ps_valid = (is_buy and _tight_sl < mark * 0.998) or ((not is_buy) and _tight_sl > mark * 1.002)
+                            if _ps_better and _ps_valid:
+                                ok_ps, err_ps = _cs_set_trading_stop(sym, _tight_sl, side=side, clear_tp=False, trigger_by="LastPrice")
+                                if ok_ps:
+                                    tr["current_sl"] = float(_cs_fmt_sl_price(_tight_sl, symbol=sym) or _tight_sl)
+                                    tr["pre_dead_guard_tag"] = _pd_tag
+                                    ex_sl = tr["current_sl"]
+                                    updates_made.append({"symbol": sym, "action": f"PRE-DEAD SL TIGHTEN ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)", "new_sl": round(ex_sl, 6), "ok": True})
+                                    _ap_record_event(
+                                        "SL", sym, side,
+                                        f"🛡️ PRE-DEAD SL TIGHTEN (-50%) · {sym} SL → ${ex_sl:.6g} ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)",
+                                        f"Tightened losing position SL 50% closer to mark 10m before {_ps_now.hour+1:02d}:00 IST Dead Hour Zone to cut carryover bleed.",
+                                    )
+                            else:
+                                tr["pre_dead_guard_tag"] = _pd_tag
         except Exception:
             pass
 
@@ -17488,8 +17579,8 @@ def _run_cloud_autopilot_once():
     # v219d: Check global session / market-open / macro locks up front so top-header shows INACTIVE TRADE immediately
     if bool(_fl_bot.get("istGuard", True)):
         _ist_hr_blk = datetime.now(IST_TZ).hour
-        if _ist_hr_blk in (0, 1, 4, 5, 6, 7, 16, 18, 20, 21, 22):
-            _ist_msg = f"DEAD HOUR ZONE ({_ist_hr_blk:02d}:00 IST · 13h Active / 11h Blocked)"
+        if _ist_hr_blk in (0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 20, 21, 22, 23):
+            _ist_msg = f"DEAD HOUR ZONE ({_ist_hr_blk:02d}:00 IST · 9h Active / 15h Blocked)"
             CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_ist_msg}"
             _ap_set_trade_block(True, _ist_msg)
             _ap_record_event("SKIP", "SESSION", "WAIT", f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST)", f"New entries paused during blocked IST hour {_ist_hr_blk:02d}:00 IST (open positions & trailing SL remain active).")

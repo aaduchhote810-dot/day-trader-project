@@ -1407,8 +1407,9 @@
               <span>⚡ Step-Compounding Auto-Scaling (All Markets)</span>
             </label>
             <select id="autoCompoundMode" class="text-[11px] font-mono-num font-bold bg-white border border-[#C4B5FD] rounded-lg px-2 py-1 text-[#5B21B6] focus:outline-none">
-              <option value="STEP_LADDER" selected>Dynamic Step Ladder ($0–500→$20 | $500–1k→$30 | $1k–1.1k→$35 | +$5 per +$100 · Auto Up/Down · 10% Risk)</option>
-              <option value="EQUITY_PCT">6.0% Dynamic Equity · 0.60% Risk · 8% DD Brake→3.5% ($2,000 Cap)</option>
+              <option value="SMOOTH_TAPER" selected>Smooth Taper Ladder (4.5% ≤$5k → 3.5% $5k–$20k → 2.5% $20k+ · $1,500 Cap · 2-Stage DD Brake -35%/-55%)</option>
+              <option value="STEP_LADDER">Legacy Step Ladder ($0–500→$20 | $500–1k→$30 | $1k→$35 | +$5 per +$100)</option>
+              <option value="EQUITY_PCT">6.0% Dynamic Equity · 0.60% Risk ($2,000 Cap)</option>
               <option value="WALLET_PCT">10% Wallet Equity (Capped)</option>
               <option value="FIXED">Fixed Base Margin Only</option>
             </select>
@@ -1428,7 +1429,7 @@
             </label>
             <label class="space-y-0.5">
               <span class="text-[10px] text-[#635B85]">Max Margin Cap ($)</span>
-              <input id="autoCompoundMaxUsd" type="number" min="30" step="10" value="2000" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#059669]" />
+              <input id="autoCompoundMaxUsd" type="number" min="30" step="10" value="1500" class="w-full bg-white border border-[#DDD4FA] rounded-lg px-2 py-1 font-bold text-[#059669]" />
             </label>
           </div>
           <div id="autoMarginTierInfo" class="text-[11px] font-mono-num px-3 py-1.5 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] font-medium">
@@ -6252,9 +6253,14 @@
           if (mInp) mInp.value = String(tierMargin);
           const tierEl = document.getElementById('autoMarginTierInfo');
           if (tierEl) {
-            const _cm = String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER').toUpperCase();
-            const _capM = Math.max(35, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 2000));
-            if (_cm === 'EQUITY_PCT') {
+            const _cm = String((document.getElementById('autoCompoundMode') || {}).value || 'SMOOTH_TAPER').toUpperCase();
+            const _capM = Math.max(35, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 1500));
+            if (_cm === 'SMOOTH_TAPER') {
+              const _st = computeSmoothTaperDetail(liveEq, _capM);
+              const curMaxLossPct = Number((document.getElementById('autoMaxLossPct') || {}).value || 10);
+              const maxLossUsd = (_st.activeMargin * curMaxLossPct / 100).toFixed(2);
+              tierEl.textContent = `Smooth Taper Active · Wallet $${liveEq.toFixed(2)} → Margin: $${_st.activeMargin}/tr (${_st.tier}) · Max Loss ${curMaxLossPct}% ($${maxLossUsd}) · DD Brake: ${_st.ddLabel} · Cap $${_capM.toLocaleString()}`;
+            } else if (_cm === 'EQUITY_PCT') {
               const _baseRisk = Math.min(50, Math.max(1.5, liveEq * 0.005));
               const _apMargin = Math.min(_capM, tierMargin * 1.4);
               const _apRisk = Math.min(50, _baseRisk * 1.4);
@@ -6868,10 +6874,33 @@
     state.hftLiveOpenPnl = null;
     state.hftOpenSymbols = new Set();
     state.hftPositions = [];
+    function computeSmoothTaperDetail(walletUsd, capOverride) {
+      const w = Number(walletUsd || 0);
+      const capM = Math.max(35, Number(capOverride || (document.getElementById('autoCompoundMaxUsd') || {}).value || 1500));
+      if (!Number.isFinite(w) || w <= 0) return { baseMargin: 30, activeMargin: 30, tier: '4.5% (≤$5k)', ddPct: 0, ddStage: 0, ddMult: 1.0, ddLabel: 'NORMAL 100%', capM };
+      let rawB = 15, tier = '4.5% (≤$5k)';
+      if (w < 500) { rawB = Math.max(15, w * 0.04); tier = '4.0% (<$500)'; }
+      else if (w <= 5000) { rawB = w * 0.045; tier = '4.5% (≤$5k)'; }
+      else if (w <= 20000) { rawB = 225 + (w - 5000) * 0.035; tier = '3.5% ($5k–$20k)'; }
+      else { rawB = 750 + (w - 20000) * 0.025; tier = '2.5% ($20k+)'; }
+      const baseMargin = Math.max(15, Math.min(capM, Math.round(rawB / 5) * 5));
+      const srv = (window.state && window.state.smoothTaperStatus) || null;
+      const peakEq = Math.max(w, Number((srv && srv.peak_equity_usd) || (window.state && window.state.peakHftEquity) || w));
+      if (window.state) window.state.peakHftEquity = peakEq;
+      const ddPct = peakEq > 0 ? Math.max(0, ((peakEq - w) / peakEq) * 100) : 0;
+      let ddStage = 0, ddMult = 1.0, ddLabel = `🟢 NORMAL 100% (DD ${ddPct.toFixed(1)}%)`;
+      if (ddPct >= 10.0) { ddStage = 2; ddMult = 0.45; ddLabel = `🔴 STAGE 2 BRAKE -55% (DD ${ddPct.toFixed(1)}%)`; }
+      else if (ddPct >= 6.0) { ddStage = 1; ddMult = 0.65; ddLabel = `🟠 STAGE 1 BRAKE -35% (DD ${ddPct.toFixed(1)}%)`; }
+      const activeMargin = Math.round(Math.max(15, Math.min(capM, baseMargin * ddMult)) * 100) / 100;
+      return { baseMargin, activeMargin, tier, ddPct, ddStage, ddMult, ddLabel, capM };
+    }
     function computeWalletMarginTier(walletUsd) {
       const w = Number(walletUsd || 0);
-      const mode = String((document.getElementById('autoCompoundMode') || {}).value || 'STEP_LADDER').toUpperCase();
-      const capM = Math.max(35, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 2000));
+      const mode = String((document.getElementById('autoCompoundMode') || {}).value || 'SMOOTH_TAPER').toUpperCase();
+      const capM = Math.max(35, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || (mode === 'SMOOTH_TAPER' ? 1500 : 2000)));
+      if (mode === 'SMOOTH_TAPER') {
+        return computeSmoothTaperDetail(w, capM).activeMargin;
+      }
       if (mode === 'EQUITY_PCT') {
         if (!Number.isFinite(w) || w <= 0) return 30;
         return Math.min(capM, Math.max(30, Math.round(w * 0.05 * 100) / 100));
@@ -7993,7 +8022,17 @@
         };
         const shieldOn = d.ist_shield_enabled === true;
         const entryGuardOn = (d.ist_entry_guard_enabled !== undefined) ? Boolean(d.ist_entry_guard_enabled) : Boolean(state.filters && state.filters.istGuard);
-        const entryBlkHrs = Array.isArray(d.ist_entry_blocked_hours) ? d.ist_entry_blocked_hours : [0, 1, 4, 5, 6, 7, 16, 18, 20, 21, 22];
+        const entryBlkHrs = Array.isArray(d.ist_entry_blocked_hours) ? d.ist_entry_blocked_hours : [0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 20, 21, 22, 23];
+        if (d.smooth_taper_status && window.state) window.state.smoothTaperStatus = d.smooth_taper_status;
+        const preDeadOn = d.pre_dead_guard_enabled !== false;
+        const preDeadActive = Boolean(d.pre_dead_guard_active);
+        const preDeadBadge = preDeadActive
+          ? `<span class="px-1.5 py-0.5 rounded bg-[#D97706] text-white font-bold">⚡ PRE-DEAD SL GUARD ACTIVE (15:50/19:50)</span>`
+          : (preDeadOn ? `<span class="px-1.5 py-0.5 rounded bg-[#E0E7FF] text-[#3730A3] font-bold">🛡️ Pre-Dead SL Guard: ARMED (15:50 & 19:50)</span>` : '');
+        const taperObj = d.smooth_taper_status || (window.state && window.state.hftEquity ? computeSmoothTaperDetail(window.state.hftEquity) : null);
+        const ddBadge = taperObj
+          ? `<span class="px-1.5 py-0.5 rounded ${taperObj.dd_stage === 2 ? 'bg-[#DC2626] text-white' : (taperObj.dd_stage === 1 ? 'bg-[#D97706] text-white' : 'bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0]')} font-bold">📐 Taper $${taperObj.active_margin_usd || taperObj.activeMargin}/tr · ${taperObj.dd_label || taperObj.ddLabel}</span>`
+          : '';
         const entryOpenHrs = Array.isArray(d.ist_entry_open_hours) ? d.ist_entry_open_hours : Array.from({length: 24}, (_, h) => h).filter(h => !entryBlkHrs.includes(h));
         const blkHrs = Array.isArray(d.ist_blocked_hours_7d) ? d.ist_blocked_hours_7d : [0, 1, 2, 3, 7, 8, 18, 21, 23];
         state.istBlockedHours7d = shieldOn ? blkHrs : (entryGuardOn ? entryBlkHrs : []);
@@ -8046,10 +8085,10 @@
           if (!shieldOn && entryGuardOn) {
             if (entryNowBlocked) {
               strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DC2626] bg-[#FEF2F2] px-2.5 py-1.5 text-[11px] font-mono-num';
-              strip.innerHTML = `<span class="font-bold text-[#991B1B]">🛡️ IST ENTRY SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white">🔴 DEAD HOUR ZONE · BLOCKED (${padHr}:00 IST · ${zoneLabel})</span></span><span class="text-[#991B1B] font-semibold">Open: ${entryOpenCount}/24h · Blocked (${entryBlkHrs.length}h): ${entryBlkText}</span>`;
+              strip.innerHTML = `<span class="font-bold text-[#991B1B] flex flex-wrap items-center gap-1.5">🛡️ IST 15-HR SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white">🔴 DEAD HOUR ZONE · BLOCKED (${padHr}:00 IST · ${zoneLabel})</span> ${preDeadBadge} ${ddBadge}</span><span class="text-[#991B1B] font-semibold">Active (${entryOpenCount}h): ${entryOpenText} · Blocked (${entryBlkHrs.length}h)</span>`;
             } else {
               strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#16A34A] bg-[#ECFDF5] px-2.5 py-1.5 text-[11px] font-mono-num';
-              strip.innerHTML = `<span class="font-bold text-[#166534]">🛡️ IST ENTRY SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#16A34A] text-white">🟢 ACTIVE HOUR ZONE · OPEN (${padHr}:00 IST · ${zoneLabel})</span></span><span class="text-[#166534] font-semibold">Open: ${entryOpenCount}/24h · Blocked (${entryBlkHrs.length}h): ${entryBlkText}</span>`;
+              strip.innerHTML = `<span class="font-bold text-[#166534] flex flex-wrap items-center gap-1.5">🛡️ IST 15-HR SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#16A34A] text-white">🟢 ACTIVE HOUR ZONE · OPEN (${padHr}:00 IST · ${zoneLabel})</span> ${preDeadBadge} ${ddBadge}</span><span class="text-[#166534] font-semibold">Active (${entryOpenCount}h): ${entryOpenText} · Blocked (${entryBlkHrs.length}h)</span>`;
             }
           } else if (!shieldOn) {
             strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-1.5 text-[11px] font-mono-num';
@@ -8453,7 +8492,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v221_vibranium_step_ladder';
+    const DT_CONFIG_VERSION = 'v222_smooth_taper_15h_shield';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8476,7 +8515,7 @@
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5, openSettleMins: 15,
         stPeriod: 10, stMult: 2.9, tp1QtyPct: 30, tp2QtyPct: 35, tp3QtyPct: 20, tp4QtyPct: 0,
-        trailMode: 'FOUR_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
+        trailMode: 'FOUR_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-12-17',
         budget: m === 'NSE'
           ? { capital: 500000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
           : (m === 'US' ? { capital: 25000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
@@ -8487,13 +8526,13 @@
           minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 20000000),
           constantRBaseRiskUsd: 4.20, constantRBaseRiskPct: 0.35, constantRMaxRiskUsd: 50.0, maxPortfolioHeatPct: 8.5, aPlusMoneyFlowMult: 1.0, maxSameSideOpen: 18, lossCooldownMin: 0,
           entryOrderType: 'MAKER_POST_ONLY', autoCompound: true,
-          compoundMode: 'STEP_LADDER',
+          compoundMode: 'SMOOTH_TAPER',
           compoundBaseBal: m === 'NSE' ? 100000 : 1000,
           compoundStepBal: m === 'NSE' ? 50000 : 100,
           compoundStepUsd: m === 'NSE' ? 1000 : 5,
           compoundBelowBaseUsd: m === 'NSE' ? 3000 : 30,
           compoundPct: 6,
-          compoundMaxUsd: m === 'NSE' ? 25000 : 2000,
+          compoundMaxUsd: m === 'NSE' ? 25000 : 1500,
         },
         topBar: { timeframe: 'AUTO', signalDir: 'BOTH' },
       };
@@ -12587,7 +12626,30 @@
     }
     function _refreshLadderUI() {
       const modeEl = document.getElementById('autoCompoundMode');
-      if (!modeEl || modeEl.value !== 'STEP_LADDER') return;
+      if (!modeEl) return;
+      if (modeEl.value === 'SMOOTH_TAPER') {
+        const capUsd = Math.max(35, Number((document.getElementById('autoCompoundMaxUsd') || {}).value || 1500));
+        const w = Number((window.state && (window.state.hftEquity || window.state.csLiveEquity || window.state.liveWalletUsd)) || 0);
+        const st = computeSmoothTaperDetail(w > 0 ? w : 1390, capUsd);
+        const info = document.getElementById('autoMarginTierInfo');
+        if (info) {
+          const liveTxt = w > 0 ? ` · Live Wallet $${w.toFixed(2)} → $${st.activeMargin}/tr (${st.tier}) · ${st.ddLabel}` : ` · Example @ $1,390 → $65/tr (4.5%) · 2-Stage DD Brake: -35% @ ≥6% DD / -55% @ ≥10% DD`;
+          info.textContent = `Smooth Taper Ladder Active: 4.5% (≤$5k) → 3.5% ($5k–$20k) → 2.5% ($20k+) · Hard Cap $${capUsd.toLocaleString()}${liveTxt}`;
+        }
+        const grid = document.getElementById('autoMarginLadderGrid');
+        if (grid) {
+          const tiers = [
+            { lbl: '$1,000–$1,390 (4.5%)', m: '$45 → $65 / tr', sub: 'DD≥6%: $42 | ≥10%: $29' },
+            { lbl: '$2,000 (4.5%)', m: '$90 / tr', sub: 'DD≥6%: $58 | ≥10%: $40' },
+            { lbl: '$5,000 (4.5%)', m: '$225 / tr', sub: 'DD≥6%: $146 | ≥10%: $101' },
+            { lbl: '$10,000 (3.5%)', m: '$400 / tr', sub: 'DD≥6%: $260 | ≥10%: $180' },
+            { lbl: '$50,000+ (Cap)', m: `$${capUsd.toLocaleString()} Cap`, sub: '2.5% Taper · Slippage Safe', hi: true },
+          ];
+          grid.innerHTML = tiers.map(t => `<div class="rounded-lg bg-white border border-[#DDD4FA] px-2 py-1 text-center"><div class="text-[#635B85]">${t.lbl}</div><div class="font-bold ${t.hi ? 'text-[#059669]' : 'text-[#4C1D95]'}">${t.m}</div><div class="text-[9px] text-[#6B7280]">${t.sub}</div></div>`).join('');
+        }
+        return;
+      }
+      if (modeEl.value !== 'STEP_LADDER') return;
       const baseBal = Math.max(100, Number((document.getElementById('autoCompoundBaseBal') || {}).value || 1000));
       const stepBal = Math.max(50, Number((document.getElementById('autoCompoundStepBal') || {}).value || 100));
       const stepUsd = Math.max(1, Number((document.getElementById('autoCompoundStepUsd') || {}).value || 5));
