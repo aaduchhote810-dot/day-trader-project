@@ -367,12 +367,21 @@
     <section id="binanceAssetPnlPanel" class="card px-4 py-3 bg-[#FCFBFD] space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2 flex-wrap">
-          <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]">Binance-Style Asset &amp; P&amp;L Analysis</span>
-          <span id="bnSyncBadge" class="text-[10px] font-mono-num font-semibold text-[#15803D]">● CoinSwitch PRO Transactions 1:1 (No 100-Cap)</span>
+          <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A]">Binance + Zerodha Asset &amp; P&amp;L Analysis</span>
+          <span id="bnReconcileBadge" class="text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D]">✓ Reconciled 1:1 · Inflow $0.00</span>
         </div>
         <div class="flex items-center gap-1.5 flex-wrap">
-          <button type="button" id="bnModeTodayBtn" onclick="window.setBinancePnlScope && window.setBinancePnlScope('today')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#6D28D9] text-white">Today (Full 24h IST)</button>
-          <button type="button" id="bnModePeriodBtn" onclick="window.setBinancePnlScope && window.setBinancePnlScope('period')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]">Selected Period</button>
+          <button type="button" id="bnModeTodayBtn" onclick="window.setBinancePnlScope && window.setBinancePnlScope('today')" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#6D28D9] text-white">Today (24h)</button>
+          <button type="button" id="bnModePeriodBtn" onclick="window.setBinancePnlScope && window.setBinancePnlScope('period')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#F3EEFF] text-[#1E1B4B] border border-[#DDD4FA]">Custom Range</button>
+          <button type="button" onclick="window.applyBinanceQuickRange && window.applyBinanceQuickRange('7d')" class="text-[10px] font-semibold px-2 py-1 rounded-lg bg-white text-[#1E1B4B] border border-[#DDD4FA] hover:bg-[#F5F3FF]">7D</button>
+          <button type="button" onclick="window.applyBinanceQuickRange && window.applyBinanceQuickRange('30d')" class="text-[10px] font-semibold px-2 py-1 rounded-lg bg-white text-[#1E1B4B] border border-[#DDD4FA] hover:bg-[#F5F3FF]">30D</button>
+          <button type="button" onclick="window.applyBinanceQuickRange && window.applyBinanceQuickRange('fy')" class="text-[10px] font-semibold px-2 py-1 rounded-lg bg-white text-[#1E1B4B] border border-[#DDD4FA] hover:bg-[#F5F3FF]" title="Indian Financial Year (01 Apr → Today)">Indian FY</button>
+          <button type="button" onclick="window.applyBinanceQuickRange && window.applyBinanceQuickRange('1y')" class="text-[10px] font-semibold px-2 py-1 rounded-lg bg-[#FFFBEB] text-[#B45309] border border-[#F59E0B] hover:bg-[#FEF3C7]">1Y</button>
+          <input id="bnFromDate" type="date" class="text-[10px] font-mono-num px-1.5 py-0.5 rounded border border-[#DDD4FA] bg-white text-[#1E1B4B]" />
+          <span class="text-[10px] text-[#635B85]">→</span>
+          <input id="bnToDate" type="date" class="text-[10px] font-mono-num px-1.5 py-0.5 rounded border border-[#DDD4FA] bg-white text-[#1E1B4B]" />
+          <button type="button" onclick="window.applyBinanceCustomDate && window.applyBinanceCustomDate()" class="text-[10px] font-bold px-2 py-1 rounded-lg bg-[#1E1B4B] text-white hover:bg-[#6D28D9]">Apply</button>
+          <button type="button" id="bnCurToggleBtn" onclick="window.toggleBinanceCurrency && window.toggleBinanceCurrency()" class="text-[10px] font-mono-num font-bold px-2 py-1 rounded-lg bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">$ USDT</button>
           <button type="button" id="bnToggleTxBtn" onclick="window.toggleBinanceTxTable && window.toggleBinanceTxTable()" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white text-[#1E1B4B] border border-[#DDD4FA] hover:bg-[#F5F3FF]">
             Transactions (<span id="bnTxCountBtn">0</span>) ▾
           </button>
@@ -414,8 +423,9 @@
           <span id="bnTotalLoss" class="font-mono-num font-bold text-sm text-[#DC2626]">-$0.00</span>
         </div>
         <div class="p-2 rounded-lg bg-white border border-[#DDD4FA]">
-          <span class="text-[10px] text-[#635B85] block uppercase">Net Profit / Loss</span>
+          <span class="text-[10px] text-[#635B85] block uppercase">Realized / Combined</span>
           <span id="bnNetPnl" class="font-mono-num font-bold text-sm text-[#15803D]">+$0.00</span>
+          <span id="bnCombinedSub" class="font-mono-num text-[9px] text-[#635B85] block">Incl. Open: +$0.00</span>
         </div>
         <div class="p-2 rounded-lg bg-white border border-[#DDD4FA]">
           <span class="text-[10px] text-[#635B85] block uppercase">Win Rate (All Trades)</span>
@@ -11636,11 +11646,14 @@
         <button id="btnCsPnlDownload" type="button" onclick="downloadCsPnlCsv('full')" class="px-3 py-1.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-mono-num font-bold" title="Download Complete 5-Section CSV from 05 Nov 2026 to Today">⬇ Full CSV</button>
       </div>
       <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-mono-num">
+        <button type="button" onclick="setCsPnlPreset('1y')" class="px-2 py-0.5 rounded bg-[#FEF3C7] border border-[#F59E0B] hover:bg-[#FDE68A] text-[#92400E] font-bold" title="Pull full Last 1 Year (365 days) direct from CoinSwitch PRO HFT API">Last 1 Year (365d)</button>
         <button type="button" onclick="setCsPnlPreset('all')" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">All (5 Nov → Today)</button>
         <button type="button" onclick="setCsPnlPreset('audited')" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">5 Nov – 14 Dec</button>
         <button type="button" onclick="setCsPnlPreset('last7')" class="px-2 py-0.5 rounded bg-[#EEF2FF] border border-[#A5B4FC] hover:bg-[#E0E7FF] text-[#3730A3] font-bold">Last 7 Days (CS Live)</button>
         <button type="button" onclick="setCsPnlPreset('last3')" class="px-2 py-0.5 rounded bg-white border border-[#DDD4FA] hover:bg-[#EDE9FE] text-[#1E1B4B] font-semibold">Last 3 Days</button>
         <button type="button" onclick="setCsPnlPreset('today')" class="px-2 py-0.5 rounded bg-[#ECFDF5] border border-[#86EFAC] hover:bg-[#DCFCE7] text-[#15803D] font-bold">Today Live</button>
+        <button type="button" onclick="downloadCsPnlCsv('transactions')" class="px-2 py-0.5 rounded bg-[#ECFDF5] border border-[#15803D] hover:bg-[#DCFCE7] text-[#15803D] font-bold" title="Download all CoinSwitch PRO HFT Transactions + P&L CSV for selected dates">↓ Tx + P&amp;L CSV</button>
+        <button type="button" onclick="downloadCsPnlCsv('transactions', '1y')" class="px-2 py-0.5 rounded bg-[#FFFBEB] border border-[#D97706] hover:bg-[#FEF3C7] text-[#B45309] font-bold" title="Download Last 1 Year (365d) CoinSwitch PRO HFT Transactions + P&L CSV">↓ 1Y Tx + P&amp;L CSV</button>
         <button type="button" onclick="downloadCsPnlCsv('summary')" class="px-2 py-0.5 rounded bg-white border border-[#86EFAC] hover:bg-[#ECFDF5] text-[#15803D] font-semibold" title="Download compact daily summary CSV">Daily CSV</button>
         <span id="csPnlDrawerUpdated" class="ml-auto text-[10px] text-[#635B85]">Syncing...</span>
       </div>
@@ -11811,7 +11824,12 @@
         const toEl = document.getElementById('csPnlToDate');
         const today = _todayIstYmd();
         if (!fromEl || !toEl) return;
-        if (mode === 'all') {
+        if (mode === '1y') {
+          const dt = new Date(today + 'T00:00:00Z');
+          dt.setUTCDate(dt.getUTCDate() - 365);
+          fromEl.value = dt.toISOString().slice(0, 10);
+          toEl.value = today;
+        } else if (mode === 'all') {
           fromEl.value = '2026-11-05';
           toEl.value = today;
         } else if (mode === 'audited') {
@@ -11834,17 +11852,24 @@
         window.loadCsPnlDrawer(false);
       };
 
-      window.downloadCsPnlCsv = function(mode = 'full') {
+      window.downloadCsPnlCsv = function(mode = 'transactions', rangeOverride = '') {
         const fromEl = document.getElementById('csPnlFromDate');
         const toEl = document.getElementById('csPnlToDate');
-        const _d7 = new Date(today + 'T00:00:00Z'); _d7.setUTCDate(_d7.getUTCDate() - 6);
-        const s = (fromEl && fromEl.value) ? fromEl.value : _d7.toISOString().slice(0, 10);
-        const e = (toEl && toEl.value) ? toEl.value : _todayIstYmd();
-        const m = (mode === 'summary') ? 'summary' : 'full';
+        const _td = _todayIstYmd();
+        const _d7 = new Date(_td + 'T00:00:00Z'); _d7.setUTCDate(_d7.getUTCDate() - 6);
+        let s = (fromEl && fromEl.value) ? fromEl.value : _d7.toISOString().slice(0, 10);
+        const e = (toEl && toEl.value) ? toEl.value : _td;
+        if (rangeOverride === '1y') {
+          const _d1y = new Date(_td + 'T00:00:00Z'); _d1y.setUTCDate(_d1y.getUTCDate() - 365);
+          s = _d1y.toISOString().slice(0, 10);
+        }
+        const m = (mode === 'summary') ? 'summary' : ((mode === 'full') ? 'full' : 'transactions');
         const url = `/api/brokers/coinswitch/daily-pnl.csv?start=${encodeURIComponent(s)}&end=${encodeURIComponent(e)}&mode=${encodeURIComponent(m)}`;
         const a = document.createElement('a');
         a.href = url;
-        a.download = m === 'full' ? `CoinSwitch_PRO_FULL_5Section_${s}_to_${e}.csv` : `CoinSwitch_PRO_Daily_Summary_${s}_to_${e}.csv`;
+        a.download = m === 'transactions'
+          ? `CoinSwitch_PRO_Transactions_${s}_to_${e}.csv`
+          : (m === 'full' ? `CoinSwitch_PRO_FULL_5Section_${s}_to_${e}.csv` : `CoinSwitch_PRO_Daily_Summary_${s}_to_${e}.csv`);
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -11979,12 +12004,23 @@
             const bt = d.binance_today || {};
             const bp = d.binance_period || {};
             const sc = window._binancePnlScope || 'today';
+            const isInr = window._binanceCurrency === 'INR';
+            const rate = isInr ? Number(d.usdt_inr_rate || 92.85) : 1.0;
+            const sym = isInr ? '₹' : '$';
             const setTxt = (id, val, cls) => {
               const el = document.getElementById(id);
               if (el) { el.textContent = val; if (cls) el.className = cls; }
             };
-            const fUsd = (v) => `$${Number(v || 0).toFixed(2)}`;
-            const fSign = (v) => `${Number(v || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(v || 0)).toFixed(2)}`;
+            const fUsd = (v) => `${sym}${(Number(v || 0) * rate).toFixed(2)}`;
+            const fSign = (v) => {
+              const x = Number(v || 0) * rate;
+              return `${x >= 0 ? '+' : '-'}${sym}${Math.abs(x).toFixed(2)}`;
+            };
+            const fEl = document.getElementById('bnFromDate');
+            const tEl = document.getElementById('bnToDate');
+            if (fEl && !fEl.value && d.start_date) fEl.value = d.start_date;
+            if (tEl && !tEl.value && d.end_date) tEl.value = d.end_date;
+
             setTxt('bnMarginBalance', fUsd(ao.margin_balance ?? d.wallet_equity));
             setTxt('bnWalletBalance', fUsd(ao.wallet_balance ?? d.wallet_balance));
             const _u = Number(ao.unrealized_pnl ?? d.live_unrealized_pnl ?? 0);
@@ -11993,15 +12029,17 @@
             setTxt('bnUsedMargin', `${fUsd(ao.used_margin ?? d.used_margin ?? 0)} · ${Number(ao.open_positions_count ?? d.open_positions_count ?? 0)}`);
 
             const m = (sc === 'today') ? bt : bp;
-            const _net = (sc === 'today') ? Number(m.total_pnl ?? m.realized_net ?? 0) : Number(m.overall_pnl ?? m.realized_net ?? 0);
+            const _realNet = Number(m.realized_net || 0);
+            const _combNet = (sc === 'today') ? Number(m.total_pnl ?? (_realNet + _u)) : Number(m.overall_pnl ?? _realNet);
             const _wrM = Number(m.win_rate || 0);
-            setTxt('bnTotalProfit', `+$${Math.abs(Number(m.total_profit || 0)).toFixed(2)}`);
-            setTxt('bnTotalLoss', `-$${Math.abs(Number(m.total_loss || 0)).toFixed(2)}`);
-            setTxt('bnNetPnl', fSign(_net), `font-mono-num font-bold text-sm ${_net >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`);
+            setTxt('bnTotalProfit', `+${sym}${(Math.abs(Number(m.total_profit || 0)) * rate).toFixed(2)}`);
+            setTxt('bnTotalLoss', `-${sym}${(Math.abs(Number(m.total_loss || 0)) * rate).toFixed(2)}`);
+            setTxt('bnNetPnl', fSign(_realNet), `font-mono-num font-bold text-sm ${_realNet >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`);
+            setTxt('bnCombinedSub', `Incl. Open: ${fSign(_combNet)}`);
             setTxt('bnWinRate', `${_wrM.toFixed(1)}%`, `font-mono-num font-bold text-sm ${_wrM >= 75 ? 'text-[#15803D]' : (_wrM >= 55 ? 'text-[#6D28D9]' : 'text-[#DC2626]')}`);
-            setTxt('bnAvgWinLoss', `+$${Number(m.avg_profit || 0).toFixed(2)} / -$${Number(m.avg_loss || 0).toFixed(2)}`);
+            setTxt('bnAvgWinLoss', `+${sym}${(Number(m.avg_profit || 0) * rate).toFixed(2)} / -${sym}${(Number(m.avg_loss || 0) * rate).toFixed(2)}`);
             setTxt('bnPlRatioPf', `${Number(m.pl_ratio || 0).toFixed(2)} · ${Number(m.profit_factor || 0).toFixed(2)}x`);
-            setTxt('bnFeesFunding', `$${Number(m.fees || 0).toFixed(2)} · ${fSign(m.funding || 0)}`);
+            setTxt('bnFeesFunding', `${sym}${(Number(m.fees || 0) * rate).toFixed(2)} · ${fSign(m.funding || 0)}`);
             if (sc === 'today') {
               setTxt('bnDaysOrTxLabel', 'Today W / L · Tx');
               setTxt('bnDaysOrTxVal', `${Number(m.wins || 0)}W/${Number(m.losses || 0)}L · ${Number(m.tx_count || 0)} tx`);
@@ -12009,10 +12047,57 @@
               setTxt('bnDaysOrTxLabel', 'Win / Loss Days');
               setTxt('bnDaysOrTxVal', `${Number(m.winning_days || 0)}G / ${Number(m.losing_days || 0)}R (${Number(m.trades || 0)} tr)`);
             }
+            const _recOk = m.reconciled !== false;
+            const _inf = Number(m.net_inflow || 0);
+            setTxt(
+              'bnReconcileBadge',
+              `${_recOk ? '✓ Reconciled 1:1' : '⚠ Drift ' + fSign(m.reconcile_diff || 0)} · Net Inflow ${fSign(_inf)}`,
+              `text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full ${_recOk ? 'bg-[#DCFCE7] text-[#15803D]' : 'bg-[#FEF3C7] text-[#B45309]'}`
+            );
             const txs = Array.isArray(d.today_transactions) ? d.today_transactions : [];
             setTxt('bnTxCountBtn', String(txs.length));
             setTxt('bnTxBadge', `${txs.length} rows · Uncapped`);
             if (typeof window.renderBinanceTxRows === 'function') window.renderBinanceTxRows();
+          };
+          window.toggleBinanceCurrency = function() {
+            window._binanceCurrency = (window._binanceCurrency === 'INR') ? 'USDT' : 'INR';
+            const btn = document.getElementById('bnCurToggleBtn');
+            if (btn) btn.textContent = window._binanceCurrency === 'INR' ? '₹ INR' : '$ USDT';
+            if (typeof window.renderBinanceAssetPnlPanel === 'function') window.renderBinanceAssetPnlPanel();
+          };
+          window.applyBinanceCustomDate = async function() {
+            const s = (document.getElementById('bnFromDate') || {}).value || '';
+            const e = (document.getElementById('bnToDate') || {}).value || '';
+            if (!s) return;
+            window._binancePnlScope = 'period';
+            if (typeof window.setBinancePnlScope === 'function') window.setBinancePnlScope('period');
+            try {
+              const r = await fetch(`/api/brokers/coinswitch/daily-pnl?start=${encodeURIComponent(s)}&end=${encodeURIComponent(e)}&force=0`);
+              const d = await r.json();
+              if (d && d.ok) {
+                window._binancePnlLatestData = d;
+                window.renderBinanceAssetPnlPanel();
+              }
+            } catch (err) {}
+          };
+          window.applyBinanceQuickRange = function(kind) {
+            const now = new Date();
+            const ist = new Date(now.getTime() + 5.5 * 3600 * 1000);
+            const td = ist.toISOString().slice(0, 10);
+            let s = td;
+            if (kind === '7d') { const x = new Date(ist); x.setUTCDate(x.getUTCDate() - 6); s = x.toISOString().slice(0, 10); }
+            else if (kind === '30d') { const x = new Date(ist); x.setUTCDate(x.getUTCDate() - 29); s = x.toISOString().slice(0, 10); }
+            else if (kind === '1y') { const x = new Date(ist); x.setUTCDate(x.getUTCDate() - 365); s = x.toISOString().slice(0, 10); }
+            else if (kind === 'fy') {
+              const yr = ist.getUTCFullYear();
+              const mo = ist.getUTCMonth() + 1;
+              s = `${mo >= 4 ? yr : yr - 1}-04-01`;
+            }
+            const fEl = document.getElementById('bnFromDate');
+            const tEl = document.getElementById('bnToDate');
+            if (fEl) fEl.value = s;
+            if (tEl) tEl.value = td;
+            window.applyBinanceCustomDate();
           };
           window.setBinancePnlScope = function(sc) {
             window._binancePnlScope = sc;
