@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v220)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (FINAL 1)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,12 +148,14 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81]">v220</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81] tracking-wide">FINAL 1</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topTradeActivePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]" title="Live Trade Execution Gate Status (shows INACTIVE TRADE whenever new entries are blocked)">✅ ACTIVE TRADE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
             <span id="topIst7dShieldPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#16A34A] text-white border border-[#15803D] shadow-xs" title="IST Entry Shield (13h Active / 11h Dead Zone)">🛡️ IST Zone: Syncing...</span>
+            <span id="topOpenCooldownPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EEF2FF] text-[#3730A3] border border-[#C7D2FE]" title="Regional Market-Open 15m Cooldown (Tokyo/UTC, HK, London, NY — blocks opening fakeouts)">🕒 OPEN COOLDOWN: Syncing...</span>
+            <span id="topPreSweepBePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#E0E7FF] text-[#3730A3] border border-[#C7D2FE]" title="Pre-Sweep BE Guard: Keeps TP1/TP2/TP3 &amp; SuperTrend SL trailing active as before (only protects pre-TP1 profitable trades 10m before blocked IST cliffs)">🛡️ PRE-SWEEP BE (TP1/2/3 + ST): Syncing...</span>
             <span id="topMarketRegimePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]" title="Live BTC/ETH ADX(14) + Choppiness(14) + Wick Ratio auto-toggles Early Catch">🚀 REGIME: Syncing...</span>
             <button id="topCsPnlPill" type="button" onclick="openCsPnlDrawer()" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC] hover:bg-[#DCFCE7] transition-colors cursor-pointer" title="Open Right-Corner CoinSwitch PRO Real P&amp;L Ledger (05 Nov 2026 → Live)">📊 CoinSwitch PRO: LIVE</button>
           </div>
@@ -5123,7 +5125,7 @@
           const istHr = Number(_ip[0]), istMin = Number(_ip[1]);
           const slotIdx = istHr * 2 + (istMin >= 30 ? 1 : 0);
           const blockedSlots = new Set([3, 10, 11, 12, 13, 29, 31, 32, 33, 37, 41, 43]);
-          checks.push({ rule: 'Crypto IST 30m Max-$10 Shield (18h Open / 6h Blocked · 20:15–20:29 Open)', ok: !blockedSlots.has(slotIdx), detail: `IST ${_ip[0]}:${_ip[1]}` });
+          checks.push({ rule: 'Crypto IST 30m Max-$10 Shield (14.5h Open / 9.5h Blocked · 20:15–20:29 Open)', ok: !blockedSlots.has(slotIdx), detail: `IST ${_ip[0]}:${_ip[1]}` });
         } else if (state.market === 'NSE') {
           const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
           const mins = Number(parts[0]) * 60 + Number(parts[1]);
@@ -8040,9 +8042,53 @@
         if (d.smooth_taper_status && window.state) window.state.smoothTaperStatus = d.smooth_taper_status;
         const preDeadOn = d.pre_dead_guard_enabled !== false;
         const preDeadActive = Boolean(d.pre_dead_guard_active);
+        const preDeadCliff = String(d.pre_dead_guard_cliff || '');
+        const preDeadNext = String(d.pre_dead_guard_next || '');
         const preDeadBadge = preDeadActive
-          ? `<span class="px-1.5 py-0.5 rounded bg-[#D97706] text-white font-bold">⚡ PRE-DEAD BE-ONLY GUARD ACTIVE</span>`
-          : (preDeadOn ? `<span class="px-1.5 py-0.5 rounded bg-[#E0E7FF] text-[#3730A3] font-bold">🛡️ BE-Only Sweep Guard: ARMED (01:20·04:50·14:20·15:20·18:20·20:20·21:20)</span>` : '');
+          ? `<span class="px-1.5 py-0.5 rounded bg-[#D97706] text-white font-bold animate-pulse">⚡ PRE-SWEEP BE: ACTIVE (${preDeadCliff ? preDeadCliff + ' Cliff' : 'NOW'}) · TP1/2/3 + ST</span>`
+          : (preDeadOn ? `<span class="px-1.5 py-0.5 rounded bg-[#E0E7FF] text-[#3730A3] font-bold">🛡️ PRE-SWEEP (10m PRE-OPEN · BE if &lt;TP1, else TP1-3+ST): ARMED</span>` : '');
+        const topCooldownPill = document.getElementById('topOpenCooldownPill');
+        if (topCooldownPill) {
+          const cdOn = d.open_settle_enabled !== false;
+          const cdMins = Number(d.open_settle_mins || 15);
+          const cdActive = Boolean(d.open_settle_active);
+          const cdPreSoon = Boolean(d.open_settle_pre_open_soon);
+          const cdLbl = String(d.open_settle_label || 'Market Open Clear');
+          const cdNext = String(d.open_settle_next_label || '');
+          if (!cdOn) {
+            topCooldownPill.textContent = '🕒 OPEN COOLDOWN: OFF';
+            topCooldownPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#F3F4F6] text-[#6B7280] border border-[#D1D5DB]';
+            topCooldownPill.title = 'Regional Market-Open Cooldown is OFF';
+          } else if (cdActive) {
+            topCooldownPill.textContent = `🔴 OPEN COOLDOWN · ${cdLbl}`;
+            topCooldownPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#991B1B] shadow-xs animate-pulse';
+            topCooldownPill.title = `Market-Open ${cdMins}m Cooldown ACTIVE: ${cdLbl} (New entries blocked & resting makers canceled)`;
+          } else if (cdPreSoon) {
+            topCooldownPill.textContent = `⏳ PRE-OPEN COOLDOWN SOON · ${cdNext}`;
+            topCooldownPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#F59E0B]';
+            topCooldownPill.title = `Approaching Regional Market Open (${cdMins}m Cooldown starts at open): ${cdNext}`;
+          } else {
+            topCooldownPill.textContent = `🕒 OPEN COOLDOWN (${cdMins}m): ARMED${cdNext ? ' · Next: ' + cdNext : ''}`;
+            topCooldownPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EEF2FF] text-[#3730A3] border border-[#C7D2FE]';
+            topCooldownPill.title = `Regional Market-Open ${cdMins}m Cooldown ARMED (Tokyo/UTC, HK, London, NY) | Next: ${cdNext || 'Scheduled'}`;
+          }
+        }
+        const topPreSweepPill = document.getElementById('topPreSweepBePill');
+        if (topPreSweepPill) {
+          if (!preDeadOn) {
+            topPreSweepPill.textContent = '🛡️ PRE-SWEEP BE: OFF (TP1/2/3 + ST Only)';
+            topPreSweepPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#F3F4F6] text-[#6B7280] border border-[#D1D5DB]';
+            topPreSweepPill.title = 'Pre-Sweep BE Guard is OFF — standard TP1/TP2/TP3 & SuperTrend trailing runs normally';
+          } else if (preDeadActive) {
+            topPreSweepPill.textContent = `⚡ PRE-SWEEP ACTIVE (${preDeadCliff || 'OPEN'}): <TP1→BE · TP1-3+ST Running`;
+            topPreSweepPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#D97706] text-white border border-[#B45309] shadow-xs animate-pulse';
+            topPreSweepPill.title = `Pre-Sweep BE Guard ACTIVE ahead of ${preDeadCliff || 'blocked'} IST cliff: TP1/TP2/TP3 & SuperTrend trailing stays untouched; only pre-TP1 winners are protected`;
+          } else {
+            topPreSweepPill.textContent = `🛡️ PRE-SWEEP (10m PRE-OPEN · <TP1→BE / TP1-3+ST): ARMED${preDeadNext ? ' · Next: ' + preDeadNext : ''}`;
+            topPreSweepPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#E0E7FF] text-[#3730A3] border border-[#C7D2FE]';
+            topPreSweepPill.title = `Pre-Sweep BE Guard ARMED: Standard TP1/TP2/TP3 & SuperTrend trailing runs as before (protects pre-TP1 profitable trades 10m before cliffs: 01:20, 04:50, 14:20, 15:20, 18:20, 20:20, 21:20 IST) | Next: ${preDeadNext}`;
+          }
+        }
         const taperObj = d.smooth_taper_status || (window.state && window.state.hftEquity ? computeSmoothTaperDetail(window.state.hftEquity) : null);
         const ddBadge = taperObj
           ? `<span class="px-1.5 py-0.5 rounded ${taperObj.dd_stage === 2 ? 'bg-[#DC2626] text-white' : (taperObj.dd_stage === 1 ? 'bg-[#D97706] text-white' : 'bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0]')} font-bold">📐 Taper $${taperObj.active_margin_usd || taperObj.activeMargin}/tr · ${taperObj.dd_label || taperObj.ddLabel}</span>`
@@ -8059,10 +8105,10 @@
         const blkText = blkHrs.length ? `${fmtIstRanges(blkHrs)} IST` : 'None (24/24h Open)';
         const entryBlkText = `${fmtIstRanges(entryBlkHrs)} IST`;
         const entryOpenText = `${fmtIstRanges(entryOpenHrs)} IST`;
-        const entryOpenCount = Number(d.ist_entry_open_hours_count || 18);
-        const entryBlkCount = Number(d.ist_entry_blocked_hours_count || 6);
+        const entryOpenCount = Number(d.ist_entry_open_hours_count || 14.5);
+        const entryBlkCount = Number(d.ist_entry_blocked_hours_count || 9.5);
         const entrySlotLbl = String(d.ist_entry_slot_label || `${padHr}:00 IST`);
-        const entrySchedLbl = String(d.ist_entry_schedule_label || '01:30-01:59, 05:00-06:59, 14:30-14:59, 15:30-16:59, 18:30-18:59, 20:30-20:59, 21:30-21:59 IST');
+        const entrySchedLbl = String(d.ist_entry_schedule_label || '00:00-00:29, 01:00-01:59, 03:30-04:29, 06:00-07:29, 08:00-08:29, 10:30-10:59, 13:00-13:59, 16:00-16:29, 17:30-17:59, 18:30-18:59, 19:30-20:59, 23:30-23:59 IST');
         const openCount = openHrs.length || (24 - blkHrs.length);
         const topPill = document.getElementById('topIst7dShieldPill');
         if (topPill) {
@@ -8074,7 +8120,7 @@
               topPill.textContent = `🟢 ACTIVE ZONE · OPEN (${entrySlotLbl} · ${zoneLabel}) · ${entryOpenCount}h Open / ${entryBlkCount}h Blocked`;
               topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#16A34A] text-white border border-[#15803D] shadow-xs';
             }
-            topPill.title = `IST 30m Max-$10 Shield | NOW: ${entrySlotLbl} (${entryNowBlocked ? 'BLOCKED' : 'OPEN'}) | 18h Open / 6h Blocked | Blocked: ${entrySchedLbl}`;
+            topPill.title = `IST 30m Max-$10 Shield | NOW: ${entrySlotLbl} (${entryNowBlocked ? 'BLOCKED' : 'OPEN'}) | 14.5h Open / 9.5h Blocked | Blocked: ${entrySchedLbl}`;
           } else if (!shieldOn) {
             topPill.textContent = `🟢 ACTIVE HOUR ZONE · SHIELD OFF (${padHr}h IST · 24/24h Open)`;
             topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#16A34A] text-white border border-[#15803D] shadow-xs';
@@ -8102,10 +8148,10 @@
           if (!shieldOn && entryGuardOn) {
             if (entryNowBlocked) {
               strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DC2626] bg-[#FEF2F2] px-2.5 py-1.5 text-[11px] font-mono-num';
-              strip.innerHTML = `<span class="font-bold text-[#991B1B] flex flex-wrap items-center gap-1.5">🛡️ IST 30m MAX-$10 SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white">🔴 DEAD ZONE · BLOCKED (${entrySlotLbl} · ${zoneLabel})</span> ${preDeadBadge} ${ddBadge}</span><span class="text-[#991B1B] font-semibold">18h Open / 6h Blocked · Blocked: ${entrySchedLbl}</span>`;
+              strip.innerHTML = `<span class="font-bold text-[#991B1B] flex flex-wrap items-center gap-1.5">🛡️ IST 30m MAX-$10 SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white">🔴 DEAD ZONE · BLOCKED (${entrySlotLbl} · ${zoneLabel})</span> ${preDeadBadge} ${ddBadge}</span><span class="text-[#991B1B] font-semibold">14.5h Open / 9.5h Blocked · Blocked: ${entrySchedLbl}</span>`;
             } else {
               strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#16A34A] bg-[#ECFDF5] px-2.5 py-1.5 text-[11px] font-mono-num';
-              strip.innerHTML = `<span class="font-bold text-[#166534] flex flex-wrap items-center gap-1.5">🛡️ IST 30m MAX-$10 SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#16A34A] text-white">🟢 ACTIVE ZONE · OPEN (${entrySlotLbl} · ${zoneLabel})</span> ${preDeadBadge} ${ddBadge}</span><span class="text-[#166534] font-semibold">18h Open / 6h Blocked · Blocked: ${entrySchedLbl}</span>`;
+              strip.innerHTML = `<span class="font-bold text-[#166534] flex flex-wrap items-center gap-1.5">🛡️ IST 30m MAX-$10 SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#16A34A] text-white">🟢 ACTIVE ZONE · OPEN (${entrySlotLbl} · ${zoneLabel})</span> ${preDeadBadge} ${ddBadge}</span><span class="text-[#166534] font-semibold">14.5h Open / 9.5h Blocked · Blocked: ${entrySchedLbl}</span>`;
             }
           } else if (!shieldOn) {
             strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-1.5 text-[11px] font-mono-num';
@@ -8127,7 +8173,7 @@
       const _csEq = Number(_csGate.actual_equity_usd || 0);
       const _csUpnl = Number(_csGate.total_open_upnl || 0);
       const _csMinPf = Number(_csGate.min_pf_gate || 1.10);
-      const _openWinTag = d.tf_open_window_filtered ? ' · 🛡️ 18h Open Win (Dec 17+)' : '';
+      const _openWinTag = d.tf_open_window_filtered ? ' · 🛡️ 14.5h Open Win (Nov 5+)' : '';
       const _csGateTxt = (_csEq > 0 ? ` · 💰 CS Eq $${_csEq.toFixed(2)} (uPnL ${fmtS(_csUpnl)} · ${_csGate.gate_label || 'NORMAL'})` : '') + _openWinTag;
       if (bestBanner) {
         if (isAutoPaused) {
@@ -8543,7 +8589,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v235_v57_fast_turbo_sync';
+    const DT_CONFIG_VERSION = 'v239_final1_nov5_tp1be_clean';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8556,7 +8602,7 @@
           gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false,
           instLiqSweep: true, instFvg: true, instWhaleSelect: false, newsMacroGuard: false,
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
-          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: true, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: false, realObFailClosed: false, coinPfMute: false, strictHtf4h1d: false, realObStrict75: false,
+          feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: true, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: true, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true, realObFailClosed: false, coinPfMute: false, strictHtf4h1d: false, realObStrict75: false,
         },
         tp1R: 1.0, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0, minRR: 1.5, minRvol: 1.6,
         minSlPct: m === 'CRYPTO' ? 0.85 : (m === 'NSE' ? 0.50 : 0.45),
@@ -8566,7 +8612,7 @@
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5, openSettleMins: 15,
         stPeriod: 10, stMult: 2.9, tp1QtyPct: 30, tp2QtyPct: 35, tp3QtyPct: 20, tp4QtyPct: 0,
-        trailMode: 'FOUR_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-12-17',
+        trailMode: 'FOUR_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-11-05',
         budget: m === 'NSE'
           ? { capital: 500000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
           : (m === 'US' ? { capital: 25000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }

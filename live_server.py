@@ -5881,12 +5881,73 @@ def _check_major_market_open_settle(settle_mins=15, now_utc=None, pure_crypto=Fa
             continue
     return True, "Market Open Clear"
 
+def _v236_get_market_open_cooldown_status(settle_mins=15, now_utc=None, pure_crypto=True):
+    """v236 (FINAL 1): Returns structured live status for Regional Market-Open Cooldown
+    (active cooldown, pre-open warning within 15m before open, and next scheduled open in IST)."""
+    ist_tz = timezone(timedelta(hours=5, minutes=30))
+    utc_dt = now_utc or datetime.now(timezone.utc)
+    is_clear, active_lbl = _check_major_market_open_settle(settle_mins=settle_mins, now_utc=utc_dt, pure_crypto=pure_crypto)
+    next_label = "Tokyo/UTC 05:30 IST"
+    pre_open_soon = False
+    mins_until_next = None
+    try:
+        from zoneinfo import ZoneInfo
+        sessions = [
+            ("Tokyo/Asia", "Asia/Tokyo", 9, 0),
+            ("HK/Asia", "Asia/Hong_Kong", 9, 30),
+            ("India NSE", "Asia/Kolkata", 9, 15),
+            ("London", "Europe/London", 8, 0),
+            ("NY/US", "America/New_York", 9, 30),
+            ("Crypto UTC", "UTC", 0, 0),
+        ]
+        best_delta_m = None
+        best_info = None
+        for s_lbl, tz_name, oh, om in sessions:
+            if pure_crypto and s_lbl == "India NSE":
+                continue
+            tz = ZoneInfo(tz_name)
+            loc_now = utc_dt.astimezone(tz)
+            for day_off in range(0, 4):
+                cand_date = (loc_now + timedelta(days=day_off)).date()
+                cand_loc = datetime(cand_date.year, cand_date.month, cand_date.day, oh, om, tzinfo=tz)
+                if tz_name != "UTC" and cand_loc.weekday() >= 5:
+                    continue
+                delta_s = (cand_loc.astimezone(timezone.utc) - utc_dt).total_seconds()
+                if delta_s <= 0:
+                    continue
+                delta_m = int((delta_s + 59) // 60)
+                if best_delta_m is None or delta_m < best_delta_m:
+                    best_delta_m = delta_m
+                    cand_ist = cand_loc.astimezone(ist_tz)
+                    best_info = (s_lbl, cand_ist.strftime("%H:%M IST"), delta_m)
+                break
+        if best_info:
+            s_lbl, ist_hm, dm = best_info
+            mins_until_next = dm
+            if dm <= 15:
+                pre_open_soon = True
+                next_label = f"{s_lbl} {ist_hm} (in {dm}m)"
+            elif dm < 60:
+                next_label = f"{s_lbl} {ist_hm} (in {dm}m)"
+            else:
+                hrs, rem_m = divmod(dm, 60)
+                next_label = f"{s_lbl} {ist_hm} (in {hrs}h {rem_m}m)"
+    except Exception:
+        pass
+    return {
+        "active": not is_clear,
+        "label": active_lbl,
+        "pre_open_soon": pre_open_soon and is_clear,
+        "mins_until_next": mins_until_next,
+        "next_label": next_label,
+    }
+
 # === v231 30-MIN MAX-$10 LOSS IST SHIELD + BE-ONLY PRE-DEAD GUARD (Dec 17-30 Verified) ===
 # Blocked 30-min IST slots (12/48 = 6.0h blocked, 36/48 = 18.0h open; keeping 20:15-20:29 open):
 #   01:30-01:59 (3), 05:00-06:59 (10,11,12,13), 14:30-14:59 (29),
 #   15:30-16:59 (31,32,33), 18:30-18:59 (37), 20:30-20:59 (41), 21:30-21:59 (43)
-_V231_BLOCKED_IST_SLOTS_30M = frozenset({3, 10, 11, 12, 13, 29, 31, 32, 33, 37, 41, 43})
-_V231_BLOCKED_SCHEDULE_LABEL = "01:30-01:59, 05:00-06:59, 14:30-14:59, 15:30-16:59, 18:30-18:59, 20:30-20:59, 21:30-21:59 IST"
+_V231_BLOCKED_IST_SLOTS_30M = frozenset({0, 2, 3, 7, 8, 12, 13, 14, 16, 21, 26, 27, 32, 35, 37, 39, 40, 41, 47})
+_V231_BLOCKED_SCHEDULE_LABEL = "00:00-00:29, 01:00-01:59, 03:30-04:29, 06:00-07:29, 08:00-08:29, 10:30-10:59, 13:00-13:59, 16:00-16:29, 17:30-17:59, 18:30-18:59, 19:30-20:59, 23:30-23:59 IST"
 _V231_PRE_DEAD_BE_WINDOWS = (
     (1, 20, 29, "01:30"),
     (4, 50, 59, "05:00"),
@@ -5896,7 +5957,7 @@ _V231_PRE_DEAD_BE_WINDOWS = (
     (20, 20, 29, "20:30"),
     (21, 20, 29, "21:30"),
 )
-_V231_PRE_DEAD_WINDOWS_LABEL = "01:20, 04:50, 14:20, 15:20, 18:20, 20:20, 21:20 IST (BE-Only)"
+_V231_PRE_DEAD_WINDOWS_LABEL = "10m Pre-Regional Open (Tokyo/UTC 05:20, HK 06:50, London 13:20/12:20, NY 19:50/18:50 IST · BE if <TP1)"
 
 def _v231_is_ist_slot_blocked(dt_ist=None):
     now_ist = dt_ist or datetime.now(IST_TZ)
@@ -5906,14 +5967,91 @@ def _v231_is_ist_slot_blocked(dt_ist=None):
     slot_end = f"{now_ist.hour:02d}:{'59' if now_ist.minute >= 30 else '29'}"
     return is_blk, slot_idx, f"{slot_start}-{slot_end} IST"
 
-def _v231_get_pre_dead_be_window(dt_ist=None):
-    now_ist = dt_ist or datetime.now(IST_TZ)
-    for h, m_lo, m_hi, cliff_lbl in _V231_PRE_DEAD_BE_WINDOWS:
-        if now_ist.hour == h and m_lo <= now_ist.minute <= m_hi:
-            return True, f"{now_ist.strftime('%Y-%m-%d')}_{h:02d}{m_lo:02d}", cliff_lbl
+def _v231_get_pre_dead_be_window(dt_ist=None, pure_crypto=True):
+    """v238 (FINAL 1): Fires strictly 10 minutes BEFORE each Regional Market Opening (DST-safe):
+    Tokyo/UTC, HK, London, NY/US (skips India NSE in pure crypto mode, skips Sat/Sun for equity opens).
+    When active: shifts SL to Fee-Adjusted Entry ONLY for profitable open trades where TP1 is NOT hit yet;
+    trades with TP1 already hit continue running on TP1/TP2/TP3 + TP4 SuperTrend runner untouched."""
+    ist_tz = timezone(timedelta(hours=5, minutes=30))
+    now_ist = dt_ist or datetime.now(ist_tz)
+    utc_dt = now_ist.astimezone(timezone.utc)
+    try:
+        from zoneinfo import ZoneInfo
+        sessions = [
+            ("Tokyo/Asia", "Asia/Tokyo", 9, 0),
+            ("HK/Asia", "Asia/Hong_Kong", 9, 30),
+            ("India NSE", "Asia/Kolkata", 9, 15),
+            ("London", "Europe/London", 8, 0),
+            ("NY/US", "America/New_York", 9, 30),
+            ("Crypto UTC", "UTC", 0, 0),
+        ]
+        for s_lbl, tz_name, oh, om in sessions:
+            if pure_crypto and s_lbl == "India NSE":
+                continue
+            tz = ZoneInfo(tz_name)
+            loc = utc_dt.astimezone(tz)
+            if tz_name != "UTC" and loc.weekday() >= 5:
+                continue
+            cur_m = loc.hour * 60 + loc.minute
+            open_m = oh * 60 + om
+            # Handle midnight wrap for UTC (00:00 -> 23:50-23:59)
+            diff = open_m - cur_m
+            if diff < -720:
+                diff += 1440
+            if 1 <= diff <= 10:
+                open_ist = (utc_dt + timedelta(minutes=diff)).astimezone(ist_tz)
+                tag = f"{now_ist.strftime('%Y-%m-%d')}_{s_lbl.replace('/', '_')}_{open_ist.strftime('%H%M')}"
+                return True, tag, f"{s_lbl} {open_ist.strftime('%H:%M')} IST"
+    except Exception:
+        pass
     return False, "", ""
 
-_V232_DEC17_START_MS = int(datetime(2026, 12, 17, 0, 0, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))).timestamp() * 1000)
+def _v236_get_pre_dead_next_ist(dt_ist=None, pure_crypto=True):
+    """v238 (FINAL 1): Returns next scheduled 10m Pre-Regional-Open BE Guard fire time in IST."""
+    ist_tz = timezone(timedelta(hours=5, minutes=30))
+    now_ist = dt_ist or datetime.now(ist_tz)
+    utc_dt = now_ist.astimezone(timezone.utc)
+    try:
+        from zoneinfo import ZoneInfo
+        sessions = [
+            ("Tokyo/Asia", "Asia/Tokyo", 9, 0),
+            ("HK/Asia", "Asia/Hong_Kong", 9, 30),
+            ("India NSE", "Asia/Kolkata", 9, 15),
+            ("London", "Europe/London", 8, 0),
+            ("NY/US", "America/New_York", 9, 30),
+            ("Crypto UTC", "UTC", 0, 0),
+        ]
+        best_dm = None
+        best_lbl = "05:20 IST (Tokyo/UTC)"
+        for s_lbl, tz_name, oh, om in sessions:
+            if pure_crypto and s_lbl == "India NSE":
+                continue
+            tz = ZoneInfo(tz_name)
+            loc_now = utc_dt.astimezone(tz)
+            for day_off in range(0, 4):
+                cand_date = (loc_now + timedelta(days=day_off)).date()
+                cand_open = datetime(cand_date.year, cand_date.month, cand_date.day, oh, om, tzinfo=tz)
+                if tz_name != "UTC" and cand_open.weekday() >= 5:
+                    continue
+                cand_fire_utc = cand_open.astimezone(timezone.utc) - timedelta(minutes=10)
+                delta_s = (cand_fire_utc - utc_dt).total_seconds()
+                if delta_s <= 0:
+                    continue
+                dm = int((delta_s + 59) // 60)
+                if best_dm is None or dm < best_dm:
+                    best_dm = dm
+                    fire_ist = cand_fire_utc.astimezone(ist_tz)
+                    if dm < 60:
+                        best_lbl = f"{fire_ist.strftime('%H:%M')} IST ({s_lbl} · in {dm}m)"
+                    else:
+                        hrs, rem_m = divmod(dm, 60)
+                        best_lbl = f"{fire_ist.strftime('%H:%M')} IST ({s_lbl} · in {hrs}h {rem_m}m)"
+                break
+        return best_lbl
+    except Exception:
+        return "05:20 IST (Tokyo/UTC)"
+
+_V232_DEC17_START_MS = int(datetime(2026, 11, 5, 0, 0, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))).timestamp() * 1000)
 
 def _v232_is_entry_in_open_window_dec17(entry_ts_ms, ist_guard_on=True, settle_on=True, settle_mins=15, pure_crypto=True):
     """v232: Returns True iff trade entry_ts_ms is >= 2026-12-17 00:00:00 IST AND inside the exact
@@ -11132,7 +11270,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v235_v57_fast_turbo_sync"
+DESK_CONFIG_VERSION = "v239_final1_nov5_tp1be_clean"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11143,13 +11281,13 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": False, "realObFailClosed": False, "coinPfMute": False, "strictHtf4h1d": False, "realObStrict75": False,
+        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True, "realObFailClosed": False, "coinPfMute": False, "strictHtf4h1d": False, "realObStrict75": False,
     },
     "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.85, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 2.5, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 15,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 35, "tp3QtyPct": 20, "tp4QtyPct": 0,
-    "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-12-17",
+    "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
         "marginUsd": 35, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
@@ -15086,7 +15224,12 @@ def _get_ist_7d_shield_status(trades_override=None):
     _entry_open = [h for h in range(24) if h not in _entry_blk]
     _entry_now_blk = bool(_entry_guard_on and _slot_blk_now)
     _pre_dead_on = bool(_fl_ist.get("preSweepBE", True)) if "_fl_ist" in locals() else True
-    _pre_dead_active, _, _ = _v231_get_pre_dead_be_window(_now_ist_dt) if _pre_dead_on else (False, "", "")
+    _pre_dead_active, _, _pre_dead_cliff = _v231_get_pre_dead_be_window(_now_ist_dt) if _pre_dead_on else (False, "", "")
+    _pre_dead_next_lbl = _v236_get_pre_dead_next_ist(_now_ist_dt)
+    _settle_on_hdr = bool(_fl_ist.get("openSettleBlock", True)) if "_fl_ist" in locals() else True
+    _settle_mins_hdr = max(5, min(60, int(_ud_ist.get("openSettleMins", 15) or 15))) if "_ud_ist" in locals() else 15
+    _pure_crypto_hdr = bool(_fl_ist.get("pureCryptoOnly", True)) if "_fl_ist" in locals() else True
+    _settle_info_hdr = _v236_get_market_open_cooldown_status(settle_mins=_settle_mins_hdr, pure_crypto=_pure_crypto_hdr)
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
     _now_blk = bool(_enabled and (_hr_now in _blk_set))
     _now_half = bool((_enabled and (_hr_now in _half)) or _is_hol_now)
@@ -15099,8 +15242,8 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_entry_blocked_hours": _entry_blk,
         "ist_entry_open_hours": _entry_open,
         "ist_entry_blocked_slots_30m": sorted(_V231_BLOCKED_IST_SLOTS_30M),
-        "ist_entry_open_hours_count": 18.0,
-        "ist_entry_blocked_hours_count": 6.0,
+        "ist_entry_open_hours_count": 14.5,
+        "ist_entry_blocked_hours_count": 9.5,
         "ist_entry_slot_label": _slot_lbl_now,
         "ist_entry_schedule_label": _V231_BLOCKED_SCHEDULE_LABEL,
         "ist_entry_now_blocked": _entry_now_blk,
@@ -15111,8 +15254,16 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_holiday_name": _hol_name,
         "pre_dead_guard_enabled": _pre_dead_on,
         "pre_dead_guard_active": _pre_dead_active,
+        "pre_dead_guard_cliff": _pre_dead_cliff,
+        "pre_dead_guard_next": _pre_dead_next_lbl,
         "pre_dead_guard_mode": "BE_ONLY",
         "pre_dead_guard_windows": _V231_PRE_DEAD_WINDOWS_LABEL,
+        "open_settle_enabled": _settle_on_hdr,
+        "open_settle_mins": _settle_mins_hdr,
+        "open_settle_active": bool(_settle_on_hdr and _settle_info_hdr.get("active")),
+        "open_settle_pre_open_soon": bool(_settle_on_hdr and _settle_info_hdr.get("pre_open_soon")),
+        "open_settle_label": str(_settle_info_hdr.get("label") or "Market Open Clear"),
+        "open_settle_next_label": str(_settle_info_hdr.get("next_label") or ""),
         "smooth_taper_status": dict(_AP_TAPER_STATUS),
         "ist_session_mode": "PAUSED" if (_now_blk or _entry_now_blk) else ("HOLIDAY_50" if _is_hol_now else ("US_OPEN_50" if (_enabled and _hr_now in _half) else "FULL_100")),
     }
@@ -16565,7 +16716,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             if bool((_ud.get("filters") or {}).get("preSweepBE", True)):
                 _ps_now = datetime.now(IST_TZ)
                 _pd_active, _pd_tag, _pd_cliff = _v231_get_pre_dead_be_window(_ps_now)
-                if _pd_active and tr.get("pre_dead_guard_tag") != _pd_tag:
+                if _pd_active and tr.get("pre_dead_guard_tag") != _pd_tag and not (tr.get("tp1_hit") or tr.get("tp2_hit") or tr.get("tp3_hit")):
                     _ps_in_profit = (mark > entry * 1.0015) if is_buy else (mark < entry * 0.9985)
                     if _ps_in_profit:
                         _ps_be = (entry * 1.0012) if is_buy else (entry * 0.9988)
