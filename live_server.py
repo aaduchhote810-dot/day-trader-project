@@ -11030,7 +11030,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v227_v57_full_scan_rt_tf"
+DESK_CONFIG_VERSION = "v228_ist_filtered_tf_roll"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11672,6 +11672,36 @@ def _get_live_cs_balance_and_tf_upnl(wallet_override=None):
     return snap
 
 
+_IST_ACTIVE_HOURS_SET = {8, 9, 10, 11, 12, 13, 14, 15, 19}
+
+def _is_trade_in_ist_active_hours(t):
+    """Returns True if trade timestamp (entry_ts_ms or ts_ms) falls inside the 9 Active IST Shield hours (08-15, 19 IST)."""
+    try:
+        raw_ms = t.get("entry_ts_ms") or t.get("opened_ms") or t.get("ts_ms") or t.get("ts") or 0
+        ms = float(raw_ms or 0)
+        if ms <= 0:
+            return True
+        if ms > 1e12:
+            ms /= 1000.0
+        hr = datetime.fromtimestamp(ms, IST_TZ).hour
+        return hr in _IST_ACTIVE_HOURS_SET
+    except Exception:
+        return True
+
+def _filter_trades_for_ist_tf_gate(trades_list):
+    """When istGuard is ON, filters closed trades to the 9 Active IST Shield hours so dead-hour losses don't pollute TF qualification."""
+    try:
+        _ist_on = bool((get_user_defaults().get("filters") or {}).get("istGuard", True))
+    except Exception:
+        _ist_on = True
+    if not _ist_on or not trades_list:
+        return list(trades_list or []), False
+    filtered = [t for t in trades_list if _is_trade_in_ist_active_hours(t)]
+    if not filtered:
+        return list(trades_list), False
+    return filtered, True
+
+
 def _attach_rolling_tf_metrics(tf_stats, live_trades, balance_snap=None):
     """Attach Rolling-50 (Live + Backend Shadow) + Real-Time CoinSwitch Balance & Open uPnL metrics to each TF card."""
     if balance_snap is None:
@@ -11730,8 +11760,10 @@ def _attach_rolling_tf_metrics(tf_stats, live_trades, balance_snap=None):
         open_w = int(open_info.get("wins") or 0)
         open_l = int(open_info.get("losses") or 0)
 
-        eff_wins = r_wins + open_w
-        eff_losses = r_losses + open_l
+        # v228: Keep Roll(50) WR strictly on CLOSED trades so intrabar open red ticks don't falsely drop WR,
+        # while still blending live CoinSwitch open uPnL into Roll Net & Roll PF for real-time balance protection!
+        eff_wins = r_wins
+        eff_losses = r_losses
         eff_dec = eff_wins + eff_losses
         r_wr = round((eff_wins / eff_dec) * 100.0, 1) if eff_dec > 0 else float(b.get("win_rate", 0.0))
 
@@ -11825,7 +11857,8 @@ def _compute_top3_from_tf_stats(tf_stats, history_synced=True):
 
         rolling_ok = (r_tr >= 5 and r_wr >= 80.0 and r_net > 0.0 and r_pf >= min_pf_req)
         alltime_ok = (wl_cnt >= 1 and wr >= 80.0 and net > 0.0 and pf >= min_pf_req)
-        rolling_collapsed = (r_tr >= 15 and (r_wr < 70.0 or r_pf < 0.90))
+        # v228: Only trigger collapse guard when Rolling(50) is actually bleeding (Net <= $0 or PF < 0.95x), never when Roll(50) is profitable!
+        rolling_collapsed = (r_tr >= 15 and (r_net <= 0.0 or r_pf < 0.95))
 
         if (not live_bleed_block) and (rolling_ok or (alltime_ok and not rolling_collapsed)):
             p_score = float(b.get("profit_score", max(0.0, net) * max(0.5, pf)))
@@ -11872,7 +11905,8 @@ def _get_active_trading_timeframes(force_refresh=False):
             if cfg_tf == "TOP3_AUTO":
                 try:
                     _rt_bs_now = _get_live_cs_balance_and_tf_upnl()
-                    _rt_tr_src = (cached.get("trades") if isinstance(cached, dict) else []) or []
+                    _rt_tr_all = (cached.get("trades") if isinstance(cached, dict) else []) or []
+                    _rt_tr_src, _ = _filter_trades_for_ist_tf_gate(_rt_tr_all)
                     _attach_rolling_tf_metrics(tfs_src, _rt_tr_src, balance_snap=_rt_bs_now)
                 except Exception:
                     pass
@@ -17235,11 +17269,16 @@ def get_coinswitch_recent_trades(days=0, force=False):
     trades.sort(key=lambda x: x.get("ts_ms", 0), reverse=True)
     # Ensure every trade has a timeframe tag and compute per-timeframe Win % (Pure SL Losses only) & Net P&L
     tf_buckets = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "be_exits": 0, "win_rate": 0.0, "net_pnl": 0.0, "gross_win": 0.0, "gross_loss": 0.0, "profit_factor": 0.0} for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d")}
+    # First assign TF tags on ALL 24h trades so full trade history stays 100% intact
     for t in trades:
         tf_val = t.get("tf") or _resolve_trade_tf(t.get("symbol"), float(t.get("entry") or 0), float(t.get("exit") or 0), 0, int(t.get("ts_ms") or 0))
         if tf_val not in tf_buckets:
             tf_val = "15m"
         t["tf"] = tf_val
+    # v228: Score TF cards & Rolling(50) strictly on Active IST Shield Hours (08-15, 19 IST) when istGuard is ON
+    _tf_trades_ist, _tf_ist_filtered = _filter_trades_for_ist_tf_gate(trades)
+    for t in _tf_trades_ist:
+        tf_val = t["tf"]
         b = tf_buckets[tf_val]
         b["trades"] += 1
         npnl = float(t.get("net_pnl", 0))
@@ -17269,7 +17308,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
         tf_stats.append(b)
 
     _cs_bal_snap_rt = _get_live_cs_balance_and_tf_upnl()
-    _attach_rolling_tf_metrics(tf_stats, trades, balance_snap=_cs_bal_snap_rt)
+    _attach_rolling_tf_metrics(tf_stats, _tf_trades_ist, balance_snap=_cs_bal_snap_rt)
     active_tfs = [b for b in tf_stats if (b["wins"] + b["losses"]) > 0]
     best_tf_obj = max(active_tfs, key=lambda x: (x.get("profit_score", 0.0), x["net_pnl"], x["profit_factor"])) if active_tfs else None
 
@@ -17401,6 +17440,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
         "shadow_tf_open_total": sum(int(b.get("shadow_open", 0)) for b in tf_stats),
         "shadow_tf_closed_total": sum(int(b.get("shadow_closed", 0)) for b in tf_stats),
         "rolling_tf_window": ROLLING_TF_WINDOW,
+        "tf_ist_filtered": _tf_ist_filtered,
         "cs_rt_balance_gate": {
             "actual_equity_usd": _cs_bal_snap_rt.get("actual_equity_usd", 0.0),
             "total_open_upnl": _cs_bal_snap_rt.get("total_open_upnl", 0.0),
