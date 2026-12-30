@@ -577,6 +577,31 @@ def execute_broker_order(payload):
                     "deploy_grace_blocked": True,
                     "grace_remaining_sec": _grace_rem,
                 }
+        # v225 Guard 1B: Post-90s Strict Setup Readiness Lock — even after 90s, NEVER execute a trade
+        # until CoinSwitch PRO wallet balance AND trade-history TF qualification are fully synced & ready!
+        try:
+            _tf_synced_ok = bool((globals().get("_TOP2_TF_STATE") or {}).get("synced", False))
+            _tf_act_list = list((globals().get("_TOP2_TF_STATE") or {}).get("active") or [])
+            _eq_live_ok = float((globals().get("_AP_TAPER_STATUS") or {}).get("wallet_usd") or 0.0) > 0.0
+            if (not _tf_synced_ok) or (not _eq_live_ok):
+                _missing_r = []
+                if not _eq_live_ok:
+                    _missing_r.append("CoinSwitch live balance")
+                if not _tf_synced_ok:
+                    _missing_r.append("CoinSwitch TF history")
+                return 423, {
+                    "ok": False,
+                    "error": f"Setup Readiness Lock: waiting for {' + '.join(_missing_r)} to finish syncing before allowing entries.",
+                    "blocked_reason": "SETUP_NOT_READY",
+                }
+            if _order_tf and _tf_act_list and (_order_tf not in _tf_act_list):
+                return 423, {
+                    "ok": False,
+                    "error": f"Timeframe {_order_tf} is not currently qualified ({', '.join(_tf_act_list)} active). Entry blocked.",
+                    "blocked_reason": "TF_NOT_QUALIFIED",
+                }
+        except Exception:
+            pass
 
     # v218a Guard 1b: Hard Daily Loss Breaker (-$15/day IST)
     if (not _is_reduce_only) and (not _is_manual_override):
@@ -11005,7 +11030,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v224_cs_balance_rt_tf_gate"
+DESK_CONFIG_VERSION = "v227_v57_full_scan_rt_tf"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11498,25 +11523,27 @@ def _shadow_tf_resolve_open_positions(price_map):
 
 
 def _shadow_tf_scan_blocked(top_cands, blocked_tfs, price_map):
-    """Background paper-scanner for blocked timeframes so rolling WR/PF/Net keeps updating live."""
+    """v226 512MB-Safe Background paper-scanner: rotates 1 blocked TF per 45s cycle (top 4 coins) to prevent Render OOM."""
     if not blocked_tfs or not top_cands:
         return
     now_s = time.time()
-    # Throttle shadow entry scans to once every 25 seconds to keep Render CPU light
-    if (now_s - float(_SHADOW_TF_STATE.get("last_scan_ts") or 0.0)) < 25.0:
+    if (now_s - float(_SHADOW_TF_STATE.get("last_scan_ts") or 0.0)) < 45.0:
         return
     _SHADOW_TF_STATE["last_scan_ts"] = now_s
 
-    # Sample top 12 liquid movers across blocked timeframes
-    sample_cands = list(top_cands)[:12]
+    # Round-robin 1 blocked TF per cycle (instead of all 7 TFs at once) + cap at top 4 liquid coins
+    rr_idx = int(_SHADOW_TF_STATE.get("rr_idx") or 0) % len(blocked_tfs)
+    _SHADOW_TF_STATE["rr_idx"] = rr_idx + 1
+    tf_batch = [blocked_tfs[rr_idx]]
+    sample_cands = list(top_cands)[:4]
     added = False
-    for tf_blk in blocked_tfs:
+    for tf_blk in tf_batch:
         with _SHADOW_TF_LOCK:
             tf_open_cnt = sum(1 for v in _SHADOW_TF_STATE["open"].values() if v.get("tf") == tf_blk)
-        if tf_open_cnt >= 8:
+        if tf_open_cnt >= 6:
             continue
         for item in sample_cands:
-            if tf_open_cnt >= 8:
+            if tf_open_cnt >= 6:
                 break
             _, sym, side_req, _ = item
             key = f"{tf_blk}:{sym}"
@@ -11552,6 +11579,11 @@ def _shadow_tf_scan_blocked(top_cands, blocked_tfs, price_map):
                     break
     if added:
         _save_shadow_tf_ledger()
+    try:
+        import gc
+        gc.collect()
+    except Exception:
+        pass
 
 
 def _get_live_cs_balance_and_tf_upnl(wallet_override=None):
@@ -11763,8 +11795,8 @@ def _compute_top3_from_tf_stats(tf_stats, history_synced=True):
     exec_pool = list(_ALL_TFS_ORDER)
     has_any = any((int(b.get("wins", 0)) + int(b.get("losses", 0))) > 0 for b in (tf_stats or []) if b.get("tf") in exec_pool)
     if not has_any:
-        active = list(exec_pool)
-        return active, []
+        # v225 Fail-Closed: NEVER unlock all 7 TFs if CoinSwitch history hasn't populated real trades yet!
+        return [], list(_ALL_TFS_ORDER)
 
     elite_tfs = []
     max_live_tfs = 7
@@ -18105,6 +18137,16 @@ def _run_cloud_autopilot_once():
     # Evaluate 100% of qualifying $20M+ pure-crypto coins every 12s cycle (zero 80-coin rotation delay).
     top_cands = list(cands)
 
+    # v225 Strict Post-90s Readiness Check: require live CoinSwitch PRO balance > $0 before ANY entry scan
+    _cs_eq_ready_now = float((wd.get("hft_equity") if isinstance(wd, dict) else 0.0) or (wd.get("hft_wallet_balance") if isinstance(wd, dict) else 0.0) or 0.0)
+    if _cs_eq_ready_now <= 0.0:
+        CLOUD_AUTOPILOT["last_status"] = "⏳ WAITING FOR COINSWITCH BALANCE SYNC: No trades until live equity & setups are ready"
+        _ap_set_trade_block(True, "Waiting for CoinSwitch Balance Sync")
+        return
+    try:
+        _ap_wallet_margin_tier(_cs_eq_ready_now)
+    except Exception:
+        pass
     _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes()
     if _tf_mode_now in ("TOP3_AUTO", "TOP2_AUTO", "BEST_POS_AUTO") and (not _TOP2_TF_STATE.get("synced")):
         _act_tfs_now, _blk_tfs_now, _tf_mode_now = _get_active_trading_timeframes(force_refresh=True)
