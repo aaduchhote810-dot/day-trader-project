@@ -547,6 +547,22 @@ def execute_broker_order(payload):
     _order_source = str(payload.get("source") or "").strip().lower()
     _order_tf = str(payload.get("tf") or payload.get("timeframe") or payload.get("interval") or "").strip().lower()
 
+    # v223 Guard 0: Hard IST Dead-Hour Shield inside execute_broker_order() (blocks ALL non-reduce-only entries during blocked hours)
+    if (not _is_reduce_only) and (not _is_manual_override):
+        try:
+            _ud_exec_g = get_user_defaults()
+            _fl_exec_g = (_ud_exec_g.get("filters") or {})
+            if bool(_fl_exec_g.get("istGuard", True)):
+                _ist_hr_exec = datetime.now(IST_TZ).hour
+                if _ist_hr_exec in (0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 20, 21, 22, 23):
+                    return 423, {
+                        "ok": False,
+                        "error": f"IST 15-Hr Dead Hour Shield active ({_ist_hr_exec:02d}:00 IST). New entries blocked (Active: 08:00-15:59 & 19:00-19:59 IST).",
+                        "blocked_reason": "IST_DEAD_HOUR_SHIELD",
+                    }
+        except Exception:
+            pass
+
     # v217j Guard 1: 90-Second Post-Deploy Startup Grace Lock (blocks automated entries during Render rolling-deploy handoff)
     if (not _is_reduce_only) and (not _is_manual_override):
         _boot_ts_now = float(globals().get("_DEPLOY_BOOT_TS", 0.0) or 0.0)
@@ -10989,7 +11005,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v222_smooth_taper_15h_shield"
+DESK_CONFIG_VERSION = "v224_cs_balance_rt_tf_gate"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11333,13 +11349,415 @@ def _compute_top2_from_tf_stats(tf_stats, history_synced=True):
     return active, blocked
 
 
+# === v223 BACKEND SHADOW ROLLING TIMEFRAME ENGINE ===
+# Keeps evaluating & paper-tracking ALL blocked timeframes on the backend (5m-1d)
+# using real live market prices + 4-TP staircase/SL so a blocked TF can roll back
+# to >=80% WR, Net +$ & PF >=1.10x and auto-unlock without ever freezing at 0/7.
+SHADOW_TF_LEDGER_FILE = os.path.join(ROOT_DIR, "shadow_tf_ledger.json")
+ROLLING_TF_WINDOW = 50
+_SHADOW_TF_LOCK = threading.Lock()
+_SHADOW_TF_STATE = {
+    "open": {},       # key = f"{tf}:{sym}" -> dict
+    "closed": {},     # key = tf -> list of closed shadow trades (newest last, capped 120)
+    "last_scan_ts": 0.0,
+}
+
+def _load_shadow_tf_ledger():
+    try:
+        if os.path.exists(SHADOW_TF_LEDGER_FILE):
+            with open(SHADOW_TF_LEDGER_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                with _SHADOW_TF_LOCK:
+                    if isinstance(data.get("open"), dict):
+                        _SHADOW_TF_STATE["open"] = data["open"]
+                    if isinstance(data.get("closed"), dict):
+                        _SHADOW_TF_STATE["closed"] = data["closed"]
+    except Exception:
+        pass
+
+def _save_shadow_tf_ledger():
+    try:
+        with _SHADOW_TF_LOCK:
+            payload = {
+                "open": dict(_SHADOW_TF_STATE.get("open") or {}),
+                "closed": {k: (v[-120:] if isinstance(v, list) else []) for k, v in (_SHADOW_TF_STATE.get("closed") or {}).items()},
+            }
+        tmp_f = SHADOW_TF_LEDGER_FILE + ".tmp"
+        with open(tmp_f, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        os.replace(tmp_f, SHADOW_TF_LEDGER_FILE)
+    except Exception:
+        pass
+
+_load_shadow_tf_ledger()
+
+
+def _shadow_tf_resolve_open_positions(price_map):
+    """Mark-to-market all backend shadow positions against live ticker prices (4-TP staircase + SL)."""
+    now_s = time.time()
+    changed = False
+    with _SHADOW_TF_LOCK:
+        open_map = _SHADOW_TF_STATE["open"]
+        closed_map = _SHADOW_TF_STATE["closed"]
+        for k in list(open_map.keys()):
+            pos = open_map.get(k)
+            if not isinstance(pos, dict):
+                open_map.pop(k, None)
+                continue
+            sym = str(pos.get("symbol") or "").upper()
+            lp = float(price_map.get(sym) or 0.0)
+            if lp <= 0:
+                continue
+            side = str(pos.get("side") or "BUY").upper()
+            entry = float(pos.get("entry") or 0.0)
+            sl = float(pos.get("sl") or 0.0)
+            tp1 = float(pos.get("tp1") or 0.0)
+            tp2 = float(pos.get("tp2") or 0.0)
+            tp3 = float(pos.get("tp3") or 0.0)
+            notional = float(pos.get("notional_usd") or 200.0)
+            rem = float(pos.get("rem_pct", 1.0))
+            realized = float(pos.get("realized_usd", 0.0))
+            tp1_hit = bool(pos.get("tp1_hit", False))
+            tp2_hit = bool(pos.get("tp2_hit", False))
+            opened_ts = float(pos.get("opened_ts") or now_s)
+            if entry <= 0:
+                open_map.pop(k, None)
+                continue
+
+            def _pnl_at(px, frac):
+                pct = ((px - entry) / entry) if side == "BUY" else ((entry - px) / entry)
+                # Include 0.05% round-trip fee drag
+                return (pct - 0.0005) * notional * frac
+
+            # Check TP1 (30%) -> move SL to BE
+            if (not tp1_hit) and tp1 > 0:
+                if (side == "BUY" and lp >= tp1) or (side == "SELL" and lp <= tp1):
+                    realized += _pnl_at(tp1, 0.30)
+                    rem = max(0.0, rem - 0.30)
+                    tp1_hit = True
+                    sl = entry * (1.0006 if side == "BUY" else 0.9994)
+                    pos["tp1_hit"] = True
+                    pos["sl"] = sl
+                    pos["rem_pct"] = rem
+                    pos["realized_usd"] = realized
+                    changed = True
+
+            # Check TP2 (35%) -> trail SL to TP1
+            if tp1_hit and (not tp2_hit) and tp2 > 0:
+                if (side == "BUY" and lp >= tp2) or (side == "SELL" and lp <= tp2):
+                    realized += _pnl_at(tp2, 0.35)
+                    rem = max(0.0, rem - 0.35)
+                    tp2_hit = True
+                    sl = tp1
+                    pos["tp2_hit"] = True
+                    pos["sl"] = sl
+                    pos["rem_pct"] = rem
+                    pos["realized_usd"] = realized
+                    changed = True
+
+            # Check full exit: TP3, SL, or 6-hour stale timeout
+            close_reason = None
+            exit_px = lp
+            if tp3 > 0 and ((side == "BUY" and lp >= tp3) or (side == "SELL" and lp <= tp3)):
+                close_reason = "TP3"
+                exit_px = tp3
+            elif sl > 0 and ((side == "BUY" and lp <= sl) or (side == "SELL" and lp >= sl)):
+                close_reason = "BE_AFTER_TP1" if tp1_hit else "SL"
+                exit_px = sl
+            elif (now_s - opened_ts) >= 21600.0:
+                close_reason = "STALE_6H"
+                exit_px = lp
+
+            if close_reason:
+                total_net = round(realized + _pnl_at(exit_px, rem), 4)
+                if total_net > 0.0:
+                    oc = "WIN"
+                elif tp1_hit or abs(total_net) <= 0.25:
+                    oc = "BREAKEVEN_AFTER_TP1"
+                else:
+                    oc = "PURE_SL_LOSS"
+                tf_k = str(pos.get("tf") or "15m")
+                lst = closed_map.setdefault(tf_k, [])
+                lst.append({
+                    "tf": tf_k,
+                    "symbol": sym,
+                    "side": side,
+                    "net_pnl": total_net,
+                    "outcome_class": oc,
+                    "ts_ms": int(now_s * 1000),
+                    "reason": close_reason,
+                    "source": "shadow",
+                })
+                if len(lst) > 120:
+                    closed_map[tf_k] = lst[-120:]
+                open_map.pop(k, None)
+                changed = True
+    if changed:
+        _save_shadow_tf_ledger()
+
+
+def _shadow_tf_scan_blocked(top_cands, blocked_tfs, price_map):
+    """Background paper-scanner for blocked timeframes so rolling WR/PF/Net keeps updating live."""
+    if not blocked_tfs or not top_cands:
+        return
+    now_s = time.time()
+    # Throttle shadow entry scans to once every 25 seconds to keep Render CPU light
+    if (now_s - float(_SHADOW_TF_STATE.get("last_scan_ts") or 0.0)) < 25.0:
+        return
+    _SHADOW_TF_STATE["last_scan_ts"] = now_s
+
+    # Sample top 12 liquid movers across blocked timeframes
+    sample_cands = list(top_cands)[:12]
+    added = False
+    for tf_blk in blocked_tfs:
+        with _SHADOW_TF_LOCK:
+            tf_open_cnt = sum(1 for v in _SHADOW_TF_STATE["open"].values() if v.get("tf") == tf_blk)
+        if tf_open_cnt >= 8:
+            continue
+        for item in sample_cands:
+            if tf_open_cnt >= 8:
+                break
+            _, sym, side_req, _ = item
+            key = f"{tf_blk}:{sym}"
+            with _SHADOW_TF_LOCK:
+                if key in _SHADOW_TF_STATE["open"]:
+                    continue
+            sides = ("BUY", "SELL") if side_req == "BOTH" else (side_req,)
+            for _sd in sides:
+                try:
+                    setup, pts, _failed = _ap_verify_institutional_aplus(sym, _sd, interval=tf_blk)
+                except Exception:
+                    setup = None
+                if setup and float(setup.get("entry") or 0) > 0:
+                    with _SHADOW_TF_LOCK:
+                        _SHADOW_TF_STATE["open"][key] = {
+                            "tf": tf_blk,
+                            "symbol": sym,
+                            "side": _sd,
+                            "entry": float(setup["entry"]),
+                            "sl": float(setup.get("sl") or 0.0),
+                            "tp1": float(setup.get("tp1") or 0.0),
+                            "tp2": float(setup.get("tp2") or 0.0),
+                            "tp3": float(setup.get("tp3") or 0.0),
+                            "notional_usd": 250.0,
+                            "rem_pct": 1.0,
+                            "realized_usd": 0.0,
+                            "tp1_hit": False,
+                            "tp2_hit": False,
+                            "opened_ts": now_s,
+                        }
+                    tf_open_cnt += 1
+                    added = True
+                    break
+    if added:
+        _save_shadow_tf_ledger()
+
+
+def _get_live_cs_balance_and_tf_upnl(wallet_override=None):
+    """v224 Real-Time CoinSwitch PRO Balance + Per-TF Open Position uPnL snapshot.
+    Used directly to block/unblock timeframes in real time based on actual CoinSwitch equity."""
+    snap = {
+        "actual_equity_usd": 0.0,
+        "wallet_balance_usd": 0.0,
+        "total_open_upnl": 0.0,
+        "dd_pct": 0.0,
+        "dd_stage": 0,
+        "min_pf_gate": 1.10,
+        "max_live_tfs": 7,
+        "gate_label": "NORMAL (PF≥1.10x)",
+        "tf_open": {tf: {"count": 0, "upnl": 0.0, "wins": 0, "losses": 0} for tf in _ALL_TFS_ORDER},
+    }
+    try:
+        wd = wallet_override
+        if wd is None:
+            _wc, _wd = get_coinswitch_wallet(force=False)
+            if _wc == 200 and isinstance(_wd, dict):
+                wd = _wd
+        if isinstance(wd, dict):
+            eq = float(wd.get("hft_equity") or wd.get("margin_balance") or wd.get("equity") or 0.0)
+            wb = float(wd.get("hft_wallet_balance") or wd.get("wallet_balance") or eq or 0.0)
+            if eq > 0:
+                try:
+                    _ap_wallet_margin_tier(eq)
+                except Exception:
+                    pass
+            snap["actual_equity_usd"] = round(eq, 2)
+            snap["wallet_balance_usd"] = round(wb, 2)
+            pos_list = wd.get("positions") or []
+            tot_upnl = 0.0
+            for p in pos_list:
+                if not isinstance(p, dict):
+                    continue
+                sz = abs(float(p.get("size") or p.get("qty") or 0.0))
+                if sz <= 0:
+                    continue
+                upnl = float(p.get("unrealized_pnl") or p.get("upnl") or p.get("pnl") or 0.0)
+                tot_upnl += upnl
+                sym = str(p.get("symbol") or "").upper().replace("/", "")
+                tf_p = str(p.get("tf") or "").strip().lower()
+                if tf_p not in snap["tf_open"]:
+                    try:
+                        tf_p = _resolve_trade_tf(sym, float(p.get("entry_price") or p.get("entry") or 0.0), float(p.get("mark_price") or p.get("live") or 0.0), 0, int(time.time() * 1000))
+                    except Exception:
+                        tf_p = "5m"
+                if tf_p not in snap["tf_open"]:
+                    tf_p = "5m"
+                slot = snap["tf_open"][tf_p]
+                slot["count"] += 1
+                slot["upnl"] = round(slot["upnl"] + upnl, 2)
+                if upnl > 0.25:
+                    slot["wins"] += 1
+                elif upnl < -0.25:
+                    slot["losses"] += 1
+            snap["total_open_upnl"] = round(tot_upnl, 2)
+    except Exception:
+        pass
+
+    # Pull live DD stage from Smooth Taper Equity Tracker
+    try:
+        ts = _AP_TAPER_STATUS if isinstance(_AP_TAPER_STATUS, dict) else {}
+        dd_pct = float(ts.get("dd_pct") or 0.0)
+        dd_stage = int(ts.get("dd_stage") or 0)
+        snap["dd_pct"] = round(dd_pct, 2)
+        snap["dd_stage"] = dd_stage
+        if snap["actual_equity_usd"] <= 0 and float(ts.get("wallet_usd") or 0.0) > 0:
+            snap["actual_equity_usd"] = round(float(ts.get("wallet_usd") or 0.0), 2)
+        if dd_stage >= 2 or dd_pct >= 10.0:
+            snap["min_pf_gate"] = 1.35
+            snap["max_live_tfs"] = 1
+            snap["gate_label"] = f"DD≥10% SHIELD (#1 TF · PF≥1.35x)"
+        elif dd_stage == 1 or dd_pct >= 6.0:
+            snap["min_pf_gate"] = 1.25
+            snap["max_live_tfs"] = 7
+            snap["gate_label"] = f"DD≥6% TIGHT (PF≥1.25x)"
+        else:
+            snap["min_pf_gate"] = 1.10
+            snap["max_live_tfs"] = 7
+            snap["gate_label"] = "NORMAL (PF≥1.10x)"
+    except Exception:
+        pass
+    return snap
+
+
+def _attach_rolling_tf_metrics(tf_stats, live_trades, balance_snap=None):
+    """Attach Rolling-50 (Live + Backend Shadow) + Real-Time CoinSwitch Balance & Open uPnL metrics to each TF card."""
+    if balance_snap is None:
+        balance_snap = _get_live_cs_balance_and_tf_upnl()
+    by_tf_live = {tf: [] for tf in _ALL_TFS_ORDER}
+    for t in (live_trades or []):
+        tf_v = str(t.get("tf") or "15m")
+        if tf_v in by_tf_live:
+            by_tf_live[tf_v].append({
+                "ts_ms": int(t.get("ts_ms") or 0),
+                "net_pnl": float(t.get("net_pnl") or 0.0),
+                "outcome_class": str(t.get("outcome_class") or ""),
+                "source": "live",
+            })
+    with _SHADOW_TF_LOCK:
+        open_counts = {tf: 0 for tf in _ALL_TFS_ORDER}
+        for v in (_SHADOW_TF_STATE.get("open") or {}).values():
+            tf_o = str(v.get("tf") or "")
+            if tf_o in open_counts:
+                open_counts[tf_o] += 1
+        shadow_closed_copy = {tf: list((_SHADOW_TF_STATE.get("closed") or {}).get(tf) or []) for tf in _ALL_TFS_ORDER}
+
+    tf_open_map = (balance_snap.get("tf_open") or {})
+    min_pf_req = float(balance_snap.get("min_pf_gate") or 1.10)
+
+    for b in (tf_stats or []):
+        tf = b.get("tf")
+        if tf not in by_tf_live:
+            continue
+        merged = by_tf_live[tf] + shadow_closed_copy.get(tf, [])
+        merged.sort(key=lambda x: int(x.get("ts_ms") or 0), reverse=True)
+        window = merged[:ROLLING_TF_WINDOW]
+        r_wins = 0
+        r_losses = 0
+        r_gw = 0.0
+        r_gl = 0.0
+        r_net = 0.0
+        for row in window:
+            npnl = float(row.get("net_pnl") or 0.0)
+            r_net += npnl
+            oc = row.get("outcome_class")
+            if oc == "WIN":
+                r_wins += 1
+                r_gw += npnl
+            elif oc == "PURE_SL_LOSS":
+                r_losses += 1
+                r_gl += abs(npnl)
+            else:
+                if npnl < 0:
+                    r_gl += abs(npnl)
+
+        # Blend real-time CoinSwitch PRO open position uPnL for this timeframe
+        open_info = tf_open_map.get(tf) or {"count": 0, "upnl": 0.0, "wins": 0, "losses": 0}
+        open_upnl = float(open_info.get("upnl") or 0.0)
+        open_cnt = int(open_info.get("count") or 0)
+        open_w = int(open_info.get("wins") or 0)
+        open_l = int(open_info.get("losses") or 0)
+
+        eff_wins = r_wins + open_w
+        eff_losses = r_losses + open_l
+        eff_dec = eff_wins + eff_losses
+        r_wr = round((eff_wins / eff_dec) * 100.0, 1) if eff_dec > 0 else float(b.get("win_rate", 0.0))
+
+        eff_gw = r_gw + (open_upnl if open_upnl > 0 else 0.0)
+        eff_gl = r_gl + (abs(open_upnl) if open_upnl < 0 else 0.0)
+        if eff_gl > 0:
+            r_pf = round(eff_gw / eff_gl, 2)
+        elif eff_gw > 0:
+            r_pf = 99.99
+        else:
+            r_pf = 0.0
+        eff_r_net = round(r_net + open_upnl, 2)
+
+        b["rolling_window"] = ROLLING_TF_WINDOW
+        b["rolling_trades"] = len(window)
+        b["rolling_wins"] = eff_wins
+        b["rolling_losses"] = eff_losses
+        b["rolling_wr"] = r_wr
+        b["rolling_net"] = eff_r_net
+        b["rolling_pf"] = r_pf
+        b["live_open_count"] = open_cnt
+        b["live_open_upnl"] = round(open_upnl, 2)
+        b["live_eff_net"] = round(float(b.get("net_pnl", 0.0)) + open_upnl, 2)
+        b["cs_min_pf_gate"] = min_pf_req
+        b["cs_dd_stage"] = int(balance_snap.get("dd_stage") or 0)
+        b["cs_max_live_tfs"] = int(balance_snap.get("max_live_tfs") or 7)
+        b["shadow_open"] = open_counts.get(tf, 0)
+        b["shadow_closed"] = len(shadow_closed_copy.get(tf, []))
+
+        eff_net = max(float(b["live_eff_net"]), eff_r_net)
+        eff_pf = min(5.0, max(float(b.get("profit_factor", 0.0)), r_pf))
+        b["profit_score"] = round(max(0.0, eff_net) * max(0.5, eff_pf), 2)
+
+    ranked = sorted(
+        [b for b in (tf_stats or []) if float(b.get("profit_score", 0.0)) > 0],
+        key=lambda x: (float(x.get("profit_score", 0.0)), float(x.get("live_eff_net", x.get("net_pnl", 0.0))), float(x.get("profit_factor", 0.0))),
+        reverse=True,
+    )
+    top_score = float(ranked[0]["profit_score"]) if ranked else 1.0
+    rank_map = {b["tf"]: idx + 1 for idx, b in enumerate(ranked)}
+    for b in (tf_stats or []):
+        tf = b.get("tf")
+        b["profit_rank"] = rank_map.get(tf, 0)
+        sc = float(b.get("profit_score", 0.0))
+        if top_score > 0 and sc > 0:
+            ratio = sc / top_score
+            b["profit_weight"] = round(max(0.65, min(1.00, 0.65 + 0.35 * ratio)), 2)
+        else:
+            b["profit_weight"] = 0.65
+    return tf_stats
+
+
 def _compute_top3_from_tf_stats(tf_stats, history_synced=True):
-    """v220_vibranium_pf110: Strict Triple-Gate Qualification across ALL 7 TFs (5m–1d).
-    A timeframe executes IF AND ONLY IF:
-      1. Win Rate >= 80.0%
-      2. Net P&L > $0.00 (strictly positive)
-      3. Profit Factor >= 1.10x (optimal positive-expectancy threshold)
-    Zero fallback: bleeding or low-PF timeframes are strictly blocked."""
+    """v224 Real-Time CoinSwitch Balance + Rolling Shadow + Profit-Weighted Qualification (5m-1d).
+    Uses actual CoinSwitch PRO live balance & open uPnL to dynamically tighten/block/unblock TFs in real time:
+      - Normal (DD < 6%): WR >= 80.0%, Real-Time Eff Net > $0, Real-Time Eff PF >= 1.10x
+      - Stage 1 Balance Guard (DD >= 6%): Real-Time Eff PF >= 1.25x required
+      - Stage 2 Balance Guard (DD >= 10%): Real-Time Eff PF >= 1.35x & ONLY #1 highest-profit TF allowed."""
     if not history_synced:
         return [], list(_ALL_TFS_ORDER)
     exec_pool = list(_ALL_TFS_ORDER)
@@ -11347,21 +11765,41 @@ def _compute_top3_from_tf_stats(tf_stats, history_synced=True):
     if not has_any:
         active = list(exec_pool)
         return active, []
+
     elite_tfs = []
+    max_live_tfs = 7
     for b in (tf_stats or []):
         if b.get("tf") not in exec_pool:
             continue
+        min_pf_req = float(b.get("cs_min_pf_gate") or 1.10)
+        max_live_tfs = min(max_live_tfs, int(b.get("cs_max_live_tfs") or 7))
+
         wl_cnt = int(b.get("wins", 0)) + int(b.get("losses", 0))
         wr = float(b.get("win_rate", 0.0))
-        net = float(b.get("net_pnl", 0.0))
+        net = float(b.get("live_eff_net", b.get("net_pnl", 0.0)))
         pf = float(b.get("profit_factor", 0.0))
         if pf <= 0.0 and float(b.get("gross_win", 0.0)) > 0.0:
             gl = float(b.get("gross_loss", 0.0))
             pf = (float(b.get("gross_win", 0.0)) / gl) if gl > 0.0 else 99.99
-        if wl_cnt >= 1 and wr >= 80.0 and net > 0.0 and pf >= 1.10:
-            elite_tfs.append((pf, wr, net, int(b.get("trades", 0)), b["tf"]))
+
+        r_tr = int(b.get("rolling_trades", 0))
+        r_wr = float(b.get("rolling_wr", wr))
+        r_net = float(b.get("rolling_net", net))
+        r_pf = float(b.get("rolling_pf", pf))
+        open_upnl = float(b.get("live_open_upnl", 0.0))
+
+        # Instant real-time block if live CoinSwitch open positions drag rolling net <= 0 or PF below balance-adjusted gate
+        live_bleed_block = (open_upnl < -0.50 and (r_net <= 0.0 or r_pf < min_pf_req))
+
+        rolling_ok = (r_tr >= 5 and r_wr >= 80.0 and r_net > 0.0 and r_pf >= min_pf_req)
+        alltime_ok = (wl_cnt >= 1 and wr >= 80.0 and net > 0.0 and pf >= min_pf_req)
+        rolling_collapsed = (r_tr >= 15 and (r_wr < 70.0 or r_pf < 0.90))
+
+        if (not live_bleed_block) and (rolling_ok or (alltime_ok and not rolling_collapsed)):
+            p_score = float(b.get("profit_score", max(0.0, net) * max(0.5, pf)))
+            elite_tfs.append((p_score, max(net, r_net), max(pf, r_pf), max(wr, r_wr), b["tf"]))
     elite_tfs.sort(reverse=True)
-    active = [x[4] for x in elite_tfs]
+    active = [x[4] for x in elite_tfs[:max_live_tfs]]
     blocked = [tf for tf in _ALL_TFS_ORDER if tf not in active]
     return active, blocked
 
@@ -11400,6 +11838,12 @@ def _get_active_trading_timeframes(force_refresh=False):
                 _TOP2_TF_STATE["mode"] = cfg_tf
                 return [], list(_ALL_TFS_ORDER), cfg_tf
             if cfg_tf == "TOP3_AUTO":
+                try:
+                    _rt_bs_now = _get_live_cs_balance_and_tf_upnl()
+                    _rt_tr_src = (cached.get("trades") if isinstance(cached, dict) else []) or []
+                    _attach_rolling_tf_metrics(tfs_src, _rt_tr_src, balance_snap=_rt_bs_now)
+                except Exception:
+                    pass
                 act, blk = _compute_top3_from_tf_stats(tfs_src, history_synced=True)
                 paused = len(act) == 0 and any(int(b.get("trades", 0)) > 0 for b in tfs_src)
             elif cfg_tf == "TOP2_AUTO":
@@ -16792,8 +17236,10 @@ def get_coinswitch_recent_trades(days=0, force=False):
             b["profit_factor"] = 0.0
         tf_stats.append(b)
 
+    _cs_bal_snap_rt = _get_live_cs_balance_and_tf_upnl()
+    _attach_rolling_tf_metrics(tf_stats, trades, balance_snap=_cs_bal_snap_rt)
     active_tfs = [b for b in tf_stats if (b["wins"] + b["losses"]) > 0]
-    best_tf_obj = max(active_tfs, key=lambda x: (x["win_rate"], x["net_pnl"], x["trades"])) if active_tfs else None
+    best_tf_obj = max(active_tfs, key=lambda x: (x.get("profit_score", 0.0), x["net_pnl"], x["profit_factor"])) if active_tfs else None
 
     _cutoff_ms = int(_CSV_VERIFIED_BASELINE["cutoff_ms"])
     # v150: Always compute Overall Accuracy & Timeframe Accuracy from the EXACT SAME real CoinSwitch PRO closed trades (07 Dec -> Live)!
@@ -16920,6 +17366,17 @@ def get_coinswitch_recent_trades(days=0, force=False):
     trades = _merged_trades
     payload = {
         "tf_stats": tf_stats,
+        "shadow_tf_open_total": sum(int(b.get("shadow_open", 0)) for b in tf_stats),
+        "shadow_tf_closed_total": sum(int(b.get("shadow_closed", 0)) for b in tf_stats),
+        "rolling_tf_window": ROLLING_TF_WINDOW,
+        "cs_rt_balance_gate": {
+            "actual_equity_usd": _cs_bal_snap_rt.get("actual_equity_usd", 0.0),
+            "total_open_upnl": _cs_bal_snap_rt.get("total_open_upnl", 0.0),
+            "dd_pct": _cs_bal_snap_rt.get("dd_pct", 0.0),
+            "dd_stage": _cs_bal_snap_rt.get("dd_stage", 0),
+            "min_pf_gate": _cs_bal_snap_rt.get("min_pf_gate", 1.10),
+            "gate_label": _cs_bal_snap_rt.get("gate_label", "NORMAL (PF≥1.10x)"),
+        },
         "cs_sync_window_days": int(_CS_LIVE_DAILY_ROLLUP_CACHE.get("window_days") or 7),
         "cs_sync_earliest_date": (min(datetime.fromtimestamp(int(t["ts_ms"])/1000.0, tz=IST_TZ).strftime("%Y-%m-%d") for t in trades if int(t.get("ts_ms") or 0) > 0) if trades else str(_CS_LIVE_DAILY_ROLLUP_CACHE.get("earliest_date") or "")),
         "symbol_stats": _sym_map,
@@ -17580,10 +18037,15 @@ def _run_cloud_autopilot_once():
     if bool(_fl_bot.get("istGuard", True)):
         _ist_hr_blk = datetime.now(IST_TZ).hour
         if _ist_hr_blk in (0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 20, 21, 22, 23):
+            # v223: Hard-cancel any resting MAKER_POST_ONLY entry limit orders so nothing fills inside a blocked hour!
+            try:
+                _cs_cancel_stale_maker_orders(max_age_sec=0, open_syms=open_syms)
+            except Exception:
+                pass
             _ist_msg = f"DEAD HOUR ZONE ({_ist_hr_blk:02d}:00 IST · 9h Active / 15h Blocked)"
             CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_ist_msg}"
             _ap_set_trade_block(True, _ist_msg)
-            _ap_record_event("SKIP", "SESSION", "WAIT", f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST)", f"New entries paused during blocked IST hour {_ist_hr_blk:02d}:00 IST (open positions & trailing SL remain active).")
+            _ap_record_event("SKIP", "SESSION", "WAIT", f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST)", f"New entries & resting maker orders cancelled during blocked IST hour {_ist_hr_blk:02d}:00 IST (open positions & trailing SL remain active).")
             return
     if bool(_fl_bot.get("openSettleBlock", True)):
         _settle_m_ap = max(5, min(60, int(float(_ud_ws.get("openSettleMins", 15) or 15))))
@@ -17650,10 +18112,20 @@ def _run_cloud_autopilot_once():
             CLOUD_AUTOPILOT["last_status"] = "⏳ SYNCING COINSWITCH HISTORY: Waiting for TF accuracy before trading"
             _ap_set_trade_block(True, "Syncing CoinSwitch TF History")
             return
+    # v223 Backend Shadow Rolling Engine: always resolve open shadow trades & scan blocked TFs on backend!
+    try:
+        _px_map_shadow = {str(t.get("symbol", "")).upper(): float(t.get("lastPrice") or t.get("price") or 0.0) for t in (tickers or []) if t.get("symbol")}
+        _shadow_tf_resolve_open_positions(_px_map_shadow)
+        if _blk_tfs_now:
+            _shadow_tf_scan_blocked(top_cands, _blk_tfs_now, _px_map_shadow)
+    except Exception:
+        pass
+
     if not _act_tfs_now:
-        CLOUD_AUTOPILOT["last_status"] = "⛔ AUTO-PAUSED: No timeframe ≥80% WR, Net +$ & PF ≥1.10x (5m–1d)"
-        _ap_set_trade_block(True, "No Qualified TF (≥80% · +$ · PF≥1.10x)")
-        _ap_record_event("SKIP", "TF_GATE", "WAIT", "No Qualified Timeframe (≥80% & +$)", "Paused: No timeframe currently has ≥80% accuracy & Net +ve P&L.")
+        _sh_open_n = len(_SHADOW_TF_STATE.get("open") or {})
+        CLOUD_AUTOPILOT["last_status"] = f"🔄 BACKEND ROLLING (0/7 Live · {_sh_open_n} sim) — Auto-unlocks at Rolling ≥80% WR, +$ & PF ≥1.10x"
+        _ap_set_trade_block(True, f"Rolling on Backend ({_sh_open_n} sim · Waiting ≥80% · +$ · PF≥1.10x)")
+        _ap_record_event("SKIP", "TF_GATE", "WAIT", "Backend Rolling (0/7 Live)", f"Live orders paused while backend shadow tracker rolls all 7 TFs ({_sh_open_n} active sim trades) toward ≥80% WR, Net +$ & PF ≥1.10x.")
         return
 
     # v180 3-Consecutive-Loss / -$15 (2h) Auto Cool-Down Circuit Breaker (60 min pause on new entries)
@@ -17753,6 +18225,14 @@ def _run_cloud_autopilot_once():
     # Sort strictly by setup qualification & institutional score (Phoenix Money Flow removed)
     results.sort(key=lambda r: (1 if r[2] else 0, r[3]), reverse=True)
 
+    # v223 Profit-Weighted TF Sizing Map (top-profit TF = 1.00x, lower-profit TFs scaled 0.65x-1.00x)
+    _tf_weight_map = {}
+    try:
+        for _b_wt in ((_CS_RECENT_TRADES_CACHE.get("payload") or {}).get("tf_stats") or []):
+            _tf_weight_map[str(_b_wt.get("tf") or "").lower()] = float(_b_wt.get("profit_weight") or 1.0)
+    except Exception:
+        pass
+
     # v218l Live Portfolio Heat Calculation (unhedged open SL risk; BE/TP1-protected trades = $0 heat)
     _ae_heat_cfg = (get_user_defaults().get("autoExec") or {})
     _dyn_risk_pct_cfg = float(_ae_heat_cfg.get("constantRBaseRiskPct") or 0.50)
@@ -17842,7 +18322,7 @@ def _run_cloud_autopilot_once():
             "target3": setup["tp3"],
             "auto_tpsl": True,
             "prevent_duplicate": True,
-            "fixed_margin_usd": tier_margin,
+            "fixed_margin_usd": round(max(10.0, tier_margin * float((_tf_weight_map.get(str(setup.get("tf") or "").strip().lower(), 1.0)))), 2),
             "max_loss_pct": CLOUD_AUTOPILOT["max_loss_pct"],
             "leverage": "MAX",
             "margin_type": "ISOLATED",

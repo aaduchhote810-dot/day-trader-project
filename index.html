@@ -2723,7 +2723,7 @@
       prefMinRvol: 1.35,
       prefMinSlPct: 0.75,
       prefMinAdx: 19,
-      filters: { orb: true, obv: false, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: false, instFvg: false, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
+      filters: { orb: true, obv: false, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: true, obZone: true, gradeA: true, gradeAPlusOnly: true, instEma: false, instVwap: true, instRsiMacd: false, instLiqSweep: false, instFvg: false, instWhaleSelect: false, newsMacroGuard: true, antiChaseWick: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true, preSweepBE: false, dailyBreaker: false },
       dailyNetR: 0,
       dailyConsecLoss: 0,
       istDayKey: '',
@@ -8104,13 +8104,20 @@
       })();
       const signalOnlyTfs = Array.isArray(d.signal_only_tfs) ? d.signal_only_tfs : [];
       const blockedTfs = ALL_11_TFS.filter(t => !activeTfs.includes(t) && !signalOnlyTfs.includes(t));
+      const _shOpenTot = Number(d.shadow_tf_open_total || 0);
+      const _rollWinN = Number(d.rolling_tf_window || 50);
+      const _csGate = d.cs_rt_balance_gate || {};
+      const _csEq = Number(_csGate.actual_equity_usd || 0);
+      const _csUpnl = Number(_csGate.total_open_upnl || 0);
+      const _csMinPf = Number(_csGate.min_pf_gate || 1.10);
+      const _csGateTxt = _csEq > 0 ? ` · 💰 CS Eq $${_csEq.toFixed(2)} (uPnL ${fmtS(_csUpnl)} · ${_csGate.gate_label || 'NORMAL'})` : '';
       if (bestBanner) {
         if (isAutoPaused) {
-          bestBanner.textContent = '⛔ AUTO-PAUSED: No timeframe ≥80% accuracy & Net +ve across 5m–1d';
-          bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] border border-[#FCA5A5]';
+          bestBanner.textContent = `🔄 BACKEND ROLLING (0/${ALL_11_TFS.length} Live · ${_shOpenTot} sim) — Unlocks at ≥80% · +$ · PF≥${_csMinPf.toFixed(2)}x${_csGateTxt}`;
+          bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]';
         } else {
-          const _bLbl = `QUALIFIED (${activeTfs.length}/${ALL_11_TFS.length} · ≥80% · +$ · PF≥1.10x)`;
-          bestBanner.textContent = `★ ALL-TF ${_bLbl}: ${activeTfs.join(' + ')}  |  ⛔ BLOCKED (${blockedTfs.length}): ${blockedTfs.length ? blockedTfs.join(', ') : 'None'}`;
+          const _bLbl = `PROFIT-RANKED (${activeTfs.length}/${ALL_11_TFS.length} · ≥80% · +$ · PF≥${_csMinPf.toFixed(2)}x)`;
+          bestBanner.textContent = `★ ${_bLbl}: ${activeTfs.join(' → ')}  |  🔄 ROLLING (${blockedTfs.length} · ${_shOpenTot} sim)${_csGateTxt}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
         }
       }
@@ -8123,18 +8130,29 @@
           const wr = Number(b.win_rate || 0);
           const pnl = Number(b.net_pnl || 0);
           const pf = Number(b.profit_factor || 0);
+          const rWr = Number(b.rolling_wr !== undefined ? b.rolling_wr : wr);
+          const rPf = Number(b.rolling_pf !== undefined ? b.rolling_pf : pf);
+          const rNet = Number(b.rolling_net !== undefined ? b.rolling_net : pnl);
+          const rTr = Number(b.rolling_trades || 0);
+          const shOpen = Number(b.shadow_open || 0);
+          const pRank = Number(b.profit_rank || 0);
+          const pWt = Number(b.profit_weight || 1.0);
           const pfTxt = !hasTrades ? 'PF —' : (pf >= 99 ? 'PF ∞' : `PF ${pf.toFixed(2)}x`);
-          const pfCls = !hasTrades ? 'text-[#635B85] bg-[#F3F0FF]' : (pf >= 1.5 ? 'text-[#15803D] bg-[#DCFCE7]' : (pf >= 1.15 ? 'text-[#6D28D9] bg-[#EDE9FE]' : 'text-[#DC2626] bg-[#FEE2E2]'));
-          const wrCls = !hasTrades ? 'text-[#635B85]' : (wr >= 55 ? 'text-[#15803D]' : (wr >= 45 ? 'text-[#6D28D9]' : 'text-[#DC2626]'));
+          const pfCls = !hasTrades ? 'text-[#635B85] bg-[#F3F0FF]' : (pf >= 1.5 ? 'text-[#15803D] bg-[#DCFCE7]' : (pf >= 1.10 ? 'text-[#6D28D9] bg-[#EDE9FE]' : 'text-[#DC2626] bg-[#FEE2E2]'));
+          const wrCls = !hasTrades ? 'text-[#635B85]' : (wr >= 80 ? 'text-[#15803D]' : (wr >= 75 ? 'text-[#6D28D9]' : 'text-[#DC2626]'));
           const pnlCls = pnl >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]';
           const cardCls = isActive
             ? 'border-[#15803D] bg-[#ECFDF5] ring-1 ring-[#15803D]/30'
-            : (isSignalOnly ? 'border-[#6366F1] bg-[#EEF2FF]/80 ring-1 ring-[#6366F1]/20' : 'border-[#FECACA] bg-[#FEF2F2]/60 opacity-80');
+            : (isSignalOnly ? 'border-[#6366F1] bg-[#EEF2FF]/80 ring-1 ring-[#6366F1]/20' : 'border-[#FCD34D] bg-[#FFFBEB]/70');
+          const rankTag = (pRank > 0) ? ` #${pRank}` : '';
           const badgeHtml = isActive
-            ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#15803D] text-white">✓ TRADING</span>'
+            ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#15803D] text-white">✓ LIVE${rankTag} (${Math.round(pWt*100)}%)</span>`
             : (isSignalOnly
               ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#4F46E5] text-white">🧭 SIGNAL ONLY</span>'
-              : '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626]">⛔ BLOCKED</span>');
+              : `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]">🔄 ROLLING${shOpen > 0 ? ' · ' + shOpen + 'sim' : ''}</span>`);
+          const rPfTxt = rTr > 0 ? (rPf >= 99 ? '∞' : rPf.toFixed(2) + 'x') : '—';
+          const rOk = (rTr >= 5 && rWr >= 80 && rNet > 0 && rPf >= 1.10);
+          const rollCls = rOk ? 'text-[#15803D] font-bold' : 'text-[#6B7280]';
           return `
             <div class="rounded-lg px-2.5 py-2 border ${cardCls}">
               <div class="flex items-center justify-between gap-1">
@@ -8147,6 +8165,7 @@
               </div>
               <div class="text-[10px] text-[#4C4570]">${b.wins}W / ${b.losses}L · ${b.trades} tr</div>
               <div class="text-[10px] font-bold ${isSignalOnly ? 'text-[#4338CA]' : pnlCls}">${isSignalOnly ? 'HTF Align Filter' : (hasTrades ? fmtS(pnl) : '$0.00')}</div>
+              <div class="text-[9px] font-mono-num mt-0.5 pt-0.5 border-t border-black/5 ${rollCls}">Roll(${rTr}): ${rTr > 0 ? rWr.toFixed(1) + '%' : '—'} · PF ${rPfTxt} · ${fmtS(rNet)}${Number(b.live_open_count || 0) > 0 ? ` · Open ${fmtS(Number(b.live_open_upnl || 0))}` : ''}</div>
             </div>
           `;
         }).join('');
@@ -10926,7 +10945,7 @@
       state.timeframe = 'AUTO';
       state.prefTp1R = 1.0; state.prefTp2R = 1.8; state.prefTp3R = 2.8; state.prefTp4R = 4.0; state.prefTp5R = 5.5; state.prefTp1QtyPct = 20; state.prefTp2QtyPct = 20; state.prefTp3QtyPct = 20; state.prefTp4QtyPct = 20; state.prefTp5QtyPct = 10;
       state.prefMinRR = 1.5; state.prefMinRvol = 1.5; state.prefMinSlPct = 0.45; state.prefMinAdx = 20;
-      state.filters = { orb: true, obv: false, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: false, obZone: true };
+      state.filters = { orb: true, obv: false, rvol: true, supertrend: true, adx: true, squeeze: false, minSl: true, minRR: true, istGuard: true, obZone: true };
       saveUserPrefs();
       syncPrefsToUI();
       recalcThreeTPs();
