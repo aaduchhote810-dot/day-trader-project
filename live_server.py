@@ -5913,7 +5913,7 @@ def _v231_get_pre_dead_be_window(dt_ist=None):
             return True, f"{now_ist.strftime('%Y-%m-%d')}_{h:02d}{m_lo:02d}", cliff_lbl
     return False, "", ""
 
-_V232_DEC17_START_MS = int(datetime(2026, 12, 17, 0, 0, 0, tzinfo=IST_TZ).timestamp() * 1000)
+_V232_DEC17_START_MS = int(datetime(2026, 12, 17, 0, 0, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))).timestamp() * 1000)
 
 def _v232_is_entry_in_open_window_dec17(entry_ts_ms, ist_guard_on=True, settle_on=True, settle_mins=15, pure_crypto=True):
     """v232: Returns True iff trade entry_ts_ms is >= 2026-12-17 00:00:00 IST AND inside the exact
