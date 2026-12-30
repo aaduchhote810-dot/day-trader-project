@@ -11123,7 +11123,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v232_v57_roll100_openwin_dec17"
+DESK_CONFIG_VERSION = "v233_v57_roll100_70wr_openwin"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11936,7 +11936,7 @@ def _compute_top3_from_tf_stats(tf_stats, history_synced=True):
         # Instant real-time block if live CoinSwitch open positions drag rolling net <= 0 or PF below balance-adjusted gate
         live_bleed_block = (open_upnl < -0.50 and (r_net <= 0.0 or r_pf < min_pf_req))
 
-        rolling_ok = (r_tr >= 5 and r_wr >= 80.0 and r_net > 0.0 and r_pf >= min_pf_req)
+        rolling_ok = (r_tr >= 5 and r_wr >= 70.0 and r_net > 0.0 and r_pf >= min_pf_req)
         alltime_ok = (wl_cnt >= 1 and wr >= 80.0 and net > 0.0 and pf >= min_pf_req)
         # v231: Only trigger collapse guard when Rolling(100) is actually bleeding (Net <= $0 or PF < 0.95x)
         rolling_collapsed = (r_tr >= 15 and (r_net <= 0.0 or r_pf < 0.95))
@@ -18277,7 +18277,7 @@ def _run_cloud_autopilot_once():
 
     if not _act_tfs_now:
         _sh_open_n = len(_SHADOW_TF_STATE.get("open") or {})
-        CLOUD_AUTOPILOT["last_status"] = f"🔄 BACKEND ROLLING-100 (0/7 Live · {_sh_open_n} sim) — Auto-unlocks at Rolling ≥80% WR, +$ & PF ≥1.10x"
+        CLOUD_AUTOPILOT["last_status"] = f"🔄 BACKEND ROLLING-100 (0/7 Live · {_sh_open_n} sim) — Auto-unlocks at Roll ≥70% / All ≥80% · +$ · PF ≥1.10x"
         _ap_set_trade_block(True, f"Rolling-100 on Backend ({_sh_open_n} sim · Waiting ≥80% · +$ · PF≥1.10x)")
         _ap_record_event("SKIP", "TF_GATE", "WAIT", "Backend Rolling-100 (0/7 Live)", f"Live orders paused while backend shadow tracker rolls all 7 TFs ({_sh_open_n} active sim trades) toward ≥80% WR, Net +$ & PF ≥1.10x.")
         return

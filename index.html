@@ -8122,7 +8122,7 @@
           bestBanner.textContent = `🔄 BACKEND ROLLING-${_rollWinN} (0/${ALL_11_TFS.length} Live · ${_shOpenTot} sim) — Unlocks at ≥80% · +$ · PF≥${_csMinPf.toFixed(2)}x${_csGateTxt}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]';
         } else {
-          const _bLbl = `PROFIT-RANKED (${activeTfs.length}/${ALL_11_TFS.length} · ≥80% · +$ · PF≥${_csMinPf.toFixed(2)}x)`;
+          const _bLbl = `PROFIT-RANKED (${activeTfs.length}/${ALL_11_TFS.length} · Roll≥70% / All≥80% · +$ · PF≥${_csMinPf.toFixed(2)}x)`;
           bestBanner.textContent = `★ ${_bLbl}: ${activeTfs.join(' → ')}  |  🔄 ROLL-${_rollWinN} (${blockedTfs.length} · ${_shOpenTot} sim)${_csGateTxt}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
         }
@@ -8157,7 +8157,7 @@
               ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#4F46E5] text-white">🧭 SIGNAL ONLY</span>'
               : `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]">🔄 ROLLING${shOpen > 0 ? ' · ' + shOpen + 'sim' : ''}</span>`);
           const rPfTxt = rTr > 0 ? (rPf >= 99 ? '∞' : rPf.toFixed(2) + 'x') : '—';
-          const rOk = (rTr >= 5 && rWr >= 80 && rNet > 0 && rPf >= 1.10);
+          const rOk = (rTr >= 5 && rWr >= 70 && rNet > 0 && rPf >= 1.10);
           const rollCls = rOk ? 'text-[#15803D] font-bold' : 'text-[#6B7280]';
           return `
             <div class="rounded-lg px-2.5 py-2 border ${cardCls}">
@@ -8517,7 +8517,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v232_v57_roll100_openwin_dec17';
+    const DT_CONFIG_VERSION = 'v233_v57_roll100_70wr_openwin';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
