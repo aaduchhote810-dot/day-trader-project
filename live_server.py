@@ -547,18 +547,34 @@ def execute_broker_order(payload):
     _order_source = str(payload.get("source") or "").strip().lower()
     _order_tf = str(payload.get("tf") or payload.get("timeframe") or payload.get("interval") or "").strip().lower()
 
-    # v223 Guard 0: Hard IST Dead-Hour Shield inside execute_broker_order() (blocks ALL non-reduce-only entries during blocked hours)
+    # v231 Guard 0A: Hard 30-Min Max-$10 IST Shield inside execute_broker_order()
     if (not _is_reduce_only) and (not _is_manual_override):
         try:
             _ud_exec_g = get_user_defaults()
             _fl_exec_g = (_ud_exec_g.get("filters") or {})
             if bool(_fl_exec_g.get("istGuard", True)):
-                _ist_hr_exec = datetime.now(IST_TZ).hour
-                if _ist_hr_exec in (0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 20, 21, 22, 23):
+                _ist_blk_exec, _, _ist_slot_lbl = _v231_is_ist_slot_blocked()
+                if _ist_blk_exec:
                     return 423, {
                         "ok": False,
-                        "error": f"IST 15-Hr Dead Hour Shield active ({_ist_hr_exec:02d}:00 IST). New entries blocked (Active: 08:00-15:59 & 19:00-19:59 IST).",
+                        "error": f"IST 30m Max-$10 Shield active ({_ist_slot_lbl} · 18h Open / 6h Blocked). New entries blocked.",
                         "blocked_reason": "IST_DEAD_HOUR_SHIELD",
+                    }
+            # v231 Guard 0B: Hard Regional Market-Open 15m Cooldown inside execute_broker_order()
+            if bool(_fl_exec_g.get("openSettleBlock", True)):
+                _settle_m_ex = max(5, min(60, int(float(_ud_exec_g.get("openSettleMins", 15) or 15))))
+                _settle_ok_ex, _settle_lbl_ex = _check_major_market_open_settle(_settle_m_ex, pure_crypto=bool(_fl_exec_g.get("pureCryptoOnly", True)))
+                if _settle_ok_ex:
+                    _now_ist_ex = datetime.now(IST_TZ)
+                    _ist_min_ex = _now_ist_ex.hour * 60 + _now_ist_ex.minute
+                    if (5 * 60 + 30) <= _ist_min_ex < (5 * 60 + 30 + _settle_m_ex):
+                        _settle_ok_ex = False
+                        _settle_lbl_ex = f"Crypto UTC Daily Open Settle ({_settle_m_ex}m · 05:30 IST)"
+                if not _settle_ok_ex:
+                    return 423, {
+                        "ok": False,
+                        "error": f"Regional Market-Open Cooldown active ({_settle_lbl_ex}). New entries blocked.",
+                        "blocked_reason": "REGIONAL_OPEN_COOLDOWN",
                     }
         except Exception:
             pass
@@ -5865,6 +5881,38 @@ def _check_major_market_open_settle(settle_mins=15, now_utc=None, pure_crypto=Fa
             continue
     return True, "Market Open Clear"
 
+# === v231 30-MIN MAX-$10 LOSS IST SHIELD + BE-ONLY PRE-DEAD GUARD (Dec 17-30 Verified) ===
+# Blocked 30-min IST slots (12/48 = 6.0h blocked, 36/48 = 18.0h open; keeping 20:15-20:29 open):
+#   01:30-01:59 (3), 05:00-06:59 (10,11,12,13), 14:30-14:59 (29),
+#   15:30-16:59 (31,32,33), 18:30-18:59 (37), 20:30-20:59 (41), 21:30-21:59 (43)
+_V231_BLOCKED_IST_SLOTS_30M = frozenset({3, 10, 11, 12, 13, 29, 31, 32, 33, 37, 41, 43})
+_V231_BLOCKED_SCHEDULE_LABEL = "01:30-01:59, 05:00-06:59, 14:30-14:59, 15:30-16:59, 18:30-18:59, 20:30-20:59, 21:30-21:59 IST"
+_V231_PRE_DEAD_BE_WINDOWS = (
+    (1, 20, 29, "01:30"),
+    (4, 50, 59, "05:00"),
+    (14, 20, 29, "14:30"),
+    (15, 20, 29, "15:30"),
+    (18, 20, 29, "18:30"),
+    (20, 20, 29, "20:30"),
+    (21, 20, 29, "21:30"),
+)
+_V231_PRE_DEAD_WINDOWS_LABEL = "01:20, 04:50, 14:20, 15:20, 18:20, 20:20, 21:20 IST (BE-Only)"
+
+def _v231_is_ist_slot_blocked(dt_ist=None):
+    now_ist = dt_ist or datetime.now(IST_TZ)
+    slot_idx = now_ist.hour * 2 + (1 if now_ist.minute >= 30 else 0)
+    is_blk = slot_idx in _V231_BLOCKED_IST_SLOTS_30M
+    slot_start = f"{now_ist.hour:02d}:{'30' if now_ist.minute >= 30 else '00'}"
+    slot_end = f"{now_ist.hour:02d}:{'59' if now_ist.minute >= 30 else '29'}"
+    return is_blk, slot_idx, f"{slot_start}-{slot_end} IST"
+
+def _v231_get_pre_dead_be_window(dt_ist=None):
+    now_ist = dt_ist or datetime.now(IST_TZ)
+    for h, m_lo, m_hi, cliff_lbl in _V231_PRE_DEAD_BE_WINDOWS:
+        if now_ist.hour == h and m_lo <= now_ist.minute <= m_hi:
+            return True, f"{now_ist.strftime('%Y-%m-%d')}_{h:02d}{m_lo:02d}", cliff_lbl
+    return False, "", ""
+
 
 _BTC_LEADER_CACHE = {"ts": 0.0, "data": None}
 _FUNDING_RATE_CACHE = {}  # sym -> {"ts": float, "pct": float}
@@ -11030,7 +11078,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v228_ist_filtered_tf_roll"
+DESK_CONFIG_VERSION = "v231_v57_roll100_max10_be"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11379,11 +11427,11 @@ def _compute_top2_from_tf_stats(tf_stats, history_synced=True):
 # using real live market prices + 4-TP staircase/SL so a blocked TF can roll back
 # to >=80% WR, Net +$ & PF >=1.10x and auto-unlock without ever freezing at 0/7.
 SHADOW_TF_LEDGER_FILE = os.path.join(ROOT_DIR, "shadow_tf_ledger.json")
-ROLLING_TF_WINDOW = 50
+ROLLING_TF_WINDOW = 100
 _SHADOW_TF_LOCK = threading.Lock()
 _SHADOW_TF_STATE = {
     "open": {},       # key = f"{tf}:{sym}" -> dict
-    "closed": {},     # key = tf -> list of closed shadow trades (newest last, capped 120)
+    "closed": {},     # key = tf -> list of closed shadow trades (newest last, capped 200)
     "last_scan_ts": 0.0,
 }
 
@@ -11406,7 +11454,7 @@ def _save_shadow_tf_ledger():
         with _SHADOW_TF_LOCK:
             payload = {
                 "open": dict(_SHADOW_TF_STATE.get("open") or {}),
-                "closed": {k: (v[-120:] if isinstance(v, list) else []) for k, v in (_SHADOW_TF_STATE.get("closed") or {}).items()},
+                "closed": {k: (v[-200:] if isinstance(v, list) else []) for k, v in (_SHADOW_TF_STATE.get("closed") or {}).items()},
             }
         tmp_f = SHADOW_TF_LEDGER_FILE + ".tmp"
         with open(tmp_f, "w", encoding="utf-8") as f:
@@ -11514,8 +11562,8 @@ def _shadow_tf_resolve_open_positions(price_map):
                     "reason": close_reason,
                     "source": "shadow",
                 })
-                if len(lst) > 120:
-                    closed_map[tf_k] = lst[-120:]
+                if len(lst) > 200:
+                    closed_map[tf_k] = lst[-200:]
                 open_map.pop(k, None)
                 changed = True
     if changed:
@@ -11672,35 +11720,6 @@ def _get_live_cs_balance_and_tf_upnl(wallet_override=None):
     return snap
 
 
-_IST_ACTIVE_HOURS_SET = {8, 9, 10, 11, 12, 13, 14, 15, 19}
-
-def _is_trade_in_ist_active_hours(t):
-    """Returns True if trade timestamp (entry_ts_ms or ts_ms) falls inside the 9 Active IST Shield hours (08-15, 19 IST)."""
-    try:
-        raw_ms = t.get("entry_ts_ms") or t.get("opened_ms") or t.get("ts_ms") or t.get("ts") or 0
-        ms = float(raw_ms or 0)
-        if ms <= 0:
-            return True
-        if ms > 1e12:
-            ms /= 1000.0
-        hr = datetime.fromtimestamp(ms, IST_TZ).hour
-        return hr in _IST_ACTIVE_HOURS_SET
-    except Exception:
-        return True
-
-def _filter_trades_for_ist_tf_gate(trades_list):
-    """When istGuard is ON, filters closed trades to the 9 Active IST Shield hours so dead-hour losses don't pollute TF qualification."""
-    try:
-        _ist_on = bool((get_user_defaults().get("filters") or {}).get("istGuard", True))
-    except Exception:
-        _ist_on = True
-    if not _ist_on or not trades_list:
-        return list(trades_list or []), False
-    filtered = [t for t in trades_list if _is_trade_in_ist_active_hours(t)]
-    if not filtered:
-        return list(trades_list), False
-    return filtered, True
-
 
 def _attach_rolling_tf_metrics(tf_stats, live_trades, balance_snap=None):
     """Attach Rolling-50 (Live + Backend Shadow) + Real-Time CoinSwitch Balance & Open uPnL metrics to each TF card."""
@@ -11760,7 +11779,7 @@ def _attach_rolling_tf_metrics(tf_stats, live_trades, balance_snap=None):
         open_w = int(open_info.get("wins") or 0)
         open_l = int(open_info.get("losses") or 0)
 
-        # v228: Keep Roll(50) WR strictly on CLOSED trades so intrabar open red ticks don't falsely drop WR,
+        # v228: Keep Roll(100) WR strictly on CLOSED trades so intrabar open red ticks don't falsely drop WR,
         # while still blending live CoinSwitch open uPnL into Roll Net & Roll PF for real-time balance protection!
         eff_wins = r_wins
         eff_losses = r_losses
@@ -11816,9 +11835,11 @@ def _attach_rolling_tf_metrics(tf_stats, live_trades, balance_snap=None):
     return tf_stats
 
 
+
+
 def _compute_top3_from_tf_stats(tf_stats, history_synced=True):
-    """v224 Real-Time CoinSwitch Balance + Rolling Shadow + Profit-Weighted Qualification (5m-1d).
-    Uses actual CoinSwitch PRO live balance & open uPnL to dynamically tighten/block/unblock TFs in real time:
+    """v231 Real-Time CoinSwitch Balance + Rolling-100 Shadow + Profit-Weighted Qualification (5m-1d).
+    Scores TFs on FULL Dec 17-present history (unfiltered 24h trade history) + Rolling-100 closed-only WR:
       - Normal (DD < 6%): WR >= 80.0%, Real-Time Eff Net > $0, Real-Time Eff PF >= 1.10x
       - Stage 1 Balance Guard (DD >= 6%): Real-Time Eff PF >= 1.25x required
       - Stage 2 Balance Guard (DD >= 10%): Real-Time Eff PF >= 1.35x & ONLY #1 highest-profit TF allowed."""
@@ -11857,7 +11878,7 @@ def _compute_top3_from_tf_stats(tf_stats, history_synced=True):
 
         rolling_ok = (r_tr >= 5 and r_wr >= 80.0 and r_net > 0.0 and r_pf >= min_pf_req)
         alltime_ok = (wl_cnt >= 1 and wr >= 80.0 and net > 0.0 and pf >= min_pf_req)
-        # v228: Only trigger collapse guard when Rolling(50) is actually bleeding (Net <= $0 or PF < 0.95x), never when Roll(50) is profitable!
+        # v231: Only trigger collapse guard when Rolling(100) is actually bleeding (Net <= $0 or PF < 0.95x)
         rolling_collapsed = (r_tr >= 15 and (r_net <= 0.0 or r_pf < 0.95))
 
         if (not live_bleed_block) and (rolling_ok or (alltime_ok and not rolling_collapsed)):
@@ -11906,8 +11927,7 @@ def _get_active_trading_timeframes(force_refresh=False):
                 try:
                     _rt_bs_now = _get_live_cs_balance_and_tf_upnl()
                     _rt_tr_all = (cached.get("trades") if isinstance(cached, dict) else []) or []
-                    _rt_tr_src, _ = _filter_trades_for_ist_tf_gate(_rt_tr_all)
-                    _attach_rolling_tf_metrics(tfs_src, _rt_tr_src, balance_snap=_rt_bs_now)
+                    _attach_rolling_tf_metrics(tfs_src, _rt_tr_all, balance_snap=_rt_bs_now)
                 except Exception:
                     pass
                 act, blk = _compute_top3_from_tf_stats(tfs_src, history_synced=True)
@@ -14987,12 +15007,13 @@ def _get_ist_7d_shield_status(trades_override=None):
     except Exception:
         _enabled = False
         _entry_guard_on = True
-    _entry_blk = [0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 20, 21, 22, 23]
-    _entry_open = [h for h in range(24) if h not in _entry_blk]
-    _entry_now_blk = bool(_entry_guard_on and (_hr_now in _entry_blk))
     _now_ist_dt = datetime.now(IST_TZ)
+    _slot_blk_now, _slot_idx_now, _slot_lbl_now = _v231_is_ist_slot_blocked(_now_ist_dt)
+    _entry_blk = [5, 6, 16]  # Full-hour blocks; partial 30m blocks are tracked in ist_entry_blocked_slots_30m
+    _entry_open = [h for h in range(24) if h not in _entry_blk]
+    _entry_now_blk = bool(_entry_guard_on and _slot_blk_now)
     _pre_dead_on = bool(_fl_ist.get("preSweepBE", True)) if "_fl_ist" in locals() else True
-    _pre_dead_active = bool(_pre_dead_on and (_now_ist_dt.hour in (15, 19)) and (_now_ist_dt.minute >= 50))
+    _pre_dead_active, _, _ = _v231_get_pre_dead_be_window(_now_ist_dt) if _pre_dead_on else (False, "", "")
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
     _now_blk = bool(_enabled and (_hr_now in _blk_set))
     _now_half = bool((_enabled and (_hr_now in _half)) or _is_hol_now)
@@ -15004,6 +15025,11 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_entry_guard_enabled": _entry_guard_on,
         "ist_entry_blocked_hours": _entry_blk,
         "ist_entry_open_hours": _entry_open,
+        "ist_entry_blocked_slots_30m": sorted(_V231_BLOCKED_IST_SLOTS_30M),
+        "ist_entry_open_hours_count": 18.0,
+        "ist_entry_blocked_hours_count": 6.0,
+        "ist_entry_slot_label": _slot_lbl_now,
+        "ist_entry_schedule_label": _V231_BLOCKED_SCHEDULE_LABEL,
         "ist_entry_now_blocked": _entry_now_blk,
         "ist_hour_now": _hr_now,
         "ist_now_blocked": _now_blk,
@@ -15012,7 +15038,8 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_holiday_name": _hol_name,
         "pre_dead_guard_enabled": _pre_dead_on,
         "pre_dead_guard_active": _pre_dead_active,
-        "pre_dead_guard_windows": "15:50 & 19:50 IST",
+        "pre_dead_guard_mode": "BE_ONLY",
+        "pre_dead_guard_windows": _V231_PRE_DEAD_WINDOWS_LABEL,
         "smooth_taper_status": dict(_AP_TAPER_STATUS),
         "ist_session_mode": "PAUSED" if (_now_blk or _entry_now_blk) else ("HOLIDAY_50" if _is_hol_now else ("US_OPEN_50" if (_enabled and _hr_now in _half) else "FULL_100")),
     }
@@ -15178,11 +15205,11 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         ("instRsiMacd", f"RSI {rsi:.0f}", p9_rsi),
         ("instRsiMacd", "MACD", p10_macd),
     ]
-    # v218f TRUE Entry-Time Dead Hours IST Shield (blocks 00, 03-04, 06-08, 10, 16-17, 22-23 IST; keeps 01-02, 05, 09, 11-15, 18-21 IST open)
+    # v231 30-Min Max-$10 IST Shield (18h Open / 6h Blocked; keeps 20:15-20:29 open)
     if bool(fl.get("istGuard", True)):
-        _ist_hr_now = datetime.now(IST_TZ).hour
-        _ist_ok = _ist_hr_now not in (0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 20, 21, 22, 23)
-        all_checks.append(("istGuard", f"IST Dead Hour ({_ist_hr_now:02d}:00 IST)", _ist_ok))
+        _ist_blk_now, _, _ist_slot_now = _v231_is_ist_slot_blocked()
+        _ist_ok = not _ist_blk_now
+        all_checks.append(("istGuard", f"IST 30m Max-$10 Shield ({_ist_slot_now})", _ist_ok))
     # v185 Ultimate Red-Window IST Shield (17-18 Dec verified: blocks 03-04 & 06-10 IST; 21:00-21:59 IST open for trading)
     if bool(fl.get("ultimateSessionShield", True)):
         _ult_hr = datetime.now(IST_TZ).hour
@@ -16457,57 +16484,35 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
         except Exception:
             pass
 
-        # v222 Pre-Dead-Hour Carryover SL Guard (15:50 & 19:50 IST):
-        # 10 minutes before Dead-Hour Zones (16:00 & 20:00 IST):
+        # v231 BE-Only Pre-Dead Market-Sweep Guard (01:20, 04:50, 14:20, 15:20, 18:20, 20:20, 21:20 IST):
+        # 10 minutes before each blocked cliff:
         #   - Profitable open positions -> move SL to Fee-Adjusted Breakeven
-        #   - Losing open positions     -> tighten SL 50% closer to current mark price
+        #   - Losing open positions     -> UNTOUCHED (no -50% SL tightening so winners can survive noise)
         try:
             if bool((_ud.get("filters") or {}).get("preSweepBE", True)):
                 _ps_now = datetime.now(IST_TZ)
-                if _ps_now.hour in (15, 19) and _ps_now.minute >= 50:
-                    _pd_tag = f"{_ps_now.strftime('%Y-%m-%d')}_{_ps_now.hour:02d}"
-                    if tr.get("pre_dead_guard_tag") != _pd_tag:
-                        _ps_in_profit = (mark > entry * 1.0015) if is_buy else (mark < entry * 0.9985)
-                        if _ps_in_profit:
-                            _ps_be = (entry * 1.0012) if is_buy else (entry * 0.9988)
-                            _ps_better = (ex_sl <= 0) or (is_buy and _ps_be > ex_sl) or ((not is_buy) and _ps_be < ex_sl)
-                            _ps_valid = (is_buy and _ps_be < mark * 0.999) or ((not is_buy) and _ps_be > mark * 1.001)
-                            if _ps_better and _ps_valid:
-                                ok_ps, err_ps = _cs_set_trading_stop(sym, _ps_be, side=side, clear_tp=False, trigger_by="LastPrice")
-                                if ok_ps:
-                                    tr["current_sl"] = float(_cs_fmt_sl_price(_ps_be, symbol=sym) or _ps_be)
-                                    tr["sweep_be_applied"] = True
-                                    tr["pre_dead_guard_tag"] = _pd_tag
-                                    ex_sl = tr["current_sl"]
-                                    updates_made.append({"symbol": sym, "action": f"PRE-DEAD BE ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)", "new_sl": round(ex_sl, 6), "ok": True})
-                                    _ap_record_event(
-                                        "TP", sym, side,
-                                        f"🛡️ PRE-DEAD-HOUR BE · {sym} SL → ${ex_sl:.6g} ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)",
-                                        f"Moved profitable position SL to Fee-Adjusted Breakeven 10m before {_ps_now.hour+1:02d}:00 IST Dead Hour Zone.",
-                                    )
-                            else:
+                _pd_active, _pd_tag, _pd_cliff = _v231_get_pre_dead_be_window(_ps_now)
+                if _pd_active and tr.get("pre_dead_guard_tag") != _pd_tag:
+                    _ps_in_profit = (mark > entry * 1.0015) if is_buy else (mark < entry * 0.9985)
+                    if _ps_in_profit:
+                        _ps_be = (entry * 1.0012) if is_buy else (entry * 0.9988)
+                        _ps_better = (ex_sl <= 0) or (is_buy and _ps_be > ex_sl) or ((not is_buy) and _ps_be < ex_sl)
+                        _ps_valid = (is_buy and _ps_be < mark * 0.999) or ((not is_buy) and _ps_be > mark * 1.001)
+                        if _ps_better and _ps_valid:
+                            ok_ps, err_ps = _cs_set_trading_stop(sym, _ps_be, side=side, clear_tp=False, trigger_by="LastPrice")
+                            if ok_ps:
+                                tr["current_sl"] = float(_cs_fmt_sl_price(_ps_be, symbol=sym) or _ps_be)
+                                tr["sweep_be_applied"] = True
                                 tr["pre_dead_guard_tag"] = _pd_tag
-                        elif ex_sl > 0:
-                            # Losing open position: tighten SL 50% closer to mark price (min 0.25% safe distance from mark)
-                            _tight_sl = (mark - 0.50 * (mark - ex_sl)) if is_buy else (mark + 0.50 * (ex_sl - mark))
-                            _min_gap_sl = (mark * 0.9975) if is_buy else (mark * 1.0025)
-                            _tight_sl = min(_tight_sl, _min_gap_sl) if is_buy else max(_tight_sl, _min_gap_sl)
-                            _ps_better = (is_buy and _tight_sl > ex_sl * 1.0005) or ((not is_buy) and _tight_sl < ex_sl * 0.9995)
-                            _ps_valid = (is_buy and _tight_sl < mark * 0.998) or ((not is_buy) and _tight_sl > mark * 1.002)
-                            if _ps_better and _ps_valid:
-                                ok_ps, err_ps = _cs_set_trading_stop(sym, _tight_sl, side=side, clear_tp=False, trigger_by="LastPrice")
-                                if ok_ps:
-                                    tr["current_sl"] = float(_cs_fmt_sl_price(_tight_sl, symbol=sym) or _tight_sl)
-                                    tr["pre_dead_guard_tag"] = _pd_tag
-                                    ex_sl = tr["current_sl"]
-                                    updates_made.append({"symbol": sym, "action": f"PRE-DEAD SL TIGHTEN ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)", "new_sl": round(ex_sl, 6), "ok": True})
-                                    _ap_record_event(
-                                        "SL", sym, side,
-                                        f"🛡️ PRE-DEAD SL TIGHTEN (-50%) · {sym} SL → ${ex_sl:.6g} ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)",
-                                        f"Tightened losing position SL 50% closer to mark 10m before {_ps_now.hour+1:02d}:00 IST Dead Hour Zone to cut carryover bleed.",
-                                    )
-                            else:
-                                tr["pre_dead_guard_tag"] = _pd_tag
+                                ex_sl = tr["current_sl"]
+                                updates_made.append({"symbol": sym, "action": f"PRE-DEAD BE ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)", "new_sl": round(ex_sl, 6), "ok": True})
+                                _ap_record_event(
+                                    "TP", sym, side,
+                                    f"🛡️ PRE-DEAD BE-ONLY · {sym} SL → ${ex_sl:.6g} ({_ps_now.hour:02d}:{_ps_now.minute:02d} IST)",
+                                    f"Moved profitable position SL to Fee-Adjusted Breakeven 10m before {_pd_cliff} IST blocked window (losing SLs untouched).",
+                                )
+                        else:
+                            tr["pre_dead_guard_tag"] = _pd_tag
         except Exception:
             pass
 
@@ -17269,16 +17274,11 @@ def get_coinswitch_recent_trades(days=0, force=False):
     trades.sort(key=lambda x: x.get("ts_ms", 0), reverse=True)
     # Ensure every trade has a timeframe tag and compute per-timeframe Win % (Pure SL Losses only) & Net P&L
     tf_buckets = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "be_exits": 0, "win_rate": 0.0, "net_pnl": 0.0, "gross_win": 0.0, "gross_loss": 0.0, "profit_factor": 0.0} for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d")}
-    # First assign TF tags on ALL 24h trades so full trade history stays 100% intact
     for t in trades:
         tf_val = t.get("tf") or _resolve_trade_tf(t.get("symbol"), float(t.get("entry") or 0), float(t.get("exit") or 0), 0, int(t.get("ts_ms") or 0))
         if tf_val not in tf_buckets:
             tf_val = "15m"
         t["tf"] = tf_val
-    # v228: Score TF cards & Rolling(50) strictly on Active IST Shield Hours (08-15, 19 IST) when istGuard is ON
-    _tf_trades_ist, _tf_ist_filtered = _filter_trades_for_ist_tf_gate(trades)
-    for t in _tf_trades_ist:
-        tf_val = t["tf"]
         b = tf_buckets[tf_val]
         b["trades"] += 1
         npnl = float(t.get("net_pnl", 0))
@@ -17308,7 +17308,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
         tf_stats.append(b)
 
     _cs_bal_snap_rt = _get_live_cs_balance_and_tf_upnl()
-    _attach_rolling_tf_metrics(tf_stats, _tf_trades_ist, balance_snap=_cs_bal_snap_rt)
+    _attach_rolling_tf_metrics(tf_stats, trades, balance_snap=_cs_bal_snap_rt)
     active_tfs = [b for b in tf_stats if (b["wins"] + b["losses"]) > 0]
     best_tf_obj = max(active_tfs, key=lambda x: (x.get("profit_score", 0.0), x["net_pnl"], x["profit_factor"])) if active_tfs else None
 
@@ -17440,7 +17440,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
         "shadow_tf_open_total": sum(int(b.get("shadow_open", 0)) for b in tf_stats),
         "shadow_tf_closed_total": sum(int(b.get("shadow_closed", 0)) for b in tf_stats),
         "rolling_tf_window": ROLLING_TF_WINDOW,
-        "tf_ist_filtered": _tf_ist_filtered,
+        "tf_ist_filtered": False,
         "cs_rt_balance_gate": {
             "actual_equity_usd": _cs_bal_snap_rt.get("actual_equity_usd", 0.0),
             "total_open_upnl": _cs_bal_snap_rt.get("total_open_upnl", 0.0),
@@ -18107,17 +18107,17 @@ def _run_cloud_autopilot_once():
 
     # v219d: Check global session / market-open / macro locks up front so top-header shows INACTIVE TRADE immediately
     if bool(_fl_bot.get("istGuard", True)):
-        _ist_hr_blk = datetime.now(IST_TZ).hour
-        if _ist_hr_blk in (0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 20, 21, 22, 23):
-            # v223: Hard-cancel any resting MAKER_POST_ONLY entry limit orders so nothing fills inside a blocked hour!
+        _ist_blk_ap, _, _ist_slot_ap = _v231_is_ist_slot_blocked()
+        if _ist_blk_ap:
+            # v231: Hard-cancel any resting MAKER_POST_ONLY entry limit orders so nothing fills inside a blocked window!
             try:
                 _cs_cancel_stale_maker_orders(max_age_sec=0, open_syms=open_syms)
             except Exception:
                 pass
-            _ist_msg = f"DEAD HOUR ZONE ({_ist_hr_blk:02d}:00 IST · 9h Active / 15h Blocked)"
+            _ist_msg = f"DEAD ZONE ({_ist_slot_ap} · 18h Open / 6h Blocked)"
             CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_ist_msg}"
             _ap_set_trade_block(True, _ist_msg)
-            _ap_record_event("SKIP", "SESSION", "WAIT", f"IST Dead Hour ({_ist_hr_blk:02d}:00 IST)", f"New entries & resting maker orders cancelled during blocked IST hour {_ist_hr_blk:02d}:00 IST (open positions & trailing SL remain active).")
+            _ap_record_event("SKIP", "SESSION", "WAIT", f"IST 30m Shield ({_ist_slot_ap})", f"New entries & resting maker orders cancelled during blocked IST window {_ist_slot_ap} (open positions & BE-Only guard remain active).")
             return
     if bool(_fl_bot.get("openSettleBlock", True)):
         _settle_m_ap = max(5, min(60, int(float(_ud_ws.get("openSettleMins", 15) or 15))))
@@ -18129,9 +18129,13 @@ def _run_cloud_autopilot_once():
                 _settle_ok_ap = False
                 _settle_lbl_ap = f"Crypto UTC Daily Open Settle ({_settle_m_ap}m · 05:30 IST)"
         if not _settle_ok_ap:
+            try:
+                _cs_cancel_stale_maker_orders(max_age_sec=0, open_syms=open_syms)
+            except Exception:
+                pass
             CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_settle_lbl_ap}"
             _ap_set_trade_block(True, _settle_lbl_ap)
-            _ap_record_event("SKIP", "SESSION", "WAIT", "Market Open Settlement Pause", f"New entries paused during {_settle_lbl_ap} to avoid open-bell stop hunts.")
+            _ap_record_event("SKIP", "SESSION", "WAIT", "Market Open Settlement Pause", f"New entries & resting maker orders cancelled during {_settle_lbl_ap} to avoid open-bell stop hunts.")
             return
     if bool(_fl_bot.get("macroEventLock", True)):
         _mac_ok_ap, _mac_lbl_ap = _check_scheduled_macro_event_lock()
@@ -18194,7 +18198,7 @@ def _run_cloud_autopilot_once():
             CLOUD_AUTOPILOT["last_status"] = "⏳ SYNCING COINSWITCH HISTORY: Waiting for TF accuracy before trading"
             _ap_set_trade_block(True, "Syncing CoinSwitch TF History")
             return
-    # v223 Backend Shadow Rolling Engine: always resolve open shadow trades & scan blocked TFs on backend!
+    # v231 Backend Shadow Rolling-100 Engine: always resolve open shadow trades & scan blocked TFs on backend!
     try:
         _px_map_shadow = {str(t.get("symbol", "")).upper(): float(t.get("lastPrice") or t.get("price") or 0.0) for t in (tickers or []) if t.get("symbol")}
         _shadow_tf_resolve_open_positions(_px_map_shadow)
@@ -18205,9 +18209,9 @@ def _run_cloud_autopilot_once():
 
     if not _act_tfs_now:
         _sh_open_n = len(_SHADOW_TF_STATE.get("open") or {})
-        CLOUD_AUTOPILOT["last_status"] = f"🔄 BACKEND ROLLING (0/7 Live · {_sh_open_n} sim) — Auto-unlocks at Rolling ≥80% WR, +$ & PF ≥1.10x"
-        _ap_set_trade_block(True, f"Rolling on Backend ({_sh_open_n} sim · Waiting ≥80% · +$ · PF≥1.10x)")
-        _ap_record_event("SKIP", "TF_GATE", "WAIT", "Backend Rolling (0/7 Live)", f"Live orders paused while backend shadow tracker rolls all 7 TFs ({_sh_open_n} active sim trades) toward ≥80% WR, Net +$ & PF ≥1.10x.")
+        CLOUD_AUTOPILOT["last_status"] = f"🔄 BACKEND ROLLING-100 (0/7 Live · {_sh_open_n} sim) — Auto-unlocks at Rolling ≥80% WR, +$ & PF ≥1.10x"
+        _ap_set_trade_block(True, f"Rolling-100 on Backend ({_sh_open_n} sim · Waiting ≥80% · +$ · PF≥1.10x)")
+        _ap_record_event("SKIP", "TF_GATE", "WAIT", "Backend Rolling-100 (0/7 Live)", f"Live orders paused while backend shadow tracker rolls all 7 TFs ({_sh_open_n} active sim trades) toward ≥80% WR, Net +$ & PF ≥1.10x.")
         return
 
     # v180 3-Consecutive-Loss / -$15 (2h) Auto Cool-Down Circuit Breaker (60 min pause on new entries)
@@ -18307,7 +18311,7 @@ def _run_cloud_autopilot_once():
     # Sort strictly by setup qualification & institutional score (Phoenix Money Flow removed)
     results.sort(key=lambda r: (1 if r[2] else 0, r[3]), reverse=True)
 
-    # v223 Profit-Weighted TF Sizing Map (top-profit TF = 1.00x, lower-profit TFs scaled 0.65x-1.00x)
+    # v231 Profit-Weighted TF Sizing Map (top-profit TF = 1.00x, lower-profit TFs scaled 0.65x-1.00x)
     _tf_weight_map = {}
     try:
         for _b_wt in ((_CS_RECENT_TRADES_CACHE.get("payload") or {}).get("tf_stats") or []):

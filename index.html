@@ -5119,9 +5119,11 @@
       if (f.minSl) checks.push({ rule: `Min SL >= ${state.prefMinSlPct}% (Fee-Killer Guard)`, ok: slDistPct >= state.prefMinSlPct, detail: `${slDistPct.toFixed(2)}% SL dist` });
       if (f.istGuard) {
         if (state.market === 'CRYPTO') {
-          const istHr = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
-          const blockedHrs = new Set([0, 1, 4, 5, 6, 7, 16, 18, 20, 21, 22]);
-          checks.push({ rule: 'Crypto IST Dead-Hour Shield (00–01, 04–07, 16, 18, 20–22 IST · 13/24h Active (17–29 Dec Opt))', ok: !blockedHrs.has(istHr), detail: `IST ${istHr}:00` });
+          const _ip = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
+          const istHr = Number(_ip[0]), istMin = Number(_ip[1]);
+          const slotIdx = istHr * 2 + (istMin >= 30 ? 1 : 0);
+          const blockedSlots = new Set([3, 10, 11, 12, 13, 29, 31, 32, 33, 37, 41, 43]);
+          checks.push({ rule: 'Crypto IST 30m Max-$10 Shield (18h Open / 6h Blocked · 20:15–20:29 Open)', ok: !blockedSlots.has(slotIdx), detail: `IST ${_ip[0]}:${_ip[1]}` });
         } else if (state.market === 'NSE') {
           const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
           const mins = Number(parts[0]) * 60 + Number(parts[1]);
@@ -8027,8 +8029,8 @@
         const preDeadOn = d.pre_dead_guard_enabled !== false;
         const preDeadActive = Boolean(d.pre_dead_guard_active);
         const preDeadBadge = preDeadActive
-          ? `<span class="px-1.5 py-0.5 rounded bg-[#D97706] text-white font-bold">⚡ PRE-DEAD SL GUARD ACTIVE (15:50/19:50)</span>`
-          : (preDeadOn ? `<span class="px-1.5 py-0.5 rounded bg-[#E0E7FF] text-[#3730A3] font-bold">🛡️ Pre-Dead SL Guard: ARMED (15:50 & 19:50)</span>` : '');
+          ? `<span class="px-1.5 py-0.5 rounded bg-[#D97706] text-white font-bold">⚡ PRE-DEAD BE-ONLY GUARD ACTIVE</span>`
+          : (preDeadOn ? `<span class="px-1.5 py-0.5 rounded bg-[#E0E7FF] text-[#3730A3] font-bold">🛡️ BE-Only Sweep Guard: ARMED (01:20·04:50·14:20·15:20·18:20·20:20·21:20)</span>` : '');
         const taperObj = d.smooth_taper_status || (window.state && window.state.hftEquity ? computeSmoothTaperDetail(window.state.hftEquity) : null);
         const ddBadge = taperObj
           ? `<span class="px-1.5 py-0.5 rounded ${taperObj.dd_stage === 2 ? 'bg-[#DC2626] text-white' : (taperObj.dd_stage === 1 ? 'bg-[#D97706] text-white' : 'bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0]')} font-bold">📐 Taper $${taperObj.active_margin_usd || taperObj.activeMargin}/tr · ${taperObj.dd_label || taperObj.ddLabel}</span>`
@@ -8045,19 +8047,22 @@
         const blkText = blkHrs.length ? `${fmtIstRanges(blkHrs)} IST` : 'None (24/24h Open)';
         const entryBlkText = `${fmtIstRanges(entryBlkHrs)} IST`;
         const entryOpenText = `${fmtIstRanges(entryOpenHrs)} IST`;
-        const entryOpenCount = 24 - entryBlkHrs.length;
+        const entryOpenCount = Number(d.ist_entry_open_hours_count || 18);
+        const entryBlkCount = Number(d.ist_entry_blocked_hours_count || 6);
+        const entrySlotLbl = String(d.ist_entry_slot_label || `${padHr}:00 IST`);
+        const entrySchedLbl = String(d.ist_entry_schedule_label || '01:30-01:59, 05:00-06:59, 14:30-14:59, 15:30-16:59, 18:30-18:59, 20:30-20:59, 21:30-21:59 IST');
         const openCount = openHrs.length || (24 - blkHrs.length);
         const topPill = document.getElementById('topIst7dShieldPill');
         if (topPill) {
           if (!shieldOn && entryGuardOn) {
             if (entryNowBlocked) {
-              topPill.textContent = `🔴 DEAD HOUR ZONE · BLOCKED (${padHr}h IST · ${zoneLabel}) · ${entryBlkHrs.length}h Blocked / ${entryOpenCount}h Open`;
+              topPill.textContent = `🔴 DEAD ZONE · BLOCKED (${entrySlotLbl} · ${zoneLabel}) · ${entryBlkCount}h Blocked / ${entryOpenCount}h Open`;
               topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#991B1B] shadow-xs';
             } else {
-              topPill.textContent = `🟢 ACTIVE HOUR ZONE · OPEN (${padHr}h IST · ${zoneLabel}) · ${entryOpenCount}h Open / ${entryBlkHrs.length}h Blocked`;
+              topPill.textContent = `🟢 ACTIVE ZONE · OPEN (${entrySlotLbl} · ${zoneLabel}) · ${entryOpenCount}h Open / ${entryBlkCount}h Blocked`;
               topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#16A34A] text-white border border-[#15803D] shadow-xs';
             }
-            topPill.title = `IST Entry Shield (True Open-Time) | NOW: ${padHr}:00 IST (${entryNowBlocked ? 'DEAD HOUR — NEW ENTRIES BLOCKED' : 'ACTIVE HOUR — NEW ENTRIES OPEN'}) | Active (${entryOpenCount}h): ${entryOpenText} | Blocked (${entryBlkHrs.length}h): ${entryBlkText}`;
+            topPill.title = `IST 30m Max-$10 Shield | NOW: ${entrySlotLbl} (${entryNowBlocked ? 'BLOCKED' : 'OPEN'}) | 18h Open / 6h Blocked | Blocked: ${entrySchedLbl}`;
           } else if (!shieldOn) {
             topPill.textContent = `🟢 ACTIVE HOUR ZONE · SHIELD OFF (${padHr}h IST · 24/24h Open)`;
             topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#16A34A] text-white border border-[#15803D] shadow-xs';
@@ -8085,10 +8090,10 @@
           if (!shieldOn && entryGuardOn) {
             if (entryNowBlocked) {
               strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DC2626] bg-[#FEF2F2] px-2.5 py-1.5 text-[11px] font-mono-num';
-              strip.innerHTML = `<span class="font-bold text-[#991B1B] flex flex-wrap items-center gap-1.5">🛡️ IST 15-HR SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white">🔴 DEAD HOUR ZONE · BLOCKED (${padHr}:00 IST · ${zoneLabel})</span> ${preDeadBadge} ${ddBadge}</span><span class="text-[#991B1B] font-semibold">Active (${entryOpenCount}h): ${entryOpenText} · Blocked (${entryBlkHrs.length}h)</span>`;
+              strip.innerHTML = `<span class="font-bold text-[#991B1B] flex flex-wrap items-center gap-1.5">🛡️ IST 30m MAX-$10 SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white">🔴 DEAD ZONE · BLOCKED (${entrySlotLbl} · ${zoneLabel})</span> ${preDeadBadge} ${ddBadge}</span><span class="text-[#991B1B] font-semibold">18h Open / 6h Blocked · Blocked: ${entrySchedLbl}</span>`;
             } else {
               strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#16A34A] bg-[#ECFDF5] px-2.5 py-1.5 text-[11px] font-mono-num';
-              strip.innerHTML = `<span class="font-bold text-[#166534] flex flex-wrap items-center gap-1.5">🛡️ IST 15-HR SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#16A34A] text-white">🟢 ACTIVE HOUR ZONE · OPEN (${padHr}:00 IST · ${zoneLabel})</span> ${preDeadBadge} ${ddBadge}</span><span class="text-[#166534] font-semibold">Active (${entryOpenCount}h): ${entryOpenText} · Blocked (${entryBlkHrs.length}h)</span>`;
+              strip.innerHTML = `<span class="font-bold text-[#166534] flex flex-wrap items-center gap-1.5">🛡️ IST 30m MAX-$10 SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#16A34A] text-white">🟢 ACTIVE ZONE · OPEN (${entrySlotLbl} · ${zoneLabel})</span> ${preDeadBadge} ${ddBadge}</span><span class="text-[#166534] font-semibold">18h Open / 6h Blocked · Blocked: ${entrySchedLbl}</span>`;
             }
           } else if (!shieldOn) {
             strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-1.5 text-[11px] font-mono-num';
@@ -8105,20 +8110,19 @@
       const signalOnlyTfs = Array.isArray(d.signal_only_tfs) ? d.signal_only_tfs : [];
       const blockedTfs = ALL_11_TFS.filter(t => !activeTfs.includes(t) && !signalOnlyTfs.includes(t));
       const _shOpenTot = Number(d.shadow_tf_open_total || 0);
-      const _rollWinN = Number(d.rolling_tf_window || 50);
+      const _rollWinN = Number(d.rolling_tf_window || 100);
       const _csGate = d.cs_rt_balance_gate || {};
       const _csEq = Number(_csGate.actual_equity_usd || 0);
       const _csUpnl = Number(_csGate.total_open_upnl || 0);
       const _csMinPf = Number(_csGate.min_pf_gate || 1.10);
-      const _istFltTag = d.tf_ist_filtered ? ' · 🛡️ 9h IST Only' : '';
-      const _csGateTxt = (_csEq > 0 ? ` · 💰 CS Eq $${_csEq.toFixed(2)} (uPnL ${fmtS(_csUpnl)} · ${_csGate.gate_label || 'NORMAL'})` : '') + _istFltTag;
+      const _csGateTxt = (_csEq > 0 ? ` · 💰 CS Eq $${_csEq.toFixed(2)} (uPnL ${fmtS(_csUpnl)} · ${_csGate.gate_label || 'NORMAL'})` : '');
       if (bestBanner) {
         if (isAutoPaused) {
-          bestBanner.textContent = `🔄 BACKEND ROLLING (0/${ALL_11_TFS.length} Live · ${_shOpenTot} sim) — Unlocks at ≥80% · +$ · PF≥${_csMinPf.toFixed(2)}x${_csGateTxt}`;
+          bestBanner.textContent = `🔄 BACKEND ROLLING-${_rollWinN} (0/${ALL_11_TFS.length} Live · ${_shOpenTot} sim) — Unlocks at ≥80% · +$ · PF≥${_csMinPf.toFixed(2)}x${_csGateTxt}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]';
         } else {
           const _bLbl = `PROFIT-RANKED (${activeTfs.length}/${ALL_11_TFS.length} · ≥80% · +$ · PF≥${_csMinPf.toFixed(2)}x)`;
-          bestBanner.textContent = `★ ${_bLbl}: ${activeTfs.join(' → ')}  |  🔄 ROLLING (${blockedTfs.length} · ${_shOpenTot} sim)${_csGateTxt}`;
+          bestBanner.textContent = `★ ${_bLbl}: ${activeTfs.join(' → ')}  |  🔄 ROLL-${_rollWinN} (${blockedTfs.length} · ${_shOpenTot} sim)${_csGateTxt}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
         }
       }
@@ -8512,7 +8516,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v228_ist_filtered_tf_roll';
+    const DT_CONFIG_VERSION = 'v231_v57_roll100_max10_be';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
