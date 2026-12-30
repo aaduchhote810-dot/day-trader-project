@@ -8122,7 +8122,7 @@
           bestBanner.textContent = `🔄 BACKEND ROLLING-${_rollWinN} (0/${ALL_11_TFS.length} Live · ${_shOpenTot} sim) — Unlocks at ≥80% · +$ · PF≥${_csMinPf.toFixed(2)}x${_csGateTxt}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]';
         } else {
-          const _bLbl = `PROFIT-RANKED (${activeTfs.length}/${ALL_11_TFS.length} · Roll≥70% / All≥80% · +$ · PF≥${_csMinPf.toFixed(2)}x)`;
+          const _bLbl = `PROFIT-RANKED (${activeTfs.length}/${ALL_11_TFS.length} · All≥80% & Roll≥70% · +$ · PF≥${_csMinPf.toFixed(2)}x)`;
           bestBanner.textContent = `★ ${_bLbl}: ${activeTfs.join(' → ')}  |  🔄 ROLL-${_rollWinN} (${blockedTfs.length} · ${_shOpenTot} sim)${_csGateTxt}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
         }
@@ -8517,7 +8517,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v233_v57_roll100_70wr_openwin';
+    const DT_CONFIG_VERSION = 'v234_v57_strict_all80_and_roll70';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
