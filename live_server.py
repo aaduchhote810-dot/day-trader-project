@@ -5913,6 +5913,51 @@ def _v231_get_pre_dead_be_window(dt_ist=None):
             return True, f"{now_ist.strftime('%Y-%m-%d')}_{h:02d}{m_lo:02d}", cliff_lbl
     return False, "", ""
 
+_V232_DEC17_START_MS = int(datetime(2026, 12, 17, 0, 0, 0, tzinfo=IST_TZ).timestamp() * 1000)
+
+def _v232_is_entry_in_open_window_dec17(entry_ts_ms, ist_guard_on=True, settle_on=True, settle_mins=15, pure_crypto=True):
+    """v232: Returns True iff trade entry_ts_ms is >= 2026-12-17 00:00:00 IST AND inside the exact
+    18h Open / 6h Blocked 30-Min Max-$10 IST Shield + Regional Open 15m Cooldown window."""
+    try:
+        ems = int(entry_ts_ms or 0)
+    except Exception:
+        return False
+    if ems < _V232_DEC17_START_MS:
+        return False
+    dt_utc = datetime.fromtimestamp(ems / 1000.0, tz=timezone.utc)
+    dt_ist = dt_utc.astimezone(IST_TZ)
+    if ist_guard_on:
+        is_blk, _, _ = _v231_is_ist_slot_blocked(dt_ist)
+        if is_blk:
+            return False
+    if settle_on:
+        ok_s, _ = _check_major_market_open_settle(settle_mins, now_utc=dt_utc, pure_crypto=pure_crypto)
+        if not ok_s:
+            return False
+        ist_m = dt_ist.hour * 60 + dt_ist.minute
+        if (5 * 60 + 30) <= ist_m < (5 * 60 + 30 + settle_mins):
+            return False
+    return True
+
+def _v232_filter_trades_open_window_dec17(trades_list):
+    """v232: Filters trades strictly to Dec 17+ entries inside the exact 18h Open Window + Regional Cooldowns
+    for TF card scoring and Rolling-100 qualification (full 24h trade history remains untouched)."""
+    try:
+        ud_f = get_user_defaults()
+        fl_f = (ud_f.get("filters") or {})
+        ist_on = bool(fl_f.get("istGuard", True))
+        settle_on = bool(fl_f.get("openSettleBlock", True))
+        settle_m = max(5, min(60, int(float(ud_f.get("openSettleMins", 15) or 15))))
+        pure_c = bool(fl_f.get("pureCryptoOnly", True))
+    except Exception:
+        ist_on, settle_on, settle_m, pure_c = True, True, 15, True
+    out = []
+    for t in (trades_list or []):
+        ems = int(t.get("entry_ts_ms") or t.get("ts_ms") or 0)
+        if _v232_is_entry_in_open_window_dec17(ems, ist_guard_on=ist_on, settle_on=settle_on, settle_mins=settle_m, pure_crypto=pure_c):
+            out.append(t)
+    return out, bool(ist_on or settle_on)
+
 
 _BTC_LEADER_CACHE = {"ts": 0.0, "data": None}
 _FUNDING_RATE_CACHE = {}  # sym -> {"ts": float, "pct": float}
@@ -11078,7 +11123,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v231_v57_roll100_max10_be"
+DESK_CONFIG_VERSION = "v232_v57_roll100_openwin_dec17"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11571,9 +11616,24 @@ def _shadow_tf_resolve_open_positions(price_map):
 
 
 def _shadow_tf_scan_blocked(top_cands, blocked_tfs, price_map):
-    """v226 512MB-Safe Background paper-scanner: rotates 1 blocked TF per 45s cycle (top 4 coins) to prevent Render OOM."""
+    """Lightweight backend scanner: evaluates 1 blocked TF every 45s across top 4 coins
+    strictly inside the exact 18h Open Window + Regional Cooldowns so shadow trades match live rules."""
     if not blocked_tfs or not top_cands:
         return
+    try:
+        _ud_sh = get_user_defaults()
+        _fl_sh = (_ud_sh.get("filters") or {})
+        _now_ms_sh = int(time.time() * 1000)
+        if not _v232_is_entry_in_open_window_dec17(
+            _now_ms_sh,
+            ist_guard_on=bool(_fl_sh.get("istGuard", True)),
+            settle_on=bool(_fl_sh.get("openSettleBlock", True)),
+            settle_mins=max(5, min(60, int(float(_ud_sh.get("openSettleMins", 15) or 15)))),
+            pure_crypto=bool(_fl_sh.get("pureCryptoOnly", True)),
+        ):
+            return
+    except Exception:
+        pass
     now_s = time.time()
     if (now_s - float(_SHADOW_TF_STATE.get("last_scan_ts") or 0.0)) < 45.0:
         return
@@ -11927,7 +11987,8 @@ def _get_active_trading_timeframes(force_refresh=False):
                 try:
                     _rt_bs_now = _get_live_cs_balance_and_tf_upnl()
                     _rt_tr_all = (cached.get("trades") if isinstance(cached, dict) else []) or []
-                    _attach_rolling_tf_metrics(tfs_src, _rt_tr_all, balance_snap=_rt_bs_now)
+                    _rt_tr_open, _ = _v232_filter_trades_open_window_dec17(_rt_tr_all)
+                    _attach_rolling_tf_metrics(tfs_src, _rt_tr_open, balance_snap=_rt_bs_now)
                 except Exception:
                     pass
                 act, blk = _compute_top3_from_tf_stats(tfs_src, history_synced=True)
@@ -17274,11 +17335,16 @@ def get_coinswitch_recent_trades(days=0, force=False):
     trades.sort(key=lambda x: x.get("ts_ms", 0), reverse=True)
     # Ensure every trade has a timeframe tag and compute per-timeframe Win % (Pure SL Losses only) & Net P&L
     tf_buckets = {tf: {"tf": tf, "trades": 0, "wins": 0, "losses": 0, "be_exits": 0, "win_rate": 0.0, "net_pnl": 0.0, "gross_win": 0.0, "gross_loss": 0.0, "profit_factor": 0.0} for tf in ("5m", "15m", "30m", "1h", "2h", "4h", "1d")}
+    # First assign TF tags on ALL trades so full 24h trade history stays 100% intact
     for t in trades:
         tf_val = t.get("tf") or _resolve_trade_tf(t.get("symbol"), float(t.get("entry") or 0), float(t.get("exit") or 0), 0, int(t.get("ts_ms") or 0))
         if tf_val not in tf_buckets:
             tf_val = "15m"
         t["tf"] = tf_val
+    # v232: Score TF cards & Rolling-100 strictly on Dec 17+ entries inside the exact 18h Open Window + Regional Cooldowns
+    _tf_trades_open, _tf_open_filtered = _v232_filter_trades_open_window_dec17(trades)
+    for t in _tf_trades_open:
+        tf_val = t["tf"]
         b = tf_buckets[tf_val]
         b["trades"] += 1
         npnl = float(t.get("net_pnl", 0))
@@ -17308,7 +17374,7 @@ def get_coinswitch_recent_trades(days=0, force=False):
         tf_stats.append(b)
 
     _cs_bal_snap_rt = _get_live_cs_balance_and_tf_upnl()
-    _attach_rolling_tf_metrics(tf_stats, trades, balance_snap=_cs_bal_snap_rt)
+    _attach_rolling_tf_metrics(tf_stats, _tf_trades_open, balance_snap=_cs_bal_snap_rt)
     active_tfs = [b for b in tf_stats if (b["wins"] + b["losses"]) > 0]
     best_tf_obj = max(active_tfs, key=lambda x: (x.get("profit_score", 0.0), x["net_pnl"], x["profit_factor"])) if active_tfs else None
 
@@ -17441,6 +17507,8 @@ def get_coinswitch_recent_trades(days=0, force=False):
         "shadow_tf_closed_total": sum(int(b.get("shadow_closed", 0)) for b in tf_stats),
         "rolling_tf_window": ROLLING_TF_WINDOW,
         "tf_ist_filtered": False,
+        "tf_open_window_filtered": _tf_open_filtered,
+        "tf_scoring_start_date": "2026-12-17",
         "cs_rt_balance_gate": {
             "actual_equity_usd": _cs_bal_snap_rt.get("actual_equity_usd", 0.0),
             "total_open_upnl": _cs_bal_snap_rt.get("total_open_upnl", 0.0),

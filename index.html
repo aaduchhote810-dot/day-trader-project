@@ -8115,7 +8115,8 @@
       const _csEq = Number(_csGate.actual_equity_usd || 0);
       const _csUpnl = Number(_csGate.total_open_upnl || 0);
       const _csMinPf = Number(_csGate.min_pf_gate || 1.10);
-      const _csGateTxt = (_csEq > 0 ? ` · 💰 CS Eq $${_csEq.toFixed(2)} (uPnL ${fmtS(_csUpnl)} · ${_csGate.gate_label || 'NORMAL'})` : '');
+      const _openWinTag = d.tf_open_window_filtered ? ' · 🛡️ 18h Open Win (Dec 17+)' : '';
+      const _csGateTxt = (_csEq > 0 ? ` · 💰 CS Eq $${_csEq.toFixed(2)} (uPnL ${fmtS(_csUpnl)} · ${_csGate.gate_label || 'NORMAL'})` : '') + _openWinTag;
       if (bestBanner) {
         if (isAutoPaused) {
           bestBanner.textContent = `🔄 BACKEND ROLLING-${_rollWinN} (0/${ALL_11_TFS.length} Live · ${_shOpenTot} sim) — Unlocks at ≥80% · +$ · PF≥${_csMinPf.toFixed(2)}x${_csGateTxt}`;
@@ -8516,7 +8517,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v231_v57_roll100_max10_be';
+    const DT_CONFIG_VERSION = 'v232_v57_roll100_openwin_dec17';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
