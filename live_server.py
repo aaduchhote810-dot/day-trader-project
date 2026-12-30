@@ -8479,7 +8479,7 @@ def _ms_to_ist_date(ts_val):
 def get_coinswitch_live_pnl_tick():
     """Ultra-fast 1-second endpoint for live CoinSwitch PRO HFT open positions & overall unrealized P&L."""
     now = time.time()
-    if _CS_LIVE_TICK_CACHE["payload"] is not None and (now - _CS_LIVE_TICK_CACHE["ts"]) < 4.5:
+    if _CS_LIVE_TICK_CACHE["payload"] is not None and (now - _CS_LIVE_TICK_CACHE["ts"]) < 1.5:
         return 200, _CS_LIVE_TICK_CACHE["payload"]
 
     api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
@@ -8507,8 +8507,17 @@ def get_coinswitch_live_pnl_tick():
         res_obj = r_pos.get("result") or {}
         plist = res_obj.get("list") or []
         _open_syms_page = {str(x.get("symbol") or "").upper() for x in plist if float(x.get("size") or 0) > 0}
-        if _open_syms_page:
-            _refresh_open_fill_timestamps(_open_syms_page)
+        if _open_syms_page and (not globals().get("_CS_FILL_TS_BG_RUNNING", False)):
+            globals()["_CS_FILL_TS_BG_RUNNING"] = True
+            _syms_bg_copy = set(_open_syms_page)
+            def _bg_ref_fill_ts(_s=_syms_bg_copy):
+                try:
+                    _refresh_open_fill_timestamps(_s)
+                except Exception:
+                    pass
+                finally:
+                    globals()["_CS_FILL_TS_BG_RUNNING"] = False
+            threading.Thread(target=_bg_ref_fill_ts, name="cs-fill-ts-bg", daemon=True).start()
         for p in plist:
             sz = float(p.get("size") or 0)
             if sz <= 0:
@@ -10159,7 +10168,7 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
     else:
         live_by_date = _CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") or {}
         rows_cnt = int(_CS_LIVE_DAILY_ROLLUP_CACHE.get("rows") or 0)
-        if _rollup_age > 4.0 and not _CS_LIVE_DAILY_ROLLUP_CACHE.get("_bg"):
+        if _rollup_age > 25.0 and not _CS_LIVE_DAILY_ROLLUP_CACHE.get("_bg"):
             _CS_LIVE_DAILY_ROLLUP_CACHE["_bg"] = True
             def _bg_ref_daily():
                 try:
@@ -11123,7 +11132,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v234_v57_strict_all80_and_roll70"
+DESK_CONFIG_VERSION = "v235_v57_fast_turbo_sync"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -17029,19 +17038,32 @@ def sync_all_open_positions_live_sl_now():
 
 # v93 Verified CoinSwitch PRO Historical Baseline (05 Nov 2026 -> 13 Dec 2026 15:30 IST) + Live Exchange Delta Merge
 _CSV_VERIFIED_BASELINE = {"source":"CoinSwitch_PRO_History_2026-11-05_to_2026-12-15.csv","cutoff_ms":1797340320000,"cutoff_ist":"15 Dec 2026 06:42 PM IST","trades":1963,"wins":1486,"losses":477,"net_pnl":-235.77,"fees":172.68,"daily":{"2026-11-05":{"pnl":13.62,"trades":30,"wins":26,"losses":4},"2026-11-06":{"pnl":-11.31,"trades":54,"wins":40,"losses":14},"2026-11-07":{"pnl":1.74,"trades":12,"wins":10,"losses":2},"2026-11-08":{"pnl":-27.53,"trades":19,"wins":12,"losses":7},"2026-11-09":{"pnl":22.82,"trades":38,"wins":35,"losses":3},"2026-11-10":{"pnl":-13.28,"trades":29,"wins":22,"losses":7},"2026-11-11":{"pnl":9.7,"trades":22,"wins":16,"losses":6},"2026-11-12":{"pnl":-10.79,"trades":15,"wins":7,"losses":8},"2026-11-13":{"pnl":-0.59,"trades":27,"wins":19,"losses":8},"2026-11-14":{"pnl":25.55,"trades":33,"wins":30,"losses":3},"2026-11-15":{"pnl":15.12,"trades":23,"wins":20,"losses":3},"2026-11-16":{"pnl":-8.16,"trades":3,"wins":1,"losses":2},"2026-11-17":{"pnl":25.68,"trades":25,"wins":23,"losses":2},"2026-11-18":{"pnl":-7.1,"trades":37,"wins":30,"losses":7},"2026-11-19":{"pnl":-2.97,"trades":35,"wins":31,"losses":4},"2026-11-20":{"pnl":-9.06,"trades":17,"wins":14,"losses":3},"2026-11-21":{"pnl":-0.8,"trades":13,"wins":11,"losses":2},"2026-11-22":{"pnl":49.7,"trades":37,"wins":36,"losses":1},"2026-11-23":{"pnl":-28.15,"trades":47,"wins":37,"losses":10},"2026-11-24":{"pnl":-4.26,"trades":11,"wins":9,"losses":2},"2026-11-25":{"pnl":3.91,"trades":35,"wins":30,"losses":5},"2026-11-26":{"pnl":-0.81,"trades":71,"wins":63,"losses":8},"2026-11-27":{"pnl":45.32,"trades":77,"wins":69,"losses":8},"2026-11-28":{"pnl":-16.42,"trades":12,"wins":6,"losses":6},"2026-11-29":{"pnl":51.38,"trades":88,"wins":74,"losses":14},"2026-11-30":{"pnl":-58.84,"trades":58,"wins":44,"losses":14},"2026-12-01":{"pnl":-54.12,"trades":41,"wins":31,"losses":10},"2026-12-02":{"pnl":-58.88,"trades":40,"wins":30,"losses":10},"2026-12-03":{"pnl":-9.8,"trades":18,"wins":13,"losses":5},"2026-12-04":{"pnl":-12.6,"trades":5,"wins":2,"losses":3},"2026-12-05":{"pnl":-7.35,"trades":20,"wins":16,"losses":4},"2026-12-06":{"pnl":7.28,"trades":29,"wins":21,"losses":8},"2026-12-07":{"pnl":4.23,"trades":35,"wins":30,"losses":5},"2026-12-08":{"pnl":-10.51,"trades":50,"wins":44,"losses":6},"2026-12-09":{"pnl":-33.83,"trades":44,"wins":35,"losses":9},"2026-12-10":{"pnl":-9.66,"trades":24,"wins":15,"losses":9},"2026-12-11":{"pnl":-54.81,"trades":74,"wins":46,"losses":28},"2026-12-12":{"pnl":-15.72,"trades":227,"wins":150,"losses":77},"2026-12-13":{"pnl":38.63,"trades":87,"wins":74,"losses":13},"2026-12-14":{"pnl":-93.58,"trades":198,"wins":107,"losses":91},"2026-12-15":{"pnl":10.47,"trades":203,"wins":157,"losses":46}}}
-_CS_RECENT_TRADES_CACHE = {"ts": 0.0, "days": 2, "payload": None}
+_CS_RECENT_TRADES_CACHE = {"ts": 0.0, "days": 2, "payload": None, "bg_refreshing": False, "full_sync_ts": 0.0, "raw_trades_by_id": {}}
+_CS_RT_FETCH_LOCK = threading.Lock()
 
 
 def get_coinswitch_recent_trades(days=0, force=False):
-    """Returns full CoinSwitch PRO HFT trade history from start date (default 2026-11-11 -> Today) in 7-day chunks + overall accuracy & per-TF win %."""
+    """v235 Turbo Sync: Instant Stale-While-Revalidate (<20ms) + Single-Flight Lock + 7d cold chunks + 6h incremental refresh."""
     now = time.time()
+    _cached_pl = _CS_RECENT_TRADES_CACHE.get("payload")
+    _cache_age = now - float(_CS_RECENT_TRADES_CACHE.get("ts") or 0.0)
     if (
         not force
-        and _CS_RECENT_TRADES_CACHE["payload"] is not None
+        and _cached_pl is not None
         and _CS_RECENT_TRADES_CACHE["days"] == days
-        and (now - _CS_RECENT_TRADES_CACHE["ts"]) < 4.0
     ):
-        out = dict(_CS_RECENT_TRADES_CACHE["payload"])
+        # v235 SWR: Always return cached snapshot immediately (<20ms); trigger at most 1 background refresh if >=45s old
+        if _cache_age >= 45.0 and not _CS_RECENT_TRADES_CACHE.get("bg_refreshing"):
+            _CS_RECENT_TRADES_CACHE["bg_refreshing"] = True
+            def _bg_rt_refresh(_d=days):
+                try:
+                    get_coinswitch_recent_trades(days=_d, force=True)
+                except Exception:
+                    pass
+                finally:
+                    _CS_RECENT_TRADES_CACHE["bg_refreshing"] = False
+            threading.Thread(target=_bg_rt_refresh, name="cs-rt-swr-bg", daemon=True).start()
+        out = dict(_cached_pl)
         _c24 = int(time.time()) - 86400
         out["autopilot_events"] = [e for e in (CLOUD_AUTOPILOT.get("events") or CLOUD_AUTOPILOT.get("recent_events") or []) if int(e.get("ts") or _c24) >= _c24][:300]
         _ea, _eb, _em = _get_active_trading_timeframes(force_refresh=False)
@@ -17051,6 +17073,23 @@ def get_coinswitch_recent_trades(days=0, force=False):
         out["auto_paused"] = len(_ea) == 0
         out.update(_get_ist_7d_shield_status())
         return 200, out
+
+    # Single-Flight guard: prevent duplicate simultaneous 14-day CoinSwitch pagination storms
+    if not _CS_RT_FETCH_LOCK.acquire(blocking=True, timeout=20.0):
+        if _CS_RECENT_TRADES_CACHE.get("payload") is not None:
+            return 200, dict(_CS_RECENT_TRADES_CACHE["payload"])
+        return 200, {"ok": True, "trades": [], "tf_stats": [], "warming": True}
+    try:
+        return _get_coinswitch_recent_trades_locked(days=days, force=force)
+    finally:
+        try:
+            _CS_RT_FETCH_LOCK.release()
+        except Exception:
+            pass
+
+
+def _get_coinswitch_recent_trades_locked(days=0, force=False):
+    now = time.time()
 
     now_dt = datetime.now(IST_TZ)
     if days and days > 0:
@@ -17072,17 +17111,25 @@ def get_coinswitch_recent_trades(days=0, force=False):
     s_ms = int(start_dt.timestamp() * 1000)
     e_ms = int(now_dt.timestamp() * 1000)
 
-    # v47: Chunk into 2-day windows with time-sliding pagination across linear & option (ZERO 100-trade cap!)
-    trades = []
-    seen_ids = set()
-    chunk_step = 2 * 24 * 3600 * 1000
-    for _tf_cat in ("linear", "option"):
+    # v235 Turbo Incremental Sync:
+    #   - Cold boot (first sync): 7-day chunks (4x fewer HTTP calls), skip empty "option" category when pureCryptoOnly=True
+    #   - Subsequent refreshes (within 6h of full sync): fetch ONLY last 6 hours (1-2 API calls = <0.5s!) and merge by trade ID
+    _prev_raw_map = _CS_RECENT_TRADES_CACHE.get("raw_trades_by_id") or {}
+    _full_age = now - float(_CS_RECENT_TRADES_CACHE.get("full_sync_ts") or 0.0)
+    _is_incremental = bool((days == 0) and _prev_raw_map and (_full_age < 21600.0))
+    _fetch_start_ms = max(s_ms, e_ms - (6 * 3600 * 1000)) if _is_incremental else s_ms
+    trades = [dict(v) for v in _prev_raw_map.values() if int(v.get("ts_ms") or 0) >= s_ms] if _is_incremental else []
+    seen_ids = {str(t.get("id") or "") for t in trades}
+    chunk_step = 7 * 24 * 3600 * 1000
+    _pure_c_rt = bool(((get_user_defaults().get("filters") or {}).get("pureCryptoOnly", True)))
+    _rt_cats = ("linear",) if _pure_c_rt else ("linear", "option")
+    for _tf_cat in _rt_cats:
       chunk_end = e_ms
       _empty_tf_chunks = 0
       for _win in range(45):
-        if chunk_end <= s_ms:
+        if chunk_end <= _fetch_start_ms:
             break
-        chunk_start = max(s_ms, chunk_end - chunk_step + 1000)
+        chunk_start = max(_fetch_start_ms, chunk_end - chunk_step + 1000)
         cursor = ""
         page_end = chunk_end
         _win_hits = 0
@@ -17168,11 +17215,12 @@ def get_coinswitch_recent_trades(days=0, force=False):
     live_fees_after_cutoff = 0.0
     exec_trades = []
     _exec_chunk_end = e_ms
-    _seven_days_ms = 2 * 86400 * 1000
-    for _chunk_idx in range(45):
-        if _exec_chunk_end <= s_ms:
+    _seven_days_ms = 7 * 86400 * 1000
+    _exec_floor_ms = _fetch_start_ms
+    for _chunk_idx in range(4 if _is_incremental else 12):
+        if _exec_chunk_end <= _exec_floor_ms:
             break
-        _exec_chunk_start = max(s_ms, _exec_chunk_end - _seven_days_ms + 1000)
+        _exec_chunk_start = max(_exec_floor_ms, _exec_chunk_end - _seven_days_ms + 1000)
         cursor = ""
         _ex_page_end = _exec_chunk_end
         for _ in range(40):
@@ -17551,6 +17599,14 @@ def get_coinswitch_recent_trades(days=0, force=False):
     _CS_RECENT_TRADES_CACHE["ts"] = now
     _CS_RECENT_TRADES_CACHE["days"] = days
     _CS_RECENT_TRADES_CACHE["payload"] = payload
+    if days == 0 and trades:
+        _rmap = _CS_RECENT_TRADES_CACHE.setdefault("raw_trades_by_id", {})
+        for _tr_sv in trades:
+            _tid_sv = str(_tr_sv.get("id") or "")
+            if _tid_sv:
+                _rmap[_tid_sv] = _tr_sv
+        if not _is_incremental:
+            _CS_RECENT_TRADES_CACHE["full_sync_ts"] = now
     return 200, payload
 
 
@@ -18632,13 +18688,13 @@ def _gsheet_live_sync_loop():
 
 
 def _prewarm_coinswitch_caches():
-    time.sleep(0.4)
+    time.sleep(0.2)
     if os.environ.get("COINSWITCH_API_KEY"):
         try:
-            with ThreadPoolExecutor(max_workers=2) as _ex_pw:
+            with ThreadPoolExecutor(max_workers=3) as _ex_pw:
                 _ex_pw.submit(get_coinswitch_live_pnl_tick)
                 _ex_pw.submit(get_coinswitch_recent_trades, 0, True)
-                _ex_pw.submit(push_coinswitch_to_google_sheet_v17, True, "2026-11-05")
+                _ex_pw.submit(get_coinswitch_daily_pnl, "2026-12-17", None, True, True)
         except Exception:
             pass
 

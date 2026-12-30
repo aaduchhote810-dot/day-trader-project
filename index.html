@@ -7280,6 +7280,17 @@
     }
 
     async function fetchDailyOverallPnl(force = false) {
+      // v235 Instant Paint: hydrate last-known Daily P&L from localStorage in <20ms before network returns
+      if (!force && !state.dailyPnlData) {
+        try {
+          const _cDp = JSON.parse(localStorage.getItem('dt_fast_dpnl_v235') || 'null');
+          if (_cDp && _cDp.ok && Array.isArray(_cDp.days) && _cDp.days.length) {
+            state.dailyPnlData = _cDp;
+            updateDailyPnlKpiStrip();
+            drawWinStatsEquityGraph();
+          }
+        } catch (_) {}
+      }
       try {
         const url = `/api/brokers/coinswitch/daily-pnl?start=${encodeURIComponent(DAILY_PNL_START_DATE || '2026-12-17')}${DAILY_PNL_END_DATE ? '&end=' + encodeURIComponent(DAILY_PNL_END_DATE) : ''}${force ? '&force=1' : ''}`;
         const resp = await fetch(url);
@@ -7287,6 +7298,7 @@
         const data = await resp.json();
         if (data && data.ok && Array.isArray(data.days) && data.days.length) {
           state.dailyPnlData = data;
+          try { localStorage.setItem('dt_fast_dpnl_v235', JSON.stringify(data)); } catch (_) {}
           const _csDrwEl = document.getElementById('csPnlCornerDrawer');
           const _csDrwOpen = Boolean(_csDrwEl && !_csDrwEl.classList.contains('hidden'));
           if (!_csDrwOpen && typeof window._renderCsPnlViews === 'function') window._renderCsPnlViews(data);
@@ -8458,12 +8470,26 @@
     window.renderIntelTradeNotifications = renderIntelTradeNotifications;
 
     async function fetchRecentTrades2Days(force = false) {
+      // v235 Instant Paint: hydrate last-known TF cards & summary from localStorage in <20ms before network returns
+      if (!force && !state.recentTrades2d) {
+        try {
+          const _cRt = JSON.parse(localStorage.getItem('dt_fast_rt_v235') || 'null');
+          if (_cRt && _cRt.ok && Array.isArray(_cRt.tf_stats)) {
+            state.recentTrades2d = _cRt;
+            renderIntelTradeNotifications();
+          }
+        } catch (_) {}
+      }
       try {
         const resp = await fetch(`/api/brokers/coinswitch/recent-trades?days=0${force ? '&force=1' : ''}`);
         if (!resp.ok) return;
         const data = await resp.json();
         if (data && data.ok) {
           state.recentTrades2d = data;
+          try {
+            const _slimRt = Object.assign({}, data, { trades: Array.isArray(data.trades) ? data.trades.slice(0, 60) : [] });
+            localStorage.setItem('dt_fast_rt_v235', JSON.stringify(_slimRt));
+          } catch (_) {}
           renderIntelTradeNotifications();
         }
       } catch (_) {}
@@ -8517,7 +8543,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v234_v57_strict_all80_and_roll70';
+    const DT_CONFIG_VERSION = 'v235_v57_fast_turbo_sync';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
