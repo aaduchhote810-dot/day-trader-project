@@ -6031,10 +6031,380 @@ def _v236_get_market_open_cooldown_status(settle_mins=15, now_utc=None, pure_cry
 # Blocked 30-min IST slots (12/48 = 6.0h blocked, 36/48 = 18.0h open; keeping 20:15-20:29 open):
 #   01:30-01:59 (3), 05:00-06:59 (10,11,12,13), 14:30-14:59 (29),
 #   15:30-16:59 (31,32,33), 18:30-18:59 (37), 20:30-20:59 (41), 21:30-21:59 (43)
-# v244-APEX (Loss >= $10 Precision Shield): ONLY 22 blocked 15m slots with loss >= $10 (5.50h Blocked / 18.50h Open) + :30-:32 UTC 1H Open Pause
+# v244-APEX (Loss >= $10 Precision Shield): Seeded with 22 blocked 15m slots (5.50h Blocked / 18.50h Open) + :30-:32 UTC 1H Open Pause
 _V231_BLOCKED_IST_SLOTS_15M = frozenset({16, 19, 25, 26, 28, 30, 31, 40, 50, 52, 58, 62, 64, 69, 75, 78, 80, 82, 83, 88, 91, 94})
 _V231_BLOCKED_IST_SLOTS_30M = frozenset({0, 6, 8, 9, 12, 13, 14, 15, 26, 29, 31, 32, 33, 37, 39, 40, 41, 45, 47})  # legacy compat reference
 _V231_BLOCKED_SCHEDULE_LABEL = "04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:14, 07:30-07:59, 10:00-10:14, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:14, 17:15-17:29, 18:45-18:59, 19:30-19:44, 20:00-20:14, 20:30-20:59, 22:00-22:14, 22:45-22:59, 23:30-23:44 IST + :30-:32 UTC 1H Open"
+
+# === v245-ADAPTIVE WEEKLY ROLLING SELF-ADAPTING IST SHIELD (Starts 31 Dec 2026) ===
+# - Auto-BLOCKS any 1h IST zone whose rolling 21-day executed trades hit Net <= -max($35, 0.85*margin) with N>=6 & PF<0.80x
+# - Background Shadow Engine tracks paper signals inside blocked IST zones & auto-UNBLOCKS on Weekly Sunday 23:50 IST
+#   rebalance once shadow proves N>=8, WR>=65%, PF>=1.25x, Net>$0
+# - Hard Safety Floor: NEVER blocks >10h/day (<=40 slots), always guarantees >=14.0h Open/day!
+_IST_ROLLING_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ist_rolling_shield.json")
+_IST_ROLLING_LOCK = threading.Lock()
+_IST_ROLLING_ANCHOR_MS = int(datetime(2026, 12, 31, 0, 0, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))).timestamp() * 1000)
+_IST_ROLLING_MAX_BLOCKED_SLOTS = 40  # <= 10.0h blocked -> >= 14.0h Open Floor guaranteed!
+_IST_ROLLING_STATE = {
+    "anchor_date": "2026-12-31",
+    "dynamic_added_hours": [],
+    "dynamic_unblocked_hours": [],
+    "shadow_open": [],
+    "shadow_closed": [],
+    "last_weekly_iso": "",
+    "last_eval_ts": 0.0,
+    "last_shadow_scan_ts": 0.0,
+    "last_rebalance_ist": "Seeded 31 Dec 2026",
+    "scaled_threshold_usd": 35.0,
+}
+
+def _load_ist_rolling_state():
+    try:
+        if os.path.exists(_IST_ROLLING_FILE):
+            with open(_IST_ROLLING_FILE, "r", encoding="utf-8") as _f:
+                _d = json.load(_f)
+            if isinstance(_d, dict):
+                with _IST_ROLLING_LOCK:
+                    for _k in ("dynamic_added_hours", "dynamic_unblocked_hours", "shadow_open", "shadow_closed", "last_weekly_iso", "last_rebalance_ist", "scaled_threshold_usd"):
+                        if _k in _d:
+                            _IST_ROLLING_STATE[_k] = _d[_k]
+    except Exception:
+        pass
+
+def _save_ist_rolling_state():
+    try:
+        with _IST_ROLLING_LOCK:
+            _snap = {
+                "anchor_date": _IST_ROLLING_STATE.get("anchor_date", "2026-12-31"),
+                "dynamic_added_hours": list(_IST_ROLLING_STATE.get("dynamic_added_hours") or []),
+                "dynamic_unblocked_hours": list(_IST_ROLLING_STATE.get("dynamic_unblocked_hours") or []),
+                "shadow_open": list(_IST_ROLLING_STATE.get("shadow_open") or [])[-24:],
+                "shadow_closed": list(_IST_ROLLING_STATE.get("shadow_closed") or [])[-400:],
+                "last_weekly_iso": str(_IST_ROLLING_STATE.get("last_weekly_iso") or ""),
+                "last_rebalance_ist": str(_IST_ROLLING_STATE.get("last_rebalance_ist") or ""),
+                "scaled_threshold_usd": float(_IST_ROLLING_STATE.get("scaled_threshold_usd") or 35.0),
+            }
+        with open(_IST_ROLLING_FILE, "w", encoding="utf-8") as _f:
+            json.dump(_snap, _f)
+    except Exception:
+        pass
+
+_load_ist_rolling_state()
+
+def _get_active_blocked_ist_slots_15m():
+    """Returns live active blocked 15m slots = (Seed 22 slots - Shadow-Unblocked Hours) + Dynamically-Blocked Hours,
+    strictly capped at <=40 slots (10.0h blocked -> >=14.0h Open Floor guaranteed)."""
+    with _IST_ROLLING_LOCK:
+        _added_h = [int(h) for h in (_IST_ROLLING_STATE.get("dynamic_added_hours") or []) if 0 <= int(h) <= 23]
+        _unblk_h = {int(h) for h in (_IST_ROLLING_STATE.get("dynamic_unblocked_hours") or []) if 0 <= int(h) <= 23}
+    active = {s for s in _V231_BLOCKED_IST_SLOTS_15M if (s // 4) not in _unblk_h}
+    for _h in _added_h:
+        if _h in _unblk_h:
+            continue
+        _h_slots = {_h * 4, _h * 4 + 1, _h * 4 + 2, _h * 4 + 3}
+        _new_only = _h_slots - active
+        if (len(active) + len(_new_only)) <= _IST_ROLLING_MAX_BLOCKED_SLOTS:
+            active |= _new_only
+    return frozenset(active)
+
+def _format_ist_15m_schedule_label(slots_set):
+    s = sorted(int(x) for x in (slots_set or []) if 0 <= int(x) < 96)
+    if not s:
+        return "None (24h Open) + :30-:32 UTC 1H Open"
+    ranges = []
+    a = b = s[0]
+    for x in s[1:]:
+        if x == b + 1:
+            b = x
+        else:
+            ranges.append((a, b))
+            a = b = x
+    ranges.append((a, b))
+    parts = []
+    for x, y in ranges:
+        sh, sm = divmod(x * 15, 60)
+        eh, em = divmod(y * 15 + 14, 60)
+        parts.append(f"{sh:02d}:{sm:02d}-{eh:02d}:{em:02d}")
+    return ", ".join(parts) + " IST + :30-:32 UTC 1H Open"
+
+def _ist_shadow_resolve_open(price_map):
+    """Resolves background IST Shadow trades on every tick (0 HTTP calls, <1ms) using v244.1-APEX exit physics."""
+    if not price_map:
+        return
+    now_ms = int(time.time() * 1000)
+    cutoff_21d_ms = now_ms - (21 * 86400 * 1000)
+    changed = False
+    with _IST_ROLLING_LOCK:
+        open_list = list(_IST_ROLLING_STATE.get("shadow_open") or [])
+        if not open_list:
+            return
+        kept = []
+        closed = list(_IST_ROLLING_STATE.get("shadow_closed") or [])
+        for tr in open_list:
+            sym = str(tr.get("sym") or "").upper()
+            px = float(price_map.get(sym) or 0.0)
+            if px <= 0:
+                kept.append(tr)
+                continue
+            is_buy = str(tr.get("side") or "BUY").upper() == "BUY"
+            entry = float(tr.get("entry") or 0.0)
+            sl = float(tr.get("sl") or 0.0)
+            r_u = max(1e-9, abs(entry - sl))
+            tp1 = float(tr.get("tp1") or (entry + (1.2 * r_u if is_buy else -1.2 * r_u)))
+            tp2 = float(tr.get("tp2") or (entry + (2.0 * r_u if is_buy else -2.0 * r_u)))
+            tp3 = float(tr.get("tp3") or (entry + (3.0 * r_u if is_buy else -3.0 * r_u)))
+            tp4 = float(tr.get("tp4") or (entry + (4.2 * r_u if is_buy else -4.2 * r_u)))
+            cur_sl = float(tr.get("cur_sl") or sl)
+            rem = float(tr.get("rem") if tr.get("rem") is not None else 1.0)
+            real_r = float(tr.get("real_r") or 0.0)
+            # v244.1-APEX: 45%@1.2R + Instant BE +0.18%, 20%@2.0R (SL->TP1), 15%@3.0R (SL->TP2), 20% Runner->4.2R
+            if (not tr.get("tp1_hit")) and ((is_buy and px >= tp1) or ((not is_buy) and px <= tp1)):
+                tr["tp1_hit"] = True
+                real_r += 0.45 * 1.2
+                rem = max(0.0, rem - 0.45)
+                cur_sl = (entry * 1.0018) if is_buy else (entry * 0.9982)
+                changed = True
+            if (not tr.get("tp2_hit")) and ((is_buy and px >= tp2) or ((not is_buy) and px <= tp2)):
+                tr["tp2_hit"] = True
+                real_r += 0.20 * 2.0
+                rem = max(0.0, rem - 0.20)
+                cur_sl = tp1
+                changed = True
+            if (not tr.get("tp3_hit")) and ((is_buy and px >= tp3) or ((not is_buy) and px <= tp3)):
+                tr["tp3_hit"] = True
+                real_r += 0.15 * 3.0
+                rem = max(0.0, rem - 0.15)
+                cur_sl = tp2
+                changed = True
+            tr["cur_sl"] = cur_sl
+            tr["rem"] = rem
+            tr["real_r"] = real_r
+            sl_hit = (is_buy and px <= cur_sl) or ((not is_buy) and px >= cur_sl)
+            tp4_hit = (is_buy and px >= tp4) or ((not is_buy) and px <= tp4)
+            expired = (now_ms - int(tr.get("opened_ms") or now_ms)) >= (12 * 3600 * 1000)
+            if sl_hit or tp4_hit or expired or rem <= 0.01:
+                exit_px = tp4 if tp4_hit else (cur_sl if sl_hit else px)
+                exit_r = ((exit_px - entry) if is_buy else (entry - exit_px)) / r_u
+                tot_r = round(real_r + rem * exit_r, 3)
+                r_usd = max(2.0, float(tr.get("risk_usd") or 2.8))
+                net_usd = round(tot_r * r_usd, 2)
+                closed.append({
+                    "sym": sym,
+                    "hour_ist": int(tr.get("hour_ist") or 0),
+                    "ts_ms": now_ms,
+                    "net_r": tot_r,
+                    "net_usd": net_usd,
+                    "win": bool(net_usd > 0),
+                })
+                changed = True
+            else:
+                kept.append(tr)
+        if changed:
+            _IST_ROLLING_STATE["shadow_open"] = kept[-24:]
+            _IST_ROLLING_STATE["shadow_closed"] = [c for c in closed if int(c.get("ts_ms") or 0) >= cutoff_21d_ms][-400:]
+    if changed:
+        _save_ist_rolling_state()
+
+def _ist_shadow_scan_blocked(tickers, cs_listed, price_map):
+    """Lightweight background paper-trade probe inside blocked IST zones (runs at most once/90s on top 4 movers)
+    so blocked hours can prove recovery (N>=8, WR>=65%, PF>=1.25x) and auto-UNBLOCK on Sunday Weekly Rebalance."""
+    now_t = time.time()
+    with _IST_ROLLING_LOCK:
+        if (now_t - float(_IST_ROLLING_STATE.get("last_shadow_scan_ts") or 0.0)) < 90.0:
+            return
+        if len(_IST_ROLLING_STATE.get("shadow_open") or []) >= 20:
+            return
+        _IST_ROLLING_STATE["last_shadow_scan_ts"] = now_t
+        _existing_keys = {(str(x.get("sym") or ""), int(x.get("hour_ist") or -1)) for x in (_IST_ROLLING_STATE.get("shadow_open") or [])}
+    now_ist = datetime.now(IST_TZ)
+    cur_hr = now_ist.hour
+    cands = []
+    for t in (tickers or []):
+        sym = str(t.get("symbol") or "").upper()
+        if not sym.endswith("USDT") or sym in ("USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT", "EURUSDT"):
+            continue
+        if cs_listed and sym not in cs_listed:
+            continue
+        try:
+            qv = float(t.get("allExchangeVolume") or t.get("quoteVolume") or 0)
+            chg = abs(float(t.get("priceChangePercent") or 0))
+            lp = float(t.get("lastPrice") or 0)
+        except Exception:
+            continue
+        if lp > 0 and qv >= 20_000_000 and 1.2 <= chg <= 80.0 and (sym, cur_hr) not in _existing_keys:
+            cands.append((chg, sym, lp))
+    cands.sort(reverse=True)
+    added = 0
+    _act_m = max(30.0, float(CLOUD_AUTOPILOT.get("active_margin_usd") or 35.0))
+    _risk_usd = round(_act_m * (float(CLOUD_AUTOPILOT.get("max_loss_pct") or 7.0) / 100.0), 2)
+    for _, sym, lp in cands[:4]:
+        for side in ("BUY", "SELL"):
+            try:
+                sig, _, _ = _ap_verify_institutional_aplus(sym, side, interval="30m")
+                if not sig:
+                    continue
+                ent = float(sig.get("entry") or lp)
+                sl = float(sig.get("stop") or 0)
+                if ent <= 0 or sl <= 0:
+                    continue
+                r_u = abs(ent - sl)
+                if r_u <= 0:
+                    continue
+                sgn = 1.0 if side == "BUY" else -1.0
+                with _IST_ROLLING_LOCK:
+                    _IST_ROLLING_STATE.setdefault("shadow_open", []).append({
+                        "sym": sym,
+                        "side": side,
+                        "hour_ist": cur_hr,
+                        "opened_ms": int(time.time() * 1000),
+                        "entry": ent,
+                        "sl": sl,
+                        "cur_sl": sl,
+                        "tp1": ent + sgn * 1.2 * r_u,
+                        "tp2": ent + sgn * 2.0 * r_u,
+                        "tp3": ent + sgn * 3.0 * r_u,
+                        "tp4": ent + sgn * 4.2 * r_u,
+                        "rem": 1.0,
+                        "real_r": 0.0,
+                        "risk_usd": _risk_usd,
+                    })
+                added += 1
+                break
+            except Exception:
+                continue
+        if added >= 2:
+            break
+    if added > 0:
+        _save_ist_rolling_state()
+
+def _v245_evaluate_rolling_ist_shield(force_weekly=False):
+    """Weekly Sunday 23:50 IST Rebalance + Intra-Week Emergency Scaled -$35 IST Shield Updater (starts 31 Dec 2026)."""
+    now_t = time.time()
+    now_ist = datetime.now(IST_TZ)
+    iso_y, iso_w, iso_d = now_ist.isocalendar()
+    iso_key = f"{iso_y}-W{iso_w:02d}"
+    is_sunday_window = (now_ist.weekday() == 6 and (now_ist.hour == 23 and now_ist.minute >= 50))
+    with _IST_ROLLING_LOCK:
+        _last_eval = float(_IST_ROLLING_STATE.get("last_eval_ts") or 0.0)
+        _last_iso = str(_IST_ROLLING_STATE.get("last_weekly_iso") or "")
+    do_weekly = bool(force_weekly or (is_sunday_window and _last_iso != iso_key))
+    if (not do_weekly) and (now_t - _last_eval) < 600.0:
+        return
+    with _IST_ROLLING_LOCK:
+        _IST_ROLLING_STATE["last_eval_ts"] = now_t
+
+    # Pull real executed closed trades from cache (strictly >= max(31 Dec 2026, rolling 21 days))
+    now_ms = int(now_t * 1000)
+    win_start_ms = max(_IST_ROLLING_ANCHOR_MS, now_ms - (21 * 86400 * 1000))
+    _rt_p = (_CS_RECENT_TRADES_CACHE.get("payload") or {}) if isinstance(_CS_RECENT_TRADES_CACHE, dict) else {}
+    real_trades = _rt_p.get("trades") or []
+
+    _act_m = max(35.0, float(CLOUD_AUTOPILOT.get("active_margin_usd") or 35.0))
+    scaled_thresh = round(max(35.0, 0.85 * _act_m), 2)
+
+    hr_real = {h: {"n": 0, "w": 0, "net": 0.0, "gw": 0.0, "gl": 0.0} for h in range(24)}
+    for tr in real_trades:
+        ems = int(tr.get("entry_ts_ms") or tr.get("ts_ms") or 0)
+        if ems < win_start_ms:
+            continue
+        _h = datetime.fromtimestamp(ems / 1000.0, tz=timezone.utc).astimezone(IST_TZ).hour
+        npnl = float(tr.get("net_pnl") or 0.0)
+        b = hr_real[_h]
+        b["n"] += 1
+        b["net"] += npnl
+        if npnl > 0:
+            b["w"] += 1
+            b["gw"] += npnl
+        elif npnl < 0:
+            b["gl"] += abs(npnl)
+
+    hr_shad = {h: {"n": 0, "w": 0, "net": 0.0, "gw": 0.0, "gl": 0.0} for h in range(24)}
+    with _IST_ROLLING_LOCK:
+        for sc in (_IST_ROLLING_STATE.get("shadow_closed") or []):
+            if int(sc.get("ts_ms") or 0) < win_start_ms:
+                continue
+            _h = int(sc.get("hour_ist") or 0)
+            if 0 <= _h <= 23:
+                npnl = float(sc.get("net_usd") or 0.0)
+                b = hr_shad[_h]
+                b["n"] += 1
+                b["net"] += npnl
+                if npnl > 0:
+                    b["w"] += 1
+                    b["gw"] += npnl
+                elif npnl < 0:
+                    b["gl"] += abs(npnl)
+        added_h = list(_IST_ROLLING_STATE.get("dynamic_added_hours") or [])
+        unblk_h = list(_IST_ROLLING_STATE.get("dynamic_unblocked_hours") or [])
+        _IST_ROLLING_STATE["scaled_threshold_usd"] = scaled_thresh
+
+    newly_blocked = []
+    newly_unblocked = []
+    cur_active_slots = set(_get_active_blocked_ist_slots_15m())
+
+    # 1. Auto-BLOCK any 1h zone hitting Net <= -max($35, 0.85*margin) with N>=6 & PF<0.80x
+    bad_cands = []
+    for h in range(24):
+        b = hr_real[h]
+        pf = (b["gw"] / b["gl"]) if b["gl"] > 0 else 99.0
+        if b["n"] >= 6 and b["net"] <= (-scaled_thresh) and pf < 0.80:
+            bad_cands.append((b["net"], h, b["n"], pf))
+    bad_cands.sort()  # worst losses first
+    for net_v, h, cnt_v, pf_v in bad_cands:
+        if h not in added_h:
+            h_slots = {h * 4, h * 4 + 1, h * 4 + 2, h * 4 + 3}
+            new_only = h_slots - cur_active_slots
+            if (len(cur_active_slots) + len(new_only)) <= _IST_ROLLING_MAX_BLOCKED_SLOTS:
+                added_h.append(h)
+                if h in unblk_h:
+                    unblk_h.remove(h)
+                cur_active_slots |= new_only
+                newly_blocked.append((h, net_v, cnt_v, pf_v))
+
+    # 2. Weekly Sunday Rebalance: Auto-UNBLOCK any blocked hour whose Background Shadow proves N>=8, WR>=65%, PF>=1.25x, Net>0
+    if do_weekly:
+        seed_hrs = {s // 4 for s in _V231_BLOCKED_IST_SLOTS_15M}
+        cand_unblk_hrs = sorted((seed_hrs | set(added_h)) - set(unblk_h))
+        for h in cand_unblk_hrs:
+            sb = hr_shad[h]
+            if sb["n"] >= 8:
+                swr = (sb["w"] / sb["n"]) * 100.0
+                spf = (sb["gw"] / sb["gl"]) if sb["gl"] > 0 else 99.0
+                if swr >= 65.0 and spf >= 1.25 and sb["net"] > 0.0:
+                    if h in added_h:
+                        added_h.remove(h)
+                    if h not in unblk_h:
+                        unblk_h.append(h)
+                    newly_unblocked.append((h, swr, spf, sb["n"]))
+
+    changed = bool(newly_blocked or newly_unblocked or do_weekly)
+    if changed:
+        with _IST_ROLLING_LOCK:
+            _IST_ROLLING_STATE["dynamic_added_hours"] = sorted(set(added_h))
+            _IST_ROLLING_STATE["dynamic_unblocked_hours"] = sorted(set(unblk_h))
+            if do_weekly:
+                _IST_ROLLING_STATE["last_weekly_iso"] = iso_key
+            _IST_ROLLING_STATE["last_rebalance_ist"] = now_ist.strftime("%d %b %I:%M %p IST")
+        _save_ist_rolling_state()
+        if newly_blocked or newly_unblocked or do_weekly:
+            try:
+                _eff_slots = _get_active_blocked_ist_slots_15m()
+                _open_h = round((96 - len(_eff_slots)) * 0.25, 2)
+                _blk_h = round(len(_eff_slots) * 0.25, 2)
+                _blk_str = ", ".join(f"{h:02d}:00 ({nv:+.2f}·{cn}tr)" for h, nv, cn, _ in newly_blocked) or "None"
+                _unb_str = ", ".join(f"{h:02d}:00 ({wr:.0f}%·PF {pf:.2f}x·{cn}sim)" for h, wr, pf, cn in newly_unblocked) or "None"
+                _hdr = "🔄 <b>WEEKLY ROLLING IST SHIELD REBALANCE</b>" if do_weekly else "🛡️ <b>IST SHIELD AUTO-BLOCK TRIGGERED</b>"
+                send_desk_telegram(
+                    f"{_hdr}\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"• <b>Active Window:</b> <code>{_open_h}h Open / {_blk_h}h Blocked</code> (≥14h Floor)\n"
+                    f"• <b>Scaled Trigger:</b> <code>-${scaled_thresh:.2f}</code> (N≥6 · PF&lt;0.80x · 21d Rolling)\n"
+                    f"• <b>Newly Blocked:</b> <code>{_blk_str}</code>\n"
+                    f"• <b>Shadow Auto-Unblocked:</b> <code>{_unb_str}</code>"
+                )
+            except Exception:
+                pass
+
 # v244-APEX Precision Pre-Sweep BE: Fire ONLY 10m before the 3 major full-hour institutional trap cliffs
 # (07:00 -$47.65, 16:00 -$51.45, 20:00 -$55.56 IST) + Regional Market Opens — stops choking 29.6% of winners <$1!
 _V231_PRE_DEAD_BE_WINDOWS = (
@@ -6051,7 +6421,7 @@ def _v231_is_ist_slot_blocked(dt_ist=None):
     # v242-PRO: Block 3-min UTC hourly candle-open sweep (:30-:32 IST = :00-:02 UTC; 47.2% WR vs 62.9% normal)
     if now_ist.minute in (30, 31, 32):
         return True, slot_idx, f"{now_ist.hour:02d}:30-{now_ist.hour:02d}:32 IST (UTC 1H Open)"
-    is_blk = slot_idx in _V231_BLOCKED_IST_SLOTS_15M
+    is_blk = slot_idx in _get_active_blocked_ist_slots_15m()
     m_start = q * 15
     m_end = m_start + 14
     return is_blk, slot_idx, f"{now_ist.hour:02d}:{m_start:02d}-{now_ist.hour:02d}:{m_end:02d} IST"
@@ -15567,6 +15937,21 @@ def _get_ist_7d_shield_status(trades_override=None):
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
     _now_blk = bool(_enabled and (_hr_now in _blk_set))
     _now_half = bool((_enabled and (_hr_now in _half)) or _is_hol_now)
+    _active_ist_slots_hdr = _get_active_blocked_ist_slots_15m()
+    _open_ist_h_hdr = round((96 - len(_active_ist_slots_hdr)) * 0.25, 2)
+    _blk_ist_h_hdr = round(len(_active_ist_slots_hdr) * 0.25, 2)
+    _sched_ist_lbl_hdr = _format_ist_15m_schedule_label(_active_ist_slots_hdr)
+    with _IST_ROLLING_LOCK:
+        _ist_roll_meta = {
+            "enabled": True,
+            "anchor_date": str(_IST_ROLLING_STATE.get("anchor_date") or "2026-12-31"),
+            "scaled_threshold_usd": float(_IST_ROLLING_STATE.get("scaled_threshold_usd") or 35.0),
+            "dynamic_added_hours": list(_IST_ROLLING_STATE.get("dynamic_added_hours") or []),
+            "dynamic_unblocked_hours": list(_IST_ROLLING_STATE.get("dynamic_unblocked_hours") or []),
+            "shadow_open_count": len(_IST_ROLLING_STATE.get("shadow_open") or []),
+            "shadow_closed_count": len(_IST_ROLLING_STATE.get("shadow_closed") or []),
+            "last_rebalance_ist": str(_IST_ROLLING_STATE.get("last_rebalance_ist") or "Seeded 31 Dec 2026"),
+        }
     return {
         "ist_shield_enabled": _enabled,
         "ist_blocked_hours_7d": _blk,
@@ -15575,12 +15960,13 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_entry_guard_enabled": _entry_guard_on,
         "ist_entry_blocked_hours": _entry_blk,
         "ist_entry_open_hours": _entry_open,
-        "ist_entry_blocked_slots_15m": sorted(_V231_BLOCKED_IST_SLOTS_15M),
+        "ist_entry_blocked_slots_15m": sorted(_active_ist_slots_hdr),
         "ist_entry_blocked_slots_30m": sorted(_V231_BLOCKED_IST_SLOTS_30M),
-        "ist_entry_open_hours_count": 18.5,
-        "ist_entry_blocked_hours_count": 5.5,
+        "ist_entry_open_hours_count": _open_ist_h_hdr,
+        "ist_entry_blocked_hours_count": _blk_ist_h_hdr,
         "ist_entry_slot_label": _slot_lbl_now,
-        "ist_entry_schedule_label": _V231_BLOCKED_SCHEDULE_LABEL,
+        "ist_entry_schedule_label": _sched_ist_lbl_hdr,
+        "ist_rolling_meta": _ist_roll_meta,
         "ist_entry_now_blocked": _entry_now_blk,
         "ist_hour_now": _hr_now,
         "ist_now_blocked": _now_blk,
@@ -18841,6 +19227,13 @@ def _run_cloud_autopilot_once():
             _ap_record_event("SKIP", "MACRO", "WAIT", "Macro Event Blackout (±30m)", _mg_msg)
             return
 
+    # v245-ADAPTIVE: Always resolve open background IST Shadow paper trades on live prices (0 HTTP calls, <1ms)
+    try:
+        _ist_px_map = {str(t.get("symbol") or "").upper(): float(t.get("lastPrice") or 0) for t in tickers if float(t.get("lastPrice") or 0) > 0}
+        _ist_shadow_resolve_open(_ist_px_map)
+    except Exception:
+        _ist_px_map = {}
+
     # v219d: Check global session / market-open / macro locks up front so top-header shows INACTIVE TRADE immediately
     if bool(_fl_bot.get("istGuard", True)):
         _ist_blk_ap, _, _ist_slot_ap = _v231_is_ist_slot_blocked()
@@ -18850,10 +19243,18 @@ def _run_cloud_autopilot_once():
                 _cs_cancel_stale_maker_orders(max_age_sec=0, open_syms=open_syms)
             except Exception:
                 pass
-            _ist_msg = f"DEAD ZONE ({_ist_slot_ap} · 18h Open / 6h Blocked)"
+            # v245-ADAPTIVE: Silently shadow-probe blocked IST zone so recovered hours auto-UNBLOCK on Sunday Weekly Rebalance
+            try:
+                _ist_shadow_scan_blocked(tickers, cs_listed, _ist_px_map)
+            except Exception:
+                pass
+            _act_sl_ap = _get_active_blocked_ist_slots_15m()
+            _oh_ap = round((96 - len(_act_sl_ap)) * 0.25, 2)
+            _bh_ap = round(len(_act_sl_ap) * 0.25, 2)
+            _ist_msg = f"DEAD ZONE ({_ist_slot_ap} · {_oh_ap}h Open / {_bh_ap}h Blocked)"
             CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_ist_msg}"
             _ap_set_trade_block(True, _ist_msg)
-            _ap_record_event("SKIP", "SESSION", "WAIT", f"IST 30m Shield ({_ist_slot_ap})", f"New entries & resting maker orders cancelled during blocked IST window {_ist_slot_ap} (open positions & BE-Only guard remain active).")
+            _ap_record_event("SKIP", "SESSION", "WAIT", f"IST Rolling Shield ({_ist_slot_ap})", f"New entries & resting maker orders cancelled during blocked IST window {_ist_slot_ap} (open positions, BE-Only guard & background shadow tracking remain active).")
             return
     if bool(_fl_bot.get("openSettleBlock", True)):
         _settle_m_ap = max(5, min(60, int(float(_ud_ws.get("openSettleMins", 15) or 15))))
@@ -19292,6 +19693,11 @@ def _gsheet_live_sync_loop():
                     last_sig = cur_sig
                 elif last_sig is None:
                     last_sig = cur_sig
+                # v245-ADAPTIVE: Evaluate Weekly Sunday 23:50 IST Rebalance + 10m Intra-Week Scaled -$35 Emergency Check
+                try:
+                    _v245_evaluate_rolling_ist_shield(force_weekly=False)
+                except Exception:
+                    pass
                 # v243-MAXPRO (#5): Automated 11:59 PM IST Daily EOD Telegram Summary (fires strictly once per IST day)
                 _now_ist_eod = datetime.now(IST_TZ)
                 if _now_ist_eod.hour == 23 and _now_ist_eod.minute == 59 and globals().get("_V243_LAST_EOD_TG_DATE") != today_ymd:

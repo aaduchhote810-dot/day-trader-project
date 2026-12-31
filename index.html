@@ -8254,6 +8254,10 @@
         const entryOpenText = `${fmtIstRanges(entryOpenHrs)} IST`;
         const entryOpenCount = Number(d.ist_entry_open_hours_count || 18.5);
         const entryBlkCount = Number(d.ist_entry_blocked_hours_count || 5.5);
+        const istRollMeta = d.ist_rolling_meta || null;
+        const istRollBadge = istRollMeta
+          ? `<span class="px-1.5 py-0.5 rounded bg-[#EEF2FF] text-[#3730A3] border border-[#C7D2FE] font-bold" title="Weekly Sunday Rolling IST Shield (Start ${istRollMeta.anchor_date || '2026-12-31'} · Auto-Block <= -$${Number(istRollMeta.scaled_threshold_usd || 35).toFixed(0)} scaled · Shadow Auto-Unblock >=65% WR & PF>=1.25x · >=14h Open Floor · Last: ${istRollMeta.last_rebalance_ist || 'Seeded'})">🔄 Rolling Weekly (-$${Number(istRollMeta.scaled_threshold_usd || 35).toFixed(0)} · ${Number(istRollMeta.shadow_open_count || 0)} sim)</span>`
+          : '';
         const entrySlotLbl = String(d.ist_entry_slot_label || `${padHr}:00 IST`);
         const entrySchedLbl = String(d.ist_entry_schedule_label || '00:00-00:14, 01:00-01:14, 01:30-01:44, 02:00-02:14, 03:15-03:29, 04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:59, 10:00-10:14, 11:15-11:29, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:59, 17:15-17:29, 18:30-18:59, 19:30-19:44, 20:00-20:59, 21:45-22:14, 22:45-22:59, 23:30-23:44 IST + :30-:32 UTC 1H Open');
         const openCount = openHrs.length || (24 - blkHrs.length);
@@ -8295,10 +8299,10 @@
           if (!shieldOn && entryGuardOn) {
             if (entryNowBlocked) {
               strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#DC2626] bg-[#FEF2F2] px-2.5 py-1.5 text-[11px] font-mono-num';
-              strip.innerHTML = `<span class="font-bold text-[#991B1B] flex flex-wrap items-center gap-1.5">🛡️ IST 15m PRECISION SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white">🔴 DEAD ZONE · BLOCKED (${entrySlotLbl} · ${zoneLabel})</span> ${preDeadBadge} ${ddBadge}</span><span class="text-[#991B1B] font-semibold">${entryOpenCount}h Open / ${entryBlkCount}h Blocked · Blocked: ${entrySchedLbl}</span>`;
+              strip.innerHTML = `<span class="font-bold text-[#991B1B] flex flex-wrap items-center gap-1.5">🛡️ IST 15m ROLLING SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#DC2626] text-white">🔴 DEAD ZONE · BLOCKED (${entrySlotLbl} · ${zoneLabel})</span> ${istRollBadge} ${preDeadBadge} ${ddBadge}</span><span class="text-[#991B1B] font-semibold">${entryOpenCount}h Open / ${entryBlkCount}h Blocked · Blocked: ${entrySchedLbl}</span>`;
             } else {
               strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#16A34A] bg-[#ECFDF5] px-2.5 py-1.5 text-[11px] font-mono-num';
-              strip.innerHTML = `<span class="font-bold text-[#166534] flex flex-wrap items-center gap-1.5">🛡️ IST 15m PRECISION SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#16A34A] text-white">🟢 ACTIVE ZONE · OPEN (${entrySlotLbl} · ${zoneLabel})</span> ${preDeadBadge} ${ddBadge}</span><span class="text-[#166534] font-semibold">${entryOpenCount}h Open / ${entryBlkCount}h Blocked · Blocked: ${entrySchedLbl}</span>`;
+              strip.innerHTML = `<span class="font-bold text-[#166534] flex flex-wrap items-center gap-1.5">🛡️ IST 15m ROLLING SHIELD · <span class="px-1.5 py-0.5 rounded bg-[#16A34A] text-white">🟢 ACTIVE ZONE · OPEN (${entrySlotLbl} · ${zoneLabel})</span> ${istRollBadge} ${preDeadBadge} ${ddBadge}</span><span class="text-[#166534] font-semibold">${entryOpenCount}h Open / ${entryBlkCount}h Blocked · Blocked: ${entrySchedLbl}</span>`;
             }
           } else if (!shieldOn) {
             strip.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-1.5 text-[11px] font-mono-num';
@@ -8320,7 +8324,7 @@
       const _csEq = Number(_csGate.actual_equity_usd || 0);
       const _csUpnl = Number(_csGate.total_open_upnl || 0);
       const _csMinPf = Number(_csGate.min_pf_gate || 1.10);
-      const _openWinTag = d.tf_open_window_filtered ? ' · 🛡️ 18.50h Open Win (Nov 5+ · Real Exec)' : '';
+      const _openWinTag = d.tf_open_window_filtered ? ` · 🛡️ ${Number(d.ist_entry_open_hours_count || 18.5)}h Open Win (Nov 5+ · Real Exec)` : '';
       const _csGateTxt = (_csEq > 0 ? ` · 💰 CS Eq $${_csEq.toFixed(2)} (uPnL ${fmtS(_csUpnl)} · ${_csGate.gate_label || 'NORMAL'})` : '') + _openWinTag;
       if (bestBanner) {
         if (isAutoPaused) {
