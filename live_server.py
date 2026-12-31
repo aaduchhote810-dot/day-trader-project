@@ -5946,18 +5946,23 @@ def _v236_get_market_open_cooldown_status(settle_mins=15, now_utc=None, pure_cry
 # Blocked 30-min IST slots (12/48 = 6.0h blocked, 36/48 = 18.0h open; keeping 20:15-20:29 open):
 #   01:30-01:59 (3), 05:00-06:59 (10,11,12,13), 14:30-14:59 (29),
 #   15:30-16:59 (31,32,33), 18:30-18:59 (37), 20:30-20:59 (41), 21:30-21:59 (43)
-_V231_BLOCKED_IST_SLOTS_30M = frozenset({0, 2, 3, 7, 8, 12, 13, 14, 16, 21, 26, 27, 32, 35, 37, 39, 40, 41, 47})
-_V231_BLOCKED_SCHEDULE_LABEL = "00:00-00:29, 01:00-01:59, 03:30-04:29, 06:00-07:29, 08:00-08:29, 10:30-10:59, 13:00-13:59, 16:00-16:29, 17:30-17:59, 18:30-18:59, 19:30-20:59, 23:30-23:59 IST"
+# v240 (FINAL 2 — Period B Dec 17-31 Optimal): 19 blocked 30m slots (9.5h Blocked / 14.5h Open)
+_V231_BLOCKED_IST_SLOTS_30M = frozenset({0, 6, 8, 9, 12, 13, 14, 15, 26, 29, 31, 32, 33, 37, 39, 40, 41, 45, 47})
+_V231_BLOCKED_SCHEDULE_LABEL = "00:00-00:29, 03:00-03:29, 04:00-04:59, 06:00-07:59, 13:00-13:29, 14:30-14:59, 15:30-16:59, 18:30-18:59, 19:30-20:59, 22:30-22:59, 23:30-23:59 IST"
+# 10m Pre-Cliff windows right before each contiguous Period B blocked block starts
 _V231_PRE_DEAD_BE_WINDOWS = (
-    (1, 20, 29, "01:30"),
-    (4, 50, 59, "05:00"),
-    (14, 20, 29, "14:30"),
-    (15, 20, 29, "15:30"),
-    (18, 20, 29, "18:30"),
-    (20, 20, 29, "20:30"),
-    (21, 20, 29, "21:30"),
+    (2, 50, 59, "03:00 Cliff"),
+    (3, 50, 59, "04:00 Cliff"),
+    (5, 50, 59, "06:00 Cliff"),
+    (12, 50, 59, "13:00 Cliff"),
+    (14, 20, 29, "14:30 Cliff"),
+    (15, 20, 29, "15:30 Cliff"),
+    (18, 20, 29, "18:30 Cliff"),
+    (19, 20, 29, "19:30 Cliff"),
+    (22, 20, 29, "22:30 Cliff"),
+    (23, 20, 29, "23:30 Cliff"),
 )
-_V231_PRE_DEAD_WINDOWS_LABEL = "10m Pre-Regional Open (Tokyo/UTC 05:20, HK 06:50, London 13:20/12:20, NY 19:50/18:50 IST · BE if <TP1)"
+_V231_PRE_DEAD_WINDOWS_LABEL = "Dual 10m Pre-Sweep (Regional Opens + Blocked Cliffs · BE if <TP1, else TP1-3+ST)"
 
 def _v231_is_ist_slot_blocked(dt_ist=None):
     now_ist = dt_ist or datetime.now(IST_TZ)
@@ -5968,13 +5973,15 @@ def _v231_is_ist_slot_blocked(dt_ist=None):
     return is_blk, slot_idx, f"{slot_start}-{slot_end} IST"
 
 def _v231_get_pre_dead_be_window(dt_ist=None, pure_crypto=True):
-    """v238 (FINAL 1): Fires strictly 10 minutes BEFORE each Regional Market Opening (DST-safe):
-    Tokyo/UTC, HK, London, NY/US (skips India NSE in pure crypto mode, skips Sat/Sun for equity opens).
-    When active: shifts SL to Fee-Adjusted Entry ONLY for profitable open trades where TP1 is NOT hit yet;
+    """v240 (FINAL 2): Dual 10m Pre-Sweep BE Guard — fires 10 minutes BEFORE:
+    (1) Regional Market Openings (DST-safe: Tokyo/UTC, HK, London, NY/US), AND
+    (2) Every Period B Blocked IST Cliff (_V231_PRE_DEAD_BE_WINDOWS).
+    Shifts SL to Fee-Adjusted Entry ONLY for profitable open trades where TP1 is NOT hit yet;
     trades with TP1 already hit continue running on TP1/TP2/TP3 + TP4 SuperTrend runner untouched."""
     ist_tz = timezone(timedelta(hours=5, minutes=30))
     now_ist = dt_ist or datetime.now(ist_tz)
     utc_dt = now_ist.astimezone(timezone.utc)
+    # 1. Check Regional Market Openings (DST-safe)
     try:
         from zoneinfo import ZoneInfo
         sessions = [
@@ -5994,7 +6001,6 @@ def _v231_get_pre_dead_be_window(dt_ist=None, pure_crypto=True):
                 continue
             cur_m = loc.hour * 60 + loc.minute
             open_m = oh * 60 + om
-            # Handle midnight wrap for UTC (00:00 -> 23:50-23:59)
             diff = open_m - cur_m
             if diff < -720:
                 diff += 1440
@@ -6004,13 +6010,36 @@ def _v231_get_pre_dead_be_window(dt_ist=None, pure_crypto=True):
                 return True, tag, f"{s_lbl} {open_ist.strftime('%H:%M')} IST"
     except Exception:
         pass
+    # 2. Check Period B Blocked IST Cliffs (10m pre-cliff)
+    ih, im = now_ist.hour, now_ist.minute
+    for ch, m_lo, m_hi, cliff_lbl in _V231_PRE_DEAD_BE_WINDOWS:
+        if ih == ch and m_lo <= im <= m_hi:
+            tag = f"{now_ist.strftime('%Y-%m-%d')}_CLIFF_{cliff_lbl.replace(' ', '_').replace(':', '')}"
+            return True, tag, f"{cliff_lbl} IST"
     return False, "", ""
 
 def _v236_get_pre_dead_next_ist(dt_ist=None, pure_crypto=True):
-    """v238 (FINAL 1): Returns next scheduled 10m Pre-Regional-Open BE Guard fire time in IST."""
+    """v240 (FINAL 2): Returns nearest upcoming Dual 10m Pre-Sweep BE Guard fire time (Regional Open or Blocked Cliff) in IST."""
     ist_tz = timezone(timedelta(hours=5, minutes=30))
     now_ist = dt_ist or datetime.now(ist_tz)
     utc_dt = now_ist.astimezone(timezone.utc)
+    best_dm = None
+    best_lbl = "05:20 IST (Tokyo/UTC)"
+    def _consider(cand_fire_utc, label_txt):
+        nonlocal best_dm, best_lbl
+        delta_s = (cand_fire_utc - utc_dt).total_seconds()
+        if delta_s <= 0:
+            return
+        dm = int((delta_s + 59) // 60)
+        if best_dm is None or dm < best_dm:
+            best_dm = dm
+            fire_ist = cand_fire_utc.astimezone(ist_tz)
+            if dm < 60:
+                best_lbl = f"{fire_ist.strftime('%H:%M')} IST ({label_txt} · in {dm}m)"
+            else:
+                hrs, rem_m = divmod(dm, 60)
+                best_lbl = f"{fire_ist.strftime('%H:%M')} IST ({label_txt} · in {hrs}h {rem_m}m)"
+    # 1. Regional Market Opens
     try:
         from zoneinfo import ZoneInfo
         sessions = [
@@ -6021,8 +6050,6 @@ def _v236_get_pre_dead_next_ist(dt_ist=None, pure_crypto=True):
             ("NY/US", "America/New_York", 9, 30),
             ("Crypto UTC", "UTC", 0, 0),
         ]
-        best_dm = None
-        best_lbl = "05:20 IST (Tokyo/UTC)"
         for s_lbl, tz_name, oh, om in sessions:
             if pure_crypto and s_lbl == "India NSE":
                 continue
@@ -6034,24 +6061,25 @@ def _v236_get_pre_dead_next_ist(dt_ist=None, pure_crypto=True):
                 if tz_name != "UTC" and cand_open.weekday() >= 5:
                     continue
                 cand_fire_utc = cand_open.astimezone(timezone.utc) - timedelta(minutes=10)
-                delta_s = (cand_fire_utc - utc_dt).total_seconds()
-                if delta_s <= 0:
+                if (cand_fire_utc - utc_dt).total_seconds() <= 0:
                     continue
-                dm = int((delta_s + 59) // 60)
-                if best_dm is None or dm < best_dm:
-                    best_dm = dm
-                    fire_ist = cand_fire_utc.astimezone(ist_tz)
-                    if dm < 60:
-                        best_lbl = f"{fire_ist.strftime('%H:%M')} IST ({s_lbl} · in {dm}m)"
-                    else:
-                        hrs, rem_m = divmod(dm, 60)
-                        best_lbl = f"{fire_ist.strftime('%H:%M')} IST ({s_lbl} · in {hrs}h {rem_m}m)"
+                _consider(cand_fire_utc, s_lbl)
                 break
-        return best_lbl
     except Exception:
-        return "05:20 IST (Tokyo/UTC)"
+        pass
+    # 2. Period B Blocked IST Cliffs
+    for ch, m_lo, _m_hi, cliff_lbl in _V231_PRE_DEAD_BE_WINDOWS:
+        for day_off in (0, 1):
+            cand_date = (now_ist + timedelta(days=day_off)).date()
+            cand_fire_ist = datetime(cand_date.year, cand_date.month, cand_date.day, ch, m_lo, tzinfo=ist_tz)
+            cand_fire_utc = cand_fire_ist.astimezone(timezone.utc)
+            if (cand_fire_utc - utc_dt).total_seconds() <= 0:
+                continue
+            _consider(cand_fire_utc, cliff_lbl)
+            break
+    return best_lbl
 
-_V232_DEC17_START_MS = int(datetime(2026, 11, 5, 0, 0, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))).timestamp() * 1000)
+_V232_DEC17_START_MS = int(datetime(2026, 12, 17, 0, 0, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))).timestamp() * 1000)
 
 def _v232_is_entry_in_open_window_dec17(entry_ts_ms, ist_guard_on=True, settle_on=True, settle_mins=15, pure_crypto=True):
     """v232: Returns True iff trade entry_ts_ms is >= 2026-12-17 00:00:00 IST AND inside the exact
@@ -11270,7 +11298,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v239_final1_nov5_tp1be_clean"
+DESK_CONFIG_VERSION = "v240_final2_periodb_opt"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11287,7 +11315,7 @@ DEFAULT_USER_SETTINGS = {
     "minGrade": "A+", "maxSlPct": 2.5, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 15,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 35, "tp3QtyPct": 20, "tp4QtyPct": 0,
-    "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-11-05",
+    "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-12-17",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
         "marginUsd": 35, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
@@ -14981,7 +15009,7 @@ def _check_symbol_accuracy_gate(sym):
 _INDEX_15M_CACHE = {}    # {INDEX_SYM: {"ts": ..., "chg": ...}}
 
 
-def _record_symbol_sl_cooldown(sym, hours=0.5, side=None):
+def _record_symbol_sl_cooldown(sym, hours=6.0, side=None):
     """v220_vibranium_flow: Same-side 30m SL cooldown (blocks revenge re-entry in the same direction while allowing
     clean opposite-side 10/10 A+ reversals; 3-Loss 24h Coin Mute remains locked separately)."""
     s = str(sym or "").upper().strip()
@@ -16454,7 +16482,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             if is_win:
                 _record_symbol_win_cooldown(sym, minutes=45.0)
             else:
-                _record_symbol_sl_cooldown(sym, hours=0.5, side=tr.get("side", ""))
+                _record_symbol_sl_cooldown(sym, hours=6.0, side=None)  # v240 (FINAL 2): 6h symbol-wide SL cooldown
             kind = "TP" if is_win else "SL"
             stage_lbl = "SUPERTREND TRAIL SL (TP4+)" if tr.get("tp4_hit") else ("TRAIL SL (TP2)" if tr.get("tp3_hit") else ("TRAIL SL (TP1)" if tr.get("tp2_hit") else ("BREAK-EVEN SL" if tr.get("tp1_hit") else "SL HIT")))
             pnl_txt = f"Profit Booked +${abs(realized):.2f}" if is_win else f"Loss Booked -${abs(realized):.2f}"
@@ -17970,7 +17998,7 @@ def run_2day_setup_audit():
                 # 2. SL Cooldown reason (v107 Sweet Spot: per-coin <80% is info-only, never blocks execution)
                 _cd_on, _cd_m = _is_symbol_in_sl_cooldown(sym)
                 if _cd_on:
-                    _sym_reasons.append(f"2h SL Cooldown ({_cd_m}m left)")
+                    _sym_reasons.append(f"6h SL Cooldown ({_cd_m}m left)")
                 _cd3_on, _cd3_m, _cd3_cnt, _cd3_msg = _check_coin_3loss_cooldown(sym)
                 if _cd3_on:
                     _sym_reasons.append(_cd3_msg)
