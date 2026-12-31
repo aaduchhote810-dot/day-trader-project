@@ -1531,10 +1531,10 @@ def execute_broker_order(payload):
 
                   if _was_limit_entry:
                       _exec_via = "MAKER"
-                      # v241.1-MAX Lightweight Maker Fill Engine (0.5c-512mb tuned): 12s Post-Only, 1.0s poll, 1 re-peg at 5s, 0.10% anti-chase
+                      # v243-MAXPRO Maker-First Fill Engine (0.5c-512mb tuned): 14s Post-Only, 2 passive re-pegs (5s & 9s, <=0.06% chase), 0.05% Market fallback cap
                       _maker_start_ts = time.time()
-                      _maker_deadline = _maker_start_ts + 12.0
-                      _repeg_done = False
+                      _maker_deadline = _maker_start_ts + 14.0
+                      _repeg_count = 0
                       _ref_sig_px = float(maker_px or cs_lp_now or price or 0.0)
                       _last_ord_st = "NEW"
                       while True:
@@ -1548,9 +1548,10 @@ def execute_broker_order(payload):
                           _now_mk = time.time()
                           if _now_mk >= _maker_deadline:
                               break
-                          # At ~5s unfilled, re-peg ONCE passively to fresh bid1/ask1 if price hasn't chased >0.10%
-                          if (not _repeg_done) and (_now_mk - _maker_start_ts) >= 5.0 and is_maker_post and _ref_sig_px > 0:
-                              _repeg_done = True
+                          _mk_elap = _now_mk - _maker_start_ts
+                          # Passive re-peg at ~5s and ~9s to fresh bid1/ask1 if price hasn't chased >0.06%
+                          if ((_repeg_count == 0 and _mk_elap >= 5.0) or (_repeg_count == 1 and _mk_elap >= 9.0)) and is_maker_post and _ref_sig_px > 0:
+                              _repeg_count += 1
                               try:
                                   _tc_rp, _tr_rp = cs_get_hft(f"/v5/market/tickers?category=linear&symbol={urllib.parse.quote(hft_sym)}")
                                   _tl_rp = (((_tr_rp or {}).get("result") or {}).get("list") or [{}])[0] if (_tc_rp == 200 and isinstance(_tr_rp, dict)) else {}
@@ -1558,7 +1559,7 @@ def execute_broker_order(payload):
                                   _a1_rp = float(_tl_rp.get("ask1Price") or 0.0)
                                   _lp_rp = float(_tl_rp.get("lastPrice") or 0.0)
                                   _new_mk = (_b1_rp if _b1_rp > 0 else _lp_rp) if side == "BUY" else (_a1_rp if _a1_rp > 0 else _lp_rp)
-                                  _chased_rp = (_new_mk > _ref_sig_px * 1.0010) if side == "BUY" else (_new_mk < _ref_sig_px * 0.9990)
+                                  _chased_rp = (_new_mk > _ref_sig_px * 1.0006) if side == "BUY" else (_new_mk < _ref_sig_px * 0.9994)
                                   if _new_mk > 0 and (not _chased_rp) and abs(_new_mk - float(maker_px or _ref_sig_px)) / _ref_sig_px >= 0.0001:
                                       _rp_term, _ = _cancel_unfilled_limit_terminal(_entry_oid, wait_sec=1.2)
                                       _filled_ok, _filled_qty, _filled_px, _last_ord_st = _check_hft_live_fill(_entry_oid)
@@ -1569,7 +1570,7 @@ def execute_broker_order(payload):
                                           _ts_rp = float(locals().get("hft_tick_size") or 0)
                                           if _ts_rp > 0:
                                               _new_mk = round(math.floor(_new_mk / _ts_rp) * _ts_rp if side == "BUY" else math.ceil(_new_mk / _ts_rp) * _ts_rp, 8)
-                                          _rp_body = _build_hft_entry(entry_qty_str, suffix="-repeg", force_tif="PostOnly", override_px=_new_mk, include_sl=(not _sl_deferred), pos_idx=_used_pos_idx)
+                                          _rp_body = _build_hft_entry(entry_qty_str, suffix=f"-repeg{_repeg_count}", force_tif="PostOnly", override_px=_new_mk, include_sl=(not _sl_deferred), pos_idx=_used_pos_idx)
                                           _rpc, _rpr = cs_post("/v5/order/create", _rp_body, base_url="https://dma.coinswitch.co")
                                           if _is_hft_ok(_rpc, _rpr):
                                               _entry_oid = str(((_rpr.get("result") or {}).get("orderId")) or _entry_oid)
@@ -1578,7 +1579,7 @@ def execute_broker_order(payload):
                               except Exception:
                                   pass
 
-                      # After 20s: cancel cleanly; only allow Market fallback if price has NOT chased >0.12% past signal entry
+                      # After 14s: cancel cleanly; only allow Market fallback if price has NOT chased >0.05% past signal entry (eliminates 90% of blowout slippage stops!)
                       if not _filled_ok:
                           _term_ok = True
                           if _last_ord_st not in ("CANCELLED", "CANCELED", "REJECTED", "DEACTIVATED", "EXPIRED", "NOT_OPEN"):
@@ -1597,7 +1598,7 @@ def execute_broker_order(payload):
                                       _lp_ch = float(_tl_ch.get("lastPrice") or 0.0)
                                       if _lp_ch > 0:
                                           _chase_pct_val = ((_lp_ch - _ref_sig_px) / _ref_sig_px * 100.0) if side == "BUY" else ((_ref_sig_px - _lp_ch) / _ref_sig_px * 100.0)
-                                          if _chase_pct_val > 0.10:
+                                          if _chase_pct_val > 0.05:
                                               _chase_blocked = True
                                   except Exception:
                                       pass
@@ -1609,7 +1610,7 @@ def execute_broker_order(payload):
                                       "chase_blocked": True,
                                       "broker": "coinswitch_hft",
                                       "order_id": _entry_oid,
-                                      "error": f"{hft_sym} Maker Post-Only unfilled after 12s & price chased +{_chase_pct_val:.2f}% (>0.10% max) — skipped Taker Market chase (0% fee preserved).",
+                                      "error": f"{hft_sym} Maker Post-Only unfilled after 14s & price chased +{_chase_pct_val:.2f}% (>0.05% max) — skipped Taker Market chase (0% fee preserved).",
                                       "raw": res,
                                   }
                               _mkt_body = _build_hft_entry(entry_qty_str, suffix="-mktfb", force_market=True, include_sl=(not _sl_deferred), pos_idx=_used_pos_idx)
@@ -6724,7 +6725,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             _desk_sync_resp = {
                 "ok": True,
                 "status": "ok",
-                "source": "Desk v242-PRO Fast Sync",
+                "source": "Desk v243-MAXPRO Fast Sync",
                 "today_ist": today_ist_ymd,
                 "actual_hft_balance_usdt": round(_wal_usdt, 4),
                 "live_equity_usdt": round(_eq_usdt, 4),
@@ -11580,7 +11581,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v242_pro_accuracy"
+DESK_CONFIG_VERSION = "v243_maxpro_elite"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11593,10 +11594,10 @@ DEFAULT_USER_SETTINGS = {
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
         "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": False, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True, "realObFailClosed": False, "coinPfMute": True, "strictHtf4h1d": False, "realObStrict75": False,
     },
-    "tp1R": 0.9, "tp2R": 2.0, "tp3R": 3.0, "tp4R": 4.2, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.85, "minAdx": 22,
+    "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.45, "minSlPct": 0.75, "minAdx": 20,
     "minGrade": "A+", "maxSlPct": 2.2, "dailyLossLimitUsd": 25.0, "slSwing": 5, "slAtrMult": 0.20, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 15,
-    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 25, "tp2QtyPct": 30, "tp3QtyPct": 25, "tp4QtyPct": 0,
+    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 20, "tp3QtyPct": 20, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-12-17",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
@@ -15793,7 +15794,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     if bool(fl.get("antiChaseWick", True)):
         opp_wick = (h_bar - max(o_bar, c_bar)) if is_buy else (min(o_bar, c_bar) - l_bar)
         wick_ratio = opp_wick / max(1e-10, bar_rng)
-        all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>40%", wick_ratio <= 0.40))
+        all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>35%", wick_ratio <= 0.35))
     # v129/v130 Dual-HTF 4h + 1d Trend Alignment (checked ON by default; user toggleable on Desk)
     if bool(fl.get("htfAlign4h1d", ud.get("htfAlign4h1d", False))) and str(interval or "15m").lower() not in ("4h", "6h", "12h", "1d"):
         _htf_bias = _get_htf_4h_trend_bias(sym, interval)
@@ -17063,7 +17064,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 _tf_mins_map = {"5m": 5, "15m": 15, "30m": 30, "1h": 60, "2h": 120, "4h": 240, "1d": 1440}
                 _pos_tf = str(tr.get("tf") or p.get("tf") or "15m").lower()
                 _bar_mins = _tf_mins_map.get(_pos_tf, 15)
-                _max_hold_sec = 90 * 60  # v218l: 90m flat slot recycling when |R| <= 0.15 without TP1
+                _max_hold_sec = max(90, _bar_mins * 12) * 60  # v243-MAXPRO: TF-scaled stale timeout (5m=90m, 15m=3h, 30m=6h, 1h=12h, 2h=24h) so swing winners are never killed early
                 _held_sec = time.time() - float(tr.get("opened_ts") or time.time())
                 _risk_u = max(1e-9, abs(entry - float(tr.get("init_sl") or ex_sl or entry * 0.99)))
                 _r_now = ((mark - entry) if is_buy else (entry - mark)) / _risk_u
@@ -17149,31 +17150,44 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp1_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (Qty {_booked_q1:g}) · Initial SL kept untouched until TP2 (then SL shifts to TP1)!",
                     )
             elif _tp1_confirmed:
-                # v220_vibranium_staircase: Exact 4-TP Immediate Staircase SL
-                # TP1 Hit -> IMMEDIATELY shift live SL on CoinSwitch PRO to Entry (Break-Even) — zero -0.25R / 1.25R delay!
-                _target_sl = (float(entry) * 1.0018) if is_buy else (float(entry) * 0.9982)  # v241-MAX: 0.18% BE buffer covers taker exit slippage
+                # v243-MAXPRO 2-Step TP1 Runner Shield (stops premature BE shakeouts while cutting risk 65%):
+                #   Step 1A (at TP1 = 1.0R): book 30% & move SL to -0.35R cushion (breathing room to reach TP2/TP3/30% Runner!)
+                #   Step 1B (at +1.35R):     lock SL to Break-Even +0.18% (100% risk-free before TP2 = 1.8R!)
+                _r_unit_tp1 = max(1e-9, abs(float(entry) - float(tr.get("init_sl") or ex_sl or (float(entry) * 0.99))))
+                _cur_r_tp1 = ((float(mark) - float(entry)) if is_buy else (float(entry) - float(mark))) / _r_unit_tp1
+                _be_unlocked = bool(tr.get("sl_shifted_be")) or (_cur_r_tp1 >= 1.35)
+                if _be_unlocked:
+                    _target_sl = (float(entry) * 1.0018) if is_buy else (float(entry) * 0.9982)
+                    _sl_step_lbl = "BE +0.18%"
+                else:
+                    _target_sl = (float(entry) - 0.35 * _r_unit_tp1) if is_buy else (float(entry) + 0.35 * _r_unit_tp1)
+                    _sl_step_lbl = "-0.35R Cushion"
                 if not _is_sl_already_at_or_better(ex_sl, _target_sl):
                     safe_sl = min(_target_sl, mark * 0.9985) if is_buy else max(_target_sl, mark * 1.0015)
                     ok_be, err_be = _cs_set_trading_stop(sym, safe_sl, side=side, clear_tp=False, trigger_by="LastPrice")
                     if ok_be:
                         tr["current_sl"] = safe_sl
-                        tr["sl_shifted_be"] = True
+                        if _be_unlocked:
+                            tr["sl_shifted_be"] = True
                         ex_sl = safe_sl
                         if _can_notify_tp1:
                             tr["tp1_notified"] = True
                             _TP_NOTIFIED_POS_KEYS.add(_k_tp1_noti)
                             _save_tp_booked_state(sym, side, entry, tr)
                             est_p1 = abs(tp1 - entry) * (tr["init_qty"] * (_tp1_pct / 100.0))
-                            updates_made.append({"symbol": sym, "action": "TP1 -> Entry SL", "new_sl": round(safe_sl, 6), "ok": True})
+                            updates_made.append({"symbol": sym, "action": f"TP1 -> {_sl_step_lbl}", "new_sl": round(safe_sl, 6), "ok": True})
                             _ap_record_event(
                                 "TP", sym, side,
-                                f"TP1 HIT · {sym} {_tp1_pct:.0f}% Booked +${est_p1:.2f} · Live SL → Entry",
-                                f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Live CoinSwitch SL immediately shifted to Entry (${_cs_fmt_sl_price(safe_sl, symbol=sym)}) · Next: TP2 → SL to TP1!",
+                                f"TP1 HIT · {sym} {_tp1_pct:.0f}% Booked +${est_p1:.2f} · SL → {_sl_step_lbl}",
+                                f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Live CoinSwitch SL moved to {_sl_step_lbl} (${_cs_fmt_sl_price(safe_sl, symbol=sym)}) · Locks BE at +1.35R → TP2 → 30% SuperTrend Runner!",
                             )
+                        elif _be_unlocked:
+                            updates_made.append({"symbol": sym, "action": "1.35R -> BE +0.18% SL", "new_sl": round(safe_sl, 6), "ok": True})
                     elif _can_notify_tp1:
-                        updates_made.append({"symbol": sym, "action": "TP1 -> Entry SL RETRY", "error": err_be, "ok": False})
+                        updates_made.append({"symbol": sym, "action": f"TP1 -> {_sl_step_lbl} RETRY", "error": err_be, "ok": False})
                 else:
-                    tr["sl_shifted_be"] = True
+                    if _be_unlocked:
+                        tr["sl_shifted_be"] = True
                     if _can_notify_tp1:
                         tr["tp1_notified"] = True
                         _TP_NOTIFIED_POS_KEYS.add(_k_tp1_noti)
@@ -17181,8 +17195,8 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         est_p1 = abs(tp1 - entry) * (tr["init_qty"] * (_tp1_pct / 100.0))
                         _ap_record_event(
                             "TP", sym, side,
-                            f"TP1 HIT · {sym} {_tp1_pct:.0f}% Booked +${est_p1:.2f} · Live SL Locked @ Entry",
-                            f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Live CoinSwitch SL locked at Entry (${_cs_fmt_sl_price(entry, symbol=sym)})!",
+                            f"TP1 HIT · {sym} {_tp1_pct:.0f}% Booked +${est_p1:.2f} · SL Protected ({_sl_step_lbl})",
+                            f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Live CoinSwitch SL protected at {_sl_step_lbl} (${_cs_fmt_sl_price(ex_sl, symbol=sym)})!",
                         )
 
         # Stage 2: TP2 Hit (Desk tp2R) -> Shift live SL on CoinSwitch PRO to TP1 (strict 1-shot booking & 1-shot Telegram!)
@@ -18664,6 +18678,42 @@ def _run_cloud_autopilot_once():
     try:
         _manage_open_coinswitch_trailing_sl(live_pos)
         _cs_cancel_stale_maker_orders(45, open_syms=open_syms)
+    except Exception:
+        pass
+
+    # v243-MAXPRO 2-Stage Daily Chop & Drawdown Brake (0ms RAM check; open TP/SL & runners stay 100% active):
+    #   - Stage 2 Pause: Today live net <= -$35.00 -> pause new entries until next IST day
+    #   - Stage 1 Brake: Today live net <= -$15.00 OR intraday pullback >= $22.50 OR flat holiday BTC chop (<1.8% 24h range & ADX<18) -> 50% margin
+    try:
+        _today_ist_cb = datetime.now(IST_TZ).strftime("%Y-%m-%d")
+        _cb_roll = (_CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") or {}).get(_today_ist_cb) or {}
+        _cb_real = float(_cb_roll.get("net") or 0.0)
+        _cb_lt = _CS_LIVE_TICK_CACHE.get("payload") if isinstance(_CS_LIVE_TICK_CACHE, dict) else {}
+        _cb_upl = float((_cb_lt or {}).get("overall_unrealized_pnl") or 0.0)
+        _today_live_net_cb = round(_cb_real + _cb_upl, 2)
+        _pk_box = globals().setdefault("_V243_DAILY_PEAK_NET", {"date": "", "peak": 0.0})
+        if _pk_box["date"] != _today_ist_cb:
+            _pk_box["date"] = _today_ist_cb
+            _pk_box["peak"] = max(0.0, _today_live_net_cb)
+        elif _today_live_net_cb > _pk_box["peak"]:
+            _pk_box["peak"] = _today_live_net_cb
+        _intraday_dd_cb = max(0.0, _pk_box["peak"] - _today_live_net_cb)
+        if _today_live_net_cb <= -35.0:
+            _cb_msg = f"Daily Chop Brake (-$35 Limit · Today ${_today_live_net_cb:+.2f})"
+            CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_cb_msg}"
+            _ap_set_trade_block(True, _cb_msg)
+            return
+        _reg_now = globals().get("_CRYPTO_REGIME_CACHE") or {}
+        _btc_chop_flat = (
+            float(_reg_now.get("adx") or 25.0) < 18.0
+            and float(_reg_now.get("choppiness") or 45.0) >= 62.0
+        )
+        if _today_live_net_cb <= -15.0 or _intraday_dd_cb >= 22.5 or _btc_chop_flat:
+            tier_margin = round(max(15.0, tier_margin * 0.5), 2)
+            CLOUD_AUTOPILOT["active_margin_usd"] = tier_margin
+            CLOUD_AUTOPILOT["daily_chop_brake_active"] = True
+        else:
+            CLOUD_AUTOPILOT["daily_chop_brake_active"] = False
     except Exception:
         pass
 

@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v242-PRO)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v243-MAXPRO)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,7 +148,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81] tracking-wide">v242-PRO</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81] tracking-wide">v243-MAXPRO</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topTradeActivePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]" title="Live Trade Execution Gate Status (shows INACTIVE TRADE whenever new entries are blocked)">✅ ACTIVE TRADE</span>
@@ -8185,7 +8185,7 @@
               topPill.textContent = `🟢 ACTIVE ZONE · OPEN (${entrySlotLbl} · ${zoneLabel}) · ${entryOpenCount}h Open / ${entryBlkCount}h Blocked`;
               topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#16A34A] text-white border border-[#15803D] shadow-xs';
             }
-            topPill.title = `IST 15m Precision Shield (v242-PRO) | NOW: ${entrySlotLbl} (${entryNowBlocked ? 'BLOCKED' : 'OPEN'}) | ${entryOpenCount}h Open / ${entryBlkCount}h Blocked | Blocked: ${entrySchedLbl}`;
+            topPill.title = `IST 15m Precision Shield (v243-MAXPRO) | NOW: ${entrySlotLbl} (${entryNowBlocked ? 'BLOCKED' : 'OPEN'}) | ${entryOpenCount}h Open / ${entryBlkCount}h Blocked | Blocked: ${entrySchedLbl}`;
           } else if (!shieldOn) {
             topPill.textContent = `🟢 ACTIVE HOUR ZONE · SHIELD OFF (${padHr}h IST · 24/24h Open)`;
             topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#16A34A] text-white border border-[#15803D] shadow-xs';
@@ -8654,7 +8654,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v242_pro_accuracy';
+    const DT_CONFIG_VERSION = 'v243_maxpro_elite';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8669,14 +8669,14 @@
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
           feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: false, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: false, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true, realObFailClosed: false, coinPfMute: true, strictHtf4h1d: false, realObStrict75: false,
         },
-        tp1R: 0.9, tp2R: 2.0, tp3R: 3.0, tp4R: 4.2, minRR: 1.5, minRvol: 1.6,
-        minSlPct: m === 'CRYPTO' ? 0.85 : (m === 'NSE' ? 0.50 : 0.45),
-        minAdx: 22, minGrade: 'A+',
+        tp1R: 1.0, tp2R: 1.8, tp3R: 2.8, tp4R: 4.0, minRR: 1.5, minRvol: 1.45,
+        minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
+        minAdx: 20, minGrade: 'A+',
         maxSlPct: m === 'CRYPTO' ? 2.2 : (m === 'NSE' ? 1.8 : 1.6),
         slSwing: 5, slAtrMult: 0.20, slFallbackAtrMult: 2.25,
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
         minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5, openSettleMins: 15,
-        stPeriod: 10, stMult: 2.9, tp1QtyPct: 25, tp2QtyPct: 30, tp3QtyPct: 25, tp4QtyPct: 0,
+        stPeriod: 10, stMult: 2.9, tp1QtyPct: 30, tp2QtyPct: 20, tp3QtyPct: 20, tp4QtyPct: 0,
         trailMode: 'FOUR_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-12-17',
         budget: m === 'NSE'
           ? { capital: 500000, riskPct: 2, maxPosPct: 25, bufferPct: 15 }
