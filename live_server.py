@@ -6602,7 +6602,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             _swr_box = globals().setdefault("_POOL_DESK_SYNC_SWR", {"ts": 0.0, "payload": None, "refreshing": False})
             _swr_age = time.time() - float(_swr_box.get("ts") or 0.0)
             if (not force_f) and _swr_box.get("payload") and _swr_box["payload"].get("today_ist") == today_ist_chk:
-                if _swr_age >= 20.0 and not _swr_box.get("refreshing"):
+                if _swr_age >= 8.0 and not _swr_box.get("refreshing"):
                     _swr_box["refreshing"] = True
                     def _bg_desk_sync_refresh():
                         try:
@@ -6614,7 +6614,31 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                         finally:
                             _swr_box["refreshing"] = False
                     threading.Thread(target=_bg_desk_sync_refresh, daemon=True).start()
-                self._send_json(_swr_box["payload"])
+                # Overlay live 1s CoinSwitch HFT uPnL & equity onto cached SWR payload in <1ms for Website & Sheet
+                _fast_p = dict(_swr_box["payload"])
+                _lt_c = _CS_LIVE_TICK_CACHE.get("payload") if isinstance(_CS_LIVE_TICK_CACHE, dict) else None
+                if isinstance(_lt_c, dict) and _lt_c.get("ok"):
+                    _lu = round(float(_lt_c.get("overall_unrealized_pnl") or 0.0), 6)
+                    _wb = float(_fast_p.get("actual_hft_balance_usdt") or 0.0)
+                    _tr = float(_fast_p.get("today_realized_net") or 0.0)
+                    _fast_p["open_upnl_usdt"] = _lu
+                    _fast_p["open_positions_count"] = int(_lt_c.get("open_count") or 0)
+                    _fast_p["today_actual_net"] = round(_tr + _lu, 6)
+                    if _wb > 0:
+                        _fast_p["live_equity_usdt"] = round(_wb + _lu, 4)
+                    if isinstance(_fast_p.get("days"), list):
+                        _ov_days = []
+                        for _dr in _fast_p["days"]:
+                            if isinstance(_dr, dict) and _dr.get("date") == today_ist_chk:
+                                _dr2 = dict(_dr)
+                                _dr2["open_upnl_usdt"] = _lu
+                                _dr2["live_net_usdt"] = round(float(_dr2.get("realized_net_usdt") or 0.0) + _lu, 6)
+                                _ov_days.append(_dr2)
+                            else:
+                                _ov_days.append(_dr)
+                        _fast_p["days"] = _ov_days
+                    _fast_p["synced_ist"] = _pool_ist_now_str()
+                self._send_json(_fast_p)
                 return
             snap = _pool_get_live_hft_snapshot()
             _, pnl_d = get_coinswitch_daily_pnl(start_date="2026-12-17", end_date=None, force=force_f, _skip_sheet_fetch=True)
@@ -8827,7 +8851,7 @@ def _ms_to_ist_date(ts_val):
 def get_coinswitch_live_pnl_tick():
     """Ultra-fast 1-second endpoint for live CoinSwitch PRO HFT open positions & overall unrealized P&L."""
     now = time.time()
-    if _CS_LIVE_TICK_CACHE["payload"] is not None and (now - _CS_LIVE_TICK_CACHE["ts"]) < 1.5:
+    if _CS_LIVE_TICK_CACHE["payload"] is not None and (now - _CS_LIVE_TICK_CACHE["ts"]) < 1.0:
         return 200, _CS_LIVE_TICK_CACHE["payload"]
 
     api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
@@ -10516,7 +10540,7 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
     else:
         live_by_date = _CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") or {}
         rows_cnt = int(_CS_LIVE_DAILY_ROLLUP_CACHE.get("rows") or 0)
-        if _rollup_age > 25.0 and not _CS_LIVE_DAILY_ROLLUP_CACHE.get("_bg"):
+        if _rollup_age > 10.0 and not _CS_LIVE_DAILY_ROLLUP_CACHE.get("_bg"):
             _CS_LIVE_DAILY_ROLLUP_CACHE["_bg"] = True
             def _bg_ref_daily():
                 try:
@@ -19045,10 +19069,11 @@ def _gsheet_live_sync_loop():
                     today_ymd,
                     int(snap.get("open_positions") or 0),
                     round(float(snap.get("wallet_usdt") or 0.0), 2),
+                    round(float(snap.get("open_upnl_usdt") or 0.0), 1),
                 )
                 delta_hit = (last_sig is not None and cur_sig != last_sig)
-                due_heartbeat = (now_t - last_push_ts) >= 120.0
-                if (delta_hit and (now_t - last_push_ts) >= 12.0) or due_heartbeat:
+                due_heartbeat = (now_t - last_push_ts) >= 30.0
+                if (delta_hit and (now_t - last_push_ts) >= 6.0) or due_heartbeat:
                     push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-12-23")
                     last_push_ts = time.time()
                     last_sig = cur_sig
@@ -19056,7 +19081,7 @@ def _gsheet_live_sync_loop():
                     last_sig = cur_sig
         except Exception:
             pass
-        time.sleep(5)
+        time.sleep(3)
 
 
 def _prewarm_coinswitch_caches():
@@ -19166,11 +19191,11 @@ def _start_4way_autosync_daemon():
         time.sleep(15)
         while True:
             try:
-                if (time.time() - float(_GSHEET_PUSH_STATE.get("last_push_ts") or 0.0)) >= 240.0:
+                if (time.time() - float(_GSHEET_PUSH_STATE.get("last_push_ts") or 0.0)) >= 60.0:
                     push_coinswitch_to_google_sheet_v17(force=False, start_date="2026-12-23")
             except Exception:
                 pass
-            time.sleep(300)
+            time.sleep(60)
     threading.Thread(target=_loop, name="four-way-autosync", daemon=True).start()
 
 
