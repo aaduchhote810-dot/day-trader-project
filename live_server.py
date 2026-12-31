@@ -6619,13 +6619,19 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 _lt_c = _CS_LIVE_TICK_CACHE.get("payload") if isinstance(_CS_LIVE_TICK_CACHE, dict) else None
                 if isinstance(_lt_c, dict) and _lt_c.get("ok"):
                     _lu = round(float(_lt_c.get("overall_unrealized_pnl") or 0.0), 6)
-                    _wb = float(_fast_p.get("actual_hft_balance_usdt") or 0.0)
+                    _wb = float(_lt_c.get("wallet_balance") or _fast_p.get("actual_hft_balance_usdt") or 0.0)
+                    _eq = float(_lt_c.get("wallet_equity") or ((_wb + _lu) if _wb > 0 else _fast_p.get("live_equity_usdt") or 0.0))
                     _tr = float(_fast_p.get("today_realized_net") or 0.0)
                     _fast_p["open_upnl_usdt"] = _lu
                     _fast_p["open_positions_count"] = int(_lt_c.get("open_count") or 0)
                     _fast_p["today_actual_net"] = round(_tr + _lu, 6)
                     if _wb > 0:
-                        _fast_p["live_equity_usdt"] = round(_wb + _lu, 4)
+                        _fast_p["actual_hft_balance_usdt"] = round(_wb, 4)
+                    if _eq > 0:
+                        _fast_p["live_equity_usdt"] = round(_eq, 4)
+                    if float(_lt_c.get("available_balance") or 0.0) > 0:
+                        _fast_p["available_balance_usdt"] = round(float(_lt_c.get("available_balance")), 4)
+                    _fast_p["used_margin_usdt"] = round(float(_lt_c.get("used_margin") or 0.0), 2)
                     if isinstance(_fast_p.get("days"), list):
                         _ov_days = []
                         for _dr in _fast_p["days"]:
@@ -8859,6 +8865,44 @@ def get_coinswitch_live_pnl_tick():
     if not api_key or not api_secret:
         return 400, {"ok": False, "error": "CoinSwitch PRO keys not configured."}
 
+    # Fetch live CoinSwitch HFT wallet balance in parallel with open positions (0ms added latency, 1:1 balance sync!)
+    _wb_box = {}
+    def _fetch_live_wb_tick():
+        try:
+            for _wp in ("/v5/account/wallet-balance?accountType=UNIFIED", "/v5/account/wallet-balance"):
+                _cw, _rw = _cs_dma_get(_wp)
+                if _cw == 200 and isinstance(_rw, dict) and int(_rw.get("retCode", -1)) == 0:
+                    _lst = ((_rw.get("result") or {}).get("list") or [])
+                    if _lst:
+                        _acct = _lst[0]
+                        _teq = float(_acct.get("totalEquity") or 0.0)
+                        _twb = float(_acct.get("totalWalletBalance") or 0.0)
+                        _tav = float(_acct.get("totalAvailableBalance") or 0.0)
+                        _pupl = float(_acct.get("totalPerpUPL") or 0.0)
+                        _c_av = 0.0
+                        _c_wb = 0.0
+                        for _co in (_acct.get("coin") or []):
+                            if str(_co.get("coin") or "").upper() == "USDT":
+                                _c_wb = float(_co.get("walletBalance") or 0.0)
+                                _c_av = float(_co.get("availableToWithdraw") or _co.get("availableBalance") or 0.0)
+                                break
+                        if _twb <= 0 and _c_wb > 0:
+                            _twb = _c_wb
+                        if _tav <= 0 and _c_av > 0:
+                            _tav = _c_av
+                        _wb_box.update({
+                            "ok": True,
+                            "total_equity": _teq,
+                            "wallet_balance": _twb,
+                            "available_balance": _tav,
+                            "perp_upl": _pupl,
+                        })
+                    break
+        except Exception:
+            pass
+    _wb_thr = threading.Thread(target=_fetch_live_wb_tick, daemon=True)
+    _wb_thr.start()
+
     positions = []
     seen_pos = set()
     cursor = ""
@@ -8946,13 +8990,40 @@ def get_coinswitch_live_pnl_tick():
             break
         cursor = next_c
 
+    _wb_thr.join(timeout=2.5)
     overall_upl = round(sum(float(p.get("pnl") or 0) for p in positions), 4)
+    used_margin_live = round(sum(float(p.get("margin") or 0) for p in positions), 2)
+    prev_p = _CS_LIVE_TICK_CACHE.get("payload") if isinstance(_CS_LIVE_TICK_CACHE.get("payload"), dict) else {}
+    live_wb = float(_wb_box.get("wallet_balance") or 0.0)
+    live_av = float(_wb_box.get("available_balance") or 0.0)
+    live_eq = float(_wb_box.get("total_equity") or 0.0)
+    if (not positions) and abs(overall_upl) < 1e-6 and abs(float(_wb_box.get("perp_upl") or 0.0)) > 1e-6:
+        overall_upl = round(float(_wb_box.get("perp_upl") or 0.0), 4)
+    if live_wb <= 0:
+        live_wb = float(prev_p.get("wallet_balance") or _CS_LAST_GOOD_HFT.get("hft_wallet_balance") or 0.0)
+    if live_av <= 0:
+        live_av = float(prev_p.get("available_balance") or _CS_LAST_GOOD_HFT.get("hft_available_balance") or 0.0)
+        if live_av <= 0 and live_wb > 0:
+            live_av = max(0.0, live_wb - used_margin_live)
+    # Exact CoinSwitch 1:1 accounting:
+    #   Wallet Balance = Invested Value (Used Margin) + Free HFT Balance (Available)
+    #   Margin Balance (Equity) = Wallet Balance + Live Open Unrealized P&L
+    if live_wb > 0:
+        live_eq = round(live_wb + overall_upl, 4)
+    elif live_eq <= 0:
+        live_eq = float(prev_p.get("wallet_equity") or CLOUD_AUTOPILOT.get("last_wallet_usd") or 0.0)
+    if live_eq > 0:
+        CLOUD_AUTOPILOT["last_wallet_usd"] = round(live_eq, 2)
     today_ist = datetime.now(IST_TZ).strftime("%Y-%m-%d")
     payload = {
         "ok": True,
         "ts_ms": int(now * 1000),
         "today_ist": today_ist,
         "overall_unrealized_pnl": overall_upl,
+        "wallet_equity": round(live_eq, 2),
+        "wallet_balance": round(live_wb, 2),
+        "available_balance": round(live_av, 2),
+        "used_margin": used_margin_live,
         "open_count": len(positions),
         "positions": positions,
     }
@@ -10556,12 +10627,17 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
     if not _skip_sheet_fetch:
         sheet_by_date, _ = _get_sheet_daily_backfill_map(force=False)
 
-    # Fetch live unrealized P&L & equity right now from CoinSwitch PRO HFT
+    # Fetch live unrealized P&L & exact 1:1 wallet balance right now from CoinSwitch PRO HFT
     _, tick = get_coinswitch_live_pnl_tick()
     tick_ok = isinstance(tick, dict) and bool(tick.get("ok"))
     live_upl = float(tick.get("overall_unrealized_pnl") or 0.0) if tick_ok else 0.0
-    wallet_equity = round(float(tick.get("wallet_equity") or CLOUD_AUTOPILOT.get("last_wallet_usd") or 0.0), 2) if tick_ok else round(float(CLOUD_AUTOPILOT.get("last_wallet_usd") or 0.0), 2)
-    wallet_balance = round(float(tick.get("wallet_balance") or wallet_equity), 2) if tick_ok else wallet_equity
+    wallet_balance = round(float(tick.get("wallet_balance") or 0.0), 2) if tick_ok else 0.0
+    wallet_equity = round(float(tick.get("wallet_equity") or 0.0), 2) if tick_ok else 0.0
+    tick_avail_bal = round(float(tick.get("available_balance") or 0.0), 2) if tick_ok else 0.0
+    if wallet_equity <= 0:
+        wallet_equity = round(float(CLOUD_AUTOPILOT.get("last_wallet_usd") or 0.0), 2)
+    if wallet_balance <= 0:
+        wallet_balance = round(wallet_equity - live_upl, 2) if wallet_equity > 0 else 0.0
     open_positions_count = int(tick.get("open_count") or len(tick.get("positions") or [])) if tick_ok else 0
 
     full_days = []
@@ -10831,11 +10907,11 @@ def get_coinswitch_daily_pnl(start_date="last7", end_date=None, force=False, _sk
         _last_12h_curve.append({"label": _lbl, "pct": _pct, "usdt": round(_val, 2)})
     _last12h_pct = _last_12h_curve[-1]["pct"] if _last_12h_curve else 0.0
 
-    # v49: Exact Binance Futures Asset Overview + Dual Zerodha/Binance Reconciliation (ZERO 100-cap!)
+    # v242-PRO Exact 1:1 CoinSwitch HFT Asset Overview (Wallet = Invested + Free HFT Balance; Equity = Wallet + Live uPnL)
     _pos_list_tick = (tick.get("positions") or []) if tick_ok else []
-    _used_margin = round(sum(float(p.get("margin") or 0.0) for p in _pos_list_tick), 2)
-    _real_wallet_bal = round(wallet_equity - live_upl, 2) if wallet_equity > 0 else wallet_balance
-    _avail_bal = round(max(0.0, wallet_equity - _used_margin), 2) if wallet_equity > 0 else wallet_balance
+    _used_margin = round(float(tick.get("used_margin") or sum(float(p.get("margin") or 0.0) for p in _pos_list_tick)), 2) if tick_ok else 0.0
+    _real_wallet_bal = wallet_balance if wallet_balance > 0 else (round(wallet_equity - live_upl, 2) if wallet_equity > 0 else 0.0)
+    _avail_bal = tick_avail_bal if tick_avail_bal > 0 else round(max(0.0, _real_wallet_bal - _used_margin), 2)
     _today_tx_list = list(_CS_LIVE_DAILY_ROLLUP_CACHE.get("today_tx_rows") or []) if _CS_LIVE_DAILY_ROLLUP_CACHE.get("today_tx_ymd") == today_ymd else []
     _rng_deposits = round(sum(float(d.get("deposits") or 0.0) for d in filtered_days), 4)
     _rng_withdrawals = round(sum(float(d.get("withdrawals") or 0.0) for d in filtered_days), 4)

@@ -7344,8 +7344,9 @@
         const liveUpl = Number(data.overall_unrealized_pnl || 0);
         const liveOpenCnt = Number(data.open_count !== undefined ? data.open_count : (Array.isArray(data.positions) ? data.positions.length : 0));
         state.hftLiveOpenPnl = Number(liveUpl.toFixed(4));
+        if (Number(data.wallet_equity || 0) > 0) state.hftEquity = Number(data.wallet_equity);
         applyLiveUnrealizedToDailySeries(state.hftLiveOpenPnl);
-        if (typeof window._syncHeroStripLiveTick === 'function') window._syncHeroStripLiveTick(state.hftLiveOpenPnl);
+        if (typeof window._syncHeroStripLiveTick === 'function') window._syncHeroStripLiveTick(data);
         if (typeof updateDeskProfitStrip === 'function') updateDeskProfitStrip();
         if (typeof syncExitInputs === 'function') syncExitInputs();
         if (typeof renderWinStatsView === 'function') renderWinStatsView();
@@ -12121,24 +12122,34 @@
           pill.title = `Today Real Profit = Realized ${_fmtSigned(tReal)} + Open uPnL ${_fmtSigned(upl)} (CoinSwitch Transactions Exact Sync)`;
           pill.className = `text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${tActual >= 0 ? 'bg-[#ECFDF5] text-[#15803D] border-[#86EFAC] hover:bg-[#DCFCE7]' : 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA] hover:bg-[#FEE2E2]'}`;
         }
-        // Fast 1.5s real-time updater for Actual Overall Profit, Today Actual & Live Open P&L (1:1 CoinSwitch HFT)
+        // Fast 1.5s real-time 1:1 updater for Hero Strip + Asset Overview + Top Pill + Corner Badge (CoinSwitch HFT)
         window._heroBaseSync = {
           realized_net: Number(tot.realized_net || 0),
           today_realized_net: todayRow ? Number(todayRow.realized_net || 0) : Number(data.today_realized_net || 0),
           wallet_balance: Number(data.wallet_balance || 0),
           wallet_equity: Number(data.wallet_equity || 0),
+          available_balance: Number(data.available_balance || 0),
+          used_margin: Number(data.used_margin || 0),
+          usdt_inr_rate: Number(data.usdt_inr_rate || 92.85),
         };
         if (typeof window._syncHeroStripLiveTick !== 'function') {
-          window._syncHeroStripLiveTick = function(liveUpl) {
+          window._syncHeroStripLiveTick = function(tickOrUpl) {
             const b = window._heroBaseSync;
             if (!b) return;
-            const u = Number(liveUpl || 0);
+            const isObj = (tickOrUpl && typeof tickOrUpl === 'object');
+            const u = Number(isObj ? (tickOrUpl.overall_unrealized_pnl || 0) : (tickOrUpl || 0));
+            const wb = (isObj && Number(tickOrUpl.wallet_balance || 0) > 0) ? Number(tickOrUpl.wallet_balance) : b.wallet_balance;
+            const eqNow = (isObj && Number(tickOrUpl.wallet_equity || 0) > 0) ? Number(tickOrUpl.wallet_equity) : (wb > 0 ? (wb + u) : b.wallet_equity);
+            const avBal = (isObj && Number(tickOrUpl.available_balance || 0) > 0) ? Number(tickOrUpl.available_balance) : b.available_balance;
+            const uMar = (isObj && tickOrUpl.used_margin !== undefined) ? Number(tickOrUpl.used_margin || 0) : b.used_margin;
+            const oCnt = (isObj && tickOrUpl.open_count !== undefined) ? Number(tickOrUpl.open_count || 0) : (Array.isArray(state.hftPositions) ? state.hftPositions.length : 0);
+
             const _f = (v) => `${Number(v || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(v || 0)).toFixed(2)}`;
             const ovNet = b.realized_net + u;
-            const eqNow = (b.wallet_balance > 0 ? (b.wallet_balance + u) : b.wallet_equity);
             const baseEq = (eqNow - ovNet) > 50 ? (eqNow - ovNet) : (eqNow > 50 ? eqNow : 1000);
             const ovPct = (ovNet / baseEq) * 100;
             const tAct = b.today_realized_net + u;
+
             const elOv = document.getElementById('heroActualOverallPnl');
             if (elOv) {
               elOv.textContent = _f(ovNet);
@@ -12163,6 +12174,33 @@
             if (pill) {
               pill.textContent = `📊 Today Actual: ${_f(tAct)}`;
               pill.className = `text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${tAct >= 0 ? 'bg-[#ECFDF5] text-[#15803D] border-[#86EFAC] hover:bg-[#DCFCE7]' : 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA] hover:bg-[#FEE2E2]'}`;
+            }
+            const cornerBadge = document.getElementById('cornerPnlMiniBadge');
+            if (cornerBadge) {
+              cornerBadge.textContent = _f(ovNet);
+            }
+            // Live 1:1 sync of Asset Overview panel (Margin Balance, Wallet Balance, Unrealized P&L, Available Balance, Used Margin)
+            const isInr = window._binanceCurrency === 'INR';
+            const rate = isInr ? Number(b.usdt_inr_rate || 92.85) : 1.0;
+            const sym = isInr ? '₹' : '$';
+            const fU = (v) => `${sym}${(Number(v || 0) * rate).toFixed(2)}`;
+            const fS = (v) => { const x = Number(v || 0) * rate; return `${x >= 0 ? '+' : '-'}${sym}${Math.abs(x).toFixed(2)}`; };
+            const elMb = document.getElementById('bnMarginBalance');
+            if (elMb && eqNow > 0) elMb.textContent = fU(eqNow);
+            const elWb = document.getElementById('bnWalletBalance');
+            if (elWb && wb > 0) elWb.textContent = fU(wb);
+            const elUp = document.getElementById('bnUnrealizedPnl');
+            if (elUp) {
+              elUp.textContent = fS(u);
+              elUp.className = `font-mono-num font-bold text-sm ${u >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+            }
+            const elAv = document.getElementById('bnAvailBalance');
+            if (elAv && avBal > 0) elAv.textContent = fU(avBal);
+            const elUm = document.getElementById('bnUsedMargin');
+            if (elUm && isObj) elUm.textContent = `${fU(uMar)} · ${oCnt}`;
+            const elSub = document.getElementById('bnCombinedSub');
+            if (elSub && (window._binancePnlScope || 'today') === 'today') {
+              elSub.textContent = `Incl. Open: ${fS(tAct)}`;
             }
           };
         }
