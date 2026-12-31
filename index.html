@@ -1933,7 +1933,7 @@
                     <span class="w-1.5 h-1.5 rounded-full bg-[#15803D] animate-pulse"></span> Live Sync
                   </span>
                 </div>
-                <p id="wsGraphSub" class="text-[11px] text-[#635B85] mt-0.5">Net realised P&amp;L since 05 Nov 2026 · CoinSwitch PRO HFT</p>
+                <p id="wsGraphSub" class="text-[11px] text-[#635B85] mt-0.5">Zerodha + Binance Reconciled P&amp;L (Since 17 Dec 2026 · 1:1 CoinSwitch PRO HFT)</p>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
                 <button id="btnImportHftCsv" type="button" class="text-[10px] font-mono-num px-2 py-1 rounded bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1D4ED8] font-semibold border border-[#BFDBFE]" title="Upload CoinSwitch HFT CSV">Import HFT CSV</button>
@@ -1971,10 +1971,14 @@
               </div>
             </div>
 
-            <!-- Feature 1B: Calendar P&L Heatmap Grid (Green = Profit Day, Red = Loss Day) -->
+            <!-- Feature 1B: Zerodha Heatmap + Binance Futures Monthly Calendar P&L (1:1 Actual CoinSwitch Data) -->
             <div class="rounded-xl bg-[#FAF8F5] border border-[#EFE7DC] p-3">
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-[11px] font-semibold text-[#4C4570]">Daily P&amp;L Calendar Heatmap (Hover any day)</span>
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[11px] font-semibold text-[#4C4570]">Daily P&amp;L Calendar</span>
+                  <button type="button" id="deskHmModeZerodha" onclick="window._setDeskPnlCalMode && window._setDeskPnlCalMode('zerodha')" class="text-[9px] font-bold px-2 py-0.5 rounded bg-[#1E1B4B] text-white">Zerodha Heatmap</button>
+                  <button type="button" id="deskHmModeBinance" onclick="window._setDeskPnlCalMode && window._setDeskPnlCalMode('binance')" class="text-[9px] font-bold px-2 py-0.5 rounded bg-white text-[#4C4570] border border-[#DDD4FA]">Binance Calendar</button>
+                </div>
                 <div class="flex items-center gap-1 text-[9px] text-[#635B85] font-mono-num">
                   <span>Loss</span>
                   <span class="w-2.5 h-2.5 rounded-[2px] bg-[#DC2626] inline-block"></span>
@@ -1986,7 +1990,7 @@
                 </div>
               </div>
               <div id="pnlCalendarHeatmap" class="flex flex-wrap gap-3 items-end overflow-x-auto pb-1"></div>
-              <div id="hmHoverReadout" class="text-[10px] font-mono-num text-[#4C4570] mt-1.5 min-h-[14px]">Hover a calendar square to inspect exact daily P&amp;L.</div>
+              <div id="hmHoverReadout" class="text-[10px] font-mono-num text-[#4C4570] mt-1.5 min-h-[14px]">Hover or tap a day to inspect exact Gross, Fees, Net P&amp;L &amp; Cumulative P&amp;L.</div>
             </div>
 
             <!-- Category Summary Strip (Preserves Live 1s KPI IDs) -->
@@ -7249,24 +7253,42 @@
       if (elNet) {
         const v = Number(t.overall_net || 0);
         elNet.textContent = fmtS(v);
-        elNet.className = `text-sm font-bold ${v >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'}`;
+        elNet.className = `text-sm font-bold ${v >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
       }
       const elBook = document.getElementById('kpiBookedGross');
       if (elBook) {
         const v = Number(t.realized_net || 0);
         elBook.textContent = fmtS(v);
-        elBook.className = `text-sm font-bold ${v >= 0 ? 'text-[#E2E8F0]' : 'text-[#FCA5A5]'}`;
+        elBook.className = `text-sm font-bold ${v >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
       }
       const elFees = document.getElementById('kpiFeesTotal');
       if (elFees) {
         const feeVal = Math.abs(Number(t.fees || 0));
+        const fundVal = Number(t.funding || 0);
         elFees.textContent = `-$${feeVal.toFixed(2)}`;
+        elFees.title = `Exchange Fees: -$${feeVal.toFixed(2)} · Funding: ${fmtS(fundVal)}`;
       }
       const elToday = document.getElementById('kpiTodayLive');
       if (elToday) {
         const v = Number(todayRow.daily_overall || 0);
         elToday.textContent = fmtS(v);
-        elToday.className = `text-sm font-bold ${v >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'}`;
+        elToday.className = `text-sm font-bold ${v >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+      }
+      // Keep Zerodha/Binance Hero Net Realised P&L & Exact Fees 1:1 locked to actual CoinSwitch Transactions ledger
+      const elHmNet = document.getElementById('hmHeroNetPnl');
+      if (elHmNet) {
+        const rv = Number(t.realized_net || 0);
+        elHmNet.textContent = fmtS(rv);
+        elHmNet.className = `text-base font-bold font-mono-num ${rv >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+      }
+      const elHmFee = document.getElementById('hmHeroFeesPaid');
+      if (elHmFee) {
+        const fv = Math.abs(Number(t.fees || 0));
+        elHmFee.textContent = `HFT Fees: -$${fv.toFixed(2)}`;
+      }
+      const elSub = document.getElementById('wsGraphSub');
+      if (elSub && d.days && d.days.length) {
+        elSub.textContent = `Zerodha + Binance Reconciled P&L (${d.days[0].date || d.start_date || '2026-12-17'} → ${todayRow.date || 'Today'} · 1:1 CoinSwitch PRO HFT)`;
       }
       const elSrc = document.getElementById('wsGraphSourceInfo');
       if (elSrc) {
@@ -7423,19 +7445,19 @@
     function renderV70HeatmapAndDonuts() {
       const hmEl = document.getElementById('pnlCalendarHeatmap');
       if (!hmEl) return;
-      const _liveDailySeries = (state.recentTrades2d && Array.isArray(state.recentTrades2d.daily_pnl_series) && state.recentTrades2d.daily_pnl_series.length > 0)
-        ? state.recentTrades2d.daily_pnl_series
-        : null;
-      const { points: _fallbackPts } = _getDailyPctSeries();
-      const points = _liveDailySeries || _fallbackPts;
-      // 1. Compute Longest Winning Streak & Most Profitable Day
+      // 1:1 Actual CoinSwitch PRO Transactions Ledger (never use approximate 2_CLOSED_PNL fees/totals!)
+      const { points: _exactPts } = _getDailyPctSeries();
+      const points = (_exactPts && _exactPts.length) ? _exactPts : [];
+      const _tTotals = (state.dailyPnlData && state.dailyPnlData.totals) ? state.dailyPnlData.totals : {};
+      // 1. Compute Longest Winning Streak & Most Profitable Day from EXACT realized/live daily ledger
       let bestStreak = 0, curStreak = 0, curStart = '', bestStart = '', bestEnd = '';
       let bestDay = null;
-      let totalNet = 0;
+      let totalRealized = 0, totalFeesExact = 0;
       const absMax = Math.max(1, ...points.map(p => Math.abs(Number(p.daily_overall || 0))));
       points.forEach(p => {
         const v = Number(p.daily_overall || 0);
-        totalNet = Number(p.cum_overall || totalNet);
+        totalRealized += Number(p.realized_net !== undefined ? p.realized_net : v);
+        totalFeesExact += Math.abs(Number(p.fees || 0));
         if (v > 0.005) {
           if (curStreak === 0) curStart = p.date || p.mmdd;
           curStreak++;
@@ -7464,14 +7486,27 @@
         bestPnlEl.className = `text-xs font-bold font-mono-num ${bv >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'}`;
       }
       const heroNetEl = document.getElementById('hmHeroNetPnl');
-      const _liveS2d = (state.recentTrades2d && state.recentTrades2d.summary_2d && Number(state.recentTrades2d.summary_2d.total_trades || 0) > 0) ? state.recentTrades2d.summary_2d : null;
-      const _effNet = _liveS2d ? Number(_liveS2d.net_pnl || 0) : totalNet;
+      const heroFeeEl = document.getElementById('hmHeroFeesPaid');
+      const _effRealNet = (_tTotals.realized_net !== undefined) ? Number(_tTotals.realized_net) : totalRealized;
+      const _effFees = (_tTotals.fees !== undefined) ? Math.abs(Number(_tTotals.fees)) : totalFeesExact;
       if (heroNetEl) {
-        heroNetEl.textContent = `${_effNet >= 0 ? '+' : '-'}$${Math.abs(_effNet).toFixed(2)}`;
-        heroNetEl.className = `text-base font-bold font-mono-num ${_effNet >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+        heroNetEl.textContent = `${_effRealNet >= 0 ? '+' : '-'}$${Math.abs(_effRealNet).toFixed(2)}`;
+        heroNetEl.className = `text-base font-bold font-mono-num ${_effRealNet >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
+      }
+      if (heroFeeEl) {
+        heroFeeEl.textContent = `HFT Fees: -$${_effFees.toFixed(2)}`;
       }
 
-      // 2. Group points by Month (YYYY-MM) and draw Zerodha-style calendar heatmap squares
+      // 2. Render Zerodha Console Heatmap OR Binance Futures Monthly Calendar (1:1 Exact Actual Data)
+      const calMode = window._deskPnlCalMode || 'zerodha';
+      window._setDeskPnlCalMode = function(m) {
+        window._deskPnlCalMode = m;
+        const bZ = document.getElementById('deskHmModeZerodha');
+        const bB = document.getElementById('deskHmModeBinance');
+        if (bZ) bZ.className = m === 'zerodha' ? 'text-[9px] font-bold px-2 py-0.5 rounded bg-[#1E1B4B] text-white' : 'text-[9px] font-bold px-2 py-0.5 rounded bg-white text-[#4C4570] border border-[#DDD4FA]';
+        if (bB) bB.className = m === 'binance' ? 'text-[9px] font-bold px-2 py-0.5 rounded bg-[#1E1B4B] text-white' : 'text-[9px] font-bold px-2 py-0.5 rounded bg-white text-[#4C4570] border border-[#DDD4FA]';
+        renderV70HeatmapAndDonuts();
+      };
       const mNames = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
       const byMonth = {};
       points.forEach(p => {
@@ -7479,20 +7514,47 @@
         if (!byMonth[mk]) byMonth[mk] = [];
         byMonth[mk].push(p);
       });
-      hmEl.innerHTML = Object.keys(byMonth).sort().map(mk => {
-        const mIdx = Math.max(0, Math.min(11, parseInt(mk.slice(5, 7), 10) - 1));
-        const mLbl = mNames[mIdx] || mk;
-        const cells = byMonth[mk].map(p => {
-          const v = Number(p.daily_overall || 0);
-          const ratio = Math.min(1, Math.abs(v) / absMax);
-          let bg = '#E5E7EB';
-          if (v > 0.005) bg = ratio > 0.65 ? '#15803D' : (ratio > 0.25 ? '#4ADE80' : '#BBF7D0');
-          else if (v < -0.005) bg = ratio > 0.65 ? '#DC2626' : (ratio > 0.25 ? '#F87171' : '#FECACA');
-          const tip = `${p.date || p.mmdd}: ${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)} (Cum: ${Number(p.cum_overall || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(p.cum_overall || 0)).toFixed(2)})`;
-          return `<div class="w-3.5 h-3.5 rounded-[3px] cursor-pointer transition-transform hover:scale-125" style="background:${bg}" title="${tip}" onmouseenter="const r=document.getElementById('hmHoverReadout');if(r)r.textContent='${tip.replace(/'/g, '')}';"></div>`;
+      if (calMode === 'binance') {
+        const mKeys = Object.keys(byMonth).sort();
+        const latestMk = mKeys[mKeys.length - 1] || '2026-12';
+        const yr = parseInt(latestMk.slice(0, 4), 10), mo = parseInt(latestMk.slice(5, 7), 10) - 1;
+        const dayMap = {};
+        byMonth[latestMk].forEach(p => { dayMap[parseInt(p.date.slice(8, 10), 10)] = p; });
+        const firstDow = new Date(yr, mo, 1).getDay();
+        const daysInMo = new Date(yr, mo + 1, 0).getDate();
+        let gridHtml = `<div class="w-full space-y-1.5"><div class="flex items-center justify-between text-[10px] font-mono-num font-bold text-[#1E1B4B]"><span>${mNames[mo]} ${yr} (Binance Futures Calendar)</span><span class="text-[#635B85]">Actual Net P&amp;L ($)</span></div><div class="grid grid-cols-7 gap-1 text-center text-[9px] font-bold text-[#635B85]"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div><div class="grid grid-cols-7 gap-1">`;
+        for (let b = 0; b < firstDow; b++) gridHtml += `<div class="h-10 rounded bg-transparent"></div>`;
+        for (let dNum = 1; dNum <= daysInMo; dNum++) {
+          const p = dayMap[dNum];
+          if (!p) {
+            gridHtml += `<div class="h-10 rounded border border-[#EFE7DC] bg-white/50 p-1 text-left"><div class="text-[9px] text-[#A8A29E] font-mono-num">${dNum}</div></div>`;
+          } else {
+            const v = Number(p.daily_overall || 0);
+            const fee = Math.abs(Number(p.fees || 0));
+            const bgC = v > 0.005 ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#15803D]' : (v < -0.005 ? 'bg-[#FEE2E2] border-[#FCA5A5] text-[#DC2626]' : 'bg-[#F3F4F6] border-[#D1D5DB] text-[#4B5563]');
+            const tip = `${p.date}: Net ${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)} | Fees -$${fee.toFixed(2)} | Cum ${Number(p.cum_overall || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(p.cum_overall || 0)).toFixed(2)}`;
+            gridHtml += `<div class="h-10 rounded border ${bgC} p-1 cursor-pointer transition hover:scale-[1.03]" title="${tip}" onmouseenter="const r=document.getElementById('hmHoverReadout');if(r)r.textContent='${tip.replace(/'/g, '')}';"><div class="flex justify-between text-[8px] font-mono-num opacity-80"><span>${dNum}</span>${p.is_today ? '<span class="font-bold">LIVE</span>' : ''}</div><div class="text-[10px] font-mono-num font-bold leading-tight truncate">${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(1)}</div></div>`;
+          }
+        }
+        gridHtml += `</div></div>`;
+        hmEl.innerHTML = gridHtml;
+      } else {
+        hmEl.innerHTML = Object.keys(byMonth).sort().map(mk => {
+          const mIdx = Math.max(0, Math.min(11, parseInt(mk.slice(5, 7), 10) - 1));
+          const mLbl = mNames[mIdx] || mk;
+          const cells = byMonth[mk].map(p => {
+            const v = Number(p.daily_overall || 0);
+            const fee = Math.abs(Number(p.fees || 0));
+            const ratio = Math.min(1, Math.abs(v) / absMax);
+            let bg = '#E5E7EB';
+            if (v > 0.005) bg = ratio > 0.65 ? '#15803D' : (ratio > 0.25 ? '#4ADE80' : '#BBF7D0');
+            else if (v < -0.005) bg = ratio > 0.65 ? '#DC2626' : (ratio > 0.25 ? '#F87171' : '#FECACA');
+            const tip = `${p.date || p.mmdd}: Net ${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)} · Fees -$${fee.toFixed(2)} · Cum ${Number(p.cum_overall || 0) >= 0 ? '+' : '-'}$${Math.abs(Number(p.cum_overall || 0)).toFixed(2)}`;
+            return `<div class="w-3.5 h-3.5 rounded-[3px] cursor-pointer transition-transform hover:scale-125" style="background:${bg}" title="${tip}" onmouseenter="const r=document.getElementById('hmHoverReadout');if(r)r.textContent='${tip.replace(/'/g, '')}';"></div>`;
+          }).join('');
+          return `<div class="flex flex-col items-start gap-1"><div class="grid grid-cols-7 gap-1">${cells}</div><span class="text-[9px] font-mono-num font-bold text-[#635B85] tracking-wider">${mLbl}</span></div>`;
         }).join('');
-        return `<div class="flex flex-col items-start gap-1"><div class="grid grid-cols-7 gap-1">${cells}</div><span class="text-[9px] font-mono-num font-bold text-[#635B85] tracking-wider">${mLbl}</span></div>`;
-      }).join('');
+      }
 
       // 3. Render 3 Live Donut Charts (Account · Timeframes · Open Coins)
       const posList = Array.isArray(state.liveCsPositions) ? state.liveCsPositions : [];
@@ -7995,16 +8057,7 @@
       if (_deskFeeEl && s && Number(s.total_trades || 0) > 0) {
         _deskFeeEl.textContent = `-$${Math.abs(Number(s.total_fees || 0)).toFixed(2)}`;
       }
-      const _hmHeroNet = document.getElementById('hmHeroNetPnl');
-      if (_hmHeroNet && s && Number(s.total_trades || 0) > 0) {
-        const _nv = Number(s.net_pnl || 0);
-        _hmHeroNet.textContent = fmtS(_nv);
-        _hmHeroNet.className = `text-base font-bold font-mono-num ${_nv >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'}`;
-      }
-      const _hmHeroFee = document.getElementById('hmHeroFeesPaid');
-      if (_hmHeroFee && s && Number(s.total_trades || 0) > 0) {
-        _hmHeroFee.textContent = `HFT Fees: -$${Math.abs(Number(s.total_fees || 0)).toFixed(2)}`;
-      }
+      // hmHeroNetPnl & hmHeroFeesPaid stay strictly locked 1:1 to exact CoinSwitch Transactions (state.dailyPnlData)
       if (typeof renderV70HeatmapAndDonuts === 'function') renderV70HeatmapAndDonuts();
       const bestTf = d.best_tf || null;
       const isAutoPaused = Boolean(d.auto_paused) || (Array.isArray(d.active_tfs) && d.active_tfs.length === 0);
