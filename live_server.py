@@ -1242,22 +1242,22 @@ def execute_broker_order(payload):
               except Exception:
                   pass
 
-              # v33: Compute exact leverage for Max Loss % (default 15% of fixed margin), capped at CoinSwitch's max allowed leverage
+              # v242-PRO: Dynamic SL-distance leverage up to 150x, strictly capping loss at SL <= max_loss_pct (10%) of margin
               max_loss_pct = float(payload.get("max_loss_pct") or 0)
               target_risk_lev = None
               if max_loss_pct > 0 and price > 0 and stop_loss > 0:
                   sl_pct = abs(price - stop_loss) / price
                   if sl_pct > 0.0001:
                       # Loss at SL = Margin * Leverage * sl_pct <= Margin * (max_loss_pct / 100)
-                      # => Leverage <= (max_loss_pct / 100) / sl_pct
-                      target_risk_lev = max(1, min(12, int(math.floor((max_loss_pct / 100.0) / sl_pct))))
+                      # => Leverage <= (max_loss_pct / 100) / sl_pct  (up to 150x, capped by exchange max)
+                      target_risk_lev = max(1, min(150, int(math.floor((max_loss_pct / 100.0) / sl_pct))))
 
               if target_risk_lev is not None:
                   # Cap ideal risk-based leverage at CoinSwitch's max allowed leverage for this coin
                   desired_lev = min(target_risk_lev, detected_max) if detected_max else target_risk_lev
                   # Build descending candidate list starting at desired_lev so if CoinSwitch allows less, we snap to max possible <= desired_lev
                   probe_cands = [desired_lev]
-                  for step_l in (100, 75, 50, 40, 30, 25, 20, 15, 12, 10, 8, 5, 3, 2, 1):
+                  for step_l in (150, 125, 100, 75, 50, 40, 30, 25, 20, 15, 12, 10, 8, 5, 3, 2, 1):
                       if step_l < desired_lev and step_l not in probe_cands:
                           probe_cands.append(step_l)
                   leverage = 1
@@ -1283,7 +1283,7 @@ def execute_broker_order(payload):
                       }, base_url="https://dma.coinswitch.co")
                   else:
                       major_coins = {"BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"}
-                      tiers = [125, 100, 75, 50, 25, 20, 10] if hft_sym == "BTCUSDT" else ([100, 75, 50, 25, 20, 10] if hft_sym in major_coins else [75, 50, 25, 20, 10])
+                      tiers = [150, 125, 100, 75, 50, 25, 20, 10] if hft_sym == "BTCUSDT" else ([100, 75, 50, 25, 20, 10] if hft_sym in major_coins else [75, 50, 25, 20, 10])
                       leverage = 20
                       for cand_lev in tiers:
                           lc, lr = cs_post("/v5/position/set-leverage", {
@@ -6023,21 +6023,23 @@ def _v236_get_market_open_cooldown_status(settle_mins=15, now_utc=None, pure_cry
 # Blocked 30-min IST slots (12/48 = 6.0h blocked, 36/48 = 18.0h open; keeping 20:15-20:29 open):
 #   01:30-01:59 (3), 05:00-06:59 (10,11,12,13), 14:30-14:59 (29),
 #   15:30-16:59 (31,32,33), 18:30-18:59 (37), 20:30-20:59 (41), 21:30-21:59 (43)
-# v241-MAX (Period B Dec 17-31 Precision 15m Optimal): 32 blocked 15m slots (8.0h Blocked / 16.0h Open)
-_V231_BLOCKED_IST_SLOTS_15M = frozenset({0, 4, 6, 8, 16, 19, 25, 26, 28, 29, 30, 31, 40, 50, 52, 58, 62, 64, 65, 66, 67, 69, 74, 75, 78, 80, 82, 83, 87, 88, 91, 94})
+# v242-PRO (Period B Dec 17-31 High-Accuracy Precision): 35 blocked 15m slots (8.75h Blocked / 15.25h Open) + :30-:32 UTC 1H Open Pause
+_V231_BLOCKED_IST_SLOTS_15M = frozenset({0, 4, 6, 8, 13, 16, 19, 25, 26, 28, 29, 30, 31, 40, 45, 50, 52, 58, 62, 64, 65, 66, 67, 69, 74, 75, 78, 80, 81, 82, 83, 87, 88, 91, 94})
 _V231_BLOCKED_IST_SLOTS_30M = frozenset({0, 6, 8, 9, 12, 13, 14, 15, 26, 29, 31, 32, 33, 37, 39, 40, 41, 45, 47})  # legacy compat reference
-_V231_BLOCKED_SCHEDULE_LABEL = "00:00-00:14, 01:00-01:14, 01:30-01:44, 02:00-02:14, 04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:59, 10:00-10:14, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:59, 17:15-17:29, 18:30-18:59, 19:30-19:44, 20:00-20:14, 20:30-20:59, 21:45-22:14, 22:45-22:59, 23:30-23:44 IST"
-# 10m Pre-Cliff windows right before each contiguous v241-MAX blocked 15m block starts
+_V231_BLOCKED_SCHEDULE_LABEL = "00:00-00:14, 01:00-01:14, 01:30-01:44, 02:00-02:14, 03:15-03:29, 04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:59, 10:00-10:14, 11:15-11:29, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:59, 17:15-17:29, 18:30-18:59, 19:30-19:44, 20:00-20:59, 21:45-22:14, 22:45-22:59, 23:30-23:44 IST + :30-:32 UTC 1H Open"
+# 10m Pre-Cliff windows right before each contiguous v242-PRO blocked 15m block starts
 _V231_PRE_DEAD_BE_WINDOWS = (
     (23, 50, 59, "00:00 Cliff"),
     (0, 50, 59, "01:00 Cliff"),
     (1, 20, 29, "01:30 Cliff"),
     (1, 50, 59, "02:00 Cliff"),
+    (3, 5, 14, "03:15 Cliff"),
     (3, 50, 59, "04:00 Cliff"),
     (4, 35, 44, "04:45 Cliff"),
     (6, 5, 14, "06:15 Cliff"),
     (6, 50, 59, "07:00 Cliff"),
     (9, 50, 59, "10:00 Cliff"),
+    (11, 5, 14, "11:15 Cliff"),
     (12, 20, 29, "12:30 Cliff"),
     (12, 50, 59, "13:00 Cliff"),
     (14, 20, 29, "14:30 Cliff"),
@@ -6047,7 +6049,6 @@ _V231_PRE_DEAD_BE_WINDOWS = (
     (18, 20, 29, "18:30 Cliff"),
     (19, 20, 29, "19:30 Cliff"),
     (19, 50, 59, "20:00 Cliff"),
-    (20, 20, 29, "20:30 Cliff"),
     (21, 35, 44, "21:45 Cliff"),
     (22, 35, 44, "22:45 Cliff"),
     (23, 20, 29, "23:30 Cliff"),
@@ -6058,6 +6059,9 @@ def _v231_is_ist_slot_blocked(dt_ist=None):
     now_ist = dt_ist or datetime.now(IST_TZ)
     q = now_ist.minute // 15
     slot_idx = now_ist.hour * 4 + q
+    # v242-PRO: Block 3-min UTC hourly candle-open sweep (:30-:32 IST = :00-:02 UTC; 47.2% WR vs 62.9% normal)
+    if now_ist.minute in (30, 31, 32):
+        return True, slot_idx, f"{now_ist.hour:02d}:30-{now_ist.hour:02d}:32 IST (UTC 1H Open)"
     is_blk = slot_idx in _V231_BLOCKED_IST_SLOTS_15M
     m_start = q * 15
     m_end = m_start + 14
@@ -6690,7 +6694,7 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             _desk_sync_resp = {
                 "ok": True,
                 "status": "ok",
-                "source": "Desk v241.1-MAX Fast Sync",
+                "source": "Desk v242-PRO Fast Sync",
                 "today_ist": today_ist_ymd,
                 "actual_hft_balance_usdt": round(_wal_usdt, 4),
                 "live_equity_usdt": round(_eq_usdt, 4),
@@ -11476,7 +11480,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v241_1_max_sync"
+DESK_CONFIG_VERSION = "v242_pro_accuracy"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11489,7 +11493,7 @@ DEFAULT_USER_SETTINGS = {
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
         "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": False, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True, "realObFailClosed": False, "coinPfMute": True, "strictHtf4h1d": False, "realObStrict75": False,
     },
-    "tp1R": 1.0, "tp2R": 2.0, "tp3R": 3.0, "tp4R": 4.2, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.85, "minAdx": 22,
+    "tp1R": 0.9, "tp2R": 2.0, "tp3R": 3.0, "tp4R": 4.2, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.85, "minAdx": 22,
     "minGrade": "A+", "maxSlPct": 2.2, "dailyLossLimitUsd": 25.0, "slSwing": 5, "slAtrMult": 0.20, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 15,
     "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 25, "tp2QtyPct": 30, "tp3QtyPct": 25, "tp4QtyPct": 0,
@@ -15299,14 +15303,14 @@ def _check_coin_3loss_cooldown(sym, cooldown_hours=24.0):
             # Meaningful profit resets consecutive loss streak immediately!
             break
 
-    if consec_losses >= 2 and latest_loss_ts > 0.0:
+    if consec_losses >= 3 and latest_loss_ts > 0.0:
         unlock_ts = latest_loss_ts + float(cooldown_hours) * 3600.0
         now_s = time.time()
         if unlock_ts > now_s:
             rem_min = max(1, int((unlock_ts - now_s) / 60.0))
             rem_h, rem_m = divmod(rem_min, 60)
             rem_txt = f"{rem_h}h {rem_m}m" if rem_h > 0 else f"{rem_m}m"
-            return True, rem_min, consec_losses, f"2-Loss Toxic-Coin Mute (24h): {s} made {consec_losses} consecutive losses — paused for {rem_txt}"
+            return True, rem_min, consec_losses, f"3-Loss Toxic-Coin Mute (24h): {s} made {consec_losses} consecutive losses — paused for {rem_txt}"
     # v241-MAX: Rolling Coin Profit-Factor Mute (PF < 0.70x & Net < $0 over 3+ recent trades -> 48h mute)
     if bool(fl.get("coinPfMute", True)) and len(events) >= 3:
         _rec = events[:10]
@@ -15454,8 +15458,8 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_entry_open_hours": _entry_open,
         "ist_entry_blocked_slots_15m": sorted(_V231_BLOCKED_IST_SLOTS_15M),
         "ist_entry_blocked_slots_30m": sorted(_V231_BLOCKED_IST_SLOTS_30M),
-        "ist_entry_open_hours_count": 16.0,
-        "ist_entry_blocked_hours_count": 8.0,
+        "ist_entry_open_hours_count": 15.25,
+        "ist_entry_blocked_hours_count": 8.75,
         "ist_entry_slot_label": _slot_lbl_now,
         "ist_entry_schedule_label": _V231_BLOCKED_SCHEDULE_LABEL,
         "ist_entry_now_blocked": _entry_now_blk,
@@ -15689,7 +15693,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     if bool(fl.get("antiChaseWick", True)):
         opp_wick = (h_bar - max(o_bar, c_bar)) if is_buy else (min(o_bar, c_bar) - l_bar)
         wick_ratio = opp_wick / max(1e-10, bar_rng)
-        all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>48%", wick_ratio <= 0.48))
+        all_checks.append(("antiChaseWick", f"Wick {wick_ratio*100:.0f}%>40%", wick_ratio <= 0.40))
     # v129/v130 Dual-HTF 4h + 1d Trend Alignment (checked ON by default; user toggleable on Desk)
     if bool(fl.get("htfAlign4h1d", ud.get("htfAlign4h1d", False))) and str(interval or "15m").lower() not in ("4h", "6h", "12h", "1d"):
         _htf_bias = _get_htf_4h_trend_bias(sym, interval)

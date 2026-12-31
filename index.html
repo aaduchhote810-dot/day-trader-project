@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v241.1-MAX)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v242-PRO)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,7 +148,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81] tracking-wide">v241.1-MAX</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81] tracking-wide">v242-PRO</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topTradeActivePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]" title="Live Trade Execution Gate Status (shows INACTIVE TRADE whenever new entries are blocked)">✅ ACTIVE TRADE</span>
@@ -5124,8 +5124,9 @@
           const _ip = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
           const istHr = Number(_ip[0]), istMin = Number(_ip[1]);
           const slotIdx = istHr * 4 + Math.floor(istMin / 15);
-          const blockedSlots = new Set([0, 4, 6, 8, 16, 19, 25, 26, 28, 29, 30, 31, 40, 50, 52, 58, 62, 64, 65, 66, 67, 69, 74, 75, 78, 80, 82, 83, 87, 88, 91, 94]);
-          checks.push({ rule: 'Crypto IST 15m Precision Shield (16.0h Open / 8.0h Blocked · 32×15m)', ok: !blockedSlots.has(slotIdx), detail: `IST ${_ip[0]}:${_ip[1]}` });
+          const blockedSlots = new Set([0, 4, 6, 8, 13, 16, 19, 25, 26, 28, 29, 30, 31, 40, 45, 50, 52, 58, 62, 64, 65, 66, 67, 69, 74, 75, 78, 80, 81, 82, 83, 87, 88, 91, 94]);
+          const isUtcOpenPause = (istMin >= 30 && istMin <= 32);
+          checks.push({ rule: 'Crypto IST 15m Precision Shield (15.25h Open / 8.75h Blocked · 35×15m + :30-:32 UTC)', ok: !blockedSlots.has(slotIdx) && !isUtcOpenPause, detail: `IST ${_ip[0]}:${_ip[1]}${isUtcOpenPause ? ' (UTC 1H Open)' : ''}` });
         } else if (state.market === 'NSE') {
           const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
           const mins = Number(parts[0]) * 60 + Number(parts[1]);
@@ -8105,10 +8106,10 @@
         const blkText = blkHrs.length ? `${fmtIstRanges(blkHrs)} IST` : 'None (24/24h Open)';
         const entryBlkText = `${fmtIstRanges(entryBlkHrs)} IST`;
         const entryOpenText = `${fmtIstRanges(entryOpenHrs)} IST`;
-        const entryOpenCount = Number(d.ist_entry_open_hours_count || 16.0);
-        const entryBlkCount = Number(d.ist_entry_blocked_hours_count || 8.0);
+        const entryOpenCount = Number(d.ist_entry_open_hours_count || 15.25);
+        const entryBlkCount = Number(d.ist_entry_blocked_hours_count || 8.75);
         const entrySlotLbl = String(d.ist_entry_slot_label || `${padHr}:00 IST`);
-        const entrySchedLbl = String(d.ist_entry_schedule_label || '00:00-00:14, 01:00-01:14, 01:30-01:44, 02:00-02:14, 04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:59, 10:00-10:14, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:59, 17:15-17:29, 18:30-18:59, 19:30-19:44, 20:00-20:14, 20:30-20:59, 21:45-22:14, 22:45-22:59, 23:30-23:44 IST');
+        const entrySchedLbl = String(d.ist_entry_schedule_label || '00:00-00:14, 01:00-01:14, 01:30-01:44, 02:00-02:14, 03:15-03:29, 04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:59, 10:00-10:14, 11:15-11:29, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:59, 17:15-17:29, 18:30-18:59, 19:30-19:44, 20:00-20:59, 21:45-22:14, 22:45-22:59, 23:30-23:44 IST + :30-:32 UTC 1H Open');
         const openCount = openHrs.length || (24 - blkHrs.length);
         const topPill = document.getElementById('topIst7dShieldPill');
         if (topPill) {
@@ -8120,7 +8121,7 @@
               topPill.textContent = `🟢 ACTIVE ZONE · OPEN (${entrySlotLbl} · ${zoneLabel}) · ${entryOpenCount}h Open / ${entryBlkCount}h Blocked`;
               topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#16A34A] text-white border border-[#15803D] shadow-xs';
             }
-            topPill.title = `IST 15m Precision Shield (v241-MAX) | NOW: ${entrySlotLbl} (${entryNowBlocked ? 'BLOCKED' : 'OPEN'}) | ${entryOpenCount}h Open / ${entryBlkCount}h Blocked | Blocked: ${entrySchedLbl}`;
+            topPill.title = `IST 15m Precision Shield (v242-PRO) | NOW: ${entrySlotLbl} (${entryNowBlocked ? 'BLOCKED' : 'OPEN'}) | ${entryOpenCount}h Open / ${entryBlkCount}h Blocked | Blocked: ${entrySchedLbl}`;
           } else if (!shieldOn) {
             topPill.textContent = `🟢 ACTIVE HOUR ZONE · SHIELD OFF (${padHr}h IST · 24/24h Open)`;
             topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#16A34A] text-white border border-[#15803D] shadow-xs';
@@ -8173,7 +8174,7 @@
       const _csEq = Number(_csGate.actual_equity_usd || 0);
       const _csUpnl = Number(_csGate.total_open_upnl || 0);
       const _csMinPf = Number(_csGate.min_pf_gate || 1.10);
-      const _openWinTag = d.tf_open_window_filtered ? ' · 🛡️ 16.0h Open Win (Dec 17+)' : '';
+      const _openWinTag = d.tf_open_window_filtered ? ' · 🛡️ 15.25h Open Win (Dec 17+)' : '';
       const _csGateTxt = (_csEq > 0 ? ` · 💰 CS Eq $${_csEq.toFixed(2)} (uPnL ${fmtS(_csUpnl)} · ${_csGate.gate_label || 'NORMAL'})` : '') + _openWinTag;
       if (bestBanner) {
         if (isAutoPaused) {
@@ -8589,7 +8590,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v241_1_max_sync';
+    const DT_CONFIG_VERSION = 'v242_pro_accuracy';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8604,7 +8605,7 @@
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
           feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: false, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: false, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true, realObFailClosed: false, coinPfMute: true, strictHtf4h1d: false, realObStrict75: false,
         },
-        tp1R: 1.0, tp2R: 2.0, tp3R: 3.0, tp4R: 4.2, minRR: 1.5, minRvol: 1.6,
+        tp1R: 0.9, tp2R: 2.0, tp3R: 3.0, tp4R: 4.2, minRR: 1.5, minRvol: 1.6,
         minSlPct: m === 'CRYPTO' ? 0.85 : (m === 'NSE' ? 0.50 : 0.45),
         minAdx: 22, minGrade: 'A+',
         maxSlPct: m === 'CRYPTO' ? 2.2 : (m === 'NSE' ? 1.8 : 1.6),
@@ -10541,10 +10542,10 @@
         const tradeUsd = liveTierUsd;
         const mInpSync = document.getElementById('autoTradeUsd');
         if (mInpSync) mInpSync.value = String(tradeUsd);
-        const maxLossPct = Math.max(1, Math.min(50, parseFloat((document.getElementById('autoMaxLossPct') || {}).value || '15')));
+        const maxLossPct = Math.max(1, Math.min(50, parseFloat((document.getElementById('autoMaxLossPct') || {}).value || '10')));
         const rawLev = (document.getElementById('brokerLeverage') || {}).value || 'MAX';
-        const slPct = Math.max(0.001, Math.abs(cand.entry - cand.sl) / Math.max(0.000001, cand.entry));
-        const riskLev = Math.max(1, Math.min(125, Math.floor((maxLossPct / 100) / slPct)));
+        const slPct = Math.max(0.0005, Math.abs(cand.entry - cand.sl) / Math.max(0.000001, cand.entry));
+        const riskLev = Math.max(1, Math.min(150, Math.floor((maxLossPct / 100) / slPct)));
         const marginType = (document.getElementById('brokerMarginType') || {}).value || 'ISOLATED';
         const orderType = (document.getElementById('brokerOrderType') || {}).value || 'MARKET';
         // Exact 15% Max-Loss Fixed Margin Sizing (server caps at CoinSwitch's max allowed leverage for this coin)
