@@ -1685,8 +1685,8 @@ def execute_broker_order(payload):
                   # Step C (v134): Place automatic Reduce-Only Take-Profit Limit orders with small-qty clamping (e.g. 0.002 BTC -> 0.001 TP1 + 0.001 Runner)
                   if auto_tpsl:
                       _ud_tp = get_user_defaults()
-                      _tp1_frac = max(0.05, min(0.80, float(_ud_tp.get("tp1QtyPct") or 30.0) / 100.0))
-                      _tp2_frac = max(0.05, min(0.80, float(_ud_tp.get("tp2QtyPct") or 40.0) / 100.0))
+                      _tp1_frac = max(0.05, min(0.80, float(_ud_tp.get("tp1QtyPct") or 45.0) / 100.0))
+                      _tp2_frac = max(0.05, min(0.80, float(_ud_tp.get("tp2QtyPct") or 20.0) / 100.0))
                       if _tp1_frac + _tp2_frac > 0.95:
                           _tp2_frac = max(0.05, 0.95 - _tp1_frac)
                       _eff_step_e = max(float(hft_qty_step or 0.0), float(hft_min_qty or 0.0), 1e-8)
@@ -6035,33 +6035,14 @@ def _v236_get_market_open_cooldown_status(settle_mins=15, now_utc=None, pure_cry
 _V231_BLOCKED_IST_SLOTS_15M = frozenset({0, 4, 6, 8, 13, 16, 19, 25, 26, 28, 29, 30, 31, 40, 45, 50, 52, 58, 62, 64, 65, 66, 67, 69, 74, 75, 78, 80, 81, 82, 83, 87, 88, 91, 94})
 _V231_BLOCKED_IST_SLOTS_30M = frozenset({0, 6, 8, 9, 12, 13, 14, 15, 26, 29, 31, 32, 33, 37, 39, 40, 41, 45, 47})  # legacy compat reference
 _V231_BLOCKED_SCHEDULE_LABEL = "00:00-00:14, 01:00-01:14, 01:30-01:44, 02:00-02:14, 03:15-03:29, 04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:59, 10:00-10:14, 11:15-11:29, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:59, 17:15-17:29, 18:30-18:59, 19:30-19:44, 20:00-20:59, 21:45-22:14, 22:45-22:59, 23:30-23:44 IST + :30-:32 UTC 1H Open"
-# 10m Pre-Cliff windows right before each contiguous v242-PRO blocked 15m block starts
+# v244-APEX Precision Pre-Sweep BE: Fire ONLY 10m before the 3 major full-hour institutional trap cliffs
+# (07:00 -$47.65, 16:00 -$51.45, 20:00 -$55.56 IST) + Regional Market Opens — stops choking 29.6% of winners <$1!
 _V231_PRE_DEAD_BE_WINDOWS = (
-    (23, 50, 59, "00:00 Cliff"),
-    (0, 50, 59, "01:00 Cliff"),
-    (1, 20, 29, "01:30 Cliff"),
-    (1, 50, 59, "02:00 Cliff"),
-    (3, 5, 14, "03:15 Cliff"),
-    (3, 50, 59, "04:00 Cliff"),
-    (4, 35, 44, "04:45 Cliff"),
-    (6, 5, 14, "06:15 Cliff"),
-    (6, 50, 59, "07:00 Cliff"),
-    (9, 50, 59, "10:00 Cliff"),
-    (11, 5, 14, "11:15 Cliff"),
-    (12, 20, 29, "12:30 Cliff"),
-    (12, 50, 59, "13:00 Cliff"),
-    (14, 20, 29, "14:30 Cliff"),
-    (15, 20, 29, "15:30 Cliff"),
-    (15, 50, 59, "16:00 Cliff"),
-    (17, 5, 14, "17:15 Cliff"),
-    (18, 20, 29, "18:30 Cliff"),
-    (19, 20, 29, "19:30 Cliff"),
-    (19, 50, 59, "20:00 Cliff"),
-    (21, 35, 44, "21:45 Cliff"),
-    (22, 35, 44, "22:45 Cliff"),
-    (23, 20, 29, "23:30 Cliff"),
+    (6, 50, 59, "07:00 Major Cliff"),
+    (15, 50, 59, "16:00 Major Cliff"),
+    (19, 50, 59, "20:00 Major Cliff"),
 )
-_V231_PRE_DEAD_WINDOWS_LABEL = "Dual 10m Pre-Sweep (Regional Opens + 15m Blocked Cliffs · BE if <TP1, else TP1-3+ST)"
+_V231_PRE_DEAD_WINDOWS_LABEL = "Precision 10m Pre-Sweep (Regional Opens + 07/16/20h Major Cliffs · BE if <TP1, else TP1-4+ST)"
 
 def _v231_is_ist_slot_blocked(dt_ist=None):
     now_ist = dt_ist or datetime.now(IST_TZ)
@@ -6185,8 +6166,8 @@ def _v236_get_pre_dead_next_ist(dt_ist=None, pure_crypto=True):
 _V232_DEC17_START_MS = int(datetime(2026, 12, 17, 0, 0, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))).timestamp() * 1000)
 
 def _v232_is_entry_in_open_window_dec17(entry_ts_ms, ist_guard_on=True, settle_on=True, settle_mins=15, pure_crypto=True):
-    """v232: Returns True iff trade entry_ts_ms is >= 2026-12-17 00:00:00 IST AND inside the exact
-    18h Open / 6h Blocked 30-Min Max-$10 IST Shield + Regional Open 15m Cooldown window."""
+    """v244-APEX: Returns True iff trade entry_ts_ms is >= 2026-12-17 00:00:00 IST AND inside the exact
+    15.25h Open / 8.75h Blocked IST Shield + Regional Open Cooldown window."""
     try:
         ems = int(entry_ts_ms or 0)
     except Exception:
@@ -11588,7 +11569,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v243_maxpro_elite"
+DESK_CONFIG_VERSION = "v244_apex_maxprofit"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11601,14 +11582,14 @@ DEFAULT_USER_SETTINGS = {
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
         "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": False, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True, "realObFailClosed": False, "coinPfMute": True, "strictHtf4h1d": False, "realObStrict75": False,
     },
-    "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.45, "minSlPct": 0.75, "minAdx": 20,
+    "tp1R": 1.2, "tp2R": 2.0, "tp3R": 3.0, "tp4R": 4.2, "minRR": 1.5, "minRvol": 1.45, "minSlPct": 0.75, "minAdx": 20,
     "minGrade": "A+", "maxSlPct": 2.2, "dailyLossLimitUsd": 25.0, "slSwing": 5, "slAtrMult": 0.20, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 15,
-    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 20, "tp3QtyPct": 20, "tp4QtyPct": 0,
+    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 45, "tp2QtyPct": 20, "tp3QtyPct": 15, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-12-17",
-    "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
+    "budget": {"capital": 30, "riskPct": 7, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
-        "marginUsd": 35, "maxLossPct": 10, "maxOpen": 50, "minVolUsd": 20000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
+        "marginUsd": 35, "maxLossPct": 7, "maxOpen": 50, "minVolUsd": 20000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
         "compoundMode": "SMOOTH_TAPER", "compoundBaseBal": 1000.0, "compoundStepBal": 100.0,
         "compoundStepUsd": 5.0, "compoundBelowBaseUsd": 30.0, "compoundLowTierUsd": 20.0, "compoundPct": 4.5, "compoundMaxUsd": 1500.0,
@@ -12631,7 +12612,7 @@ CLOUD_AUTOPILOT = {
     "enabled": os.environ.get("AUTO_PILOT_24X7", "true").strip().lower() not in ("0", "false", "off", "no"),
     "interval_sec": max(12, int(os.environ.get("AUTO_PILOT_INTERVAL", "12") or 12)),
     "max_open": max(1, min(50, int(float(_BOOT_AE.get("maxOpen") or os.environ.get("AUTO_PILOT_MAX_OPEN", "50") or 50)))),
-    "max_loss_pct": max(1.0, min(50.0, float(_BOOT_AE.get("maxLossPct") or os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "10") or 10.0))),
+    "max_loss_pct": max(1.0, min(50.0, float(_BOOT_AE.get("maxLossPct") or os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "7") or 7.0))),
     "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 20_000_000)),
     "running": False,
     "last_scan_utc": "",
@@ -16770,13 +16751,13 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
     - On Close: Logs exact realized P&L and busts win-rate/curve caches immediately!
     """
     _ud = get_user_defaults()
-    _tp1_r = max(0.5, float(_ud.get("tp1R") or 1.0))
-    _tp2_r = max(_tp1_r + 0.2, float(_ud.get("tp2R") or 1.8))
-    _tp3_r = max(_tp2_r + 0.2, float(_ud.get("tp3R") or 2.8))
-    _tp4_r = max(_tp3_r + 0.2, float(_ud.get("tp4R") or 4.0))
-    _tp1_pct = max(5.0, min(60.0, float(_ud.get("tp1QtyPct") if _ud.get("tp1QtyPct") is not None else 30.0)))
+    _tp1_r = max(0.5, float(_ud.get("tp1R") or 1.2))
+    _tp2_r = max(_tp1_r + 0.2, float(_ud.get("tp2R") or 2.0))
+    _tp3_r = max(_tp2_r + 0.2, float(_ud.get("tp3R") or 3.0))
+    _tp4_r = max(_tp3_r + 0.2, float(_ud.get("tp4R") or 4.2))
+    _tp1_pct = max(5.0, min(60.0, float(_ud.get("tp1QtyPct") if _ud.get("tp1QtyPct") is not None else 45.0)))
     _tp2_pct = max(5.0, min(50.0, float(_ud.get("tp2QtyPct") if _ud.get("tp2QtyPct") is not None else 20.0)))
-    _tp3_pct = max(5.0, min(50.0, float(_ud.get("tp3QtyPct") if _ud.get("tp3QtyPct") is not None else 20.0)))
+    _tp3_pct = max(5.0, min(50.0, float(_ud.get("tp3QtyPct") if _ud.get("tp3QtyPct") is not None else 15.0)))
     _tp4_pct = max(0.0, min(50.0, float(_ud.get("tp4QtyPct") if _ud.get("tp4QtyPct") is not None else 0.0)))
     _run_pct = max(5.0, round(100.0 - _tp1_pct - _tp2_pct, 1))
     _trail_mode = str(_ud.get("trailMode") or "TP2_TO_TP1").strip().upper()
@@ -17191,18 +17172,12 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                         f"{_tp1_pct:.0f}% booked on CoinSwitch PRO @ ${_cs_fmt_sl_price(mark, symbol=sym)} (Qty {_booked_q1:g}) · Initial SL kept untouched until TP2 (then SL shifts to TP1)!",
                     )
             elif _tp1_confirmed:
-                # v243-MAXPRO 2-Step TP1 Runner Shield (stops premature BE shakeouts while cutting risk 65%):
-                #   Step 1A (at TP1 = 1.0R): book 30% & move SL to -0.35R cushion (breathing room to reach TP2/TP3/30% Runner!)
-                #   Step 1B (at +1.35R):     lock SL to Break-Even +0.18% (100% risk-free before TP2 = 1.8R!)
-                _r_unit_tp1 = max(1e-9, abs(float(entry) - float(tr.get("init_sl") or ex_sl or (float(entry) * 0.99))))
-                _cur_r_tp1 = ((float(mark) - float(entry)) if is_buy else (float(entry) - float(mark))) / _r_unit_tp1
-                _be_unlocked = bool(tr.get("sl_shifted_be")) or (_cur_r_tp1 >= 1.35)
-                if _be_unlocked:
-                    _target_sl = (float(entry) * 1.0018) if is_buy else (float(entry) * 0.9982)
-                    _sl_step_lbl = "BE +0.18%"
-                else:
-                    _target_sl = (float(entry) - 0.35 * _r_unit_tp1) if is_buy else (float(entry) + 0.35 * _r_unit_tp1)
-                    _sl_step_lbl = "-0.35R Cushion"
+                # v244-APEX Instant BE Lock at TP1 (45% booked @ 1.2R -> immediate BE +0.18% SL lock):
+                # Eliminates -0.35R give-back so every TP1-only winner locks full +0.54R+ profit risk-free,
+                # while 55% stays open for TP2 (2.0R) -> TP3 (3.0R) -> 20% SuperTrend Runner!
+                _be_unlocked = True
+                _target_sl = (float(entry) * 1.0018) if is_buy else (float(entry) * 0.9982)
+                _sl_step_lbl = "BE +0.18%"
                 if not _is_sl_already_at_or_better(ex_sl, _target_sl):
                     safe_sl = min(_target_sl, mark * 0.9985) if is_buy else max(_target_sl, mark * 1.0015)
                     ok_be, err_be = _cs_set_trading_stop(sym, safe_sl, side=side, clear_tp=False, trigger_by="LastPrice")
@@ -17220,7 +17195,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             _ap_record_event(
                                 "TP", sym, side,
                                 f"TP1 HIT · {sym} {_tp1_pct:.0f}% Booked +${est_p1:.2f} · SL → {_sl_step_lbl}",
-                                f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Live CoinSwitch SL moved to {_sl_step_lbl} (${_cs_fmt_sl_price(safe_sl, symbol=sym)}) · Locks BE at +1.35R → TP2 → 30% SuperTrend Runner!",
+                                f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Live CoinSwitch SL locked to {_sl_step_lbl} (${_cs_fmt_sl_price(safe_sl, symbol=sym)}) · 100% risk-free → TP2 → TP3 → 20% SuperTrend Runner!",
                             )
                         elif _be_unlocked:
                             updates_made.append({"symbol": sym, "action": "1.35R -> BE +0.18% SL", "new_sl": round(safe_sl, 6), "ok": True})
@@ -17618,10 +17593,8 @@ def _get_coinswitch_recent_trades_locked(days=0, force=False):
     if days and days > 0:
         start_dt = now_dt - timedelta(days=days)
     else:
-        # v180 Max CoinSwitch PRO HFT Sync Window: Walk back from Today to pnlStartDate (default 2026-11-05)
-        # in 7-day chunks (auto-stopping at CoinSwitch PRO HFT's maximum allowed retention limit, guaranteed full last 7 days+)
-        # so Timeframe Accuracy (1m-1d) & TOP-3 -> 2 -> 1 (>=80%) match the exact synced CoinSwitch PRO HFT ledger 1:1!
-        start_str = str(get_user_defaults().get("pnlStartDate") or "2026-11-05").strip()
+        # v244-APEX: Walk back from Today to pnlStartDate (default 2026-12-17) so TF scoring stays pure Vibranium (zero Nov 5 TV contamination)
+        start_str = str(get_user_defaults().get("pnlStartDate") or "2026-12-17").strip()
         if start_str < "2026-11-05":
             start_str = "2026-11-05"
         try:
