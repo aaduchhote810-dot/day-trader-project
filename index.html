@@ -549,7 +549,7 @@
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1">
           <span class="text-[#635B85]">MaxSL%:</span>
-          <input id="prefMaxSlPct" type="number" step="0.1" min="0.6" max="10" value="2.5" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
+          <input id="prefMaxSlPct" type="number" step="0.1" min="0.6" max="10" value="1.8" class="w-12 font-mono-num font-bold bg-transparent text-[#DC2626] focus:outline-none" />
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1" title="Confirmed pivotlow/pivothigh(N,N) swing bars (5 = 11-candle swing)">
           <span class="text-[#635B85]">SL Swing:</span>
@@ -561,7 +561,7 @@
         </label>
         <label class="flex items-center gap-1 bg-[#F5F3FF] border border-[#C4B5FD] rounded-lg px-2 py-1" title="Fee-Killer Gate: Minimum TP1 % move from entry">
           <span class="text-[#5B21B6]">MinTP1%:</span>
-          <input id="prefMinTp1MovePct" type="number" step="0.05" min="0" max="3" value="0.25" class="w-12 font-mono-num font-bold bg-transparent text-[#6D28D9] focus:outline-none" />
+          <input id="prefMinTp1MovePct" type="number" step="0.05" min="0" max="3" value="0.40" class="w-12 font-mono-num font-bold bg-transparent text-[#6D28D9] focus:outline-none" />
         </label>
         <label class="flex items-center gap-1 bg-[#F5F3FF] border border-[#C4B5FD] rounded-lg px-2 py-1" title="Fee-Killer Gate: Minimum Blended 30/40/30 R:R">
           <span class="text-[#5B21B6]">BlendRR:</span>
@@ -569,11 +569,11 @@
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1" title="Supply/Demand Order-Block origin scan window (candles)">
           <span class="text-[#635B85]">OB Bars:</span>
-          <input id="prefObScanBars" type="number" step="1" min="5" max="50" value="20" class="w-10 font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
+          <input id="prefObScanBars" type="number" step="1" min="5" max="50" value="14" class="w-10 font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
         </label>
         <label class="flex items-center gap-1 bg-[#FAF8FF] border border-[#DDD4FA] rounded-lg px-2 py-1" title="Liquidity Sweep validity window (candles)">
           <span class="text-[#635B85]">Sweep:</span>
-          <input id="prefLiqSweepValidBars" type="number" step="1" min="2" max="20" value="5" class="w-9 font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
+          <input id="prefLiqSweepValidBars" type="number" step="1" min="2" max="20" value="3" class="w-9 font-mono-num font-bold bg-transparent text-[#1E1B4B] focus:outline-none" />
         </label>
         <label class="flex items-center gap-1 bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg px-2 py-1" title="Post-TP3 Supertrend ATR period">
           <span class="text-[#1E40AF]">ST ATR:</span>
@@ -8736,7 +8736,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v244_apex_maxprofit';
+    const DT_CONFIG_VERSION = 'v244_1_apex_sniper';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8751,13 +8751,13 @@
           antiChaseWick: true, htfAlign4h1d: true, coin3LossCooldown24h: true, earlyEntryGuard: false, autoRegimeEarlyCatch: true,
           feeKillerGate: true, confirmedSwingSl: true, runnerProtectLock: true, fastContinuousProfitSl: false, mtfSupertrendFlipTrail: true, fiveTpStaircaseSl: true, strictCsTpConfirmGate: true, hftFastExec: true, openSettleBlock: false, btcLeaderGate: true, fundingGuard: true, macroEventLock: true, staleTimeStop: true, pureCryptoOnly: false, ultimateSessionShield: false, sameSideCorrCap: false, lossStreakCooldown60m: false, tp1BeTightSl: true, realObFailClosed: false, coinPfMute: true, strictHtf4h1d: false, realObStrict75: false,
         },
-        tp1R: 1.2, tp2R: 2.0, tp3R: 3.0, tp4R: 4.2, minRR: 1.5, minRvol: 1.45,
+        tp1R: 1.2, tp2R: 2.0, tp3R: 3.0, tp4R: 4.2, minRR: 1.5, minRvol: 1.60,
         minSlPct: m === 'CRYPTO' ? 0.75 : (m === 'NSE' ? 0.50 : 0.45),
-        minAdx: 20, minGrade: 'A+',
-        maxSlPct: m === 'CRYPTO' ? 2.2 : (m === 'NSE' ? 1.8 : 1.6),
-        slSwing: 5, slAtrMult: 0.20, slFallbackAtrMult: 2.25,
+        minAdx: 22, minGrade: 'A+',
+        maxSlPct: m === 'CRYPTO' ? 1.8 : (m === 'NSE' ? 1.8 : 1.6),
+        slSwing: 5, slAtrMult: 0.25, slFallbackAtrMult: 2.25,
         slBufferPct: m === 'CRYPTO' ? 0.18 : (m === 'NSE' ? 0.12 : 0.10),
-        minTp1MovePct: 0.25, minBlendedRR: 0.65, obScanBars: 20, liqSweepValidBars: 5, openSettleMins: 15,
+        minTp1MovePct: 0.40, minBlendedRR: 0.65, obScanBars: 14, liqSweepValidBars: 3, openSettleMins: 15,
         stPeriod: 10, stMult: 2.9, tp1QtyPct: 45, tp2QtyPct: 20, tp3QtyPct: 15, tp4QtyPct: 0,
         trailMode: 'FOUR_TP_STAIRCASE', cloudTf: 'TOP3_AUTO', pnlStartDate: '2026-12-17',
         budget: m === 'NSE'
