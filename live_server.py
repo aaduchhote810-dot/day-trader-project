@@ -1531,21 +1531,54 @@ def execute_broker_order(payload):
 
                   if _was_limit_entry:
                       _exec_via = "MAKER"
-                      # Poll up to 3.0s for Maker Post-Only / Limit fill
-                      _maker_deadline = time.time() + 3.0
+                      # v241-MAX Maker Fill Engine: 20s Post-Only window with 1 top-of-book re-peg at ~8s + 0.12% anti-chase guard
+                      _maker_start_ts = time.time()
+                      _maker_deadline = _maker_start_ts + 20.0
+                      _repeg_done = False
+                      _ref_sig_px = float(maker_px or cs_lp_now or price or 0.0)
                       _last_ord_st = "NEW"
                       while True:
-                          time.sleep(0.35)
+                          time.sleep(0.50)
                           _filled_ok, _filled_qty, _filled_px, _last_ord_st = _check_hft_live_fill(_entry_oid)
                           if _filled_ok:
                               _exec_via = "MAKER_FILLED"
                               break
                           if _last_ord_st in ("CANCELLED", "CANCELED", "REJECTED", "DEACTIVATED", "EXPIRED", "NOT_OPEN"):
                               break
-                          if time.time() >= _maker_deadline:
+                          _now_mk = time.time()
+                          if _now_mk >= _maker_deadline:
                               break
+                          # At ~8s unfilled, re-peg ONCE passively to fresh bid1/ask1 if price hasn't chased >0.12%
+                          if (not _repeg_done) and (_now_mk - _maker_start_ts) >= 8.0 and is_maker_post and _ref_sig_px > 0:
+                              _repeg_done = True
+                              try:
+                                  _tc_rp, _tr_rp = cs_get_hft(f"/v5/market/tickers?category=linear&symbol={urllib.parse.quote(hft_sym)}")
+                                  _tl_rp = (((_tr_rp or {}).get("result") or {}).get("list") or [{}])[0] if (_tc_rp == 200 and isinstance(_tr_rp, dict)) else {}
+                                  _b1_rp = float(_tl_rp.get("bid1Price") or 0.0)
+                                  _a1_rp = float(_tl_rp.get("ask1Price") or 0.0)
+                                  _lp_rp = float(_tl_rp.get("lastPrice") or 0.0)
+                                  _new_mk = (_b1_rp if _b1_rp > 0 else _lp_rp) if side == "BUY" else (_a1_rp if _a1_rp > 0 else _lp_rp)
+                                  _chased_rp = (_new_mk > _ref_sig_px * 1.0012) if side == "BUY" else (_new_mk < _ref_sig_px * 0.9988)
+                                  if _new_mk > 0 and (not _chased_rp) and abs(_new_mk - float(maker_px or _ref_sig_px)) / _ref_sig_px >= 0.0001:
+                                      _rp_term, _ = _cancel_unfilled_limit_terminal(_entry_oid, wait_sec=1.2)
+                                      _filled_ok, _filled_qty, _filled_px, _last_ord_st = _check_hft_live_fill(_entry_oid)
+                                      if _filled_ok:
+                                          _exec_via = "MAKER_FILLED"
+                                          break
+                                      if _rp_term:
+                                          _ts_rp = float(locals().get("hft_tick_size") or 0)
+                                          if _ts_rp > 0:
+                                              _new_mk = round(math.floor(_new_mk / _ts_rp) * _ts_rp if side == "BUY" else math.ceil(_new_mk / _ts_rp) * _ts_rp, 8)
+                                          _rp_body = _build_hft_entry(entry_qty_str, suffix="-repeg", force_tif="PostOnly", override_px=_new_mk, include_sl=(not _sl_deferred), pos_idx=_used_pos_idx)
+                                          _rpc, _rpr = cs_post("/v5/order/create", _rp_body, base_url="https://dma.coinswitch.co")
+                                          if _is_hft_ok(_rpc, _rpr):
+                                              _entry_oid = str(((_rpr.get("result") or {}).get("orderId")) or _entry_oid)
+                                              maker_px = _new_mk
+                                              _last_ord_st = "NEW"
+                              except Exception:
+                                  pass
 
-                      # If Maker Limit did not fill within 3s, cancel cleanly and fall back to Market
+                      # After 20s: cancel cleanly; only allow Market fallback if price has NOT chased >0.12% past signal entry
                       if not _filled_ok:
                           _term_ok = True
                           if _last_ord_st not in ("CANCELLED", "CANCELED", "REJECTED", "DEACTIVATED", "EXPIRED", "NOT_OPEN"):
@@ -1555,6 +1588,30 @@ def execute_broker_order(payload):
                           if _filled_ok:
                               _exec_via = "MAKER_FILLED"
                           elif _term_ok:
+                              _chase_blocked = False
+                              _chase_pct_val = 0.0
+                              if is_maker_post and _ref_sig_px > 0:
+                                  try:
+                                      _tc_ch, _tr_ch = cs_get_hft(f"/v5/market/tickers?category=linear&symbol={urllib.parse.quote(hft_sym)}")
+                                      _tl_ch = (((_tr_ch or {}).get("result") or {}).get("list") or [{}])[0] if (_tc_ch == 200 and isinstance(_tr_ch, dict)) else {}
+                                      _lp_ch = float(_tl_ch.get("lastPrice") or 0.0)
+                                      if _lp_ch > 0:
+                                          _chase_pct_val = ((_lp_ch - _ref_sig_px) / _ref_sig_px * 100.0) if side == "BUY" else ((_ref_sig_px - _lp_ch) / _ref_sig_px * 100.0)
+                                          if _chase_pct_val > 0.12:
+                                              _chase_blocked = True
+                                  except Exception:
+                                      pass
+                              if _chase_blocked:
+                                  _HFT_RECENT_ENTRY_TS[hft_sym] = time.time() - 75.0
+                                  return 400, {
+                                      "ok": False,
+                                      "unfilled": True,
+                                      "chase_blocked": True,
+                                      "broker": "coinswitch_hft",
+                                      "order_id": _entry_oid,
+                                      "error": f"{hft_sym} Maker Post-Only unfilled after 20s & price chased +{_chase_pct_val:.2f}% (>0.12% max) — skipped Taker Market chase.",
+                                      "raw": res,
+                                  }
                               _mkt_body = _build_hft_entry(entry_qty_str, suffix="-mktfb", force_market=True, include_sl=(not _sl_deferred), pos_idx=_used_pos_idx)
                               code, res = cs_post("/v5/order/create", _mkt_body, base_url="https://dma.coinswitch.co")
                               if not _is_hft_ok(code, res):
@@ -5946,31 +6003,45 @@ def _v236_get_market_open_cooldown_status(settle_mins=15, now_utc=None, pure_cry
 # Blocked 30-min IST slots (12/48 = 6.0h blocked, 36/48 = 18.0h open; keeping 20:15-20:29 open):
 #   01:30-01:59 (3), 05:00-06:59 (10,11,12,13), 14:30-14:59 (29),
 #   15:30-16:59 (31,32,33), 18:30-18:59 (37), 20:30-20:59 (41), 21:30-21:59 (43)
-# v240 (FINAL 2 — Period B Dec 17-31 Optimal): 19 blocked 30m slots (9.5h Blocked / 14.5h Open)
-_V231_BLOCKED_IST_SLOTS_30M = frozenset({0, 6, 8, 9, 12, 13, 14, 15, 26, 29, 31, 32, 33, 37, 39, 40, 41, 45, 47})
-_V231_BLOCKED_SCHEDULE_LABEL = "00:00-00:29, 03:00-03:29, 04:00-04:59, 06:00-07:59, 13:00-13:29, 14:30-14:59, 15:30-16:59, 18:30-18:59, 19:30-20:59, 22:30-22:59, 23:30-23:59 IST"
-# 10m Pre-Cliff windows right before each contiguous Period B blocked block starts
+# v241-MAX (Period B Dec 17-31 Precision 15m Optimal): 32 blocked 15m slots (8.0h Blocked / 16.0h Open)
+_V231_BLOCKED_IST_SLOTS_15M = frozenset({0, 4, 6, 8, 16, 19, 25, 26, 28, 29, 30, 31, 40, 50, 52, 58, 62, 64, 65, 66, 67, 69, 74, 75, 78, 80, 82, 83, 87, 88, 91, 94})
+_V231_BLOCKED_IST_SLOTS_30M = frozenset({0, 6, 8, 9, 12, 13, 14, 15, 26, 29, 31, 32, 33, 37, 39, 40, 41, 45, 47})  # legacy compat reference
+_V231_BLOCKED_SCHEDULE_LABEL = "00:00-00:14, 01:00-01:14, 01:30-01:44, 02:00-02:14, 04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:59, 10:00-10:14, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:59, 17:15-17:29, 18:30-18:59, 19:30-19:44, 20:00-20:14, 20:30-20:59, 21:45-22:14, 22:45-22:59, 23:30-23:44 IST"
+# 10m Pre-Cliff windows right before each contiguous v241-MAX blocked 15m block starts
 _V231_PRE_DEAD_BE_WINDOWS = (
-    (2, 50, 59, "03:00 Cliff"),
+    (23, 50, 59, "00:00 Cliff"),
+    (0, 50, 59, "01:00 Cliff"),
+    (1, 20, 29, "01:30 Cliff"),
+    (1, 50, 59, "02:00 Cliff"),
     (3, 50, 59, "04:00 Cliff"),
-    (5, 50, 59, "06:00 Cliff"),
+    (4, 35, 44, "04:45 Cliff"),
+    (6, 5, 14, "06:15 Cliff"),
+    (6, 50, 59, "07:00 Cliff"),
+    (9, 50, 59, "10:00 Cliff"),
+    (12, 20, 29, "12:30 Cliff"),
     (12, 50, 59, "13:00 Cliff"),
     (14, 20, 29, "14:30 Cliff"),
     (15, 20, 29, "15:30 Cliff"),
+    (15, 50, 59, "16:00 Cliff"),
+    (17, 5, 14, "17:15 Cliff"),
     (18, 20, 29, "18:30 Cliff"),
     (19, 20, 29, "19:30 Cliff"),
-    (22, 20, 29, "22:30 Cliff"),
+    (19, 50, 59, "20:00 Cliff"),
+    (20, 20, 29, "20:30 Cliff"),
+    (21, 35, 44, "21:45 Cliff"),
+    (22, 35, 44, "22:45 Cliff"),
     (23, 20, 29, "23:30 Cliff"),
 )
-_V231_PRE_DEAD_WINDOWS_LABEL = "Dual 10m Pre-Sweep (Regional Opens + Blocked Cliffs · BE if <TP1, else TP1-3+ST)"
+_V231_PRE_DEAD_WINDOWS_LABEL = "Dual 10m Pre-Sweep (Regional Opens + 15m Blocked Cliffs · BE if <TP1, else TP1-3+ST)"
 
 def _v231_is_ist_slot_blocked(dt_ist=None):
     now_ist = dt_ist or datetime.now(IST_TZ)
-    slot_idx = now_ist.hour * 2 + (1 if now_ist.minute >= 30 else 0)
-    is_blk = slot_idx in _V231_BLOCKED_IST_SLOTS_30M
-    slot_start = f"{now_ist.hour:02d}:{'30' if now_ist.minute >= 30 else '00'}"
-    slot_end = f"{now_ist.hour:02d}:{'59' if now_ist.minute >= 30 else '29'}"
-    return is_blk, slot_idx, f"{slot_start}-{slot_end} IST"
+    q = now_ist.minute // 15
+    slot_idx = now_ist.hour * 4 + q
+    is_blk = slot_idx in _V231_BLOCKED_IST_SLOTS_15M
+    m_start = q * 15
+    m_end = m_start + 14
+    return is_blk, slot_idx, f"{now_ist.hour:02d}:{m_start:02d}-{now_ist.hour:02d}:{m_end:02d} IST"
 
 def _v231_get_pre_dead_be_window(dt_ist=None, pure_crypto=True):
     """v240 (FINAL 2): Dual 10m Pre-Sweep BE Guard — fires 10 minutes BEFORE:
@@ -11298,7 +11369,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v240_final2_periodb_opt"
+DESK_CONFIG_VERSION = "v241_max_precision15m"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11309,12 +11380,12 @@ DEFAULT_USER_SETTINGS = {
         "gradeAPlusOnly": True, "instEma": False, "instVwap": True, "instRsiMacd": False,
         "instLiqSweep": True, "instFvg": True, "instWhaleSelect": False, "newsMacroGuard": False,
         "antiChaseWick": True, "earlyEntryGuard": False, "autoRegimeEarlyCatch": True,
-        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": True, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": True, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True, "realObFailClosed": False, "coinPfMute": False, "strictHtf4h1d": False, "realObStrict75": False,
+        "htfAlign4h1d": True, "coin3LossCooldown24h": True, "feeKillerGate": True, "confirmedSwingSl": True, "runnerProtectLock": True, "hftFastExec": True, "openSettleBlock": False, "btcLeaderGate": True, "fundingGuard": True, "macroEventLock": True, "staleTimeStop": True, "pureCryptoOnly": False, "sectorFlowGate": False, "autoSectorFlowGate": False, "fastContinuousProfitSl": False, "mtfSupertrendFlipTrail": True, "fiveTpStaircaseSl": True, "strictCsTpConfirmGate": True, "ultimateSessionShield": False, "sameSideCorrCap": False, "lossStreakCooldown60m": False, "tp1BeTightSl": True, "realObFailClosed": False, "coinPfMute": True, "strictHtf4h1d": False, "realObStrict75": False,
     },
-    "tp1R": 1.0, "tp2R": 1.8, "tp3R": 2.8, "tp4R": 4.0, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.85, "minAdx": 22,
-    "minGrade": "A+", "maxSlPct": 2.5, "dailyLossLimitUsd": 18.0, "slSwing": 5, "slAtrMult": 0.25, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
+    "tp1R": 1.0, "tp2R": 2.0, "tp3R": 3.0, "tp4R": 4.2, "minRR": 1.5, "minRvol": 1.6, "minSlPct": 0.85, "minAdx": 22,
+    "minGrade": "A+", "maxSlPct": 2.2, "dailyLossLimitUsd": 25.0, "slSwing": 5, "slAtrMult": 0.20, "slFallbackAtrMult": 2.25, "slBufferPct": 0.18,
     "minTp1MovePct": 0.25, "minBlendedRR": 0.65, "obScanBars": 20, "liqSweepValidBars": 5, "openSettleMins": 15,
-    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 30, "tp2QtyPct": 35, "tp3QtyPct": 20, "tp4QtyPct": 0,
+    "stPeriod": 10, "stMult": 2.9, "tp1QtyPct": 25, "tp2QtyPct": 30, "tp3QtyPct": 25, "tp4QtyPct": 0,
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-12-17",
     "budget": {"capital": 30, "riskPct": 10, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
@@ -15124,21 +15195,21 @@ def _check_coin_3loss_cooldown(sym, cooldown_hours=24.0):
             rem_h, rem_m = divmod(rem_min, 60)
             rem_txt = f"{rem_h}h {rem_m}m" if rem_h > 0 else f"{rem_m}m"
             return True, rem_min, consec_losses, f"2-Loss Toxic-Coin Mute (24h): {s} made {consec_losses} consecutive losses — paused for {rem_txt}"
-    # v220_vibranium_sniper8: Rolling Coin Profit-Factor Mute (PF < 0.85x & Net < $0 over 5+ recent trades -> 24h mute)
-    if bool(fl.get("coinPfMute", False)) and len(events) >= 5:
+    # v241-MAX: Rolling Coin Profit-Factor Mute (PF < 0.70x & Net < $0 over 3+ recent trades -> 48h mute)
+    if bool(fl.get("coinPfMute", True)) and len(events) >= 3:
         _rec = events[:10]
         _gw = sum(p for _, p in _rec if p > 0.0)
         _gl = abs(sum(p for _, p in _rec if p < 0.0))
         _net_r = _gw - _gl
         _pf_r = (_gw / _gl) if _gl > 0.0 else 99.99
-        if _net_r < 0.0 and _pf_r < 0.85:
-            _pf_unlock = _rec[0][0] + float(cooldown_hours) * 3600.0
+        if _net_r < 0.0 and _pf_r < 0.70:
+            _pf_unlock = _rec[0][0] + 48.0 * 3600.0
             _now_pf = time.time()
             if _pf_unlock > _now_pf:
                 _pf_rem = max(1, int((_pf_unlock - _now_pf) / 60.0))
                 _pf_h, _pf_m = divmod(_pf_rem, 60)
                 _pf_txt = f"{_pf_h}h {_pf_m}m" if _pf_h > 0 else f"{_pf_m}m"
-                return True, _pf_rem, consec_losses, f"Coin PF Mute (24h): {s} rolling PF {_pf_r:.2f}x < 0.85x (Net ${_net_r:+.2f} over {len(_rec)} tr) — paused {_pf_txt}"
+                return True, _pf_rem, consec_losses, f"Coin PF Mute (48h): {s} rolling PF {_pf_r:.2f}x < 0.70x (Net ${_net_r:+.2f} over {len(_rec)} tr) — paused {_pf_txt}"
     return False, 0, consec_losses, ""
 
 
@@ -15269,9 +15340,10 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_entry_guard_enabled": _entry_guard_on,
         "ist_entry_blocked_hours": _entry_blk,
         "ist_entry_open_hours": _entry_open,
+        "ist_entry_blocked_slots_15m": sorted(_V231_BLOCKED_IST_SLOTS_15M),
         "ist_entry_blocked_slots_30m": sorted(_V231_BLOCKED_IST_SLOTS_30M),
-        "ist_entry_open_hours_count": 14.5,
-        "ist_entry_blocked_hours_count": 9.5,
+        "ist_entry_open_hours_count": 16.0,
+        "ist_entry_blocked_hours_count": 8.0,
         "ist_entry_slot_label": _slot_lbl_now,
         "ist_entry_schedule_label": _V231_BLOCKED_SCHEDULE_LABEL,
         "ist_entry_now_blocked": _entry_now_blk,
@@ -16479,10 +16551,10 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 realized = float(tr.get("last_upl", 0.0) or 0.0)
             _record_coin_trade_outcome(sym, realized)
             is_win = realized >= 0
-            if is_win:
-                _record_symbol_win_cooldown(sym, minutes=45.0)
-            else:
-                _record_symbol_sl_cooldown(sym, hours=6.0, side=None)  # v240 (FINAL 2): 6h symbol-wide SL cooldown
+            # v241-MAX: 45m Post-Win Cooldown & 6h Symbol SL Cooldown disabled (+$143/15d & +96 trades in Dec 17-31 audit;
+            # toxic coins remain protected by coin3LossCooldown24h + coinPfMute N>=3 PF<0.70 48h).
+            if False and is_win:
+                _record_symbol_win_cooldown(sym, minutes=0.0)
             kind = "TP" if is_win else "SL"
             stage_lbl = "SUPERTREND TRAIL SL (TP4+)" if tr.get("tp4_hit") else ("TRAIL SL (TP2)" if tr.get("tp3_hit") else ("TRAIL SL (TP1)" if tr.get("tp2_hit") else ("BREAK-EVEN SL" if tr.get("tp1_hit") else "SL HIT")))
             pnl_txt = f"Profit Booked +${abs(realized):.2f}" if is_win else f"Loss Booked -${abs(realized):.2f}"
@@ -16862,7 +16934,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             elif _tp1_confirmed:
                 # v220_vibranium_staircase: Exact 4-TP Immediate Staircase SL
                 # TP1 Hit -> IMMEDIATELY shift live SL on CoinSwitch PRO to Entry (Break-Even) — zero -0.25R / 1.25R delay!
-                _target_sl = (float(entry) * 1.0012) if is_buy else (float(entry) * 0.9988)
+                _target_sl = (float(entry) * 1.0018) if is_buy else (float(entry) * 0.9982)  # v241-MAX: 0.18% BE buffer covers taker exit slippage
                 if not _is_sl_already_at_or_better(ex_sl, _target_sl):
                     safe_sl = min(_target_sl, mark * 0.9985) if is_buy else max(_target_sl, mark * 1.0015)
                     ok_be, err_be = _cs_set_trading_stop(sym, safe_sl, side=side, clear_tp=False, trigger_by="LastPrice")
