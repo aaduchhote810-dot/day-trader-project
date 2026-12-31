@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v241-MAX)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v241.1-MAX)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,7 +148,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81] tracking-wide">v241-MAX</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81] tracking-wide">v241.1-MAX</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topTradeActivePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]" title="Live Trade Execution Gate Status (shows INACTIVE TRADE whenever new entries are blocked)">✅ ACTIVE TRADE</span>
@@ -8045,7 +8045,7 @@
         const preDeadCliff = String(d.pre_dead_guard_cliff || '');
         const preDeadNext = String(d.pre_dead_guard_next || '');
         const preDeadBadge = preDeadActive
-          ? `<span class="px-1.5 py-0.5 rounded bg-[#D97706] text-white font-bold animate-pulse">⚡ PRE-SWEEP BE: ACTIVE (${preDeadCliff ? preDeadCliff + ' Cliff' : 'NOW'}) · TP1/2/3 + ST</span>`
+          ? `<span class="px-1.5 py-0.5 rounded bg-[#D97706] text-white font-bold animate-pulse">⚡ PRE-SWEEP BE: ACTIVE (${preDeadCliff || 'NOW'}) · TP1/2/3 + ST</span>`
           : (preDeadOn ? `<span class="px-1.5 py-0.5 rounded bg-[#E0E7FF] text-[#3730A3] font-bold">🛡️ PRE-SWEEP (10m PRE-OPEN · BE if &lt;TP1, else TP1-3+ST): ARMED</span>` : '');
         const topCooldownPill = document.getElementById('topOpenCooldownPill');
         if (topCooldownPill) {
@@ -8589,7 +8589,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v241_max_precision15m';
+    const DT_CONFIG_VERSION = 'v241_1_max_sync';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {

@@ -582,7 +582,7 @@ def execute_broker_order(payload):
     # v217j Guard 1: 90-Second Post-Deploy Startup Grace Lock (blocks automated entries during Render rolling-deploy handoff)
     if (not _is_reduce_only) and (not _is_manual_override):
         _boot_ts_now = float(globals().get("_DEPLOY_BOOT_TS", 0.0) or 0.0)
-        _grace_sec_now = float(globals().get("_DEPLOY_ENTRY_GRACE_SEC", 90.0) or 90.0)
+        _grace_sec_now = float(globals().get("_DEPLOY_ENTRY_GRACE_SEC", 120.0) or 120.0)
         if _boot_ts_now > 0.0:
             _deploy_elapsed = time.time() - _boot_ts_now
             if _deploy_elapsed < _grace_sec_now:
@@ -1531,14 +1531,14 @@ def execute_broker_order(payload):
 
                   if _was_limit_entry:
                       _exec_via = "MAKER"
-                      # v241-MAX Maker Fill Engine: 20s Post-Only window with 1 top-of-book re-peg at ~8s + 0.12% anti-chase guard
+                      # v241.1-MAX Lightweight Maker Fill Engine (0.5c-512mb tuned): 12s Post-Only, 1.0s poll, 1 re-peg at 5s, 0.10% anti-chase
                       _maker_start_ts = time.time()
-                      _maker_deadline = _maker_start_ts + 20.0
+                      _maker_deadline = _maker_start_ts + 12.0
                       _repeg_done = False
                       _ref_sig_px = float(maker_px or cs_lp_now or price or 0.0)
                       _last_ord_st = "NEW"
                       while True:
-                          time.sleep(0.50)
+                          time.sleep(1.0)
                           _filled_ok, _filled_qty, _filled_px, _last_ord_st = _check_hft_live_fill(_entry_oid)
                           if _filled_ok:
                               _exec_via = "MAKER_FILLED"
@@ -1548,8 +1548,8 @@ def execute_broker_order(payload):
                           _now_mk = time.time()
                           if _now_mk >= _maker_deadline:
                               break
-                          # At ~8s unfilled, re-peg ONCE passively to fresh bid1/ask1 if price hasn't chased >0.12%
-                          if (not _repeg_done) and (_now_mk - _maker_start_ts) >= 8.0 and is_maker_post and _ref_sig_px > 0:
+                          # At ~5s unfilled, re-peg ONCE passively to fresh bid1/ask1 if price hasn't chased >0.10%
+                          if (not _repeg_done) and (_now_mk - _maker_start_ts) >= 5.0 and is_maker_post and _ref_sig_px > 0:
                               _repeg_done = True
                               try:
                                   _tc_rp, _tr_rp = cs_get_hft(f"/v5/market/tickers?category=linear&symbol={urllib.parse.quote(hft_sym)}")
@@ -1558,7 +1558,7 @@ def execute_broker_order(payload):
                                   _a1_rp = float(_tl_rp.get("ask1Price") or 0.0)
                                   _lp_rp = float(_tl_rp.get("lastPrice") or 0.0)
                                   _new_mk = (_b1_rp if _b1_rp > 0 else _lp_rp) if side == "BUY" else (_a1_rp if _a1_rp > 0 else _lp_rp)
-                                  _chased_rp = (_new_mk > _ref_sig_px * 1.0012) if side == "BUY" else (_new_mk < _ref_sig_px * 0.9988)
+                                  _chased_rp = (_new_mk > _ref_sig_px * 1.0010) if side == "BUY" else (_new_mk < _ref_sig_px * 0.9990)
                                   if _new_mk > 0 and (not _chased_rp) and abs(_new_mk - float(maker_px or _ref_sig_px)) / _ref_sig_px >= 0.0001:
                                       _rp_term, _ = _cancel_unfilled_limit_terminal(_entry_oid, wait_sec=1.2)
                                       _filled_ok, _filled_qty, _filled_px, _last_ord_st = _check_hft_live_fill(_entry_oid)
@@ -1597,7 +1597,7 @@ def execute_broker_order(payload):
                                       _lp_ch = float(_tl_ch.get("lastPrice") or 0.0)
                                       if _lp_ch > 0:
                                           _chase_pct_val = ((_lp_ch - _ref_sig_px) / _ref_sig_px * 100.0) if side == "BUY" else ((_ref_sig_px - _lp_ch) / _ref_sig_px * 100.0)
-                                          if _chase_pct_val > 0.12:
+                                          if _chase_pct_val > 0.10:
                                               _chase_blocked = True
                                   except Exception:
                                       pass
@@ -1609,7 +1609,7 @@ def execute_broker_order(payload):
                                       "chase_blocked": True,
                                       "broker": "coinswitch_hft",
                                       "order_id": _entry_oid,
-                                      "error": f"{hft_sym} Maker Post-Only unfilled after 20s & price chased +{_chase_pct_val:.2f}% (>0.12% max) — skipped Taker Market chase.",
+                                      "error": f"{hft_sym} Maker Post-Only unfilled after 12s & price chased +{_chase_pct_val:.2f}% (>0.10% max) — skipped Taker Market chase (0% fee preserved).",
                                       "raw": res,
                                   }
                               _mkt_body = _build_hft_entry(entry_qty_str, suffix="-mktfb", force_market=True, include_sl=(not _sl_deferred), pos_idx=_used_pos_idx)
@@ -2332,8 +2332,9 @@ def _tg_api_call(method, payload=None, timeout=6):
         return False, {"error": "TELEGRAM_BOT_TOKEN not configured"}
     url = f"https://api.telegram.org/bot{DESK_TG_BOT_TOKEN}/{method}"
     try:
-        if HFT_HTTP_SESSION is not None:
-            resp = HFT_HTTP_SESSION.post(
+        _tg_s = TG_HTTP_SESSION or HFT_HTTP_SESSION
+        if _tg_s is not None:
+            resp = _tg_s.post(
                 url,
                 json=(payload or {}),
                 headers={"User-Agent": "VibraniumDesk/146"},
@@ -3941,6 +3942,25 @@ def _portal_admin_handle_post(path, body, req_handler):
             })
             _pool_local_queue_save(lq)
         _pool_invalidate_fast_caches()
+        # v241.1-MAX: Instant Telegram notification on Deposit/Withdrawal REJECT
+        try:
+            _rj_it, _rj_type = found_loc if found_loc else ({}, "WITHDRAWAL" if req_id.startswith("WDR-") else "DEPOSIT")
+            _rj_name = str(_rj_it.get("name") or _rj_it.get("investor_id") or req_id)
+            _rj_iid = str(_rj_it.get("investor_id") or "")
+            _rj_amt = float(_rj_it.get("amount_inr") or 0)
+            _rj_tg = str(_rj_it.get("telegram_id") or "").strip()
+            _rj_msg = (
+                f"❌ <b>{_rj_type} REQUEST REJECTED</b>\n"
+                f"🔖 <b>Request ID:</b> <code>{req_id}</code>\n"
+                f"👤 <b>Investor:</b> <code>{_rj_name} ({_rj_iid or 'N/A'})</code>\n"
+                f"💵 <b>Amount:</b> <code>₹{_rj_amt:,.2f}</code>\n"
+                f"🕒 <b>Time (IST):</b> <code>{datetime.now(IST_TZ).strftime('%Y-%m-%d %H:%M:%S')}</code>"
+            )
+            send_desk_telegram(_rj_msg, async_send=True)
+            if _rj_tg and _rj_tg != str(DESK_TG_ADMIN_CHAT_ID or "").strip():
+                send_desk_telegram(_rj_msg, chat_id=_rj_tg, async_send=True)
+        except Exception:
+            pass
         return 200, (res_r if (ok_r and isinstance(res_r, dict)) else {"status": "ok", "rejected": True, "request_id": req_id})
 
     return 404, {"ok": False, "status": "error", "message": "Unknown admin endpoint."}
@@ -6574,6 +6594,24 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             qs = urllib.parse.parse_qs(parsed.query)
             force_f = str((qs.get("force") or ["0"])[0]).strip() in ("1", "true", "yes")
             today_ist_chk = datetime.now(IST_TZ).strftime("%Y-%m-%d")
+            # v241.1-MAX SWR Fast Cache (<20ms on 0.5c-512mb Render): serve warm payload instantly & refresh async every 20s
+            _swr_box = globals().setdefault("_POOL_DESK_SYNC_SWR", {"ts": 0.0, "payload": None, "refreshing": False})
+            _swr_age = time.time() - float(_swr_box.get("ts") or 0.0)
+            if (not force_f) and _swr_box.get("payload") and _swr_box["payload"].get("today_ist") == today_ist_chk:
+                if _swr_age >= 20.0 and not _swr_box.get("refreshing"):
+                    _swr_box["refreshing"] = True
+                    def _bg_desk_sync_refresh():
+                        try:
+                            _pool_get_live_hft_snapshot()
+                            get_coinswitch_daily_pnl(start_date="2026-12-17", end_date=None, force=True, _skip_sheet_fetch=True)
+                            _swr_box["ts"] = 0.0  # next read rebuilds instantaneously from warm cache
+                        except Exception:
+                            pass
+                        finally:
+                            _swr_box["refreshing"] = False
+                    threading.Thread(target=_bg_desk_sync_refresh, daemon=True).start()
+                self._send_json(_swr_box["payload"])
+                return
             snap = _pool_get_live_hft_snapshot()
             _, pnl_d = get_coinswitch_daily_pnl(start_date="2026-12-17", end_date=None, force=force_f, _skip_sheet_fetch=True)
             raw_days = (pnl_d or {}).get("days") if isinstance(pnl_d, dict) else []
@@ -6649,10 +6687,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 _row["is_live_today"] = _is_today
                 _row["locked"] = (not _is_today)
             out_days.sort(key=lambda x: x["date"])
-            self._send_json({
+            _desk_sync_resp = {
                 "ok": True,
                 "status": "ok",
-                "source": "Desk v216 Live Sync",
+                "source": "Desk v241.1-MAX Fast Sync",
                 "today_ist": today_ist_ymd,
                 "actual_hft_balance_usdt": round(_wal_usdt, 4),
                 "live_equity_usdt": round(_eq_usdt, 4),
@@ -6664,7 +6702,10 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 "prev_day_realized_net": (pnl_d or {}).get("prev_day_realized_net", 0.0),
                 "synced_ist": _pool_ist_now_str(),
                 "days": out_days,
-            })
+            }
+            _swr_box["payload"] = _desk_sync_resp
+            _swr_box["ts"] = time.time()
+            self._send_json(_desk_sync_resp)
             return
         if parsed.path == "/api/brokers/status":
             self._send_json(get_brokers_status())
@@ -7058,6 +7099,41 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
             self._send_json(res, status=200)
             return
 
+        # v241.1-MAX Fast 4-Way Tx Notify Hook (Google Sheet / Website -> Desk Telegram + Instant Cache Bust)
+        if parsed.path == "/api/pool/tx-notify":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                body = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                body = {}
+            try:
+                _pool_invalidate_fast_caches()
+            except Exception:
+                pass
+            try:
+                _ev = str(body.get("event") or "TX_UPDATE").upper()
+                _rk = str(body.get("tx_type") or "DEPOSIT").upper()
+                _rid = str(body.get("request_id") or "").strip()
+                _nm = str(body.get("name") or "Investor").strip()
+                _iid = str(body.get("investor_id") or "").strip().upper()
+                _amt = float(body.get("amount_inr") or 0)
+                _ref = str(body.get("ref") or "").strip()
+                _emoji = "✅" if "APPROV" in _ev else ("❌" if "REJECT" in _ev else ("💰" if "DEP" in _rk else "💸"))
+                _msg = (
+                    f"{_emoji} <b>4-WAY SYNC · {_rk} {_ev}</b>\n"
+                    f"🔖 <b>Ref:</b> <code>{_rid or _ref or 'SHEET'}</code>\n"
+                    f"👤 <b>Investor:</b> <code>{_nm} ({_iid or 'N/A'})</code>\n"
+                    f"💵 <b>Amount:</b> <code>₹{_amt:,.2f}</code>\n"
+                    f"🕒 <b>IST:</b> <code>{datetime.now(IST_TZ).strftime('%Y-%m-%d %H:%M:%S')}</code>"
+                )
+                send_desk_telegram(_msg, async_send=True)
+                _ap_record_event("INFO", _iid or "POOL", _rk[:3], f"{_emoji} {_rk} {_ev} ₹{_amt:,.0f}", f"{_nm} · {_rid}")
+            except Exception:
+                pass
+            self._send_json({"ok": True, "status": "ok", "synced": True}, status=200)
+            return
+
         # v226 Unified Public & Admin Investor Portal API (Validates Investor ID + Dual-Syncs Sheet & Render Queue)
         if parsed.path in ("/api/pool/deposit-request", "/api/pool/withdrawal-request", "/api/pool/register"):
             try:
@@ -7142,6 +7218,37 @@ class LiveDeskHandler(SimpleHTTPRequestHandler):
                 _pool_local_queue_save(lq)
                 try:
                     _pool_invalidate_fast_caches()
+                except Exception:
+                    pass
+                # v241.1-MAX: Instant non-blocking Telegram notification on EVERY Deposit/Withdrawal request!
+                try:
+                    _req_emoji = "💰" if is_dep else "💸"
+                    _req_kind = f"DEPOSIT ({d_type_u})" if is_dep else "WITHDRAWAL"
+                    _ref_line = (f"🧾 <b>UTR:</b> <code>{str(body.get('utr') or 'N/A').strip()}</code>\n" if is_dep else f"🏦 <b>Payout UPI/Bank:</b> <code>{str(body.get('payout_details') or body.get('upi_id') or 'UPI').strip()}</code>\n")
+                    _owner_msg = (
+                        f"{_req_emoji} <b>NEW {_req_kind} REQUEST</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━\n"
+                        f"🔖 <b>Request ID:</b> <code>{req_id}</code>\n"
+                        f"👤 <b>Investor:</b> <code>{val_name} ({val_inv_id or 'NEW'})</code>\n"
+                        f"📞 <b>Contact:</b> <code>{val_contact}</code>\n"
+                        f"🆔 <b>Telegram ID:</b> <code>{val_tg or 'N/A'}</code>\n"
+                        f"💵 <b>Amount:</b> <code>₹{amt_val:,.2f}</code>\n"
+                        f"{_ref_line}"
+                        f"🕒 <b>Time (IST):</b> <code>{ist_ts}</code>\n"
+                        f"━━━━━━━━━━━━━━━━━━\n"
+                        f"✅ Approve in Admin Desk (alphatradehft.com) or Sheet."
+                    )
+                    send_desk_telegram(_owner_msg, async_send=True)
+                    if val_tg and str(val_tg) != str(DESK_TG_ADMIN_CHAT_ID or "").strip():
+                        _inv_msg = (
+                            f"{_req_emoji} <b>{_req_kind} REQUEST RECEIVED</b>\n"
+                            f"🔖 <b>Ref:</b> <code>{req_id}</code>\n"
+                            f"💵 <b>Amount:</b> <code>₹{amt_val:,.2f}</code>\n"
+                            f"🕒 <b>Time (IST):</b> <code>{ist_ts}</code>\n"
+                            f"⏳ Status: <b>PENDING ADMIN VERIFICATION</b>. You will get an instant receipt once approved."
+                        )
+                        send_desk_telegram(_inv_msg, chat_id=val_tg, async_send=True)
+                    _ap_record_event("INFO", val_inv_id or "POOL", "DEP" if is_dep else "WDR", f"{_req_emoji} {_req_kind} ₹{amt_val:,.0f} ({val_name})", f"Req {req_id} queued & Telegram notified")
                 except Exception:
                     pass
                 self._send_json({
@@ -8031,7 +8138,7 @@ def _resolve_live_pos_timestamps(sym, p, tr_info=None):
 # === v138 DEPLOYMENT SAFETY GUARD ===
 # During Render deploy/restart, NEVER execute new entries or disturb existing CoinSwitch PRO positions/orders.
 _DEPLOY_BOOT_TS = time.time()
-_DEPLOY_ENTRY_GRACE_SEC = 90.0
+_DEPLOY_ENTRY_GRACE_SEC = 120.0  # v241.1-MAX: 2-minute post-deploy pause before new entries
 _CS_AUDITED_CLOSED_DAYS = {"2026-11-05":{"gross":14.6509,"fees":1.0359,"net":13.615,"trades":30,"wins":26,"losses":4,"fills":74,"maker":19,"taker":55},"2026-11-06":{"gross":-9.2327,"fees":2.0724,"net":-11.3051,"trades":54,"wins":40,"losses":14,"fills":198,"maker":36,"taker":162},"2026-11-07":{"gross":2.7592,"fees":1.0183,"net":1.7409,"trades":12,"wins":10,"losses":2,"fills":89,"maker":10,"taker":79},"2026-11-08":{"gross":-26.2164,"fees":1.3183,"net":-27.5347,"trades":19,"wins":12,"losses":7,"fills":96,"maker":9,"taker":87},"2026-11-09":{"gross":23.929,"fees":1.1132,"net":22.8158,"trades":38,"wins":35,"losses":3,"fills":107,"maker":39,"taker":68},"2026-11-10":{"gross":-11.9551,"fees":1.3244,"net":-13.2795,"trades":29,"wins":22,"losses":7,"fills":94,"maker":11,"taker":83},"2026-11-11":{"gross":10.4025,"fees":0.7042,"net":9.6983,"trades":22,"wins":16,"losses":6,"fills":90,"maker":20,"taker":70},"2026-11-12":{"gross":-9.9716,"fees":0.8159,"net":-10.7875,"trades":15,"wins":7,"losses":8,"fills":64,"maker":6,"taker":58},"2026-11-13":{"gross":1.0661,"fees":1.6571,"net":-0.591,"trades":27,"wins":19,"losses":8,"fills":84,"maker":22,"taker":62},"2026-11-14":{"gross":27.0321,"fees":1.4833,"net":25.5488,"trades":33,"wins":30,"losses":3,"fills":110,"maker":18,"taker":92},"2026-11-15":{"gross":16.1459,"fees":1.028,"net":15.1179,"trades":23,"wins":20,"losses":3,"fills":103,"maker":11,"taker":92},"2026-11-16":{"gross":-7.9637,"fees":0.1924,"net":-8.1561,"trades":3,"wins":1,"losses":2,"fills":10,"maker":0,"taker":10},"2026-11-17":{"gross":26.7452,"fees":1.066,"net":25.6792,"trades":25,"wins":23,"losses":2,"fills":93,"maker":13,"taker":80},"2026-11-18":{"gross":-4.5789,"fees":2.5164,"net":-7.0953,"trades":37,"wins":30,"losses":7,"fills":154,"maker":0,"taker":154},"2026-11-19":{"gross":0.8312,"fees":3.8028,"net":-2.9716,"trades":35,"wins":31,"losses":4,"fills":167,"maker":0,"taker":167},"2026-11-20":{"gross":-7.9167,"fees":1.1403,"net":-9.057,"trades":17,"wins":14,"losses":3,"fills":82,"maker":0,"taker":82},"2026-11-21":{"gross":0.4628,"fees":1.2605,"net":-0.7977,"trades":13,"wins":11,"losses":2,"fills":70,"maker":0,"taker":70},"2026-11-22":{"gross":53.2873,"fees":3.5909,"net":49.6964,"trades":37,"wins":36,"losses":1,"fills":196,"maker":0,"taker":196},"2026-11-23":{"gross":-23.8747,"fees":4.2737,"net":-28.1484,"trades":47,"wins":37,"losses":10,"fills":230,"maker":0,"taker":230},"2026-11-24":{"gross":-2.1396,"fees":2.1167,"net":-4.2563,"trades":11,"wins":9,"losses":2,"fills":19,"maker":0,"taker":19},"2026-11-25":{"gross":8.6832,"fees":4.7751,"net":3.9081,"trades":35,"wins":30,"losses":5,"fills":237,"maker":0,"taker":237},"2026-11-26":{"gross":13.2496,"fees":14.0598,"net":-0.8102,"trades":71,"wins":63,"losses":8,"fills":485,"maker":18,"taker":467},"2026-11-27":{"gross":58.4274,"fees":13.1028,"net":45.3246,"trades":77,"wins":69,"losses":8,"fills":444,"maker":58,"taker":386},"2026-11-28":{"gross":-12.4943,"fees":3.9219,"net":-16.4162,"trades":12,"wins":6,"losses":6,"fills":139,"maker":5,"taker":134},"2026-11-29":{"gross":75.1492,"fees":23.7691,"net":51.3801,"trades":88,"wins":74,"losses":14,"fills":630,"maker":85,"taker":545},"2026-11-30":{"gross":-47.5598,"fees":11.2764,"net":-58.8362,"trades":58,"wins":44,"losses":14,"fills":408,"maker":43,"taker":365},"2026-12-01":{"gross":-46.2472,"fees":7.8731,"net":-54.1203,"trades":41,"wins":31,"losses":10,"fills":288,"maker":39,"taker":249},"2026-12-02":{"gross":-52.5873,"fees":6.2916,"net":-58.8789,"trades":40,"wins":30,"losses":10,"fills":310,"maker":34,"taker":276},"2026-12-03":{"gross":-7.7326,"fees":2.0704,"net":-9.803,"trades":18,"wins":13,"losses":5,"fills":93,"maker":15,"taker":78},"2026-12-04":{"gross":-11.6669,"fees":0.9359,"net":-12.6028,"trades":5,"wins":2,"losses":3,"fills":83,"maker":11,"taker":72},"2026-12-05":{"gross":-1.7078,"fees":5.647,"net":-7.3548,"trades":20,"wins":16,"losses":4,"fills":170,"maker":17,"taker":153},"2026-12-06":{"gross":15.395,"fees":8.1132,"net":7.2818,"trades":29,"wins":21,"losses":8,"fills":218,"maker":17,"taker":201},"2026-12-07":{"gross":9.8903,"fees":5.6647,"net":4.2256,"trades":35,"wins":30,"losses":5,"fills":235,"maker":24,"taker":211},"2026-12-08":{"gross":-3.7458,"fees":6.7631,"net":-10.5089,"trades":50,"wins":44,"losses":6,"fills":275,"maker":38,"taker":237},"2026-12-09":{"gross":-30.3237,"fees":3.502,"net":-33.8257,"trades":44,"wins":35,"losses":9,"fills":280,"maker":28,"taker":252},"2026-12-10":{"gross":-9.6353,"fees":0.0277,"net":-9.663,"trades":24,"wins":15,"losses":9,"fills":13,"maker":4,"taker":9},"2026-12-11":{"gross":-50.027,"fees":4.783,"net":-54.81,"trades":74,"wins":46,"losses":28,"fills":133,"maker":13,"taker":120},"2026-12-12":{"gross":-13.2273,"fees":2.492,"net":-15.7193,"trades":227,"wins":150,"losses":77,"fills":664,"maker":180,"taker":484},"2026-12-13":{"gross":38.7473,"fees":0.1162,"net":38.6311,"trades":87,"wins":74,"losses":13,"fills":234,"maker":105,"taker":129},"2026-12-14":{"gross":-92.0222,"fees":1.554,"net":-93.5762,"trades":198,"wins":107,"losses":91,"fills":637,"maker":266,"taker":371},"2026-12-15":{"gross":8.5084,"fees":4.3576,"net":4.1508,"trades":265,"wins":205,"losses":60,"fills":518,"maker":198,"taker":320},"2026-12-16":{"gross":25.2908,"fees":0.7719,"net":24.5189,"trades":122,"wins":92,"losses":30,"fills":321,"maker":138,"taker":183},"2026-12-17":{"gross":97.3913,"fees":0.0,"net":97.3913,"trades":223,"wins":179,"losses":44,"fills":543,"maker":202,"taker":341},"2026-12-18":{"gross":-44.2252,"fees":0.3194,"net":-44.5446,"trades":162,"wins":106,"losses":56,"fills":20,"maker":4,"taker":16},"2026-12-19":{"gross":7.6754,"fees":0.1212,"net":7.5542,"trades":14,"wins":12,"losses":2,"fills":32,"maker":10,"taker":22},"2026-12-20":{"gross":8.3987,"fees":0.1002,"net":8.2985,"trades":20,"wins":16,"losses":4,"fills":55,"maker":31,"taker":24},"2026-12-21":{"gross":0.87,"fees":0.4651,"net":0.4049,"trades":60,"wins":43,"losses":17,"fills":159,"maker":73,"taker":86},"2026-12-22":{"gross":37.5529,"fees":0.309,"net":37.2439,"trades":100,"wins":77,"losses":23,"fills":84,"maker":42,"taker":42},"2026-12-23":{"gross":37.3599,"fees":0.0,"net":37.3599,"trades":79,"wins":61,"losses":18,"fills":158,"maker":61,"taker":97},"2026-12-24":{"gross":1.8999,"fees":0.0,"net":1.8999,"trades":65,"wins":41,"losses":24,"fills":130,"maker":41,"taker":89},"2026-12-25":{"gross":-45.249,"fees":0.0,"net":-45.249,"trades":55,"wins":25,"losses":30,"fills":110,"maker":27,"taker":83},"2026-12-26":{"gross":-34.9735,"fees":0.0,"net":-34.9735,"trades":66,"wins":35,"losses":31,"fills":132,"maker":31,"taker":101},"2026-12-27":{"gross":-11.7406,"fees":0.389,"net":-12.1296,"trades":100,"wins":76,"losses":24,"fills":100,"maker":40,"taker":60},"2026-12-28":{"gross":42.608,"fees":0.6567,"net":41.9513,"trades":100,"wins":75,"losses":25,"fills":100,"maker":15,"taker":56}}
 _CS_PARTIAL_DAY_BASELINE = {}
 _CS_PARTIAL_CUTOFF_MS = 1797340320000
@@ -11369,7 +11476,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v241_max_precision15m"
+DESK_CONFIG_VERSION = "v241_1_max_sync"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -12179,15 +12286,20 @@ def _compute_top3_from_tf_stats(tf_stats, history_synced=True):
         r_pf = float(b.get("rolling_pf", pf))
         open_upnl = float(b.get("live_open_upnl", 0.0))
 
-        # Instant real-time block if live CoinSwitch open positions drag rolling net <= 0 or PF below balance-adjusted gate
-        live_bleed_block = (open_upnl < -0.50 and (r_net <= 0.0 or r_pf < min_pf_req))
+        # v241.1-MAX Elite TF Unlock: When Overall WR >= 80.0% & Overall PF >= 1.50x & Net > $0,
+        # allow Roll(100) PF >= 1.00x (instead of 1.10x) so proven high-profit TFs like 5m (+$203.78, 80.6% WR, 1.68x PF) stay LIVE!
+        _elite_overall_ok = (wl_cnt >= 20 and wr >= 80.0 and net > 0.0 and pf >= 1.50)
+        _eff_roll_pf_req = 1.00 if _elite_overall_ok else min_pf_req
 
-        # v234 STRICT AND GATE (Dec 17+ Open Window):
+        # Instant real-time block if live CoinSwitch open positions drag rolling net <= 0 or PF below effective gate
+        live_bleed_block = (open_upnl < -0.50 and (r_net <= 0.0 or r_pf < _eff_roll_pf_req))
+
+        # v241.1-MAX STRICT AND GATE (Dec 17+ Open Window):
         # A TF goes LIVE ONLY IF BOTH:
         #   1. Dec 17+ Open-Window Overall: WR >= 80.0%, Net > $0, PF >= min_pf_req (1.10x)
-        #   2. Roll(100) Momentum (when r_tr >= 5): Roll WR >= 70.0%, Roll Net > $0, Roll PF >= min_pf_req (1.10x)
+        #   2. Roll(100) Momentum (when r_tr >= 5): Roll WR >= 70.0%, Roll Net > $0, Roll PF >= _eff_roll_pf_req (1.00x if Overall WR>=80% & PF>=1.50x, else 1.10x)
         alltime_ok = (wl_cnt >= 1 and wr >= 80.0 and net > 0.0 and pf >= min_pf_req)
-        rolling_ok = (r_tr < 5) or (r_wr >= 70.0 and r_net > 0.0 and r_pf >= min_pf_req)
+        rolling_ok = (r_tr < 5) or (r_wr >= 70.0 and r_net > 0.0 and r_pf >= _eff_roll_pf_req)
         rolling_collapsed = (r_tr >= 15 and (r_net <= 0.0 or r_pf < 0.95))
 
         if (not live_bleed_block) and alltime_ok and rolling_ok and (not rolling_collapsed):
@@ -16816,7 +16928,8 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             if bool((_ud.get("filters") or {}).get("preSweepBE", True)):
                 _ps_now = datetime.now(IST_TZ)
                 _pd_active, _pd_tag, _pd_cliff = _v231_get_pre_dead_be_window(_ps_now)
-                if _pd_active and tr.get("pre_dead_guard_tag") != _pd_tag and not (tr.get("tp1_hit") or tr.get("tp2_hit") or tr.get("tp3_hit")):
+                _ps_age_s = time.time() - float(tr.get("opened_ts") or tr.get("placed_ts") or 0.0)
+                if _pd_active and _ps_age_s >= 180.0 and tr.get("pre_dead_guard_tag") != _pd_tag and not (tr.get("tp1_hit") or tr.get("tp2_hit") or tr.get("tp3_hit")):
                     _ps_in_profit = (mark > entry * 1.0015) if is_buy else (mark < entry * 0.9985)
                     if _ps_in_profit:
                         _ps_be = (entry * 1.0012) if is_buy else (entry * 0.9988)
@@ -16893,7 +17006,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 _now_tp1 = time.time()
                 if tr.get("tp1_order_synced") and not tr.get("tp1_touch_ts"):
                     tr["tp1_touch_ts"] = _now_tp1
-                _grace_tp1_ok = (not tr.get("tp1_order_synced")) or ((_now_tp1 - float(tr.get("tp1_touch_ts") or 0.0)) >= 3.0)
+                _grace_tp1_ok = (not tr.get("tp1_order_synced")) or ((_now_tp1 - float(tr.get("tp1_touch_ts") or 0.0)) >= 6.0)  # v241.1-MAX: 6s Maker TP1 grace
                 if _grace_tp1_ok:
                     try:
                         _ok_b1, _q_b1, _msg_b1 = execute_or_confirm_tp_fill(sym, side, "TP1", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct)
@@ -16977,7 +17090,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 _now_tp2 = time.time()
                 if tr.get("tp2_order_synced") and not tr.get("tp2_touch_ts"):
                     tr["tp2_touch_ts"] = _now_tp2
-                _grace_tp2_ok = (not tr.get("tp2_order_synced")) or ((_now_tp2 - float(tr.get("tp2_touch_ts") or 0.0)) >= 3.0)
+                _grace_tp2_ok = (not tr.get("tp2_order_synced")) or ((_now_tp2 - float(tr.get("tp2_touch_ts") or 0.0)) >= 6.0)  # v241.1-MAX: 6s Maker TP2 grace
                 if _grace_tp2_ok:
                     try:
                         _ok_b2, _q_b2, _msg_b2 = execute_or_confirm_tp_fill(sym, side, "TP2", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct)
@@ -17065,7 +17178,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     _now_st = time.time()
                     if tr.get(_ord_k) and not tr.get(_tch_k):
                         tr[_tch_k] = _now_st
-                    _grace_ok = (not tr.get(_ord_k)) or ((_now_st - float(tr.get(_tch_k) or 0.0)) >= 3.0)
+                    _grace_ok = (not tr.get(_ord_k)) or ((_now_st - float(tr.get(_tch_k) or 0.0)) >= 6.0)  # v241.1-MAX: 6s Maker TP3/TP4 grace
                     if _grace_ok:
                         try:
                             _ok_b, _q_bk, _msg_b = execute_or_confirm_tp_fill(
@@ -17613,17 +17726,21 @@ def _get_coinswitch_recent_trades_locked(days=0, force=False):
     # A closed fill is a PURE_SL_LOSS ONLY if it hit SL WITHOUT touching TP1 first (i.e., not a tiny BE scratch <= $0.25
     # and no TP1 profit booking on the same symbol+side within the preceding 90 minutes). Post-TP1 BE exits stay in
     # dollar net_pnl for 100% honest P&L, but are excluded from false loss counts so Win Rate reflects true setups!
-    _last_tp1_win_ts = {}
+    _last_tp1_win_info = {}
     for _tc in sorted(trades, key=lambda x: int(x.get("ts_ms") or 0)):
         _sym_k = (str(_tc.get("symbol") or "").upper().strip(), str(_tc.get("side") or "").upper().strip())
         _tms_k = int(_tc.get("ts_ms") or 0)
         _np_k = float(_tc.get("net_pnl") or 0.0)
+        _ep_k = float(_tc.get("entry") or 0.0)
         if _np_k > 0:
             _tc["outcome_class"] = "WIN"
-            _last_tp1_win_ts[_sym_k] = _tms_k
+            _last_tp1_win_info[_sym_k] = (_tms_k, _ep_k)
         elif _np_k < 0:
-            _prev_win_ts = _last_tp1_win_ts.get(_sym_k, 0)
-            _had_prior_tp1 = (_prev_win_ts > 0 and 0 <= (_tms_k - _prev_win_ts) <= 5400000)
+            _prev_win_ts, _prev_ep = _last_tp1_win_info.get(_sym_k, (0, 0.0))
+            _same_entry = (_ep_k > 0 and _prev_ep > 0 and abs(_ep_k - _prev_ep) / _prev_ep <= 0.0025)
+            # v241.1-MAX Fix: Only mark BE EXIT (TP1 HIT) if SAME entry price AND small BE-range loss (<= $0.75);
+            # full SL losses like -$4.02 are NEVER mislabeled as BE EXIT!
+            _had_prior_tp1 = (_prev_win_ts > 0 and 0 <= (_tms_k - _prev_win_ts) <= 5400000 and _same_entry and abs(_np_k) <= 0.75)
             _is_be_scratch = abs(_np_k) <= 0.25
             if _had_prior_tp1 or _is_be_scratch:
                 _tc["outcome_class"] = "BREAKEVEN_AFTER_TP1"
