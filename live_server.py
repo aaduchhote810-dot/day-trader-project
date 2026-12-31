@@ -15583,6 +15583,15 @@ def _get_ist_7d_shield_status(trades_override=None):
         "open_settle_next_label": str(_settle_info_hdr.get("next_label") or ""),
         "smooth_taper_status": dict(_AP_TAPER_STATUS),
         "ist_session_mode": "PAUSED" if (_now_blk or _entry_now_blk) else ("HOLIDAY_50" if _is_hol_now else ("US_OPEN_50" if (_enabled and _hr_now in _half) else "FULL_100")),
+        "daily_chop_brake_stage": int(CLOUD_AUTOPILOT.get("daily_chop_brake_stage") or (1 if CLOUD_AUTOPILOT.get("daily_chop_brake_active") else 0)),
+        "daily_chop_brake_today_net": round(float(CLOUD_AUTOPILOT.get("daily_chop_brake_today_net") or 0.0), 2),
+        "today_maker_pct": round(
+            (lambda _r: (float(_r.get("maker") or 0) / max(1.0, float(_r.get("maker") or 0) + float(_r.get("taker") or 0))) * 100.0 if (float(_r.get("maker") or 0) + float(_r.get("taker") or 0)) > 0 else -1.0)(
+                ((_CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") or {}).get(datetime.now(IST_TZ).strftime("%Y-%m-%d")) or {})
+            ), 1
+        ),
+        "max_dyn_lev": 150,
+        "max_loss_pct": float(CLOUD_AUTOPILOT.get("max_loss_pct") or 10.0),
     }
 
 
@@ -18698,7 +18707,10 @@ def _run_cloud_autopilot_once():
         elif _today_live_net_cb > _pk_box["peak"]:
             _pk_box["peak"] = _today_live_net_cb
         _intraday_dd_cb = max(0.0, _pk_box["peak"] - _today_live_net_cb)
+        CLOUD_AUTOPILOT["daily_chop_brake_today_net"] = _today_live_net_cb
         if _today_live_net_cb <= -35.0:
+            CLOUD_AUTOPILOT["daily_chop_brake_stage"] = 2
+            CLOUD_AUTOPILOT["daily_chop_brake_active"] = True
             _cb_msg = f"Daily Chop Brake (-$35 Limit · Today ${_today_live_net_cb:+.2f})"
             CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_cb_msg}"
             _ap_set_trade_block(True, _cb_msg)
@@ -18711,8 +18723,10 @@ def _run_cloud_autopilot_once():
         if _today_live_net_cb <= -15.0 or _intraday_dd_cb >= 22.5 or _btc_chop_flat:
             tier_margin = round(max(15.0, tier_margin * 0.5), 2)
             CLOUD_AUTOPILOT["active_margin_usd"] = tier_margin
+            CLOUD_AUTOPILOT["daily_chop_brake_stage"] = 1
             CLOUD_AUTOPILOT["daily_chop_brake_active"] = True
         else:
+            CLOUD_AUTOPILOT["daily_chop_brake_stage"] = 0
             CLOUD_AUTOPILOT["daily_chop_brake_active"] = False
     except Exception:
         pass
@@ -19205,6 +19219,53 @@ def _gsheet_live_sync_loop():
                     last_sig = cur_sig
                 elif last_sig is None:
                     last_sig = cur_sig
+                # v243-MAXPRO (#5): Automated 11:59 PM IST Daily EOD Telegram Summary (fires strictly once per IST day)
+                _now_ist_eod = datetime.now(IST_TZ)
+                if _now_ist_eod.hour == 23 and _now_ist_eod.minute == 59 and globals().get("_V243_LAST_EOD_TG_DATE") != today_ymd:
+                    globals()["_V243_LAST_EOD_TG_DATE"] = today_ymd
+                    try:
+                        _, _eod_pnl = get_coinswitch_daily_pnl(start_date="2026-12-17", end_date=today_ymd, force=False, _skip_sheet_fetch=True)
+                        _eod_days = (_eod_pnl or {}).get("days") or []
+                        _td_r = next((x for x in _eod_days if str(x.get("date") or "")[:10] == today_ymd), None) or {}
+                        _td_net = float(_td_r.get("realized_net") or 0.0)
+                        _td_fee = abs(float(_td_r.get("fees") or 0.0))
+                        _td_mk = int(_td_r.get("maker") or 0)
+                        _td_tk = int(_td_r.get("taker") or 0)
+                        _td_fills = int(_td_r.get("fills") or (_td_mk + _td_tk))
+                        _mk_pct = (100.0 * _td_mk / max(1, _td_mk + _td_tk)) if (_td_mk + _td_tk) > 0 else 0.0
+                        _eq_eod = float((_eod_pnl or {}).get("wallet_equity") or snap.get("equity_usdt") or 0.0)
+                        _upl_eod = float((_eod_pnl or {}).get("live_unrealized_pnl") or snap.get("open_upnl_usdt") or 0.0)
+                        _op_eod = int(snap.get("open_positions") or 0)
+                        _ym_pfx = today_ymd[:7]
+                        _mtd_net = sum(float(x.get("realized_net") or 0.0) for x in _eod_days if str(x.get("date") or "").startswith(_ym_pfx))
+                        _dec17_net = sum(float(x.get("realized_net") or 0.0) for x in _eod_days if str(x.get("date") or "") >= "2026-12-17")
+                        _base_d = max(100.0, _eq_eod - _td_net)
+                        _td_pct = (_td_net / _base_d) * 100.0
+                        _eod_icon = "🟢" if _td_net >= 0 else "🔴"
+                        _eod_msg = (
+                            f"{_eod_icon} <b>11:59 PM IST DAILY LOCK SUMMARY ({today_ymd})</b>\n"
+                            f"━━━━━━━━━━━━━━━━━━━━\n"
+                            f"• <b>Today Realized Net:</b> <code>{_td_net:+.2f} USDT ({_td_pct:+.2f}%)</code>\n"
+                            f"• <b>Open uPnL ({_op_eod} Pos):</b> <code>{_upl_eod:+.2f} USDT</code>\n"
+                            f"• <b>Live HFT Equity:</b> <code>${_eq_eod:,.2f} USDT</code>\n"
+                            f"• <b>Fills / Maker % / Fees:</b> <code>{_td_fills} fills · {_mk_pct:.0f}% Maker · -${_td_fee:.2f}</code>\n"
+                            f"• <b>Month-to-Date ({_ym_pfx}):</b> <code>{_mtd_net:+.2f} USDT</code>\n"
+                            f"• <b>Since 17 Dec Net:</b> <code>{_dec17_net:+.2f} USDT</code>\n"
+                            f"🔒 <i>Day locked 1:1 with CoinSwitch PRO &amp; Google Sheet.</i>"
+                        )
+                        send_desk_telegram(_eod_msg, async_send=True)
+                        _inv_ch = (os.environ.get("INVESTOR_TG_CHANNEL_ID") or "").strip()
+                        if _inv_ch:
+                            _inv_msg = (
+                                f"{_eod_icon} <b>AlphaTrade HFT Pool — Audited Daily Close ({today_ymd})</b>\n"
+                                f"• <b>Day Return (Net After Fees):</b> <code>{_td_pct:+.2f}%</code>\n"
+                                f"• <b>Reconciled Fills:</b> <code>{_td_fills}</code>\n"
+                                f"• <b>Status:</b> Locked 11:59 PM IST (CoinSwitch PRO Audited)\n"
+                                f"<i>Check your private balance anytime via /mybalance or alphatradehft.com</i>"
+                            )
+                            send_desk_telegram(_inv_msg, chat_id=_inv_ch, async_send=True)
+                    except Exception:
+                        pass
         except Exception:
             pass
         time.sleep(3)
