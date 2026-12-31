@@ -560,6 +560,13 @@ def execute_broker_order(payload):
                         "error": f"IST 30m Max-$10 Shield active ({_ist_slot_lbl} · 18h Open / 6h Blocked). New entries blocked.",
                         "blocked_reason": "IST_DEAD_HOUR_SHIELD",
                     }
+            # v243 Guard 0C: Automatic Weekend Stock/ETF Perp Guard (Sat 03:30 IST -> Mon 04:30 IST)
+            if _is_weekend_stock_perp_blocked(symbol):
+                return 423, {
+                    "ok": False,
+                    "error": f"Weekend Stock/ETF Perp Guard active (Sat 03:30–Mon 04:30 IST · US Markets Closed). {symbol} entry blocked; Pure Crypto remains 24/7 open.",
+                    "blocked_reason": "WEEKEND_STOCK_PERP_GUARD",
+                }
             # v231 Guard 0B: Hard Regional Market-Open 15m Cooldown inside execute_broker_order()
             if bool(_fl_exec_g.get("openSettleBlock", True)):
                 _settle_m_ex = max(5, min(60, int(float(_ud_exec_g.get("openSettleMins", 15) or 15))))
@@ -14380,7 +14387,12 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
     """
     _ob_m = str(market or "CRYPTO").upper().strip()
     _ob_pure_crypto = bool(((get_user_defaults().get("filters") or {}).get("pureCryptoOnly", False)))
-    if _ob_m == "CRYPTO" and _ob_pure_crypto and _is_v214_stock_perp(sym):
+    if _ob_m == "CRYPTO" and ((_ob_pure_crypto and _is_v214_stock_perp(sym)) or _is_weekend_stock_perp_blocked(sym)):
+        _ob_blk_msg = (
+            "Weekend Stock/ETF Perp Guard (Sat 03:30–Mon 04:30 IST · US Markets Closed)"
+            if (not _ob_pure_crypto) else
+            "Pure Crypto Only — US Stock/ETF Perp Blocked in Order-Block Flow"
+        )
         return {
             "ok": False,
             "symbol": str(sym or "").upper(),
@@ -14390,7 +14402,7 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
             "total": 4,
             "whale_override": False,
             "primary_source": "BLOCKED",
-            "blocked_reason": "Pure Crypto Only — US Stock/ETF Perp Blocked in Order-Block Flow",
+            "blocked_reason": _ob_blk_msg,
             "pillars": [],
         }
     clean_sym = str(sym or "BTCUSDT").upper().replace(".P", "").replace("/", "").strip()
@@ -15489,7 +15501,8 @@ _V214_STOCK_ETF_PERPS = {
     "UNHUSDT","LLYUSDT","BRKUSDT","XOMUSDT","CVXUSDT","BAUSDT","DISUSDT","PYPLUSDT",
     "ABBVUSDT","COSTUSDT","WMTUSDT","HDUSDT","KOUSDT","PEPUSDT","PFEUSDT","MRKUSDT",
     "CRMUSDT","ADBEUSDT","CSCOUSDT","IBMUSDT","NOWUSDT","SNOWUSDT","SHOPUSDT","SPOTUSDT",
-    "ROKUUSDT","RDDTUSDT","NBISUSDT","OKLOUSDT","IONQUSDT","RGTIUSDT","QBTSUSDT"
+    "ROKUUSDT","RDDTUSDT","NBISUSDT","OKLOUSDT","IONQUSDT","RGTIUSDT","QBTSUSDT",
+    "CRCLUSDT","SKHYNIXUSDT","SAMSUNGUSDT","ZHIPUUSDT","NATGASUSDT","XAGUSDT"
 }
 def _is_v214_stock_perp(sym):
     s = str(sym or "").upper().replace(".P", "").replace("/", "").replace("-", "").strip()
@@ -15505,6 +15518,23 @@ def _is_v214_stock_perp(sym):
         for _pfx in ("1000000", "100000", "10000", "1000"):
             if s.startswith(_pfx) and s[len(_pfx):] in _BINANCE_PURE_CRYPTO_SET:
                 return False
+        return True
+    return False
+
+def _is_weekend_stock_perp_blocked(sym, now_ist=None):
+    """v243-MAXPRO Weekend Stock/ETF Perp Guard (Sat 03:30 IST -> Mon 04:30 IST):
+    Blocks ONLY tokenized Stock/ETF/TradFi perps while NYSE/NASDAQ are closed (16.7% WR / PF 0.08x).
+    Mon-Fri Stock/ETF perps stay 100% OPEN (67.6% WR / PF 3.01x); Pure Crypto stays 24/7 OPEN."""
+    if not _is_v214_stock_perp(sym):
+        return False
+    dt = now_ist if now_ist is not None else datetime.now(IST_TZ)
+    wd = dt.weekday()  # Mon=0 .. Fri=4, Sat=5, Sun=6
+    mins = dt.hour * 60 + dt.minute
+    if wd == 5 and mins >= (3 * 60 + 30):  # Sat >= 03:30 IST (Fri US close)
+        return True
+    if wd == 6:  # Full Sunday IST
+        return True
+    if wd == 0 and mins < (4 * 60 + 30):   # Mon < 04:30 IST (before US Futures / Asia open)
         return True
     return False
 
@@ -15831,6 +15861,8 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     # v190 Hard Time/Session Shields: NEVER bypassable by Whale Order-Flow Override or grade misses!
     if bool(fl.get("pureCryptoOnly", True)) and _is_v214_stock_perp(sym):
         return None, 0, ["Pure Crypto Only (Stock/ETF Perp Blocked)"]
+    if _is_weekend_stock_perp_blocked(sym):
+        return None, 0, ["Weekend Stock/ETF Perp Guard (Sat 03:30–Mon 04:30 IST · US Markets Closed)"]
     _hard_block_keys = ("ultimateSessionShield", "sniperRvolGate", "istGuard", "openSettleBlock", "macroEventLock")
     _hard_failed = [name for key, name, ok in all_checks if key in _hard_block_keys and fl.get(key, True) and not ok]
     if _hard_failed:
@@ -18818,7 +18850,7 @@ def _run_cloud_autopilot_once():
         if not _sym_norm.endswith("USDT") or _sym_norm in stable_skip:
             continue
         _is_stk_perp = _is_v214_stock_perp(sym)
-        if bool(_fl_bot.get("pureCryptoOnly", False)) and _is_stk_perp:
+        if _is_stk_perp and (bool(_fl_bot.get("pureCryptoOnly", False)) or _is_weekend_stock_perp_blocked(sym)):
             continue
         if cs_listed and sym not in cs_listed:
             continue
