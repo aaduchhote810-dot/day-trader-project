@@ -6031,10 +6031,10 @@ def _v236_get_market_open_cooldown_status(settle_mins=15, now_utc=None, pure_cry
 # Blocked 30-min IST slots (12/48 = 6.0h blocked, 36/48 = 18.0h open; keeping 20:15-20:29 open):
 #   01:30-01:59 (3), 05:00-06:59 (10,11,12,13), 14:30-14:59 (29),
 #   15:30-16:59 (31,32,33), 18:30-18:59 (37), 20:30-20:59 (41), 21:30-21:59 (43)
-# v242-PRO (Period B Dec 17-31 High-Accuracy Precision): 35 blocked 15m slots (8.75h Blocked / 15.25h Open) + :30-:32 UTC 1H Open Pause
-_V231_BLOCKED_IST_SLOTS_15M = frozenset({0, 4, 6, 8, 13, 16, 19, 25, 26, 28, 29, 30, 31, 40, 45, 50, 52, 58, 62, 64, 65, 66, 67, 69, 74, 75, 78, 80, 81, 82, 83, 87, 88, 91, 94})
+# v244-APEX (Loss >= $10 Precision Shield): ONLY 22 blocked 15m slots with loss >= $10 (5.50h Blocked / 18.50h Open) + :30-:32 UTC 1H Open Pause
+_V231_BLOCKED_IST_SLOTS_15M = frozenset({16, 19, 25, 26, 28, 30, 31, 40, 50, 52, 58, 62, 64, 69, 75, 78, 80, 82, 83, 88, 91, 94})
 _V231_BLOCKED_IST_SLOTS_30M = frozenset({0, 6, 8, 9, 12, 13, 14, 15, 26, 29, 31, 32, 33, 37, 39, 40, 41, 45, 47})  # legacy compat reference
-_V231_BLOCKED_SCHEDULE_LABEL = "00:00-00:14, 01:00-01:14, 01:30-01:44, 02:00-02:14, 03:15-03:29, 04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:59, 10:00-10:14, 11:15-11:29, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:59, 17:15-17:29, 18:30-18:59, 19:30-19:44, 20:00-20:59, 21:45-22:14, 22:45-22:59, 23:30-23:44 IST + :30-:32 UTC 1H Open"
+_V231_BLOCKED_SCHEDULE_LABEL = "04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:14, 07:30-07:59, 10:00-10:14, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:14, 17:15-17:29, 18:45-18:59, 19:30-19:44, 20:00-20:14, 20:30-20:59, 22:00-22:14, 22:45-22:59, 23:30-23:44 IST + :30-:32 UTC 1H Open"
 # v244-APEX Precision Pre-Sweep BE: Fire ONLY 10m before the 3 major full-hour institutional trap cliffs
 # (07:00 -$47.65, 16:00 -$51.45, 20:00 -$55.56 IST) + Regional Market Opens — stops choking 29.6% of winners <$1!
 _V231_PRE_DEAD_BE_WINDOWS = (
@@ -6163,11 +6163,11 @@ def _v236_get_pre_dead_next_ist(dt_ist=None, pure_crypto=True):
             break
     return best_lbl
 
-_V232_DEC17_START_MS = int(datetime(2026, 12, 17, 0, 0, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))).timestamp() * 1000)
+_V232_DEC17_START_MS = int(datetime(2026, 11, 5, 0, 0, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))).timestamp() * 1000)
 
-def _v232_is_entry_in_open_window_dec17(entry_ts_ms, ist_guard_on=True, settle_on=True, settle_mins=15, pure_crypto=True):
-    """v244-APEX: Returns True iff trade entry_ts_ms is >= 2026-12-17 00:00:00 IST AND inside the exact
-    15.25h Open / 8.75h Blocked IST Shield + Regional Open Cooldown window."""
+def _v232_is_entry_in_open_window_dec17(entry_ts_ms, ist_guard_on=True, settle_on=True, settle_mins=15, pure_crypto=True, sym=""):
+    """v244-APEX: Returns True iff real executed trade entry_ts_ms is >= 2026-11-05 00:00:00 IST
+    AND strictly inside the 18.50h Open / 5.50h Blocked (Loss >= $10) IST Shield + Weekend Stock Guard (excludes all blocked-hour trades!)."""
     try:
         ems = int(entry_ts_ms or 0)
     except Exception:
@@ -6176,6 +6176,12 @@ def _v232_is_entry_in_open_window_dec17(entry_ts_ms, ist_guard_on=True, settle_o
         return False
     dt_utc = datetime.fromtimestamp(ems / 1000.0, tz=timezone.utc)
     dt_ist = dt_utc.astimezone(IST_TZ)
+    if sym:
+        try:
+            if _is_weekend_stock_perp_blocked(sym, now_ist=dt_ist):
+                return False
+        except Exception:
+            pass
     if ist_guard_on:
         is_blk, _, _ = _v231_is_ist_slot_blocked(dt_ist)
         if is_blk:
@@ -6190,8 +6196,8 @@ def _v232_is_entry_in_open_window_dec17(entry_ts_ms, ist_guard_on=True, settle_o
     return True
 
 def _v232_filter_trades_open_window_dec17(trades_list):
-    """v232: Filters trades strictly to Dec 17+ entries inside the exact 18h Open Window + Regional Cooldowns
-    for TF card scoring and Rolling-100 qualification (full 24h trade history remains untouched)."""
+    """v244-APEX: Filters real executed trades strictly to 05 Nov 2026+ entries inside the 18.50h Open Window
+    (excludes all blocked-hour & weekend-stock trades from TF scoring & Rolling-100)."""
     try:
         ud_f = get_user_defaults()
         fl_f = (ud_f.get("filters") or {})
@@ -6204,7 +6210,8 @@ def _v232_filter_trades_open_window_dec17(trades_list):
     out = []
     for t in (trades_list or []):
         ems = int(t.get("entry_ts_ms") or t.get("ts_ms") or 0)
-        if _v232_is_entry_in_open_window_dec17(ems, ist_guard_on=ist_on, settle_on=settle_on, settle_mins=settle_m, pure_crypto=pure_c):
+        _tsym = str(t.get("symbol") or "").upper().strip()
+        if _v232_is_entry_in_open_window_dec17(ems, ist_guard_on=ist_on, settle_on=settle_on, settle_mins=settle_m, pure_crypto=pure_c, sym=_tsym):
             out.append(t)
     return out, bool(ist_on or settle_on)
 
@@ -15570,8 +15577,8 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_entry_open_hours": _entry_open,
         "ist_entry_blocked_slots_15m": sorted(_V231_BLOCKED_IST_SLOTS_15M),
         "ist_entry_blocked_slots_30m": sorted(_V231_BLOCKED_IST_SLOTS_30M),
-        "ist_entry_open_hours_count": 15.25,
-        "ist_entry_blocked_hours_count": 8.75,
+        "ist_entry_open_hours_count": 18.5,
+        "ist_entry_blocked_hours_count": 5.5,
         "ist_entry_slot_label": _slot_lbl_now,
         "ist_entry_schedule_label": _V231_BLOCKED_SCHEDULE_LABEL,
         "ist_entry_now_blocked": _entry_now_blk,
@@ -16567,9 +16574,9 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 except Exception:
                     pass
             existing_tp = kept
-        # v180 Immediate CoinSwitch PRO 5-TP Price Sync:
-        # If an existing resting reduceOnly TP order differs by >0.35% from the active 5-TP target price
-        # (e.g. an old 2.2R TP2 when the live 5-TP target is now 1.8R), cancel the stale order so the exact new 5-TP limit places immediately!
+        # v244-APEX Immediate CoinSwitch PRO Price + Qty TP Sync (applies to ALL currently open positions too!):
+        # If an existing resting reduceOnly TP order differs by >0.35% in price OR >15% in qty (e.g. old 30%@1.0R vs new 45%@1.2R),
+        # cancel the stale order so the exact new v244-APEX limit places immediately!
         _want_active_tp = (
             0.0 if (tp4_hit or (tp3_hit and float(tp4_pct or 0.0) <= 0.0)) else (
                 float(tp4 or 0) if tp3_hit else (
@@ -16579,11 +16586,31 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 )
             )
         )
+        _want_active_pct = (
+            0.0 if (tp4_hit or (tp3_hit and float(tp4_pct or 0.0) <= 0.0)) else (
+                float(tp4_pct or 0.0) if tp3_hit else (
+                    float(tp3_pct if tp3_pct is not None else 15.0) if tp2_hit else (
+                        float(tp2_pct if tp2_pct is not None else 20.0) if tp1_hit else float(tp1_pct if tp1_pct is not None else 45.0)
+                    )
+                )
+            )
+        )
+        _want_rem_frac = (
+            max(0.05, 1.0 - (float(tp1_pct or 45.0) + float(tp2_pct or 20.0) + float(tp3_pct or 15.0)) / 100.0) if tp3_hit else (
+                max(0.10, 1.0 - (float(tp1_pct or 45.0) + float(tp2_pct or 20.0)) / 100.0) if tp2_hit else (
+                    max(0.15, 1.0 - float(tp1_pct or 45.0) / 100.0) if tp1_hit else 1.0
+                )
+            )
+        )
+        _want_active_qty = (float(sz or 0.0) * (max(0.05, _want_active_pct / 100.0) / max(0.05, _want_rem_frac))) if _want_active_pct > 0 else 0.0
         if len(existing_tp) >= 1 and _want_active_tp > 0:
             _matched_cur = False
             for _eo in existing_tp:
                 _epx = float(_eo.get("price") or 0)
-                if _epx > 0 and abs(_epx - _want_active_tp) / max(1e-9, _want_active_tp) <= 0.0035:
+                _eqty = float(_eo.get("qty") or 0)
+                _px_ok = (_epx > 0 and abs(_epx - _want_active_tp) / max(1e-9, _want_active_tp) <= 0.0035)
+                _qty_ok = (_want_active_qty <= 0 or _eqty <= 0 or abs(_eqty - _want_active_qty) / max(1e-9, _want_active_qty) <= 0.15)
+                if _px_ok and _qty_ok:
                     _matched_cur = True
                     break
             if not _matched_cur:
@@ -16899,22 +16926,50 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
         tr["last_upl"] = upl
         if ex_sl > 0:
             tr["current_sl"] = ex_sl
-        # v145 Exact 1:1 Desk <-> CoinSwitch PRO Price Sync:
-        # Once filled live on CoinSwitch PRO, snap entry, init_qty, SL, TP1, TP2, TP3 to the EXACT
-        # filled avgEntryPrice + live SL using the Desk's exact R-multipliers so CoinSwitch == Desk 100%!
-        if (_first_seen_live or not tr.get("tp_synced_to_fill")) and entry > 0 and (not tr.get("tp1_hit")):
-            _eff_sl_fill = ex_sl if ex_sl > 0 else float(tr.get("init_sl") or 0)
+        # v244-APEX Open-Position Upgrade Sync:
+        # Automatically applies v244-APEX (1.2R/2.0R/3.0R/4.2R, 45%/20%/15% + 20% ST Runner, 7% SL Cap, Instant BE)
+        # to ALL currently open CoinSwitch PRO positions on boot/upgrade!
+        _apex_upgrade_needed = (tr.get("apex_ver") != DESK_CONFIG_VERSION)
+        if (_first_seen_live or not tr.get("tp_synced_to_fill") or _apex_upgrade_needed) and entry > 0:
+            _eff_sl_fill = ex_sl if (ex_sl > 0 and not tr.get("tp1_hit")) else float(tr.get("init_sl") or ex_sl or 0)
+            # Pre-clamp open position's risk basis to the active 7% maxLossPct cap so TP1/2/3/4 match the tightened 7% SL!
+            try:
+                _ml_pre = max(1.0, float(CLOUD_AUTOPILOT.get("max_loss_pct") or 7.0))
+                _pl_pre = float(str(p.get("leverage") or "0").replace("x", "").replace("X", "").strip() or 0)
+                if _pl_pre <= 0:
+                    _pm_pre = float(p.get("margin") or 0)
+                    if _pm_pre > 0 and entry > 0 and sz > 0:
+                        _pl_pre = max(1.0, (entry * sz) / _pm_pre)
+                if _pl_pre > 0 and (not tr.get("tp1_hit")):
+                    _max_d_pre = (_ml_pre / 100.0) / max(1.0, _pl_pre)
+                    _cap_sl_pre = entry * (1.0 - _max_d_pre) if is_buy else entry * (1.0 + _max_d_pre)
+                    if _eff_sl_fill <= 0 or (is_buy and _eff_sl_fill < _cap_sl_pre) or ((not is_buy) and _eff_sl_fill > _cap_sl_pre):
+                        _eff_sl_fill = _cap_sl_pre
+            except Exception:
+                pass
             _risk_fill = abs(entry - _eff_sl_fill) if _eff_sl_fill > 0 else 0.0
             if _risk_fill > 0:
                 _sgn = 1.0 if is_buy else -1.0
                 tr["entry"] = entry
-                tr["init_qty"] = float(sz or 0.0) if (_first_seen_live or float(tr.get("init_qty") or 0.0) <= 0.0 or ((not tr.get("tp1_booked")) and float(tr.get("init_qty") or 0.0) > float(sz or 0.0) * 1.15)) else float(tr.get("init_qty") or sz)
-                tr["init_sl"] = _eff_sl_fill
+                if not tr.get("tp1_hit"):
+                    tr["init_qty"] = float(sz or 0.0) if (_first_seen_live or float(tr.get("init_qty") or 0.0) <= 0.0 or ((not tr.get("tp1_booked")) and float(tr.get("init_qty") or 0.0) > float(sz or 0.0) * 1.15)) else float(tr.get("init_qty") or sz)
+                    tr["init_sl"] = _eff_sl_fill
                 tr["tp1"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp1_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp1_r))
                 tr["tp2"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp2_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp2_r))
                 tr["tp3"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp3_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp3_r))
                 tr["tp4"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp4_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp4_r))
                 tr["tp_synced_to_fill"] = True
+            if _apex_upgrade_needed:
+                tr["apex_ver"] = DESK_CONFIG_VERSION
+                # Force immediate re-sync of the active resting TP Limit order on CoinSwitch PRO (e.g. old 30%@1.0R -> new 45%@1.2R)
+                if not tr.get("tp1_hit"):
+                    tr["tp1_order_synced"] = False
+                elif not tr.get("tp2_hit"):
+                    tr["tp2_order_synced"] = False
+                elif not tr.get("tp3_hit"):
+                    tr["tp3_order_synced"] = False
+                tr["tp_sync_attempts"] = 0
+                tr["tp_sync_last_ts"] = 0.0
         _sgn_cur = 1.0 if is_buy else -1.0
         _rk_cur = max(1e-9, abs(entry - float(tr.get("init_sl") or ex_sl or (entry * 0.988))))
         if float(tr.get("tp4") or 0) <= 0:
@@ -17034,6 +17089,20 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     if ok_ts:
                         tr["current_sl"] = _new_sl_f
                         ex_sl = _new_sl_f
+                        # v244-APEX: When an open position's SL tightens to 7% cap pre-TP1, re-snap TP1/2/3/4 & resting TP1 Limit!
+                        if (not tr.get("tp1_hit")) and entry > 0 and _new_sl_f > 0:
+                            _rk_tight = abs(entry - _new_sl_f)
+                            if _rk_tight > 0:
+                                _sg_t = 1.0 if is_buy else -1.0
+                                tr["init_sl"] = _new_sl_f
+                                tr["tp1"] = float(_cs_fmt_sl_price(entry + _sg_t * _rk_tight * _tp1_r, symbol=sym) or (entry + _sg_t * _rk_tight * _tp1_r))
+                                tr["tp2"] = float(_cs_fmt_sl_price(entry + _sg_t * _rk_tight * _tp2_r, symbol=sym) or (entry + _sg_t * _rk_tight * _tp2_r))
+                                tr["tp3"] = float(_cs_fmt_sl_price(entry + _sg_t * _rk_tight * _tp3_r, symbol=sym) or (entry + _sg_t * _rk_tight * _tp3_r))
+                                tr["tp4"] = float(_cs_fmt_sl_price(entry + _sg_t * _rk_tight * _tp4_r, symbol=sym) or (entry + _sg_t * _rk_tight * _tp4_r))
+                                tr["tp1_order_synced"] = False
+                                tr["tp_sync_attempts"] = 0
+                                tr["tp_sync_last_ts"] = 0.0
+                                tp1, tp2, tp3, tp4 = float(tr["tp1"]), float(tr["tp2"]), float(tr["tp3"]), float(tr["tp4"])
                         updates_made.append({"symbol": sym, "action": f"SL -> Strict {max_loss_cap:.0f}% Cap", "new_sl": round(_new_sl_f, 6), "ok": True})
                         _prev_al = _SL_TIGHTEN_ALERT_CACHE.get(sym)
                         _now_al = time.time()
@@ -17593,10 +17662,9 @@ def _get_coinswitch_recent_trades_locked(days=0, force=False):
     if days and days > 0:
         start_dt = now_dt - timedelta(days=days)
     else:
-        # v244-APEX: Walk back from Today to pnlStartDate (default 2026-12-17) so TF scoring stays pure Vibranium (zero Nov 5 TV contamination)
-        start_str = str(get_user_defaults().get("pnlStartDate") or "2026-12-17").strip()
-        if start_str < "2026-11-05":
-            start_str = "2026-11-05"
+        # v244-APEX: Walk back from Today to 05 Nov 2026 so TF Selection scores ALL real executed Open-Window trades since Nov 5
+        # (blocked-hour trades are strictly excluded by _v232_filter_trades_open_window_dec17; pnlStartDate remains 2026-12-17)
+        start_str = "2026-11-05"
         try:
             start_dt = datetime.strptime(start_str, "%Y-%m-%d").replace(tzinfo=IST_TZ)
         except Exception:
@@ -18059,7 +18127,7 @@ def _get_coinswitch_recent_trades_locked(days=0, force=False):
         "rolling_tf_window": ROLLING_TF_WINDOW,
         "tf_ist_filtered": False,
         "tf_open_window_filtered": _tf_open_filtered,
-        "tf_scoring_start_date": "2026-12-17",
+        "tf_scoring_start_date": "2026-11-05",
         "cs_rt_balance_gate": {
             "actual_equity_usd": _cs_bal_snap_rt.get("actual_equity_usd", 0.0),
             "total_open_upnl": _cs_bal_snap_rt.get("total_open_upnl", 0.0),
