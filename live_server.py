@@ -13104,6 +13104,10 @@ def _ap_set_trade_block(blocked, reason=""):
     CLOUD_AUTOPILOT["trade_block_reason"] = str(reason or "").strip() if blocked else ""
 
 
+_TG_EVENT_DEDUP_LOCK = threading.Lock()
+_TG_EVENT_DEDUP_MAP = {}  # (sym, kind, title) -> last_sent_ts (90s cross-event dedup)
+
+
 def _ap_record_event(kind, symbol, side, title, reason, extra=None):
     """v132: Stores ALL executed trades & Not-Executed reasons for the Last 24 Hours (newest first) synced with Desk."""
     now_ts = int(time.time())
@@ -13170,19 +13174,39 @@ def _ap_record_event(kind, symbol, side, title, reason, extra=None):
         "SL UPDATE RETRY",
     )
     if k_up in ("EXEC", "OPEN", "TP", "SL", "CLOSE") and not any(b in t_up for b in _blocked_tg):
-        em = (
-            "🚀" if k_up in ("EXEC", "OPEN")
-            else ("🛡️" if ("SL TIGHTENED" in t_up or "SL SHIFTED" in t_up or "PRE-SWEEP BE" in t_up)
-            else ("📈" if "SUPERTREND SL UPDATED" in t_up
-            else ("🎯" if k_up == "TP" else "🛑")))
+        _now_tg_t = time.time()
+        _boot_age_tg = _now_tg_t - float(globals().get("_DEPLOY_BOOT_TS", 0.0) or 0.0)
+        _is_deploy_overlap_close = (
+            k_up in ("TP", "SL", "CLOSE")
+            and "POSITION CLOSED ON COINSWITCH PRO" in str(reason or "").upper()
+            and _boot_age_tg < 50.0
         )
-        send_desk_telegram(
-            f"{em} <b>{title}</b>\n"
-            f"Pair: <b>{symbol}</b> ({side})\n"
-            f"{reason}\n"
-            f"🕒 {ist_now}",
-            async_send=True,
-        )
+        _dedup_key = (str(symbol or "").upper(), k_up, t_up)
+        _skip_dup_tg = False
+        with _TG_EVENT_DEDUP_LOCK:
+            _prev_tg_ts = float(_TG_EVENT_DEDUP_MAP.get(_dedup_key) or 0.0)
+            if (_now_tg_t - _prev_tg_ts) < 90.0:
+                _skip_dup_tg = True
+            else:
+                _TG_EVENT_DEDUP_MAP[_dedup_key] = _now_tg_t
+                if len(_TG_EVENT_DEDUP_MAP) > 400:
+                    _cut_tg = _now_tg_t - 180.0
+                    for _dk in [k for k, v in _TG_EVENT_DEDUP_MAP.items() if v < _cut_tg]:
+                        _TG_EVENT_DEDUP_MAP.pop(_dk, None)
+        if (not _skip_dup_tg) and (not _is_deploy_overlap_close):
+            em = (
+                "🚀" if k_up in ("EXEC", "OPEN")
+                else ("🛡️" if ("SL TIGHTENED" in t_up or "SL SHIFTED" in t_up or "PRE-SWEEP BE" in t_up)
+                else ("📈" if "SUPERTREND SL UPDATED" in t_up
+                else ("🎯" if k_up == "TP" else "🛑")))
+            )
+            send_desk_telegram(
+                f"{em} <b>{title}</b>\n"
+                f"Pair: <b>{symbol}</b> ({side})\n"
+                f"{reason}\n"
+                f"🕒 {ist_now}",
+                async_send=True,
+            )
 
 
 _MULTI_EXCH_UNI_CACHE = {"ts": 0.0, "payload": None}
@@ -16065,6 +16089,12 @@ def _get_ist_7d_shield_status(trades_override=None):
     _ist_4tier_code_hdr, _ist_4tier_mult_hdr, _ist_4tier_lbl_hdr = _get_ist_4tier_slot_info()
     _ist_prime_hrs_hdr = sorted(_get_active_prime_ist_hours())
     _ist_caut_slots_hdr = sorted(_get_active_caution_ist_slots_15m())
+    _ist_prime_slots_hdr = sorted(
+        (h * 4 + q) for h in _ist_prime_hrs_hdr for q in range(4)
+        if (h * 4 + q) not in _active_ist_slots_hdr and (h * 4 + q) not in _ist_caut_slots_hdr
+    )
+    _ist_caut_lbl_hdr = _format_ist_15m_schedule_label(_ist_caut_slots_hdr).replace(" + :30-:32 UTC 1H Open", "") if _ist_caut_slots_hdr else "None"
+    _ist_prime_lbl_hdr = _format_ist_15m_schedule_label(_ist_prime_slots_hdr).replace(" + :30-:32 UTC 1H Open", "") if _ist_prime_slots_hdr else "None"
     with _IST_ROLLING_LOCK:
         _ist_roll_meta = {
             "enabled": True,
@@ -16089,6 +16119,8 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_entry_blocked_slots_15m": sorted(_active_ist_slots_hdr),
         "ist_entry_caution_slots_15m": _ist_caut_slots_hdr,
         "ist_prime_hours": _ist_prime_hrs_hdr,
+        "ist_prime_schedule_label": _ist_prime_lbl_hdr,
+        "ist_caution_schedule_label": _ist_caut_lbl_hdr,
         "ist_4tier_code": _ist_4tier_code_hdr,
         "ist_4tier_mult": _ist_4tier_mult_hdr,
         "ist_4tier_label": _ist_4tier_lbl_hdr,
