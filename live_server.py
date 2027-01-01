@@ -14128,13 +14128,16 @@ def _ap_wallet_margin_tier(wallet_usd):
         else:
             dd_stage, dd_mult, dd_lbl = 0, 1.0, f"NORMAL 100% (DD {dd_pct:.1f}%)"
         _final_m = round(max(15.0, min(cap_m, rounded_b * dd_mult)), 2)
+        if _is_hol_m:
+            _final_m = round(max(10.0, _final_m * 0.5), 2)
+            dd_lbl = f"HOLIDAY 50% · {dd_lbl}"
         _AP_TAPER_STATUS = {
             "mode": "SMOOTH_TAPER",
             "wallet_usd": round(w, 2),
             "peak_equity_usd": round(_AP_PEAK_EQUITY_USD, 2),
             "dd_pct": round(dd_pct, 2),
             "dd_stage": dd_stage,
-            "dd_mult": dd_mult,
+            "dd_mult": round(dd_mult * (0.5 if _is_hol_m else 1.0), 3),
             "dd_label": dd_lbl,
             "taper_tier": t_lbl,
             "base_margin_usd": round(rounded_b, 2),
@@ -14166,6 +14169,8 @@ def _ap_wallet_margin_tier(wallet_usd):
         below_floor = max(15.0, float(ae.get("compoundBelowBaseUsd") or 30.0))
         scaled = round(w * pct, 2)
         _final_m = round(min(cap_m, max(below_floor, scaled)), 2)
+    if _is_hol_m and mode != "SMOOTH_TAPER":
+        _final_m = round(max(10.0, _final_m * 0.5), 2)
     if bool((ud.get("filters") or {}).get("ultimateSessionShield", False)) and datetime.now(IST_TZ).hour in (23, 0, 1, 2, 10):
         return round(max(10.0, _final_m * 0.5), 2)
     return _final_m
@@ -19453,11 +19458,10 @@ def _run_cloud_autopilot_once():
     _corr_cap_lock = threading.Lock()
 
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
-    _is_pure_crypto_hol = bool(_fl_bot.get("pureCryptoOnly", True))
-    # v246-APEX-TURBO: Holiday Safe-Mode keeps 50% margin size while lifting Max Open from 3 -> 10 (10 x 50% = 5 normal slots)
-    _eff_max_open = CLOUD_AUTOPILOT["max_open"] if _is_pure_crypto_hol else (min(10, CLOUD_AUTOPILOT["max_open"]) if _is_hol_now else CLOUD_AUTOPILOT["max_open"])
+    # v247-OMEGA Holiday Rule: Allow full Max Open (up to 50) on global holidays while cutting per-trade margin strictly by 50%!
+    _eff_max_open = CLOUD_AUTOPILOT["max_open"]
     if len(live_pos) >= _eff_max_open:
-        _hol_tag = f"🎄 Holiday Safe-Mode ({_hol_name} · Max 10 Open · 50% Size) · " if _is_hol_now else ""
+        _hol_tag = f"🎄 Holiday Safe-Mode ({_hol_name} · Max {_eff_max_open} Open · 50% Margin) · " if _is_hol_now else ""
         CLOUD_AUTOPILOT["last_status"] = f"{_hol_tag}At max open cap ({len(live_pos)}/{_eff_max_open}) · Monitoring {len(cs_listed) or len(cands)} CoinSwitch coins"
         _ap_set_trade_block(True, f"Max Open Cap Full ({len(live_pos)}/{_eff_max_open})")
         if top_cands:

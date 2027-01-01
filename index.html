@@ -8283,7 +8283,7 @@
             topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#991B1B] shadow-xs';
             topPill.title = `Strict IST Shield | NOW: ${padHr}:00 IST (DEAD HOUR — BLOCKED) | Open: ${openCount}/24h | Blocked (${blkHrs.length}h): ${blkText}`;
           } else if (d.ist_holiday_active) {
-            topPill.textContent = `🎄 Holiday Safe-Mode: 50% Size · Max 10 (${d.ist_holiday_name || 'Holiday'})`;
+            topPill.textContent = `🎄 Holiday Safe-Mode: 50% Margin · Max 50 (${d.ist_holiday_name || 'Holiday'})`;
             topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]';
             topPill.title = `Holiday Safe-Mode active (${d.ist_holiday_name || 'Holiday'})`;
           } else if (d.ist_now_half_size) {
