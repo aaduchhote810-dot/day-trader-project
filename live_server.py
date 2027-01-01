@@ -5900,8 +5900,8 @@ def get_live_market_regime(market="CRYPTO", force=False):
         "benchmark": rules["bench"],
         "regime": regime,
         "early_catch_recommended": early_rec,
-        "adaptive_min_vol_raw": min(float(vol_raw or 20_000_000), float(((get_user_defaults().get("autoExec") or {}).get("minVolUsd") or 20_000_000))) if mkt == "CRYPTO" else vol_raw,
-        "adaptive_min_vol_label": f"${min(float(vol_raw or 20_000_000), float(((get_user_defaults().get('autoExec') or {}).get('minVolUsd') or 20_000_000)))/1e6:.0f}M" if mkt == "CRYPTO" else vol_lbl,
+        "adaptive_min_vol_raw": min(float(vol_raw or 15_000_000), float(((get_user_defaults().get("autoExec") or {}).get("minVolUsd") or 15_000_000))) if mkt == "CRYPTO" else vol_raw,
+        "adaptive_min_vol_label": f"${min(float(vol_raw or 15_000_000), float(((get_user_defaults().get('autoExec') or {}).get('minVolUsd') or 15_000_000)))/1e6:.0f}M" if mkt == "CRYPTO" else vol_lbl,
         "adx": adx,
         "chop": chop,
         "wick_ratio_pct": wick_pct,
@@ -5915,7 +5915,7 @@ def get_live_market_regime(market="CRYPTO", force=False):
         _MARKET_REGIME_CACHE["last_early"] = early_rec
     return dict(payload)
 
-def _get_adaptive_crypto_min_vol(default_vol=20_000_000):
+def _get_adaptive_crypto_min_vol(default_vol=15_000_000):
     fl = (get_user_defaults().get("filters") or {})
     base_v = float(default_vol)
     if bool(fl.get("autoRegimeEarlyCatch", True)):
@@ -6056,6 +6056,7 @@ _IST_ROLLING_STATE = {
     "last_shadow_scan_ts": 0.0,
     "last_rebalance_ist": "Seeded 31 Dec 2026",
     "scaled_threshold_usd": 35.0,
+    "peak_equity_usd": 0.0,
 }
 
 def _load_ist_rolling_state():
@@ -6065,7 +6066,7 @@ def _load_ist_rolling_state():
                 _d = json.load(_f)
             if isinstance(_d, dict):
                 with _IST_ROLLING_LOCK:
-                    for _k in ("dynamic_added_hours", "dynamic_unblocked_hours", "shadow_open", "shadow_closed", "last_weekly_iso", "last_rebalance_ist", "scaled_threshold_usd"):
+                    for _k in ("dynamic_added_hours", "dynamic_unblocked_hours", "shadow_open", "shadow_closed", "last_weekly_iso", "last_rebalance_ist", "scaled_threshold_usd", "peak_equity_usd"):
                         if _k in _d:
                             _IST_ROLLING_STATE[_k] = _d[_k]
     except Exception:
@@ -6083,6 +6084,7 @@ def _save_ist_rolling_state():
                 "last_weekly_iso": str(_IST_ROLLING_STATE.get("last_weekly_iso") or ""),
                 "last_rebalance_ist": str(_IST_ROLLING_STATE.get("last_rebalance_ist") or ""),
                 "scaled_threshold_usd": float(_IST_ROLLING_STATE.get("scaled_threshold_usd") or 35.0),
+                "peak_equity_usd": float(_IST_ROLLING_STATE.get("peak_equity_usd") or 0.0),
             }
         with open(_IST_ROLLING_FILE, "w", encoding="utf-8") as _f:
             json.dump(_snap, _f)
@@ -6231,7 +6233,7 @@ def _ist_shadow_scan_blocked(tickers, cs_listed, price_map):
             lp = float(t.get("lastPrice") or 0)
         except Exception:
             continue
-        if lp > 0 and qv >= 20_000_000 and 1.2 <= chg <= 80.0 and (sym, cur_hr) not in _existing_keys:
+        if lp > 0 and qv >= 15_000_000 and 1.2 <= chg <= 80.0 and (sym, cur_hr) not in _existing_keys:
             cands.append((chg, sym, lp))
     cands.sort(reverse=True)
     added = 0
@@ -6533,11 +6535,11 @@ def _v236_get_pre_dead_next_ist(dt_ist=None, pure_crypto=True):
             break
     return best_lbl
 
-_V232_DEC17_START_MS = int(datetime(2026, 11, 5, 0, 0, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))).timestamp() * 1000)
+_V232_DEC17_START_MS = int(datetime(2026, 12, 17, 0, 0, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))).timestamp() * 1000)
 
-def _v232_is_entry_in_open_window_dec17(entry_ts_ms, ist_guard_on=True, settle_on=True, settle_mins=15, pure_crypto=True, sym=""):
-    """v244-APEX: Returns True iff real executed trade entry_ts_ms is >= 2026-11-05 00:00:00 IST
-    AND strictly inside the 18.50h Open / 5.50h Blocked (Loss >= $10) IST Shield + Weekend Stock Guard (excludes all blocked-hour trades!)."""
+def _v232_is_entry_in_open_window_dec17(entry_ts_ms, ist_guard_on=True, settle_on=False, settle_mins=15, pure_crypto=False, sym=""):
+    """v247-OMEGA: Returns True iff real executed trade entry_ts_ms is >= 2026-12-17 00:00:00 IST
+    AND strictly inside the active Rolling Open Window + Weekend Stock Guard (excludes all blocked-hour trades!)."""
     try:
         ems = int(entry_ts_ms or 0)
     except Exception:
@@ -6572,11 +6574,11 @@ def _v232_filter_trades_open_window_dec17(trades_list):
         ud_f = get_user_defaults()
         fl_f = (ud_f.get("filters") or {})
         ist_on = bool(fl_f.get("istGuard", True))
-        settle_on = bool(fl_f.get("openSettleBlock", True))
+        settle_on = bool(fl_f.get("openSettleBlock", False))
         settle_m = max(5, min(60, int(float(ud_f.get("openSettleMins", 15) or 15))))
-        pure_c = bool(fl_f.get("pureCryptoOnly", True))
+        pure_c = bool(fl_f.get("pureCryptoOnly", False))
     except Exception:
-        ist_on, settle_on, settle_m, pure_c = True, True, 15, True
+        ist_on, settle_on, settle_m, pure_c = True, False, 15, False
     out = []
     for t in (trades_list or []):
         ems = int(t.get("entry_ts_ms") or t.get("ts_ms") or 0)
@@ -11946,7 +11948,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v246_apex_turbo"
+DESK_CONFIG_VERSION = "v247_omega_elite"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -12371,24 +12373,25 @@ def _shadow_tf_resolve_open_positions(price_map):
                 # Include 0.05% round-trip fee drag
                 return (pct - 0.0005) * notional * frac
 
-            # Check TP1 (30%) -> move SL to BE
+            # v247-OMEGA Shadow Resolver synced 1:1 with live exits:
+            # TP1 (45% @ 1.2R) -> Instant BE +0.18%, TP2 (20% @ 2.0R) -> SL to TP1, TP3 (15% @ 3.0R) -> SL to TP2, 20% Runner
             if (not tp1_hit) and tp1 > 0:
                 if (side == "BUY" and lp >= tp1) or (side == "SELL" and lp <= tp1):
-                    realized += _pnl_at(tp1, 0.30)
-                    rem = max(0.0, rem - 0.30)
+                    realized += _pnl_at(tp1, 0.45)
+                    rem = max(0.0, rem - 0.45)
                     tp1_hit = True
-                    sl = entry * (1.0006 if side == "BUY" else 0.9994)
+                    sl = entry * (1.0018 if side == "BUY" else 0.9982)
                     pos["tp1_hit"] = True
                     pos["sl"] = sl
                     pos["rem_pct"] = rem
                     pos["realized_usd"] = realized
                     changed = True
 
-            # Check TP2 (35%) -> trail SL to TP1
+            # Check TP2 (20%) -> trail SL to TP1
             if tp1_hit and (not tp2_hit) and tp2 > 0:
                 if (side == "BUY" and lp >= tp2) or (side == "SELL" and lp <= tp2):
-                    realized += _pnl_at(tp2, 0.35)
-                    rem = max(0.0, rem - 0.35)
+                    realized += _pnl_at(tp2, 0.20)
+                    rem = max(0.0, rem - 0.20)
                     tp2_hit = True
                     sl = tp1
                     pos["tp2_hit"] = True
@@ -12450,23 +12453,23 @@ def _shadow_tf_scan_blocked(top_cands, blocked_tfs, price_map):
         if not _v232_is_entry_in_open_window_dec17(
             _now_ms_sh,
             ist_guard_on=bool(_fl_sh.get("istGuard", True)),
-            settle_on=bool(_fl_sh.get("openSettleBlock", True)),
+            settle_on=bool(_fl_sh.get("openSettleBlock", False)),
             settle_mins=max(5, min(60, int(float(_ud_sh.get("openSettleMins", 15) or 15)))),
-            pure_crypto=bool(_fl_sh.get("pureCryptoOnly", True)),
+            pure_crypto=bool(_fl_sh.get("pureCryptoOnly", False)),
         ):
             return
     except Exception:
         pass
     now_s = time.time()
-    if (now_s - float(_SHADOW_TF_STATE.get("last_scan_ts") or 0.0)) < 45.0:
+    if (now_s - float(_SHADOW_TF_STATE.get("last_scan_ts") or 0.0)) < 30.0:
         return
     _SHADOW_TF_STATE["last_scan_ts"] = now_s
 
-    # Round-robin 1 blocked TF per cycle (instead of all 7 TFs at once) + cap at top 4 liquid coins
+    # v247-OMEGA: Round-robin 1 blocked TF every 30s across top 8 liquid coins for faster TF recovery!
     rr_idx = int(_SHADOW_TF_STATE.get("rr_idx") or 0) % len(blocked_tfs)
     _SHADOW_TF_STATE["rr_idx"] = rr_idx + 1
     tf_batch = [blocked_tfs[rr_idx]]
-    sample_cands = list(top_cands)[:4]
+    sample_cands = list(top_cands)[:8]
     added = False
     for tf_blk in tf_batch:
         with _SHADOW_TF_LOCK:
@@ -12954,10 +12957,10 @@ def save_user_defaults(payload):
         pass
     # v71: Recalculate tracked_positions TP1/TP2/TP3 from updated Desk R-multipliers & auto-sync CoinSwitch PRO immediately!
     try:
-        _tp1_r = max(0.5, float(_USER_DEFAULTS_STATE.get("tp1R") or 1.0))
-        _tp2_r = max(_tp1_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp2R") or 1.8))
-        _tp3_r = max(_tp2_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp3R") or 2.8))
-        _tp4_r = max(_tp3_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp4R") or 4.0))
+        _tp1_r = max(0.5, float(_USER_DEFAULTS_STATE.get("tp1R") or 1.2))
+        _tp2_r = max(_tp1_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp2R") or 2.0))
+        _tp3_r = max(_tp2_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp3R") or 3.0))
+        _tp4_r = max(_tp3_r + 0.2, float(_USER_DEFAULTS_STATE.get("tp4R") or 4.2))
         for _sym, _tr in (CLOUD_AUTOPILOT.get("tracked_positions") or {}).items():
             _ent = float(_tr.get("entry") or 0)
             _isl = float(_tr.get("init_sl") or _tr.get("current_sl") or 0)
@@ -14075,8 +14078,27 @@ def _ap_wallet_margin_tier(wallet_usd):
     w = float(wallet_usd or 0.0)
     if w <= 0.0:
         return round(max(15.0, float(ae.get("compoundBelowBaseUsd") or 30.0)), 2)
+    if _AP_PEAK_EQUITY_USD <= 0.0:
+        try:
+            with _IST_ROLLING_LOCK:
+                _saved_pk = float(_IST_ROLLING_STATE.get("peak_equity_usd") or 0.0)
+            if _saved_pk > 0.0:
+                _AP_PEAK_EQUITY_USD = _saved_pk
+        except Exception:
+            pass
     if w > _AP_PEAK_EQUITY_USD:
         _AP_PEAK_EQUITY_USD = w
+        try:
+            with _IST_ROLLING_LOCK:
+                if w > float(_IST_ROLLING_STATE.get("peak_equity_usd") or 0.0) + 2.0:
+                    _IST_ROLLING_STATE["peak_equity_usd"] = round(w, 2)
+                    _pk_dirty = True
+                else:
+                    _pk_dirty = False
+            if _pk_dirty:
+                _save_ist_rolling_state()
+        except Exception:
+            pass
     dd_pct = max(0.0, ((_AP_PEAK_EQUITY_USD - w) / _AP_PEAK_EQUITY_USD) * 100.0) if _AP_PEAK_EQUITY_USD > 0.0 else 0.0
     s1_pct = max(1.0, float(ae.get("ddBrakeStage1Pct") or 6.0))
     s1_mult = max(0.1, min(1.0, float(ae.get("ddBrakeStage1Mult") or 0.65)))
@@ -14090,13 +14112,13 @@ def _ap_wallet_margin_tier(wallet_usd):
             raw_b = max(15.0, w * 0.04)
             t_lbl = "4.0% (<$500)"
         elif w <= 5000.0:
-            raw_b = w * 0.045
-            t_lbl = "4.5% (≤$5k)"
+            raw_b = w * 0.060
+            t_lbl = "6.0% (≤$5k)"
         elif w <= 20000.0:
-            raw_b = 225.0 + (w - 5000.0) * 0.035
+            raw_b = 300.0 + (w - 5000.0) * 0.035
             t_lbl = "3.5% ($5k–$20k)"
         else:
-            raw_b = 750.0 + (w - 20000.0) * 0.025
+            raw_b = 825.0 + (w - 20000.0) * 0.025
             t_lbl = "2.5% ($20k+)"
         rounded_b = max(15.0, min(cap_m, round(raw_b / 5.0) * 5.0))
         if dd_pct >= s2_pct:
@@ -14159,15 +14181,14 @@ def _ap_ema_series(vals, period):
     return out
 
 
-def _ap_check_liq_sweep(highs, lows, closes, opens, i_last, is_buy):
-    """v73 Smart Liquidity Sweep (#2): Detects either a stop-hunt sweep & reclaim within last 12 bars
-    OR clean institutional displacement beyond recent 4-bar structure without wick exhaustion.
-    Designed to preserve ~90% trade frequency while filtering chop & stop-hunt traps.
-    """
+def _ap_check_liq_sweep(highs, lows, closes, opens, i_last, is_buy, valid_bars=3):
+    """v247-OMEGA Smart Liquidity Sweep (#2): Honors user's liqSweepValidBars (default 3 candles)
+    for stop-hunt sweep & reclaim OR clean institutional displacement beyond 4-bar structure."""
     if i_last < 12 or i_last >= len(closes):
         return True
-    # 1. v109 Check for true stop-hunt sweep & reclaim valid for last 5 candles
-    for k in range(max(8, i_last - 4), i_last + 1):
+    _vb = max(2, min(20, int(valid_bars or 3)))
+    # 1. Check for true stop-hunt sweep & reclaim valid for last `valid_bars` candles
+    for k in range(max(8, i_last - (_vb - 1)), i_last + 1):
         prior_lo = min(lows[k - 8:k])
         prior_hi = max(highs[k - 8:k])
         if is_buy and lows[k] < prior_lo and closes[k] > prior_lo:
@@ -15028,8 +15049,11 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
     if oi.get("oi_chg_pct") is not None:
         oic = float(oi["oi_chg_pct"])
         tlp = oi.get("top_long_pct")
-        oi_ok = (oic >= -0.05) or (tlp is not None and ((tlp >= 52.0) if is_buy else (tlp <= 48.0)))
-        pillars.append({"name": "Open Interest", "ok": oi_ok, "detail": f"5m OI {oic:+.2f}%" + (f" · TopTraders {tlp:.0f}%L" if tlp is not None else "")})
+        _sqz_f = bool(fund and ((float(fund["funding_pct"]) <= -0.01) if is_buy else (float(fund["funding_pct"]) >= 0.02)))
+        # v247-OMEGA Short-Squeeze OI Fix: during a Whale Squeeze, liquidated shorts drop 5m OI — credit strong CVD+Squeeze+Spread!
+        _whale_sqz_oi = bool(cvd_strong and _sqz_f and spread_ok)
+        oi_ok = (oic >= -0.05) or _whale_sqz_oi or (tlp is not None and ((tlp >= 52.0) if is_buy else (tlp <= 48.0)))
+        pillars.append({"name": "Open Interest", "ok": oi_ok, "detail": f"5m OI {oic:+.2f}%" + (" · WhaleSqueeze" if _whale_sqz_oi else (f" · TopTraders {tlp:.0f}%L" if tlp is not None else ""))})
 
     squeeze_bonus = False
     if fund:
@@ -15043,8 +15067,8 @@ def get_real_institutional_orderblock(sym, side="BUY", market="CRYPTO"):
     passed = sum(1 for p in pillars if p["ok"])
     ratio = (passed / avail) if avail > 0 else 1.0
     _rob_fl2 = ((get_user_defaults().get("filters") or {}))
-    _req_ratio = 0.75 if bool(_rob_fl2.get("realObStrict75", True)) else 0.65
-    _fail_closed = bool(_rob_fl2.get("realObFailClosed", True))
+    _req_ratio = 0.75 if bool(_rob_fl2.get("realObStrict75", False)) else 0.65
+    _fail_closed = bool(_rob_fl2.get("realObFailClosed", False))
     confirmed = ((avail >= 2) and (ratio >= _req_ratio) and spread_ok) if _fail_closed else ((avail == 0) or (ratio >= _req_ratio and spread_ok))
     whale_override = bool(l2_strong and cvd_strong and confirmed)
 
@@ -15218,10 +15242,16 @@ def _get_htf_4h_trend_bias(sym, entry_iv="15m"):
     b4h = _eval_single_htf_system(sym, "4h")
     b1d = _eval_single_htf_system(sym, "1d")
     _strict_htf = bool(((get_user_defaults().get("filters") or {})).get("strictHtf4h1d", False))
-    if b4h == "BULL" and (b1d == "BULL" or ((not _strict_htf) and b1d == "NEUTRAL")):
-        return "ALIGNED_BULL (4h+1d)" if b1d == "BULL" else "ALIGNED_BULL (4h:BULL, 1d:NEUTRAL)"
-    if b4h == "BEAR" and (b1d == "BEAR" or ((not _strict_htf) and b1d == "NEUTRAL")):
-        return "ALIGNED_BEAR (4h+1d)" if b1d == "BEAR" else "ALIGNED_BEAR (4h:BEAR, 1d:NEUTRAL)"
+    # v247-OMEGA Symmetric HTF 4h + 1d Alignment: never allows counter-trend (BULL vs BEAR),
+    # while allowing both (4h:BULL + 1d:NEUTRAL) AND (1d:BULL + 4h:NEUTRAL) early breakouts!
+    if b4h == "BULL" and b1d == "BULL":
+        return "ALIGNED_BULL (4h+1d)"
+    if (not _strict_htf) and ((b4h == "BULL" and b1d == "NEUTRAL") or (b1d == "BULL" and b4h == "NEUTRAL")):
+        return f"ALIGNED_BULL (4h:{b4h}, 1d:{b1d})"
+    if b4h == "BEAR" and b1d == "BEAR":
+        return "ALIGNED_BEAR (4h+1d)"
+    if (not _strict_htf) and ((b4h == "BEAR" and b1d == "NEUTRAL") or (b1d == "BEAR" and b4h == "NEUTRAL")):
+        return f"ALIGNED_BEAR (4h:{b4h}, 1d:{b1d})"
     return f"UNALIGNED (4h:{b4h}, 1d:{b1d})"
 
 
@@ -15742,7 +15772,7 @@ def _check_coin_3loss_cooldown(sym, cooldown_hours=24.0):
 
     # Merge live closed trades from CoinSwitch recent-trades cache so restarts/deploys preserve exact streaks
     try:
-        cache_data = (_CS_RECENT_TRADES_CACHE.get("data") or {}) if isinstance(_CS_RECENT_TRADES_CACHE, dict) else {}
+        cache_data = (_CS_RECENT_TRADES_CACHE.get("payload") or {}) if isinstance(_CS_RECENT_TRADES_CACHE, dict) else {}
         for t in (cache_data.get("trades_2d") or []):
             tsym = str(t.get("symbol") or "").upper().replace("/", "").strip()
             if tsym != s:
@@ -15997,7 +16027,7 @@ def _get_ist_7d_shield_status(trades_override=None):
             ), 1
         ),
         "max_dyn_lev": 150,
-        "max_loss_pct": float(CLOUD_AUTOPILOT.get("max_loss_pct") or 10.0),
+        "max_loss_pct": float(CLOUD_AUTOPILOT.get("max_loss_pct") or 7.0),
     }
 
 
@@ -16096,26 +16126,42 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     rel_vol = (max(vols[i_last], vols[-1]) / avg_vol) if avg_vol > 0 else 1.0
     p3_vol = rel_vol >= 1.6
 
-    st_bull_band = ((h_bar + l_bar) / 2.0) - (2.8 * atr14)
-    st_bear_band = ((h_bar + l_bar) / 2.0) + (2.8 * atr14)
-    prev_hl2 = (highs[i_last - 3] + lows[i_last - 3]) / 2.0
-    p4_supertrend = (c_now > st_bull_band and c_now > prev_hl2) if is_buy else (c_now < st_bear_band and c_now < prev_hl2)
+    # v247-OMEGA: Real ratcheting Wilder Supertrend (10, 2.9) — replaces fake prev_hl2 check that killed OB pullback retests!
+    _st_trs = [highs[0] - lows[0]] + [max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])) for i in range(1, i_last + 1)]
+    _st_atr = sum(_st_trs[:10]) / 10.0
+    _st_fu = (highs[9] + lows[9]) / 2.0 + 2.9 * _st_atr
+    _st_fl = (highs[9] + lows[9]) / 2.0 - 2.9 * _st_atr
+    _st_dir_e = 1 if closes[9] >= _st_fl else -1
+    for _si in range(10, i_last + 1):
+        _st_atr = (_st_atr * 9.0 + _st_trs[_si]) / 10.0
+        _shl2 = (highs[_si] + lows[_si]) / 2.0
+        _sbu, _sbl = _shl2 + 2.9 * _st_atr, _shl2 - 2.9 * _st_atr
+        _st_fu = _sbu if (_sbu < _st_fu or closes[_si - 1] > _st_fu) else _st_fu
+        _st_fl = _sbl if (_sbl > _st_fl or closes[_si - 1] < _st_fl) else _st_fl
+        if _st_dir_e == 1 and closes[_si] < _st_fl:
+            _st_dir_e = -1
+        elif _st_dir_e == -1 and closes[_si] > _st_fu:
+            _st_dir_e = 1
+    p4_supertrend = (_st_dir_e == 1 and c_now > _st_fl) if is_buy else (_st_dir_e == -1 and c_now < _st_fu)
 
     adx14 = _ap_calc_adx14(highs[:i_last + 1], lows[:i_last + 1], closes[:i_last + 1])
     p5_adx = adx14 >= 22.0
 
     ob_confirmed = False
-    _ob_bars = max(5, min(50, int(float(get_user_defaults(_market_key_from_hint(symbol=sym)).get("obScanBars") or 20))))
-    # v110 / v176 Exact Supply/Demand Order-Block origin scans configurable last N candles (default 20)
+    _ob_bars = max(5, min(50, int(float(get_user_defaults(_market_key_from_hint(symbol=sym)).get("obScanBars") or 14))))
+    _min_ob_body = max(1e-10, 0.15 * atr14)
+    # v247-OMEGA Fixed OB Scanner: ignores 1-tick noise dojis & scans ALL `_ob_bars` (14) until a genuine unmitigated OB confirms!
     for j in range(i_last - 1, max(1, i_last - _ob_bars - 1), -1):
+        if abs(closes[j] - opens[j]) < _min_ob_body:
+            continue
         if is_buy and closes[j] < opens[j]:
             if c_now > highs[j] and lows[i_last] >= lows[j]:
                 ob_confirmed = True
-            break
+                break
         elif (not is_buy) and closes[j] > opens[j]:
             if c_now < lows[j] and highs[i_last] <= highs[j]:
                 ob_confirmed = True
-            break
+                break
     p6_ob = ob_confirmed
 
     ema20 = _ap_ema_series(closes, 20)
@@ -16219,7 +16265,8 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     _use_liq = bool(fl.get("instLiqSweep", False))
     _use_fvg = bool(fl.get("instFvg", False))
     if _use_liq or _use_fvg:
-        p11_liq = _ap_check_liq_sweep(highs, lows, closes, opens, i_last, is_buy)
+        _liq_vb = max(2, min(20, int(float(ud.get("liqSweepValidBars") or 3))))
+        p11_liq = _ap_check_liq_sweep(highs, lows, closes, opens, i_last, is_buy, valid_bars=_liq_vb)
         p12_fvg = _ap_check_fvg_align(highs, lows, closes, i_last, is_buy)
         if _use_liq and _use_fvg:
             all_checks.append(("instLiqSweep", "Liq Sweep / FVG", bool(p11_liq or p12_fvg)))
@@ -16235,7 +16282,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     min_grade = str(ud.get("minGrade") or ("A+" if fl.get("gradeAPlusOnly", False) else "A")).upper()
     max_misses = 0 if min_grade == "A+" else (1 if min_grade == "A" else (2 if min_grade == "B" else 99))
     # v190 Hard Time/Session Shields: NEVER bypassable by Whale Order-Flow Override or grade misses!
-    if bool(fl.get("pureCryptoOnly", True)) and _is_v214_stock_perp(sym):
+    if bool(fl.get("pureCryptoOnly", False)) and _is_v214_stock_perp(sym):
         return None, 0, ["Pure Crypto Only (Stock/ETF Perp Blocked)"]
     if _is_weekend_stock_perp_blocked(sym):
         return None, 0, ["Weekend Stock/ETF Perp Guard (Sat 03:30–Mon 04:30 IST · US Markets Closed)"]
@@ -16268,9 +16315,9 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     sl_swing = max(2, min(15, int(float(ud.get("slSwing") or 5))))
     sl_atr_m = max(0.0, min(3.0, float(ud.get("slAtrMult") if ud.get("slAtrMult") is not None else 0.25)))
     sl_fb_atr = max(1.0, min(4.0, float(ud.get("slFallbackAtrMult") or 2.25)))
-    tp1_r = max(0.5, float(ud.get("tp1R") or 1.0))
-    tp2_r = max(1.0, float(ud.get("tp2R") or 2.2))
-    tp3_r = max(1.5, float(ud.get("tp3R") or 3.5))
+    tp1_r = max(0.5, float(ud.get("tp1R") or 1.2))
+    tp2_r = max(1.0, float(ud.get("tp2R") or 2.0))
+    tp3_r = max(1.5, float(ud.get("tp3R") or 3.0))
     # v109 11-Candle Confirmed Swing High/Low (pivotlow(low, 5, 5) / pivothigh(high, 5, 5)) + 0.25 * ATR(14)
     # Fallback (if no valid confirmed swing on the protective side of entry): 2.0*ATR14 + 0.25*ATR14 = 2.25*ATR14
     confirmed_swing = None
@@ -16328,7 +16375,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
     rr1_act = abs(tp1_px - c_now) / actual_sl_dist
     rr2_act = abs(tp2_px - c_now) / actual_sl_dist
     rr3_act = abs(tp3_px - c_now) / actual_sl_dist
-    blended_rr = (0.30 * rr1_act) + (0.40 * rr2_act) + (0.30 * rr3_act)
+    blended_rr = (0.45 * rr1_act) + (0.20 * rr2_act) + (0.15 * rr3_act) + (0.20 * max(rr3_act, 4.2))
     if bool(fl.get("feeKillerGate", True)):
         if min_tp1_move_pct > 0 and tp1_move_pct < min_tp1_move_pct:
             failed.append(f"Fee-Killer: TP1 {tp1_move_pct:.2f}%<{min_tp1_move_pct:.2f}%")
@@ -16358,6 +16405,7 @@ def _ap_verify_institutional_aplus(sym, side, interval="15m"):
         "taker_buy_pct": round(taker_buy_pct * 100.0, 1) if has_taker_flow else None,
         "real_ob_score": f"{real_ob_info['passed']}/{real_ob_info['total']}" if (real_ob_info and real_ob_info.get("total")) else None,
         "whale_override": bool(real_ob_info and real_ob_info.get("whale_override")),
+        "squeeze_bonus": bool(real_ob_info and real_ob_info.get("squeeze_bonus")),
     }, len(active_checks), []
 
 
@@ -17423,9 +17471,9 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 return cur_ex_sl >= target_sl * (1.0 - _tol)
             return cur_ex_sl <= target_sl * (1.0 + _tol)
 
-        # v63 Stage 0: HARD MAX-LOSS (10%) & BREACHED-SL ENFORCEMENT ON COINSWITCH PRO!
+        # v63 Stage 0: HARD MAX-LOSS (7%) & BREACHED-SL ENFORCEMENT ON COINSWITCH PRO!
         try:
-            max_loss_cap = max(1.0, float(CLOUD_AUTOPILOT.get("max_loss_pct") or 10.0))
+            max_loss_cap = max(1.0, float(CLOUD_AUTOPILOT.get("max_loss_pct") or 7.0))
             pos_lev = 0.0
             try:
                 pos_lev = float(str(p.get("leverage") or "0").replace("x", "").replace("X", "").strip() or 0)
@@ -17867,10 +17915,10 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                                 f"Live CoinSwitch PRO SL shifted to ${_cs_fmt_sl_price(_safe_fast, symbol=sym)} · Mark ${_cs_fmt_sl_price(mark, symbol=sym)}",
                             )
 
-        # Stage 4 (v180): Continuous Live MTF v12.7 Supertrend(10, 2.9) Trailing SL & Flip Exit on CoinSwitch PRO!
-        # Applies to ALL current and upcoming trades on their exact timeframe (1m..1d).
+        # Stage 4 (v247-OMEGA): Activate Live Supertrend(10, 2.9) Runner Trailing immediately at TP3 (3.0R) with TP2 floor!
         _st_stage_active = (
-            bool(tr.get("tp4_hit"))
+            bool(tr.get("tp3_hit"))
+            or bool(tr.get("tp4_hit"))
             or _trail_mode == "ST_IMMEDIATE"
         )
         if _st_stage_active:
@@ -18050,9 +18098,10 @@ def _get_coinswitch_recent_trades_locked(days=0, force=False):
     if days and days > 0:
         start_dt = now_dt - timedelta(days=days)
     else:
-        # v244-APEX: Walk back from Today to 05 Nov 2026 so TF Selection scores ALL real executed Open-Window trades since Nov 5
-        # (blocked-hour trades are strictly excluded by _v232_filter_trades_open_window_dec17; pnlStartDate remains 2026-12-17)
-        start_str = "2026-11-05"
+        # v247-OMEGA: Walk back from Today to 17 Dec 2026 (pure Vibranium OB stats -> unlocks 5m fastest!)
+        start_str = str(get_user_defaults().get("pnlStartDate") or "2026-12-17").strip()
+        if start_str < "2026-12-17":
+            start_str = "2026-12-17"
         try:
             start_dt = datetime.strptime(start_str, "%Y-%m-%d").replace(tzinfo=IST_TZ)
         except Exception:
@@ -18515,7 +18564,7 @@ def _get_coinswitch_recent_trades_locked(days=0, force=False):
         "rolling_tf_window": ROLLING_TF_WINDOW,
         "tf_ist_filtered": False,
         "tf_open_window_filtered": _tf_open_filtered,
-        "tf_scoring_start_date": "2026-11-05",
+        "tf_scoring_start_date": "2026-12-17",
         "cs_rt_balance_gate": {
             "actual_equity_usd": _cs_bal_snap_rt.get("actual_equity_usd", 0.0),
             "total_open_upnl": _cs_bal_snap_rt.get("total_open_upnl", 0.0),
@@ -18586,9 +18635,9 @@ def run_2day_setup_audit():
     max_misses = 0 if min_grade == "A+" else (1 if min_grade == "A" else (2 if min_grade == "B" else 99))
     min_sl_frac = max(0.002, float(ud.get("minSlPct") or 0.45) / 100.0) if fl.get("minSl", True) else 0.002
     max_sl_frac = max(min_sl_frac + 0.002, float(ud.get("maxSlPct") or 2.0) / 100.0)
-    tp1_r = max(0.5, float(ud.get("tp1R") or 1.0))
-    tp2_r = max(1.0, float(ud.get("tp2R") or 2.2))
-    tp3_r = max(1.5, float(ud.get("tp3R") or 3.5))
+    tp1_r = max(0.5, float(ud.get("tp1R") or 1.2))
+    tp2_r = max(1.0, float(ud.get("tp2R") or 2.0))
+    tp3_r = max(1.5, float(ud.get("tp3R") or 3.0))
 
     cs_listed = _ap_get_coinswitch_listed_symbols()
     _audit_pure_crypto = bool((fl or {}).get("pureCryptoOnly", False))
@@ -19400,7 +19449,7 @@ def _run_cloud_autopilot_once():
     _max_same_side = max(2, min(15, int(float((_ud_ws.get("autoExec") or {}).get("maxSameSideOpen") or 9))))
     _open_longs_cnt = sum(1 for p in live_pos if str(p.get("side") or "").upper() in ("BUY", "LONG"))
     _open_shorts_cnt = sum(1 for p in live_pos if str(p.get("side") or "").upper() in ("SELL", "SHORT"))
-    _use_same_side_cap = bool(_fl_bot.get("sameSideCorrCap", True))
+    _use_same_side_cap = bool(_fl_bot.get("sameSideCorrCap", False))
     _corr_cap_lock = threading.Lock()
 
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
@@ -19562,12 +19611,16 @@ def _run_cloud_autopilot_once():
 
     def _submit_one_ap(q_item):
         sym, side, setup, s_key = q_item
+        # v247-OMEGA Whale-Squeeze Conviction Sizing: 1.25x margin ONLY on 100% A+ + Whale Override + Squeeze Bonus (still capped at 7% SL!)
+        _conv_mult = 1.25 if (setup.get("whale_override") and setup.get("squeeze_bonus")) else 1.0
+        _max_cap_m = float((_ae_cfg.get("compoundMaxUsd") if isinstance(_ae_cfg, dict) else 1500.0) or 1500.0)
+        _eff_m_ord = round(min(_max_cap_m, max(10.0, tier_margin * float((_tf_weight_map.get(str(setup.get("tf") or "").strip().lower(), 1.0))) * _conv_mult)), 2)
         _ord_payload = {
             "broker": "coinswitch_hft",
             "symbol": sym,
             "side": side,
             "order_type": _entry_ot,
-            "qty": (tier_margin * 10.0) / max(1e-8, setup["entry"]),
+            "qty": (_eff_m_ord * 10.0) / max(1e-8, setup["entry"]),
             "price": setup["entry"],
             "stop": setup["sl"],
             "target": setup["tp1"],
@@ -19575,7 +19628,7 @@ def _run_cloud_autopilot_once():
             "target3": setup["tp3"],
             "auto_tpsl": True,
             "prevent_duplicate": True,
-            "fixed_margin_usd": round(max(10.0, tier_margin * float((_tf_weight_map.get(str(setup.get("tf") or "").strip().lower(), 1.0)))), 2),
+            "fixed_margin_usd": _eff_m_ord,
             "max_loss_pct": CLOUD_AUTOPILOT["max_loss_pct"],
             "leverage": "MAX",
             "margin_type": "ISOLATED",
