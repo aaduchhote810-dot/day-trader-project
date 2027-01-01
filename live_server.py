@@ -6031,15 +6031,22 @@ def _v236_get_market_open_cooldown_status(settle_mins=15, now_utc=None, pure_cry
 # Blocked 30-min IST slots (12/48 = 6.0h blocked, 36/48 = 18.0h open; keeping 20:15-20:29 open):
 #   01:30-01:59 (3), 05:00-06:59 (10,11,12,13), 14:30-14:59 (29),
 #   15:30-16:59 (31,32,33), 18:30-18:59 (37), 20:30-20:59 (41), 21:30-21:59 (43)
-# v244-APEX (Loss >= $10 Precision Shield): Seeded with 22 blocked 15m slots (5.50h Blocked / 18.50h Open) + :30-:32 UTC 1H Open Pause
-_V231_BLOCKED_IST_SLOTS_15M = frozenset({16, 19, 25, 26, 28, 30, 31, 40, 50, 52, 58, 62, 64, 69, 75, 78, 80, 82, 83, 88, 91, 94})
+# v247.1-OMEGA-SHIELD (Option B — 4-Tier Dynamic Self-Adapting IST Power Shield):
+# - Tier X (HARD BLOCK 0.00x): 32 blocked 15m slots (Net <= -$5.00; 8.00h Blocked / 16.00h Open) + :30-:32 UTC 1H Open Pause
+# - Tier B (CAUTION 0.50x): 9 mild-bleed 15m slots (-$2.00 to -$4.99) + staged re-entry for Shadow-unblocked hours
+# - Tier S (PRIME POWER 1.30x): 5 golden trend hours (02, 09, 10, 14, 15h IST; PF 2.08x-15.11x; capped at 1.45x w/ Whale-Squeeze; disabled on Holidays)
+# - Tier A (NORMAL 1.00x): Standard profitable open 15m slots
+_V231_BLOCKED_IST_SLOTS_15M = frozenset({0, 4, 6, 8, 16, 19, 25, 26, 28, 29, 30, 31, 40, 50, 52, 58, 62, 64, 65, 66, 67, 69, 74, 75, 78, 80, 82, 83, 87, 88, 91, 94})
+_V247_CAUTION_IST_SLOTS_15M = frozenset({12, 13, 18, 27, 45, 47, 53, 79, 81})
+_V247_PRIME_IST_HOURS = frozenset({2, 9, 10, 14, 15})
 _V231_BLOCKED_IST_SLOTS_30M = frozenset({0, 6, 8, 9, 12, 13, 14, 15, 26, 29, 31, 32, 33, 37, 39, 40, 41, 45, 47})  # legacy compat reference
-_V231_BLOCKED_SCHEDULE_LABEL = "04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:14, 07:30-07:59, 10:00-10:14, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:14, 17:15-17:29, 18:45-18:59, 19:30-19:44, 20:00-20:14, 20:30-20:59, 22:00-22:14, 22:45-22:59, 23:30-23:44 IST + :30-:32 UTC 1H Open"
+_V231_BLOCKED_SCHEDULE_LABEL = "00:00-00:14, 01:00-01:14, 01:30-01:44, 02:00-02:14, 04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:59, 10:00-10:14, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:59, 17:15-17:29, 18:30-18:59, 19:30-19:44, 20:00-20:14, 20:30-20:59, 21:45-22:14, 22:45-22:59, 23:30-23:44 IST + :30-:32 UTC 1H Open"
 
-# === v245-ADAPTIVE WEEKLY ROLLING SELF-ADAPTING IST SHIELD (Starts 31 Dec 2026) ===
+# === v247.1-OMEGA-SHIELD WEEKLY ROLLING SELF-ADAPTING 4-TIER IST SHIELD (Starts 31 Dec 2026) ===
 # - Auto-BLOCKS any 1h IST zone whose rolling 21-day executed trades hit Net <= -max($35, 0.85*margin) with N>=6 & PF<0.80x
 # - Background Shadow Engine tracks paper signals inside blocked IST zones & auto-UNBLOCKS on Weekly Sunday 23:50 IST
-#   rebalance once shadow proves N>=8, WR>=65%, PF>=1.25x, Net>$0
+#   rebalance into STAGED CAUTION (0.50x) first once shadow proves N>=8, WR>=65%, PF>=1.25x, Net>$0
+# - Auto-PROMOTES open hours to PRIME (1.30x) at N>=12, WR>=65%, PF>=2.00x, Net>$0; auto-DEMOTES if N>=8 & (PF<1.50x or Net<=0)
 # - Hard Safety Floor: NEVER blocks >10h/day (<=40 slots), always guarantees >=14.0h Open/day!
 _IST_ROLLING_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ist_rolling_shield.json")
 _IST_ROLLING_LOCK = threading.Lock()
@@ -6049,12 +6056,14 @@ _IST_ROLLING_STATE = {
     "anchor_date": "2026-12-31",
     "dynamic_added_hours": [],
     "dynamic_unblocked_hours": [],
+    "dynamic_prime_hours": sorted(_V247_PRIME_IST_HOURS),
+    "dynamic_caution_hours": [],
     "shadow_open": [],
     "shadow_closed": [],
     "last_weekly_iso": "",
     "last_eval_ts": 0.0,
     "last_shadow_scan_ts": 0.0,
-    "last_rebalance_ist": "Seeded 31 Dec 2026",
+    "last_rebalance_ist": "Seeded v247.1 4-Tier (16h Open)",
     "scaled_threshold_usd": 35.0,
     "peak_equity_usd": 0.0,
 }
@@ -6066,7 +6075,7 @@ def _load_ist_rolling_state():
                 _d = json.load(_f)
             if isinstance(_d, dict):
                 with _IST_ROLLING_LOCK:
-                    for _k in ("dynamic_added_hours", "dynamic_unblocked_hours", "shadow_open", "shadow_closed", "last_weekly_iso", "last_rebalance_ist", "scaled_threshold_usd", "peak_equity_usd"):
+                    for _k in ("dynamic_added_hours", "dynamic_unblocked_hours", "dynamic_prime_hours", "dynamic_caution_hours", "shadow_open", "shadow_closed", "last_weekly_iso", "last_rebalance_ist", "scaled_threshold_usd", "peak_equity_usd"):
                         if _k in _d:
                             _IST_ROLLING_STATE[_k] = _d[_k]
     except Exception:
@@ -6079,6 +6088,8 @@ def _save_ist_rolling_state():
                 "anchor_date": _IST_ROLLING_STATE.get("anchor_date", "2026-12-31"),
                 "dynamic_added_hours": list(_IST_ROLLING_STATE.get("dynamic_added_hours") or []),
                 "dynamic_unblocked_hours": list(_IST_ROLLING_STATE.get("dynamic_unblocked_hours") or []),
+                "dynamic_prime_hours": list(_IST_ROLLING_STATE.get("dynamic_prime_hours") if _IST_ROLLING_STATE.get("dynamic_prime_hours") is not None else sorted(_V247_PRIME_IST_HOURS)),
+                "dynamic_caution_hours": list(_IST_ROLLING_STATE.get("dynamic_caution_hours") or []),
                 "shadow_open": list(_IST_ROLLING_STATE.get("shadow_open") or [])[-24:],
                 "shadow_closed": list(_IST_ROLLING_STATE.get("shadow_closed") or [])[-400:],
                 "last_weekly_iso": str(_IST_ROLLING_STATE.get("last_weekly_iso") or ""),
@@ -6094,7 +6105,7 @@ def _save_ist_rolling_state():
 _load_ist_rolling_state()
 
 def _get_active_blocked_ist_slots_15m():
-    """Returns live active blocked 15m slots = (Seed 22 slots - Shadow-Unblocked Hours) + Dynamically-Blocked Hours,
+    """Returns live active blocked 15m slots = (Seed 32 slots - Shadow-Unblocked Hours) + Dynamically-Blocked Hours,
     strictly capped at <=40 slots (10.0h blocked -> >=14.0h Open Floor guaranteed)."""
     with _IST_ROLLING_LOCK:
         _added_h = [int(h) for h in (_IST_ROLLING_STATE.get("dynamic_added_hours") or []) if 0 <= int(h) <= 23]
@@ -6108,6 +6119,45 @@ def _get_active_blocked_ist_slots_15m():
         if (len(active) + len(_new_only)) <= _IST_ROLLING_MAX_BLOCKED_SLOTS:
             active |= _new_only
     return frozenset(active)
+
+def _get_active_caution_ist_slots_15m():
+    """Returns active Tier B Caution (0.50x) 15m slots = seed 9 mild bleeders + staged Shadow-unblocked hours (excluding blocked)."""
+    blk = _get_active_blocked_ist_slots_15m()
+    with _IST_ROLLING_LOCK:
+        _caut_h = {int(h) for h in (_IST_ROLLING_STATE.get("dynamic_caution_hours") or []) if 0 <= int(h) <= 23}
+    out = set(_V247_CAUTION_IST_SLOTS_15M)
+    for _h in _caut_h:
+        out |= {_h * 4, _h * 4 + 1, _h * 4 + 2, _h * 4 + 3}
+    return frozenset(out - blk)
+
+def _get_active_prime_ist_hours():
+    """Returns active Tier S Prime Power (1.30x) IST hours (auto-promoted/demoted on Weekly Sunday rebalance)."""
+    with _IST_ROLLING_LOCK:
+        _raw = _IST_ROLLING_STATE.get("dynamic_prime_hours")
+        _ph = {int(h) for h in (_raw if _raw is not None else _V247_PRIME_IST_HOURS) if 0 <= int(h) <= 23}
+        _caut_h = {int(h) for h in (_IST_ROLLING_STATE.get("dynamic_caution_hours") or []) if 0 <= int(h) <= 23}
+    return frozenset(_ph - _caut_h)
+
+def _get_ist_4tier_slot_info(dt_ist=None):
+    """v247.1-OMEGA-SHIELD 4-Tier Dynamic IST Power Engine:
+    Returns (tier_code, mult, label):
+      - BLOCK   (0.00x): Hard-blocked 15m slot or :30-:32 UTC 1H open pause
+      - HOLIDAY (1.00x): Global Holiday active (base margin already cut 50% in _ap_wallet_margin_tier; strictly disables Prime 1.30x!)
+      - CAUTION (0.50x): Mild-bleed 15m slot or staged Shadow-unblocked hour
+      - PRIME   (1.30x): Golden high-PF open hour (capped at 1.45x combined w/ Whale-Squeeze)
+      - NORMAL  (1.00x): Standard profitable open slot"""
+    now_ist = dt_ist or datetime.now(IST_TZ)
+    is_blk, slot_idx, _ = _v231_is_ist_slot_blocked(now_ist)
+    if is_blk:
+        return "BLOCK", 0.0, "HARD BLOCK 0.00x"
+    _is_hol, _ = _is_global_market_holiday_ist(now_ist)
+    if _is_hol:
+        return "HOLIDAY", 1.0, "HOLIDAY 50% (Prime Off)"
+    if slot_idx in _get_active_caution_ist_slots_15m():
+        return "CAUTION", 0.50, "CAUTION 0.50x"
+    if now_ist.hour in _get_active_prime_ist_hours():
+        return "PRIME", 1.30, "PRIME POWER 1.30x"
+    return "NORMAL", 1.00, "NORMAL 1.00x"
 
 def _format_ist_15m_schedule_label(slots_set):
     s = sorted(int(x) for x in (slots_set or []) if 0 <= int(x) < 96)
@@ -6338,10 +6388,13 @@ def _v245_evaluate_rolling_ist_shield(force_weekly=False):
                     b["gl"] += abs(npnl)
         added_h = list(_IST_ROLLING_STATE.get("dynamic_added_hours") or [])
         unblk_h = list(_IST_ROLLING_STATE.get("dynamic_unblocked_hours") or [])
+        prime_h = list(_IST_ROLLING_STATE.get("dynamic_prime_hours") if _IST_ROLLING_STATE.get("dynamic_prime_hours") is not None else sorted(_V247_PRIME_IST_HOURS))
+        caut_h = list(_IST_ROLLING_STATE.get("dynamic_caution_hours") or [])
         _IST_ROLLING_STATE["scaled_threshold_usd"] = scaled_thresh
 
     newly_blocked = []
     newly_unblocked = []
+    prime_changes = []
     cur_active_slots = set(_get_active_blocked_ist_slots_15m())
 
     # 1. Auto-BLOCK any 1h zone hitting Net <= -max($35, 0.85*margin) with N>=6 & PF<0.80x
@@ -6360,11 +6413,25 @@ def _v245_evaluate_rolling_ist_shield(force_weekly=False):
                 added_h.append(h)
                 if h in unblk_h:
                     unblk_h.remove(h)
+                if h in prime_h:
+                    prime_h.remove(h)
+                if h in caut_h:
+                    caut_h.remove(h)
                 cur_active_slots |= new_only
                 newly_blocked.append((h, net_v, cnt_v, pf_v))
 
-    # 2. Weekly Sunday Rebalance: Auto-UNBLOCK any blocked hour whose Background Shadow proves N>=8, WR>=65%, PF>=1.25x, Net>0
+    # 2. Weekly Sunday Rebalance:
+    #    (a) Staged Shadow Auto-Unblock -> enters CAUTION 0.50x first before graduating to NORMAL 1.00x
+    #    (b) Graduate staged Caution hours to NORMAL 1.00x once real trades prove N>=6, WR>=55%, PF>=1.15x, Net>0
+    #    (c) Auto-Promote / Auto-Demote PRIME POWER (1.30x) hours from rolling 21d live trades
     if do_weekly:
+        for h in list(caut_h):
+            rb = hr_real[h]
+            if rb["n"] >= 6:
+                rwr = (rb["w"] / rb["n"]) * 100.0
+                rpf = (rb["gw"] / rb["gl"]) if rb["gl"] > 0 else 99.0
+                if rwr >= 55.0 and rpf >= 1.15 and rb["net"] > 0.0:
+                    caut_h.remove(h)
         seed_hrs = {s // 4 for s in _V231_BLOCKED_IST_SLOTS_15M}
         cand_unblk_hrs = sorted((seed_hrs | set(added_h)) - set(unblk_h))
         for h in cand_unblk_hrs:
@@ -6377,32 +6444,51 @@ def _v245_evaluate_rolling_ist_shield(force_weekly=False):
                         added_h.remove(h)
                     if h not in unblk_h:
                         unblk_h.append(h)
+                    if h not in caut_h:
+                        caut_h.append(h)  # Staged 0.50x Caution re-entry!
                     newly_unblocked.append((h, swr, spf, sb["n"]))
+        for h in range(24):
+            rb = hr_real[h]
+            rpf = (rb["gw"] / rb["gl"]) if rb["gl"] > 0 else (99.0 if rb["gw"] > 0 else 0.0)
+            rwr = (rb["w"] / rb["n"] * 100.0) if rb["n"] > 0 else 0.0
+            if h in prime_h:
+                if (h in added_h) or (rb["n"] >= 8 and (rpf < 1.50 or rb["net"] <= 0.0)):
+                    prime_h.remove(h)
+                    prime_changes.append(f"-{h:02d}h")
+            else:
+                h_open_q = sum(1 for q in range(4) if (h * 4 + q) not in cur_active_slots)
+                if h_open_q >= 2 and h not in caut_h and rb["n"] >= 12 and rwr >= 65.0 and rpf >= 2.00 and rb["net"] > 0.0:
+                    prime_h.append(h)
+                    prime_changes.append(f"+{h:02d}h")
 
-    changed = bool(newly_blocked or newly_unblocked or do_weekly)
+    changed = bool(newly_blocked or newly_unblocked or prime_changes or do_weekly)
     if changed:
         with _IST_ROLLING_LOCK:
             _IST_ROLLING_STATE["dynamic_added_hours"] = sorted(set(added_h))
             _IST_ROLLING_STATE["dynamic_unblocked_hours"] = sorted(set(unblk_h))
+            _IST_ROLLING_STATE["dynamic_prime_hours"] = sorted(set(prime_h))
+            _IST_ROLLING_STATE["dynamic_caution_hours"] = sorted(set(caut_h))
             if do_weekly:
                 _IST_ROLLING_STATE["last_weekly_iso"] = iso_key
             _IST_ROLLING_STATE["last_rebalance_ist"] = now_ist.strftime("%d %b %I:%M %p IST")
         _save_ist_rolling_state()
-        if newly_blocked or newly_unblocked or do_weekly:
+        if newly_blocked or newly_unblocked or prime_changes or do_weekly:
             try:
                 _eff_slots = _get_active_blocked_ist_slots_15m()
                 _open_h = round((96 - len(_eff_slots)) * 0.25, 2)
                 _blk_h = round(len(_eff_slots) * 0.25, 2)
                 _blk_str = ", ".join(f"{h:02d}:00 ({nv:+.2f}·{cn}tr)" for h, nv, cn, _ in newly_blocked) or "None"
-                _unb_str = ", ".join(f"{h:02d}:00 ({wr:.0f}%·PF {pf:.2f}x·{cn}sim)" for h, wr, pf, cn in newly_unblocked) or "None"
-                _hdr = "🔄 <b>WEEKLY ROLLING IST SHIELD REBALANCE</b>" if do_weekly else "🛡️ <b>IST SHIELD AUTO-BLOCK TRIGGERED</b>"
+                _unb_str = ", ".join(f"{h:02d}:00→0.5x ({wr:.0f}%·PF {pf:.2f}x·{cn}sim)" for h, wr, pf, cn in newly_unblocked) or "None"
+                _prm_str = ",".join(f"{h:02d}h" for h in sorted(set(prime_h))) or "None"
+                _hdr = "🔄 <b>WEEKLY ROLLING 4-TIER OMEGA-SHIELD REBALANCE</b>" if do_weekly else "🛡️ <b>IST SHIELD AUTO-BLOCK TRIGGERED</b>"
                 send_desk_telegram(
                     f"{_hdr}\n"
                     f"━━━━━━━━━━━━━━━━━━━━\n"
                     f"• <b>Active Window:</b> <code>{_open_h}h Open / {_blk_h}h Blocked</code> (≥14h Floor)\n"
+                    f"• <b>Prime 1.30x Hours:</b> <code>{_prm_str}</code>\n"
                     f"• <b>Scaled Trigger:</b> <code>-${scaled_thresh:.2f}</code> (N≥6 · PF&lt;0.80x · 21d Rolling)\n"
                     f"• <b>Newly Blocked:</b> <code>{_blk_str}</code>\n"
-                    f"• <b>Shadow Auto-Unblocked:</b> <code>{_unb_str}</code>"
+                    f"• <b>Shadow Staged Unblock:</b> <code>{_unb_str}</code>"
                 )
             except Exception:
                 pass
@@ -15976,6 +16062,9 @@ def _get_ist_7d_shield_status(trades_override=None):
     _open_ist_h_hdr = round((96 - len(_active_ist_slots_hdr)) * 0.25, 2)
     _blk_ist_h_hdr = round(len(_active_ist_slots_hdr) * 0.25, 2)
     _sched_ist_lbl_hdr = _format_ist_15m_schedule_label(_active_ist_slots_hdr)
+    _ist_4tier_code_hdr, _ist_4tier_mult_hdr, _ist_4tier_lbl_hdr = _get_ist_4tier_slot_info()
+    _ist_prime_hrs_hdr = sorted(_get_active_prime_ist_hours())
+    _ist_caut_slots_hdr = sorted(_get_active_caution_ist_slots_15m())
     with _IST_ROLLING_LOCK:
         _ist_roll_meta = {
             "enabled": True,
@@ -15983,9 +16072,11 @@ def _get_ist_7d_shield_status(trades_override=None):
             "scaled_threshold_usd": float(_IST_ROLLING_STATE.get("scaled_threshold_usd") or 35.0),
             "dynamic_added_hours": list(_IST_ROLLING_STATE.get("dynamic_added_hours") or []),
             "dynamic_unblocked_hours": list(_IST_ROLLING_STATE.get("dynamic_unblocked_hours") or []),
+            "dynamic_prime_hours": _ist_prime_hrs_hdr,
+            "dynamic_caution_hours": list(_IST_ROLLING_STATE.get("dynamic_caution_hours") or []),
             "shadow_open_count": len(_IST_ROLLING_STATE.get("shadow_open") or []),
             "shadow_closed_count": len(_IST_ROLLING_STATE.get("shadow_closed") or []),
-            "last_rebalance_ist": str(_IST_ROLLING_STATE.get("last_rebalance_ist") or "Seeded 31 Dec 2026"),
+            "last_rebalance_ist": str(_IST_ROLLING_STATE.get("last_rebalance_ist") or "Seeded v247.1 4-Tier"),
         }
     return {
         "ist_shield_enabled": _enabled,
@@ -15996,6 +16087,11 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_entry_blocked_hours": _entry_blk,
         "ist_entry_open_hours": _entry_open,
         "ist_entry_blocked_slots_15m": sorted(_active_ist_slots_hdr),
+        "ist_entry_caution_slots_15m": _ist_caut_slots_hdr,
+        "ist_prime_hours": _ist_prime_hrs_hdr,
+        "ist_4tier_code": _ist_4tier_code_hdr,
+        "ist_4tier_mult": _ist_4tier_mult_hdr,
+        "ist_4tier_label": _ist_4tier_lbl_hdr,
         "ist_entry_blocked_slots_30m": sorted(_V231_BLOCKED_IST_SLOTS_30M),
         "ist_entry_open_hours_count": _open_ist_h_hdr,
         "ist_entry_blocked_hours_count": _blk_ist_h_hdr,
@@ -19615,10 +19711,13 @@ def _run_cloud_autopilot_once():
 
     def _submit_one_ap(q_item):
         sym, side, setup, s_key = q_item
-        # v247-OMEGA Whale-Squeeze Conviction Sizing: 1.25x margin ONLY on 100% A+ + Whale Override + Squeeze Bonus (still capped at 7% SL!)
+        # v247.1-OMEGA-SHIELD: 4-Tier Dynamic IST Power Sizing (Prime 1.30x / Normal 1.00x / Caution 0.50x)
+        # combined with v247-OMEGA Whale-Squeeze (1.25x), strictly capped at 1.45x max & Prime disabled on Global Holidays!
+        _ist_tier_code, _ist_tier_mult, _ist_tier_lbl = _get_ist_4tier_slot_info()
         _conv_mult = 1.25 if (setup.get("whale_override") and setup.get("squeeze_bonus")) else 1.0
+        _combined_mult = min(1.45, _ist_tier_mult * _conv_mult)
         _max_cap_m = float((_ae_cfg.get("compoundMaxUsd") if isinstance(_ae_cfg, dict) else 1500.0) or 1500.0)
-        _eff_m_ord = round(min(_max_cap_m, max(10.0, tier_margin * float((_tf_weight_map.get(str(setup.get("tf") or "").strip().lower(), 1.0))) * _conv_mult)), 2)
+        _eff_m_ord = round(min(_max_cap_m, max(10.0, tier_margin * float((_tf_weight_map.get(str(setup.get("tf") or "").strip().lower(), 1.0))) * _combined_mult)), 2)
         _ord_payload = {
             "broker": "coinswitch_hft",
             "symbol": sym,
