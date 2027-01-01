@@ -1538,7 +1538,7 @@ def execute_broker_order(payload):
 
                   if _was_limit_entry:
                       _exec_via = "MAKER"
-                      # v243-MAXPRO Maker-First Fill Engine (0.5c-512mb tuned): 14s Post-Only, 2 passive re-pegs (5s & 9s, <=0.06% chase), 0.05% Market fallback cap
+                      # v246-APEX-TURBO Maker-First Fill Engine: 14s Post-Only, 2 passive re-pegs (5s & 9s, <=0.12% chase), 0.15% Market fallback cap (recovers fast A+ breakouts)
                       _maker_start_ts = time.time()
                       _maker_deadline = _maker_start_ts + 14.0
                       _repeg_count = 0
@@ -1556,7 +1556,7 @@ def execute_broker_order(payload):
                           if _now_mk >= _maker_deadline:
                               break
                           _mk_elap = _now_mk - _maker_start_ts
-                          # Passive re-peg at ~5s and ~9s to fresh bid1/ask1 if price hasn't chased >0.06%
+                          # Passive re-peg at ~5s and ~9s to fresh bid1/ask1 if price hasn't chased >0.12% (0% Maker fee preserved)
                           if ((_repeg_count == 0 and _mk_elap >= 5.0) or (_repeg_count == 1 and _mk_elap >= 9.0)) and is_maker_post and _ref_sig_px > 0:
                               _repeg_count += 1
                               try:
@@ -1566,7 +1566,7 @@ def execute_broker_order(payload):
                                   _a1_rp = float(_tl_rp.get("ask1Price") or 0.0)
                                   _lp_rp = float(_tl_rp.get("lastPrice") or 0.0)
                                   _new_mk = (_b1_rp if _b1_rp > 0 else _lp_rp) if side == "BUY" else (_a1_rp if _a1_rp > 0 else _lp_rp)
-                                  _chased_rp = (_new_mk > _ref_sig_px * 1.0006) if side == "BUY" else (_new_mk < _ref_sig_px * 0.9994)
+                                  _chased_rp = (_new_mk > _ref_sig_px * 1.0012) if side == "BUY" else (_new_mk < _ref_sig_px * 0.9988)
                                   if _new_mk > 0 and (not _chased_rp) and abs(_new_mk - float(maker_px or _ref_sig_px)) / _ref_sig_px >= 0.0001:
                                       _rp_term, _ = _cancel_unfilled_limit_terminal(_entry_oid, wait_sec=1.2)
                                       _filled_ok, _filled_qty, _filled_px, _last_ord_st = _check_hft_live_fill(_entry_oid)
@@ -1605,7 +1605,7 @@ def execute_broker_order(payload):
                                       _lp_ch = float(_tl_ch.get("lastPrice") or 0.0)
                                       if _lp_ch > 0:
                                           _chase_pct_val = ((_lp_ch - _ref_sig_px) / _ref_sig_px * 100.0) if side == "BUY" else ((_ref_sig_px - _lp_ch) / _ref_sig_px * 100.0)
-                                          if _chase_pct_val > 0.05:
+                                          if _chase_pct_val > 0.15:
                                               _chase_blocked = True
                                   except Exception:
                                       pass
@@ -1617,7 +1617,7 @@ def execute_broker_order(payload):
                                       "chase_blocked": True,
                                       "broker": "coinswitch_hft",
                                       "order_id": _entry_oid,
-                                      "error": f"{hft_sym} Maker Post-Only unfilled after 14s & price chased +{_chase_pct_val:.2f}% (>0.05% max) — skipped Taker Market chase (0% fee preserved).",
+                                      "error": f"{hft_sym} Maker Post-Only unfilled after 14s & price chased +{_chase_pct_val:.2f}% (>0.15% max) — skipped Taker Market chase (0% fee preserved).",
                                       "raw": res,
                                   }
                               _mkt_body = _build_hft_entry(entry_qty_str, suffix="-mktfb", force_market=True, include_sl=(not _sl_deferred), pos_idx=_used_pos_idx)
@@ -11946,7 +11946,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v244_1_apex_sniper"
+DESK_CONFIG_VERSION = "v246_apex_turbo"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -11966,7 +11966,7 @@ DEFAULT_USER_SETTINGS = {
     "trailMode": "FOUR_TP_STAIRCASE", "cloudTf": "TOP3_AUTO", "htfAlign4h1d": True, "coin3LossCooldown24h": True, "pnlStartDate": "2026-12-17",
     "budget": {"capital": 30, "riskPct": 7, "maxPosPct": 100, "bufferPct": 15},
     "autoExec": {
-        "marginUsd": 35, "maxLossPct": 7, "maxOpen": 50, "minVolUsd": 20000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
+        "marginUsd": 35, "maxLossPct": 7, "maxOpen": 50, "minVolUsd": 15000000, "constantRBaseRiskUsd": 4.20, "constantRBaseRiskPct": 0.35, "constantRMaxRiskUsd": 50.0, "maxPortfolioHeatPct": 8.5, "aPlusMoneyFlowMult": 1.0, "maxSameSideOpen": 18, "lossCooldownMin": 0,
         "entryOrderType": "MAKER_POST_ONLY", "autoCompound": True,
         "compoundMode": "SMOOTH_TAPER", "compoundBaseBal": 1000.0, "compoundStepBal": 100.0,
         "compoundStepUsd": 5.0, "compoundBelowBaseUsd": 30.0, "compoundLowTierUsd": 20.0, "compoundPct": 4.5, "compoundMaxUsd": 1500.0,
@@ -12987,10 +12987,10 @@ _CS_UNIVERSE_CACHE = {"ts": 0.0, "symbols": set()}
 _BOOT_AE = _USER_DEFAULTS_STATE.get("autoExec") or {}
 CLOUD_AUTOPILOT = {
     "enabled": os.environ.get("AUTO_PILOT_24X7", "true").strip().lower() not in ("0", "false", "off", "no"),
-    "interval_sec": max(12, int(os.environ.get("AUTO_PILOT_INTERVAL", "12") or 12)),
+    "interval_sec": max(8, int(os.environ.get("AUTO_PILOT_INTERVAL", "8") or 8)),
     "max_open": max(1, min(50, int(float(_BOOT_AE.get("maxOpen") or os.environ.get("AUTO_PILOT_MAX_OPEN", "50") or 50)))),
     "max_loss_pct": max(1.0, min(50.0, float(_BOOT_AE.get("maxLossPct") or os.environ.get("AUTO_PILOT_MAX_LOSS_PCT", "7") or 7.0))),
-    "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 20_000_000)),
+    "min_vol_usd": max(0.0, float(_BOOT_AE.get("minVolUsd") if _BOOT_AE.get("minVolUsd") is not None else 15_000_000)),
     "running": False,
     "last_scan_utc": "",
     "last_wallet_usd": 0.0,
@@ -15989,6 +15989,8 @@ def _get_ist_7d_shield_status(trades_override=None):
         "ist_session_mode": "PAUSED" if (_now_blk or _entry_now_blk) else ("HOLIDAY_50" if _is_hol_now else ("US_OPEN_50" if (_enabled and _hr_now in _half) else "FULL_100")),
         "daily_chop_brake_stage": int(CLOUD_AUTOPILOT.get("daily_chop_brake_stage") or (1 if CLOUD_AUTOPILOT.get("daily_chop_brake_active") else 0)),
         "daily_chop_brake_today_net": round(float(CLOUD_AUTOPILOT.get("daily_chop_brake_today_net") or 0.0), 2),
+        "daily_chop_brake_stage1_usd": round(float(CLOUD_AUTOPILOT.get("daily_chop_brake_stage1_usd") or 15.0), 2),
+        "daily_chop_brake_stage2_usd": round(float(CLOUD_AUTOPILOT.get("daily_chop_brake_stage2_usd") or 35.0), 2),
         "today_maker_pct": round(
             (lambda _r: (float(_r.get("maker") or 0) / max(1.0, float(_r.get("maker") or 0) + float(_r.get("taker") or 0))) * 100.0 if (float(_r.get("maker") or 0) + float(_r.get("taker") or 0)) > 0 else -1.0)(
                 ((_CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") or {}).get(datetime.now(IST_TZ).strftime("%Y-%m-%d")) or {})
@@ -19149,9 +19151,9 @@ def _run_cloud_autopilot_once():
     except Exception:
         pass
 
-    # v243-MAXPRO 2-Stage Daily Chop & Drawdown Brake (0ms RAM check; open TP/SL & runners stay 100% active):
-    #   - Stage 2 Pause: Today live net <= -$35.00 -> pause new entries until next IST day
-    #   - Stage 1 Brake: Today live net <= -$15.00 OR intraday pullback >= $22.50 OR flat holiday BTC chop (<1.8% 24h range & ADX<18) -> 50% margin
+    # v246-APEX-TURBO Compounding-Scaled 2-Stage Daily Chop & Drawdown Brake (0ms RAM check; open TP/SL & runners stay 100% active):
+    #   - Stage 1 (50% size): Today live net <= -max($15, 1.5% eq) OR intraday pullback >= 1.5x Stage1 OR flat BTC chop
+    #   - Stage 2 (Pause):    Today live net <= -max($35, 3.5% eq) -> pause new entries until next IST day
     try:
         _today_ist_cb = datetime.now(IST_TZ).strftime("%Y-%m-%d")
         _cb_roll = (_CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") or {}).get(_today_ist_cb) or {}
@@ -19166,11 +19168,16 @@ def _run_cloud_autopilot_once():
         elif _today_live_net_cb > _pk_box["peak"]:
             _pk_box["peak"] = _today_live_net_cb
         _intraday_dd_cb = max(0.0, _pk_box["peak"] - _today_live_net_cb)
+        _cb_s1_lim = round(max(15.0, float(live_eq or 0.0) * 0.015), 2)
+        _cb_s2_lim = round(max(35.0, float(live_eq or 0.0) * 0.035), 2)
+        _cb_dd_lim = round(_cb_s1_lim * 1.5, 2)
         CLOUD_AUTOPILOT["daily_chop_brake_today_net"] = _today_live_net_cb
-        if _today_live_net_cb <= -35.0:
+        CLOUD_AUTOPILOT["daily_chop_brake_stage1_usd"] = _cb_s1_lim
+        CLOUD_AUTOPILOT["daily_chop_brake_stage2_usd"] = _cb_s2_lim
+        if _today_live_net_cb <= (-_cb_s2_lim):
             CLOUD_AUTOPILOT["daily_chop_brake_stage"] = 2
             CLOUD_AUTOPILOT["daily_chop_brake_active"] = True
-            _cb_msg = f"Daily Chop Brake (-$35 Limit · Today ${_today_live_net_cb:+.2f})"
+            _cb_msg = f"Daily Chop Brake (-${_cb_s2_lim:.0f} / 3.5% Limit · Today ${_today_live_net_cb:+.2f})"
             CLOUD_AUTOPILOT["last_status"] = f"⛔ INACTIVE: {_cb_msg}"
             _ap_set_trade_block(True, _cb_msg)
             return
@@ -19179,7 +19186,7 @@ def _run_cloud_autopilot_once():
             float(_reg_now.get("adx") or 25.0) < 18.0
             and float(_reg_now.get("choppiness") or 45.0) >= 62.0
         )
-        if _today_live_net_cb <= -15.0 or _intraday_dd_cb >= 22.5 or _btc_chop_flat:
+        if _today_live_net_cb <= (-_cb_s1_lim) or _intraday_dd_cb >= _cb_dd_lim or _btc_chop_flat:
             tier_margin = round(max(15.0, tier_margin * 0.5), 2)
             CLOUD_AUTOPILOT["active_margin_usd"] = tier_margin
             CLOUD_AUTOPILOT["daily_chop_brake_stage"] = 1
@@ -19398,9 +19405,10 @@ def _run_cloud_autopilot_once():
 
     _is_hol_now, _hol_name = _is_global_market_holiday_ist()
     _is_pure_crypto_hol = bool(_fl_bot.get("pureCryptoOnly", True))
-    _eff_max_open = CLOUD_AUTOPILOT["max_open"] if _is_pure_crypto_hol else (min(3, CLOUD_AUTOPILOT["max_open"]) if _is_hol_now else CLOUD_AUTOPILOT["max_open"])
+    # v246-APEX-TURBO: Holiday Safe-Mode keeps 50% margin size while lifting Max Open from 3 -> 10 (10 x 50% = 5 normal slots)
+    _eff_max_open = CLOUD_AUTOPILOT["max_open"] if _is_pure_crypto_hol else (min(10, CLOUD_AUTOPILOT["max_open"]) if _is_hol_now else CLOUD_AUTOPILOT["max_open"])
     if len(live_pos) >= _eff_max_open:
-        _hol_tag = f"🎄 Holiday Safe-Mode ({_hol_name} · Max 3 Open · 50% Size) · " if _is_hol_now else ""
+        _hol_tag = f"🎄 Holiday Safe-Mode ({_hol_name} · Max 10 Open · 50% Size) · " if _is_hol_now else ""
         CLOUD_AUTOPILOT["last_status"] = f"{_hol_tag}At max open cap ({len(live_pos)}/{_eff_max_open}) · Monitoring {len(cs_listed) or len(cands)} CoinSwitch coins"
         _ap_set_trade_block(True, f"Max Open Cap Full ({len(live_pos)}/{_eff_max_open})")
         if top_cands:
@@ -19502,37 +19510,59 @@ def _run_cloud_autopilot_once():
     _ap_set_trade_block(False, "")
     executed_any = False
     best_near_miss = None
+    # v246-APEX-TURBO: Pre-filter valid A+ candidates & execute up to 4 simultaneously via ThreadPoolExecutor
+    # (eliminates 14s-42s sequential Maker queue lag on simultaneous candle-close signals!)
+    _ae_cfg = (get_user_defaults().get("autoExec") or {})
+    _entry_ot = str(_ae_cfg.get("entryOrderType") or "MAKER_POST_ONLY").upper()
+    _now_sk = time.time()
+    _sk_map = CLOUD_AUTOPILOT["executed_setup_keys"]
+    if isinstance(_sk_map, set):
+        _sk_map = {k: _now_sk + 900.0 for k in _sk_map}
+        CLOUD_AUTOPILOT["executed_setup_keys"] = _sk_map
+    _slots_left_scan = max(0, min(12, _eff_max_open - len(live_pos)))
+    if live_eq > 0.0 and tier_margin > 0.0:
+        _avail_slots_est = max(1, int(live_avail // max(10.0, tier_margin)))
+        _slots_left_scan = min(_slots_left_scan, _avail_slots_est)
+
+    _exec_queue = []
+    _queued_syms = set(open_syms)
+    _q_longs = _open_longs_cnt
+    _q_shorts = _open_shorts_cnt
     for sym, side, setup, pts, failed in results:
         if not setup:
             if failed and "Already open" not in failed[0]:
                 if best_near_miss is None or pts > best_near_miss[2]:
                     best_near_miss = (sym, side, pts, failed)
             continue
+        if len(_exec_queue) >= _slots_left_scan:
+            break
+        if sym in _queued_syms:
+            continue
         _ng_ok, _ng_reason, _ = _ap_check_deep_news_macro_guard(sym, side)
         if not _ng_ok:
             _ap_record_event("SKIP", sym, side, f"{sym} Blocked by Deep News/Macro Guard", _ng_reason)
             continue
         s_key = f"{sym}:{side}:{setup['sl']:.4f}"
-        _now_sk = time.time()
-        _sk_map = CLOUD_AUTOPILOT["executed_setup_keys"]
-        if isinstance(_sk_map, set):
-            _sk_map = {k: _now_sk + 2700.0 for k in _sk_map}
-            CLOUD_AUTOPILOT["executed_setup_keys"] = _sk_map
         if float(_sk_map.get(s_key) or 0.0) > _now_sk:
-            _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Duplicate Setup)", "Skipped: This exact A+ setup was already traded within 45m; waiting for a fresh setup.")
+            _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Duplicate Setup)", "Skipped: This exact A+ setup was already traded within 15m; waiting for a fresh setup.")
             continue
         if _use_same_side_cap:
-            with _corr_cap_lock:
-                if side == "BUY" and _open_longs_cnt >= _max_same_side:
-                    _ap_record_event("SKIP", sym, side, f"{sym} Blocked by Same-Side Lock", f"Same-Side Cap: {_open_longs_cnt}/{_max_same_side} Longs active")
-                    continue
-                if side == "SELL" and _open_shorts_cnt >= _max_same_side:
-                    _ap_record_event("SKIP", sym, side, f"{sym} Blocked by Same-Side Lock", f"Same-Side Cap: {_open_shorts_cnt}/{_max_same_side} Shorts active")
-                    continue
-        _ae_cfg = (get_user_defaults().get("autoExec") or {})
-        _entry_ot = str(_ae_cfg.get("entryOrderType") or "MAKER_POST_ONLY").upper()
-        _scaled_cr_risk = 0.0
-        oc, ores = execute_broker_order({
+            if side == "BUY" and _q_longs >= _max_same_side:
+                _ap_record_event("SKIP", sym, side, f"{sym} Blocked by Same-Side Lock", f"Same-Side Cap: {_q_longs}/{_max_same_side} Longs active")
+                continue
+            if side == "SELL" and _q_shorts >= _max_same_side:
+                _ap_record_event("SKIP", sym, side, f"{sym} Blocked by Same-Side Lock", f"Same-Side Cap: {_q_shorts}/{_max_same_side} Shorts active")
+                continue
+        _queued_syms.add(sym)
+        if side == "BUY":
+            _q_longs += 1
+        else:
+            _q_shorts += 1
+        _exec_queue.append((sym, side, setup, s_key))
+
+    def _submit_one_ap(q_item):
+        sym, side, setup, s_key = q_item
+        _ord_payload = {
             "broker": "coinswitch_hft",
             "symbol": sym,
             "side": side,
@@ -19552,10 +19582,25 @@ def _run_cloud_autopilot_once():
             "tf": str(setup.get("tf") or "").strip().lower(),
             "source": "cloud_autopilot",
             "confirm": "YES",
-        })
+        }
+        try:
+            oc, ores = execute_broker_order(_ord_payload)
+        except Exception as _ex_ord:
+            oc, ores = 500, {"ok": False, "error": str(_ex_ord)}
+        return (sym, side, setup, s_key, oc, ores)
+
+    _exec_outcomes = []
+    if len(_exec_queue) == 1:
+        _exec_outcomes = [_submit_one_ap(_exec_queue[0])]
+    elif len(_exec_queue) > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(_exec_queue))) as _ex_ord_pool:
+            _exec_outcomes = list(_ex_ord_pool.map(_submit_one_ap, _exec_queue))
+
+    _scaled_cr_risk = 0.0
+    for sym, side, setup, s_key, oc, ores in _exec_outcomes:
         if oc == 200 and isinstance(ores, dict) and ores.get("ok") and ores.get("filled", False):
             _now_sk_add = time.time()
-            CLOUD_AUTOPILOT["executed_setup_keys"][s_key] = _now_sk_add + 2700.0
+            CLOUD_AUTOPILOT["executed_setup_keys"][s_key] = _now_sk_add + 900.0
             if len(CLOUD_AUTOPILOT["executed_setup_keys"]) > 200:
                 CLOUD_AUTOPILOT["executed_setup_keys"] = {k: v for k, v in CLOUD_AUTOPILOT["executed_setup_keys"].items() if v > _now_sk_add}
             mode_lbl = ores.get("mode", "HFT LIVE")
@@ -19572,10 +19617,10 @@ def _run_cloud_autopilot_once():
             _ud_new = get_user_defaults() or {}
             _sgn_new = 1.0 if str(side).upper() in ("BUY", "LONG") else -1.0
             _rk_new = abs(_live_fill_px - float(setup["sl"])) if float(setup.get("sl") or 0) > 0 else (_live_fill_px * 0.012)
-            _r1_n = max(0.5, float(_ud_new.get("tp1R") or 1.0))
-            _r2_n = max(_r1_n + 0.2, float(_ud_new.get("tp2R") or 1.8))
-            _r3_n = max(_r2_n + 0.2, float(_ud_new.get("tp3R") or 2.8))
-            _r4_n = max(_r3_n + 0.2, float(_ud_new.get("tp4R") or 4.0))
+            _r1_n = max(0.5, float(_ud_new.get("tp1R") or 1.2))
+            _r2_n = max(_r1_n + 0.2, float(_ud_new.get("tp2R") or 2.0))
+            _r3_n = max(_r2_n + 0.2, float(_ud_new.get("tp3R") or 3.0))
+            _r4_n = max(_r3_n + 0.2, float(_ud_new.get("tp4R") or 4.2))
             CLOUD_AUTOPILOT["tracked_positions"][sym] = {
                 "symbol": sym,
                 "side": side,
@@ -19591,6 +19636,7 @@ def _run_cloud_autopilot_once():
                 "tp4": _live_fill_px + _sgn_new * _rk_new * _r4_n,
                 "tp1_hit": False, "tp2_hit": False, "tp3_hit": False, "tp4_hit": False,
                 "tp1_booked": False, "tp2_booked": False, "tp3_booked": False, "tp4_booked": False,
+                "apex_ver": DESK_CONFIG_VERSION,
                 "seen_live": True,
                 "placed_ts": time.time(),
                 "last_upl": 0.0,
@@ -19611,9 +19657,6 @@ def _run_cloud_autopilot_once():
             CLOUD_AUTOPILOT["live_heat_usd"] = round(_running_heat_usd, 2)
             CLOUD_AUTOPILOT["open_longs"] = _open_longs_cnt
             CLOUD_AUTOPILOT["open_shorts"] = _open_shorts_cnt
-            exec_this_scan = locals().get("exec_this_scan", 0) + 1
-            if exec_this_scan >= 12 or (len(live_pos) + exec_this_scan) >= CLOUD_AUTOPILOT["max_open"]:
-                break
         elif isinstance(ores, dict) and ores.get("duplicate"):
             _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Already Open)", "Skipped: Live CoinSwitch PRO already has an open position on this coin.")
         elif isinstance(ores, dict) and ores.get("unfilled"):

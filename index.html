@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v244-APEX)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v246-APEX-TURBO)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,7 +148,7 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81] tracking-wide">v244-APEX</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81] tracking-wide">v246-APEX-TURBO</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topTradeActivePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]" title="Live Trade Execution Gate Status (shows INACTIVE TRADE whenever new entries are blocked)">✅ ACTIVE TRADE</span>
@@ -8219,21 +8219,23 @@
         if (topChopPill) {
           const cbStg = Number(d.daily_chop_brake_stage || 0);
           const cbNet = Number(d.daily_chop_brake_today_net || 0);
+          const cbS1 = Number(d.daily_chop_brake_stage1_usd || 15);
+          const cbS2 = Number(d.daily_chop_brake_stage2_usd || 35);
           const mkP = Number(d.today_maker_pct !== undefined ? d.today_maker_pct : -1);
           const mkTxt = mkP >= 0 ? ` · Maker ${mkP.toFixed(0)}%` : '';
           const levTxt = `⚡${Number(d.max_dyn_lev || 150)}x (${Number(d.max_loss_pct || 7).toFixed(0)}% SL)`;
           if (cbStg === 2) {
-            topChopPill.textContent = `🛑 CHOP BRAKE: PAUSED (-$35) · ${levTxt}${mkTxt}`;
+            topChopPill.textContent = `🛑 CHOP BRAKE: PAUSED (-$${cbS2.toFixed(0)} · 3.5%) · ${levTxt}${mkTxt}`;
             topChopPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#991B1B] shadow-xs animate-pulse';
-            topChopPill.title = `Daily Chop Brake Stage 2 ACTIVE (Today ${cbNet >= 0 ? '+' : '-'}$${Math.abs(cbNet).toFixed(2)} <= -$35): New entries paused until next IST day; open runners keep trailing.`;
+            topChopPill.title = `Daily Chop Brake Stage 2 ACTIVE (Today ${cbNet >= 0 ? '+' : '-'}$${Math.abs(cbNet).toFixed(2)} <= -$${cbS2.toFixed(2)} / 3.5% Eq): New entries paused until next IST day; open runners keep trailing.`;
           } else if (cbStg === 1) {
-            topChopPill.textContent = `⚡ CHOP BRAKE: 50% SIZE · ${levTxt}${mkTxt}`;
+            topChopPill.textContent = `⚡ CHOP BRAKE: 50% SIZE (-$${cbS1.toFixed(0)}) · ${levTxt}${mkTxt}`;
             topChopPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]';
-            topChopPill.title = `Daily Chop Brake Stage 1 ACTIVE (Today ${cbNet >= 0 ? '+' : '-'}$${Math.abs(cbNet).toFixed(2)} or flat BTC chop): Trade margin halved to 50% automatically.`;
+            topChopPill.title = `Daily Chop Brake Stage 1 ACTIVE (Today ${cbNet >= 0 ? '+' : '-'}$${Math.abs(cbNet).toFixed(2)} <= -$${cbS1.toFixed(2)} / 1.5% Eq or flat BTC chop): Trade margin halved to 50% automatically.`;
           } else {
             topChopPill.textContent = `🛡️ CHOP BRAKE: 100% · ${levTxt}${mkTxt}`;
             topChopPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0]';
-            topChopPill.title = `v244-APEX Daily Chop Brake NORMAL (100% size) · Dynamic SL-Distance Leverage up to 150x (Strict ${Number(d.max_loss_pct || 7).toFixed(0)}% Max Loss/Trade)${mkTxt}`;
+            topChopPill.title = `v246-APEX-TURBO Scaled Daily Chop Brake (50% @ -$${cbS1.toFixed(0)}/1.5% · Pause @ -$${cbS2.toFixed(0)}/3.5%) · Dynamic SL-Distance Leverage up to 150x (Strict ${Number(d.max_loss_pct || 7).toFixed(0)}% Max Loss/Trade)${mkTxt}`;
           }
         }
         const taperObj = d.smooth_taper_status || (window.state && window.state.hftEquity ? computeSmoothTaperDetail(window.state.hftEquity) : null);
@@ -8281,7 +8283,7 @@
             topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#991B1B] shadow-xs';
             topPill.title = `Strict IST Shield | NOW: ${padHr}:00 IST (DEAD HOUR — BLOCKED) | Open: ${openCount}/24h | Blocked (${blkHrs.length}h): ${blkText}`;
           } else if (d.ist_holiday_active) {
-            topPill.textContent = `🎄 Holiday Safe-Mode: 50% Size · Max 3 (${d.ist_holiday_name || 'Holiday'})`;
+            topPill.textContent = `🎄 Holiday Safe-Mode: 50% Size · Max 10 (${d.ist_holiday_name || 'Holiday'})`;
             topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]';
             topPill.title = `Holiday Safe-Mode active (${d.ist_holiday_name || 'Holiday'})`;
           } else if (d.ist_now_half_size) {
@@ -8740,7 +8742,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v244_1_apex_sniper';
+    const DT_CONFIG_VERSION = 'v246_apex_turbo';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
@@ -8771,7 +8773,7 @@
         autoExec: {
           marginUsd: m === 'NSE' ? 5000 : (m === 'US' ? 100 : 35),
           maxLossPct: 7, maxOpen: 50,
-          minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 20000000),
+          minVolUsd: m === 'NSE' ? 450000000 : (m === 'US' ? 150000000 : 15000000),
           constantRBaseRiskUsd: 4.20, constantRBaseRiskPct: 0.35, constantRMaxRiskUsd: 50.0, maxPortfolioHeatPct: 8.5, aPlusMoneyFlowMult: 1.0, maxSameSideOpen: 18, lossCooldownMin: 0,
           entryOrderType: 'MAKER_POST_ONLY', autoCompound: true,
           compoundMode: 'SMOOTH_TAPER',
