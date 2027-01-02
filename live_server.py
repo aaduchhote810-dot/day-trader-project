@@ -16862,6 +16862,32 @@ def _cs_recent_close_exec_qty(sym_u, close_side, lookback_sec=120):
 _SL_TIGHTEN_ALERT_CACHE = {}  # sym -> (sl_float, ts)  # "SYM:STAGE" -> epoch ts (prevents ANY double-execution across concurrent ticks)
 
 
+_CS_FAST_LASTPX_CACHE = {"ts": 0.0, "prices": {}}
+
+def _cs_get_batch_last_prices(max_age_sec=1.5):
+    '''v248.1 Option A (#4): Fetches live CoinSwitch linear lastPrice for all symbols in 1 single lightweight GET (~120ms, cached 1.5s)
+    so TP1/TP2/TP3 triggers react on real traded lastPrice instead of lagging markPrice.'''
+    now_t = time.time()
+    if (now_t - float(_CS_FAST_LASTPX_CACHE.get("ts") or 0.0)) < float(max_age_sec) and _CS_FAST_LASTPX_CACHE.get("prices"):
+        return _CS_FAST_LASTPX_CACHE["prices"]
+    try:
+        c, res = _http_json("https://dma.coinswitch.co/v5/market/tickers?category=linear", method="GET", timeout=3.5)
+        if c == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
+            mp = {}
+            for item in ((res.get("result") or {}).get("list") or []):
+                s = str(item.get("symbol") or "").upper().strip()
+                lp = float(item.get("lastPrice") or 0.0)
+                if s and lp > 0.0:
+                    mp[s] = lp
+            if mp:
+                _CS_FAST_LASTPX_CACHE["ts"] = now_t
+                _CS_FAST_LASTPX_CACHE["prices"] = mp
+                return mp
+    except Exception:
+        pass
+    return _CS_FAST_LASTPX_CACHE.get("prices") or {}
+
+
 def _cs_fetch_live_uncached_pos_qty(sym_u):
     """v143: Queries LIVE uncached CoinSwitch PRO position size right before any TP fallback to guarantee zero double-close."""
     api_key = os.environ.get("COINSWITCH_API_KEY", "").strip()
@@ -16966,16 +16992,29 @@ def execute_or_confirm_tp_fill(symbol, side, stage, current_qty, init_qty, tp1_p
                 timeout=5,
             )
             if code == 200 and isinstance(res, dict) and int(res.get("retCode", -1)) == 0:
-                for o in ((res.get("result") or {}).get("list") or []):
-                    if bool(o.get("reduceOnly")) and str(o.get("orderType") or "").lower() == "limit":
-                        oid = o.get("orderId")
-                        if oid:
-                            _cancelled_any = True
-                            ok_t, st_t = hft_cancel_and_verify_terminal(sym_u, oid, max_wait_sec=1.5)
-                            if st_t == "FILLED":
-                                return True, _stage_target_q, "resting_tp_filled"
-                            if not ok_t:
-                                return False, 0.0, "cancel_not_terminal"
+                _ro_lims = [
+                    o for o in ((res.get("result") or {}).get("list") or [])
+                    if bool(o.get("reduceOnly")) and str(o.get("orderType") or "").lower() == "limit"
+                ]
+                _stg_tag = f"-{stg_u.lower()}-"
+                _tagged_match = [o for o in _ro_lims if _stg_tag in str(o.get("orderLinkId") or "").lower()]
+                if _tagged_match:
+                    _to_cancel = _tagged_match
+                elif len(_ro_lims) >= 2 and stg_u == "TP1":
+                    # Untyped legacy orders: cancel only the closest-to-entry limit (TP1), keeping further TP2 alive!
+                    _ro_lims.sort(key=lambda o: float(o.get("price") or 0.0), reverse=(not _is_buy_tp))
+                    _to_cancel = [_ro_lims[0]]
+                else:
+                    _to_cancel = _ro_lims
+                for o in _to_cancel:
+                    oid = o.get("orderId")
+                    if oid:
+                        _cancelled_any = True
+                        ok_t, st_t = hft_cancel_and_verify_terminal(sym_u, oid, max_wait_sec=1.5)
+                        if st_t == "FILLED":
+                            return True, _stage_target_q, "resting_tp_filled"
+                        if not ok_t:
+                            return False, 0.0, "cancel_not_terminal"
         # v150 Zero Double-Booking Check 2: Re-fetch LIVE uncached position size AFTER cancelling resting limit orders!
         # Prevents partial limit fill + full market fallback from double-booking!
         if _cancelled_any:
@@ -17262,69 +17301,8 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 except Exception:
                     pass
             existing_tp = kept
-        # v244-APEX Immediate CoinSwitch PRO Price + Qty TP Sync (applies to ALL currently open positions too!):
-        # If an existing resting reduceOnly TP order differs by >0.35% in price OR >15% in qty (e.g. old 30%@1.0R vs new 45%@1.2R),
-        # cancel the stale order so the exact new v244-APEX limit places immediately!
-        _want_active_tp = (
-            0.0 if (tp4_hit or (tp3_hit and float(tp4_pct or 0.0) <= 0.0)) else (
-                float(tp4 or 0) if tp3_hit else (
-                    float(tp3 or 0) if tp2_hit else (
-                        float(tp2 or 0) if tp1_hit else float(tp1 or 0)
-                    )
-                )
-            )
-        )
-        _want_active_pct = (
-            0.0 if (tp4_hit or (tp3_hit and float(tp4_pct or 0.0) <= 0.0)) else (
-                float(tp4_pct or 0.0) if tp3_hit else (
-                    float(tp3_pct if tp3_pct is not None else 15.0) if tp2_hit else (
-                        float(tp2_pct if tp2_pct is not None else 20.0) if tp1_hit else float(tp1_pct if tp1_pct is not None else 45.0)
-                    )
-                )
-            )
-        )
-        _want_rem_frac = (
-            max(0.05, 1.0 - (float(tp1_pct or 45.0) + float(tp2_pct or 20.0) + float(tp3_pct or 15.0)) / 100.0) if tp3_hit else (
-                max(0.10, 1.0 - (float(tp1_pct or 45.0) + float(tp2_pct or 20.0)) / 100.0) if tp2_hit else (
-                    max(0.15, 1.0 - float(tp1_pct or 45.0) / 100.0) if tp1_hit else 1.0
-                )
-            )
-        )
-        _want_active_qty = (float(sz or 0.0) * (max(0.05, _want_active_pct / 100.0) / max(0.05, _want_rem_frac))) if _want_active_pct > 0 else 0.0
-        if len(existing_tp) >= 1 and _want_active_tp > 0:
-            _matched_cur = False
-            for _eo in existing_tp:
-                _epx = float(_eo.get("price") or 0)
-                _eqty = float(_eo.get("qty") or 0)
-                _px_ok = (_epx > 0 and abs(_epx - _want_active_tp) / max(1e-9, _want_active_tp) <= 0.0035)
-                _qty_ok = (_want_active_qty <= 0 or _eqty <= 0 or abs(_eqty - _want_active_qty) / max(1e-9, _want_active_qty) <= 0.15)
-                if _px_ok and _qty_ok:
-                    _matched_cur = True
-                    break
-            if not _matched_cur:
-                for _eo in existing_tp:
-                    _eoid = str(_eo.get("orderId") or "").strip()
-                    if _eoid:
-                        try:
-                            c_body = json.dumps({"category": "linear", "symbol": sym_u, "orderId": _eoid}, separators=(",", ":"))
-                            ep_c = str(int(time.time() * 1000))
-                            sig_c = _coinswitch_sign("POST", "/v5/order/cancel", ep_c, api_secret, body_str=c_body)
-                            _http_json(
-                                "https://dma.coinswitch.co/v5/order/cancel",
-                                method="POST",
-                                data=c_body.encode("utf-8"),
-                                headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig_c, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep_c},
-                                timeout=6,
-                            )
-                        except Exception:
-                            pass
-                existing_tp = []
-        if len(existing_tp) >= 1:
-            if _cancel_ids:
-                return True, f"deduped:{len(_cancel_ids)}_removed"
-            return True, "already_present"
-
-        # 2. Infer clean qty step from live position size & entry price
+        # 2. v248.1 Option A (#1): Simultaneous Dual-TP Pre-Placement (TP1+TP2 on entry, TP2+TP3 after TP1!)
+        #    Applies cleanly to BOTH new entries AND already-open CoinSwitch PRO positions (keeps existing valid TP1 untouched, adds missing TP2 alongside!).
         sz_f = float(sz)
         if abs(sz_f - round(sz_f)) < 1e-6 and sz_f >= 1.0:
             step = 1.0
@@ -17349,25 +17327,20 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
                 return ""
             return str(int(round(snapped))) if dec == 0 else f"{snapped:.{dec}f}"
 
-        f1 = max(0.05, min(0.80, float(tp1_pct or 40.0) / 100.0))
-        f2 = max(0.05, min(0.80, float(tp2_pct or 35.0) / 100.0))
+        f1 = max(0.05, min(0.80, float(tp1_pct or 45.0) / 100.0))
+        f2 = max(0.05, min(0.80, float(tp2_pct or 20.0) / 100.0))
         if f1 + f2 > 0.95:
             f2 = max(0.05, 0.95 - f1)
-        # v134 Permanent Small-Qty + Staged TP Limit Sync:
-        # Handles coins like BTCUSDT (0.002 BTC where 30% = 0.0006 < 0.001 qtyStep!) cleanly:
-        # - If sz_f * pct < qty_step AND sz_f >= 2 * qty_step -> place 1 minimum step (e.g. 0.001 BTC) so TP1 ALWAYS rests on CoinSwitch PRO!
-        # - If sz_f <= qty_step (single indivisible lot) -> attach native exchange Take-Profit at TP2 via /v5/position/trading-stop!
         _eff_step = float(_q_step_tp) if _q_step_tp else float(step)
         if _eff_step <= 0:
             _eff_step = step
         if sz_f <= (_eff_step * 1.05):
-            # Single minimum lot: cannot split into partial limit orders -> attach native exchange TP at TP2/TP1
             _nat_tp = float(tp2 or tp1 or 0)
             if _nat_tp > 0:
                 _ok_nt, _ = _cs_set_trading_stop(sym_u, 0.0, side=side, clear_tp=False, take_profit=_nat_tp)
                 return _ok_nt, ("placed:NATIVE_TP" if _ok_nt else "native_tp_failed")
             return False, "single_lot_no_tp"
-        f3 = max(0.05, min(0.50, float(tp3_pct if tp3_pct is not None else 20.0) / 100.0))
+        f3 = max(0.05, min(0.50, float(tp3_pct if tp3_pct is not None else 15.0) / 100.0))
         f4 = max(0.0, min(0.50, float(tp4_pct if tp4_pct is not None else 0.0) / 100.0))
         _tot_f4 = f1 + f2 + f3 + f4
         if _tot_f4 > 0.95:
@@ -17377,28 +17350,93 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
         _ini_ref = max(sz_f, float(_tr_ref.get("init_qty") or sz_f))
         _runner_keep = max(_eff_step, _ini_ref * max(0.05, 1.0 - (f1 + f2 + f3 + f4)))
         _max_bookable = max(0.0, sz_f - _runner_keep)
+
+        _desired_specs = []
         if tp4_hit or (tp3_hit and f4 <= 1e-6):
-            # v180: After TP3 (20%) fills, TP4 books 0% — remaining 30% stays open for SL->TP3 + Supertrend(10,2.9) Runner!
-            _stage_orders = []
+            _desired_specs = []
         elif tp3_hit:
-            _rq = min(_ini_ref * f4, _max_bookable)
-            if _rq < _eff_step and _max_bookable >= _eff_step:
-                _rq = _eff_step
-            _stage_orders = [("TP4", float(tp4 or 0), _fmt_q(_rq) if _rq >= _eff_step else "")]
+            _rq4 = min(_ini_ref * f4, _max_bookable)
+            if _rq4 < _eff_step and _max_bookable >= _eff_step:
+                _rq4 = _eff_step
+            if _rq4 >= _eff_step and float(tp4 or 0) > 0:
+                _desired_specs.append(("TP4", float(tp4), _fmt_q(_rq4)))
         elif tp2_hit:
-            _rq = min(_ini_ref * f3, _max_bookable)
-            if _rq < _eff_step and _max_bookable >= _eff_step:
-                _rq = _eff_step
-            _stage_orders = [("TP3", float(tp3 or 0), _fmt_q(_rq) if _rq >= _eff_step else "")]
+            _rq3 = min(_ini_ref * f3, _max_bookable)
+            if _rq3 < _eff_step and _max_bookable >= _eff_step:
+                _rq3 = _eff_step
+            if _rq3 >= _eff_step and float(tp3 or 0) > 0:
+                _desired_specs.append(("TP3", float(tp3), _fmt_q(_rq3)))
         elif tp1_hit:
-            _rq = min(_ini_ref * f2, _max_bookable)
-            if _rq < _eff_step and _max_bookable >= _eff_step:
-                _rq = _eff_step
-            _stage_orders = [("TP2", float(tp2 or 0), _fmt_q(_rq) if _rq >= _eff_step else "")]
+            # Dual pre-place TP2 + TP3 simultaneously while strictly protecting the 20% Supertrend runner floor!
+            _rem_b = _max_bookable
+            _rq2 = min(_ini_ref * f2, _rem_b)
+            if _rq2 < _eff_step and _rem_b >= _eff_step:
+                _rq2 = _eff_step
+            _q2s = _fmt_q(_rq2) if _rq2 >= _eff_step else ""
+            if _q2s and float(tp2 or 0) > 0:
+                _desired_specs.append(("TP2", float(tp2), _q2s))
+                _rem_b = max(0.0, _rem_b - float(_q2s))
+            _rq3 = min(_ini_ref * f3, _rem_b)
+            _q3s = _fmt_q(_rq3) if _rq3 >= _eff_step else ""
+            if _q3s and float(tp3 or 0) > 0:
+                _desired_specs.append(("TP3", float(tp3), _q3s))
         else:
-            raw_q1 = max(_eff_step, sz_f * f1) if sz_f >= (_eff_step * 2.0) else (sz_f * f1)
-            raw_q1 = min(raw_q1, max(_eff_step, sz_f - _eff_step))
-            _stage_orders = [("TP1", float(tp1 or 0), _fmt_q(raw_q1))]
+            # Dual pre-place TP1 (45%) + TP2 (20%) simultaneously on entry & on existing open positions!
+            # Leaves 35% (15% TP3 + 20% Supertrend Runner) untouched!
+            _rem_b = _max_bookable
+            _rq1 = max(_eff_step, min(_ini_ref * f1, _rem_b)) if _rem_b >= _eff_step else 0.0
+            _q1s = _fmt_q(_rq1) if _rq1 >= _eff_step else ""
+            if _q1s and float(tp1 or 0) > 0:
+                _desired_specs.append(("TP1", float(tp1), _q1s))
+                _rem_b = max(0.0, _rem_b - float(_q1s))
+            _rq2 = min(_ini_ref * f2, _rem_b)
+            _q2s = _fmt_q(_rq2) if _rq2 >= _eff_step else ""
+            if _q2s and float(tp2 or 0) > 0:
+                _desired_specs.append(("TP2", float(tp2), _q2s))
+
+        # Smart Multi-Order Diff: Keep existing valid resting TP orders untouched (preserves Maker queue!),
+        # cancel only stale/wrong-price/duplicate orders, and place ONLY the missing stage(s)!
+        _matched_stage_lbls = set()
+        _stale_cancel_ids = []
+        for _eo in existing_tp:
+            _epx = float(_eo.get("price") or 0)
+            _eqty = float(_eo.get("qty") or 0)
+            _eoid = str(_eo.get("orderId") or "").strip()
+            _matched_lbl = None
+            for (_dlbl, _dpx, _dqs) in _desired_specs:
+                if _dlbl in _matched_stage_lbls or not _dqs:
+                    continue
+                _dq = float(_dqs)
+                _px_ok = (_epx > 0 and _dpx > 0 and abs(_epx - _dpx) / max(1e-9, _dpx) <= 0.0035)
+                _qty_ok = (_dq <= 0 or _eqty <= 0 or abs(_eqty - _dq) / max(1e-9, _dq) <= 0.15)
+                if _px_ok and _qty_ok:
+                    _matched_lbl = _dlbl
+                    break
+            if _matched_lbl:
+                _matched_stage_lbls.add(_matched_lbl)
+            elif _eoid:
+                _stale_cancel_ids.append(_eoid)
+
+        for _coid in _stale_cancel_ids:
+            try:
+                c_body = json.dumps({"category": "linear", "symbol": sym_u, "orderId": _coid}, separators=(",", ":"))
+                ep_c = str(int(time.time() * 1000))
+                sig_c = _coinswitch_sign("POST", "/v5/order/cancel", ep_c, api_secret, body_str=c_body)
+                _http_json(
+                    "https://dma.coinswitch.co/v5/order/cancel",
+                    method="POST",
+                    data=c_body.encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig_c, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep_c},
+                    timeout=6,
+                )
+            except Exception:
+                pass
+
+        _stage_orders = [sp for sp in _desired_specs if sp[0] not in _matched_stage_lbls and sp[2]]
+        if not _stage_orders:
+            if _cancel_ids or _stale_cancel_ids:
+                return True, f"deduped:{len(_cancel_ids) + len(_stale_cancel_ids)}_removed"
+            return True, "already_present"
         placed = []
         ts_base = int(time.time() * 1000)
         for idx_tp, (lbl, tp_px, q_s) in enumerate(_stage_orders):
@@ -17543,12 +17581,17 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
             _TOP2_TF_STATE["ts"] = 0.0
             _GSHEET_POOL_CACHE["ts"] = 0.0
 
-    # 2. Adopt EVERY currently open CoinSwitch position & enforce live Desk TP1/TP2/TP3 + Post-Only TP sync + SL shifts on exchange
+    # 2. Adopt EVERY currently open CoinSwitch position & enforce v248.1 Option A Fast Dual-TP (TP1+TP2) + Post-Only + SL shifts
+    _fast_last_px_map = _cs_get_batch_last_prices(max_age_sec=1.5) if live_map else {}
+    _FAST_TP_SYNC_VER = "v248_1_dual_tp"
     for sym, p in live_map.items():
         side = "BUY" if str(p.get("side", "")).upper() in ("BUY", "LONG") else "SELL"
         is_buy = side == "BUY"
         entry = float(p.get("entry") or 0)
         mark = float(p.get("mark") or entry or 0)
+        _lp_fast = float(_fast_last_px_map.get(sym) or 0.0)
+        # Option A (#4): Fast lastPrice + markPrice trigger for TP profit booking (never delays behind index markPrice!)
+        tp_px_now = (max(mark, _lp_fast) if is_buy else min(mark, _lp_fast)) if (_lp_fast > 0.0 and mark > 0.0) else mark
         sz = float(p.get("size") or 0)
         upl = float(p.get("pnl") or 0)
         ex_sl = float(p.get("stopLoss") or 0)
@@ -17634,10 +17677,9 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
         tr["last_upl"] = upl
         if ex_sl > 0:
             tr["current_sl"] = ex_sl
-        # v244-APEX Open-Position Upgrade Sync:
-        # Automatically applies v244-APEX (1.2R/2.0R/3.0R/4.2R, 45%/20%/15% + 20% ST Runner, 7% SL Cap, Instant BE)
-        # to ALL currently open CoinSwitch PRO positions on boot/upgrade!
-        _apex_upgrade_needed = (tr.get("apex_ver") != DESK_CONFIG_VERSION)
+        # v248.1 Option A Open-Position Upgrade Sync:
+        # Automatically syncs Dual TP1+TP2 (or TP2+TP3 if TP1 hit) onto ALL currently open CoinSwitch PRO positions on boot/upgrade!
+        _apex_upgrade_needed = (tr.get("apex_ver") != _FAST_TP_SYNC_VER)
         if (_first_seen_live or not tr.get("tp_synced_to_fill") or _apex_upgrade_needed) and entry > 0:
             _eff_sl_fill = ex_sl if (ex_sl > 0 and not tr.get("tp1_hit")) else float(tr.get("init_sl") or ex_sl or 0)
             # Pre-clamp open position's risk basis to the active 7% maxLossPct cap so TP1/2/3/4 match the tightened 7% SL!
@@ -17668,7 +17710,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 tr["tp4"] = float(_cs_fmt_sl_price(entry + _sgn * _risk_fill * _tp4_r, symbol=sym) or (entry + _sgn * _risk_fill * _tp4_r))
                 tr["tp_synced_to_fill"] = True
             if _apex_upgrade_needed:
-                tr["apex_ver"] = DESK_CONFIG_VERSION
+                tr["apex_ver"] = _FAST_TP_SYNC_VER
                 # Force immediate re-sync of the active resting TP Limit order on CoinSwitch PRO (e.g. old 30%@1.0R -> new 45%@1.2R)
                 if not tr.get("tp1_hit"):
                     tr["tp1_order_synced"] = False
@@ -17900,20 +17942,38 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
         _k_tp2_noti = (*_pos_uid, "TP2_MSG")
         _k_tp3_noti = (*_pos_uid, "TP3_MSG")
 
-        tp1_reached = tr["tp1_hit"] or ((is_buy and mark >= tp1) or ((not is_buy) and mark <= tp1))
+        _now_tp1_chk = time.time()
+        _ini_q_tp = float(tr.get("init_qty") or sz or 0.0)
+        _f1_chk = max(0.05, min(0.60, _tp1_pct / 100.0))
+        _f2_chk = max(0.05, min(0.50, _tp2_pct / 100.0))
+        # Option A (#3): Instant Qty-Drop Fill Detection — if resting TP1 limit ALREADY filled on CoinSwitch (even on a 100ms wick!),
+        # immediately detect size reduction so SL locks to BE +0.18%, TP2+TP3 sync, and Telegram fires with ZERO delay!
+        _tp1_qty_dropped = (not tr.get("tp1_hit")) and bool(tr.get("tp1_order_synced")) and (_ini_q_tp > 0.0) and (sz > 0.0) and (sz <= _ini_q_tp * max(0.05, 1.0 - _f1_chk) * 1.03)
+        _tp1_px_hit = ((is_buy and tp_px_now >= tp1) or ((not is_buy) and tp_px_now <= tp1))
+        _tp1_latched = bool(tr.get("tp1_touch_ts")) and ((_now_tp1_chk - float(tr.get("tp1_touch_ts") or 0.0)) <= 15.0)
+        tp1_reached = tr["tp1_hit"] or _tp1_qty_dropped or _tp1_px_hit or _tp1_latched
         if tp1_reached:
             _tp1_confirmed = bool(tr.get("tp1_booked")) or (_k_tp1_book in _TP_BOOKED_POS_KEYS)
             _q_b1 = 0.0
             if not _tp1_confirmed:
-                # v150 3-Second Maker-Limit Grace Window: If a resting reduceOnly Limit TP1 order exists,
-                # give CoinSwitch PRO 3s to fill it at 0.02% Maker fee before invoking Market fallback!
+                # Option A (#2): 2.0s Maker-Safe Grace Window (3x faster than 6.0s; 0s delay if qty already dropped on CoinSwitch!)
                 _now_tp1 = time.time()
-                if tr.get("tp1_order_synced") and not tr.get("tp1_touch_ts"):
+                if tr.get("tp1_order_synced") and not tr.get("tp1_touch_ts") and _tp1_px_hit:
                     tr["tp1_touch_ts"] = _now_tp1
-                _grace_tp1_ok = (not tr.get("tp1_order_synced")) or ((_now_tp1 - float(tr.get("tp1_touch_ts") or 0.0)) >= 6.0)  # v241.1-MAX: 6s Maker TP1 grace
+                _grace_tp1_ok = _tp1_qty_dropped or (not tr.get("tp1_order_synced")) or (bool(tr.get("tp1_touch_ts")) and (_now_tp1 - float(tr.get("tp1_touch_ts") or 0.0)) >= 2.0)
                 if _grace_tp1_ok:
                     try:
-                        _ok_b1, _q_b1, _msg_b1 = execute_or_confirm_tp_fill(sym, side, "TP1", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct)
+                        # If latched touch pulled back >0.25% away from TP1 without filling, only confirm if resting limit filled (never market-sell far below TP1!)
+                        _near_tp1 = _tp1_qty_dropped or _tp1_px_hit or (tp1 > 0 and abs(tp_px_now - tp1) / tp1 <= 0.0025)
+                        if _near_tp1:
+                            _ok_b1, _q_b1, _msg_b1 = execute_or_confirm_tp_fill(sym, side, "TP1", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct)
+                        else:
+                            _live_q_w1 = _cs_fetch_live_uncached_pos_qty(sym)
+                            _rem_t1 = _ini_q_tp * max(0.05, 1.0 - _f1_chk) * 1.03
+                            if _live_q_w1 is not None and float(_live_q_w1) <= _rem_t1:
+                                _ok_b1, _q_b1, _msg_b1 = True, max(0.0, _ini_q_tp - float(_live_q_w1)), "already_filled_live_no_double_exec"
+                            else:
+                                _ok_b1, _q_b1, _msg_b1 = False, 0.0, "wick_retracted_resting_tp1_kept"
                         if _ok_b1 and str(_msg_b1) not in ("no_qty", "cooldown_protected_no_double_exec"):
                             tr["tp1_booked"] = True
                             _TP_BOOKED_POS_KEYS.add(_k_tp1_book)
@@ -17928,8 +17988,14 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     except Exception:
                         _tp1_confirmed = False
             if _tp1_confirmed:
+                _was_tp1_hit = bool(tr.get("tp1_hit"))
                 tr["tp1_booked"] = True
                 tr["tp1_hit"] = True
+                if not _was_tp1_hit:
+                    # Immediately trigger Dual TP2+TP3 check/pre-placement on next tick!
+                    tr["tp2_order_synced"] = False
+                    tr["tp_sync_attempts"] = 0
+                    tr["tp_sync_last_ts"] = 0.0
             _can_notify_tp1 = _tp1_confirmed and (not tr.get("tp1_notified")) and (_k_tp1_noti not in _TP_NOTIFIED_POS_KEYS)
             _u_flts_live = (get_user_defaults() or {}).get("filters") or {}
             _fast_profit_sl = bool(_u_flts_live.get("fastContinuousProfitSl", False))
@@ -17992,19 +18058,33 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                             f"{_tp1_pct:.0f}% booked @ ${_cs_fmt_sl_price(tp1, symbol=sym)} · Live CoinSwitch SL protected at {_sl_step_lbl} (${_cs_fmt_sl_price(ex_sl, symbol=sym)})!",
                         )
 
-        # Stage 2: TP2 Hit (Desk tp2R) -> Shift live SL on CoinSwitch PRO to TP1 (strict 1-shot booking & 1-shot Telegram!)
-        tp2_reached = tr["tp2_hit"] or ((is_buy and mark >= tp2) or ((not is_buy) and mark <= tp2))
+        # Stage 2: TP2 Hit (Desk tp2R) -> Shift live SL on CoinSwitch PRO to TP1 (Option A Fast Dual-TP + Qty-Drop + 2.0s Grace!)
+        _now_tp2_chk = time.time()
+        _tp2_qty_dropped = (not tr.get("tp2_hit")) and (bool(tr.get("tp1_order_synced")) or bool(tr.get("tp2_order_synced"))) and (_ini_q_tp > 0.0) and (sz > 0.0) and (sz <= _ini_q_tp * max(0.05, 1.0 - _f1_chk - _f2_chk) * 1.03)
+        _tp2_px_hit = ((is_buy and tp_px_now >= tp2) or ((not is_buy) and tp_px_now <= tp2))
+        _tp2_latched = bool(tr.get("tp2_touch_ts")) and ((_now_tp2_chk - float(tr.get("tp2_touch_ts") or 0.0)) <= 15.0)
+        tp2_reached = tr["tp2_hit"] or _tp2_qty_dropped or _tp2_px_hit or _tp2_latched
         if tp2_reached:
             _tp2_confirmed = bool(tr.get("tp2_booked")) or (_k_tp2_book in _TP_BOOKED_POS_KEYS)
             _q_b2 = 0.0
             if not _tp2_confirmed:
                 _now_tp2 = time.time()
-                if tr.get("tp2_order_synced") and not tr.get("tp2_touch_ts"):
+                _has_resting_tp2 = bool(tr.get("tp2_order_synced") or tr.get("tp1_order_synced"))
+                if _has_resting_tp2 and not tr.get("tp2_touch_ts") and _tp2_px_hit:
                     tr["tp2_touch_ts"] = _now_tp2
-                _grace_tp2_ok = (not tr.get("tp2_order_synced")) or ((_now_tp2 - float(tr.get("tp2_touch_ts") or 0.0)) >= 6.0)  # v241.1-MAX: 6s Maker TP2 grace
+                _grace_tp2_ok = _tp2_qty_dropped or (not _has_resting_tp2) or (bool(tr.get("tp2_touch_ts")) and (_now_tp2 - float(tr.get("tp2_touch_ts") or 0.0)) >= 2.0)
                 if _grace_tp2_ok:
                     try:
-                        _ok_b2, _q_b2, _msg_b2 = execute_or_confirm_tp_fill(sym, side, "TP2", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct)
+                        _near_tp2 = _tp2_qty_dropped or _tp2_px_hit or (tp2 > 0 and abs(tp_px_now - tp2) / tp2 <= 0.0025)
+                        if _near_tp2:
+                            _ok_b2, _q_b2, _msg_b2 = execute_or_confirm_tp_fill(sym, side, "TP2", sz, tr.get("init_qty") or sz, tp1_pct=_tp1_pct, tp2_pct=_tp2_pct, tp3_pct=_tp3_pct, tp4_pct=_tp4_pct)
+                        else:
+                            _live_q_w2 = _cs_fetch_live_uncached_pos_qty(sym)
+                            _rem_t2 = _ini_q_tp * max(0.05, 1.0 - _f1_chk - _f2_chk) * 1.03
+                            if _live_q_w2 is not None and float(_live_q_w2) <= _rem_t2:
+                                _ok_b2, _q_b2, _msg_b2 = True, max(0.0, _ini_q_tp - float(_live_q_w2)), "already_filled_live_no_double_exec"
+                            else:
+                                _ok_b2, _q_b2, _msg_b2 = False, 0.0, "wick_retracted_resting_tp2_kept"
                         if _ok_b2 and str(_msg_b2) not in ("no_qty", "cooldown_protected_no_double_exec"):
                             tr["tp2_booked"] = True
                             _TP_BOOKED_POS_KEYS.add(_k_tp2_book)
@@ -18019,9 +18099,14 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     except Exception:
                         _tp2_confirmed = False
             if _tp2_confirmed:
+                _was_tp2_hit = bool(tr.get("tp2_hit"))
                 tr["tp2_booked"] = True
                 tr["tp1_hit"] = True
                 tr["tp2_hit"] = True
+                if not _was_tp2_hit:
+                    tr["tp3_order_synced"] = False
+                    tr["tp_sync_attempts"] = 0
+                    tr["tp_sync_last_ts"] = 0.0
             _can_notify_tp2 = _tp2_confirmed and (not tr.get("tp2_notified")) and (_k_tp2_noti not in _TP_NOTIFIED_POS_KEYS)
             if _tp2_confirmed and (not _is_sl_already_at_or_better(ex_sl, tp1)):
                 safe_sl = min(tp1, mark * 0.997) if is_buy else max(tp1, mark * 1.003)
@@ -18073,7 +18158,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 continue
             _k_bk = (*_pos_uid, _stg_lbl)
             _k_nt = (*_pos_uid, f"{_stg_lbl}_MSG")
-            _reached = bool(tr.get(_hit_k)) or ((is_buy and mark >= _tp_px) or ((not is_buy) and mark <= _tp_px))
+            _reached = bool(tr.get(_hit_k)) or ((is_buy and tp_px_now >= _tp_px) or ((not is_buy) and tp_px_now <= _tp_px))
             if not _reached:
                 continue
             _confirmed = bool(tr.get(_bk_k)) or (_k_bk in _TP_BOOKED_POS_KEYS)
@@ -18089,7 +18174,7 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                     _now_st = time.time()
                     if tr.get(_ord_k) and not tr.get(_tch_k):
                         tr[_tch_k] = _now_st
-                    _grace_ok = (not tr.get(_ord_k)) or ((_now_st - float(tr.get(_tch_k) or 0.0)) >= 6.0)  # v241.1-MAX: 6s Maker TP3/TP4 grace
+                    _grace_ok = (not tr.get(_ord_k)) or ((_now_st - float(tr.get(_tch_k) or 0.0)) >= 2.0)  # v248.1 Option A: 2.0s Maker-safe TP3/TP4 grace
                     if _grace_ok:
                         try:
                             _ok_b, _q_bk, _msg_b = execute_or_confirm_tp_fill(
