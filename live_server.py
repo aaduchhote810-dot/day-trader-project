@@ -12479,7 +12479,7 @@ def _compute_top2_from_tf_stats(tf_stats, history_synced=True):
 # using real live market prices + 4-TP staircase/SL so a blocked TF can roll back
 # to >=80% WR, Net +$ & PF >=1.10x and auto-unlock without ever freezing at 0/7.
 SHADOW_TF_LEDGER_FILE = os.path.join(ROOT_DIR, "shadow_tf_ledger.json")
-ROLLING_TF_WINDOW = 50  # v248-SUPREME: 2x faster TF recovery & regime reactivity (persisted to GitHub!)
+ROLLING_TF_WINDOW = 100  # Preserved from v247.1 (persisted to GitHub so deploys never wipe Roll-100 progress!)
 _SHADOW_TF_LOCK = threading.Lock()
 _SHADOW_TF_GH_LAST_PUSH = 0.0
 _SHADOW_TF_STATE = {
@@ -12955,26 +12955,21 @@ def _compute_top3_from_tf_stats(tf_stats, history_synced=True):
         r_pf = float(b.get("rolling_pf", pf))
         open_upnl = float(b.get("live_open_upnl", 0.0))
 
-        # v248-SUPREME Smart 2-Tier Institutional TF Qualification (Dec 17+ Clean Open Window + Roll(50)):
-        #   - Tier 1 (High-Accuracy Core · All 7 TFs): Overall WR >= 78.0%, Net > $0, PF >= max(1.15x, min_pf_req)
-        #     + Roll(50) WR >= 70.0%, Net > $0, PF >= (1.00x if Elite WR>=80% & PF>=1.50x like 5m, else max(1.05x, min_pf_req - 0.05))
-        #   - Tier 2 (High-PF Swing Runner · 1h/2h/4h): Overall WR >= 70.0%, Net >= $15.00, PF >= max(1.35x, min_pf_req + 0.15)
-        #     + Roll(50) WR >= 68.0%, Net > $0, PF >= 1.20x
-        #   - Weak TFs (15m PF 0.96x, 1d PF 0.80x) remain strictly BLOCKED!
-        _tf_lbl = str(b.get("tf") or "").lower()
+        # v241.1-MAX / v247.1 STRICT AND GATE (Dec 17+ Open Window · Preserved inside v248-SUPREME):
+        # A TF goes LIVE ONLY IF BOTH:
+        #   1. Dec 17+ Open-Window Overall: WR >= 80.0%, Net > $0, PF >= min_pf_req (1.10x)
+        #   2. Roll(100) Momentum (when r_tr >= 5): Roll WR >= 70.0%, Roll Net > $0, Roll PF >= _eff_roll_pf_req (1.00x if Overall WR>=80% & PF>=1.50x, else 1.10x)
         _elite_overall_ok = (wl_cnt >= 20 and wr >= 80.0 and net > 0.0 and pf >= 1.50)
-        _eff_roll_pf_t1 = 1.00 if _elite_overall_ok else max(1.05, round(min_pf_req - 0.05, 2))
-        _tier1_all = (wl_cnt >= 1 and wr >= 78.0 and net > 0.0 and pf >= max(1.15, min_pf_req))
-        _tier1_roll = (r_tr < 5) or (r_wr >= 70.0 and r_net > 0.0 and r_pf >= _eff_roll_pf_t1)
-        _tier2_all = (_tf_lbl in ("1h", "2h", "4h") and wl_cnt >= 15 and wr >= 70.0 and net >= 15.0 and pf >= max(1.35, min_pf_req + 0.15))
-        _tier2_roll = (r_tr < 5) or (r_wr >= 68.0 and r_net > 0.0 and r_pf >= 1.20)
-        _eff_roll_pf_req = _eff_roll_pf_t1 if _tier1_all else 1.20
+        _eff_roll_pf_req = 1.00 if _elite_overall_ok else min_pf_req
 
         # Instant real-time block if live CoinSwitch open positions drag rolling net <= 0 or PF below effective gate
         live_bleed_block = (open_upnl < -0.50 and (r_net <= 0.0 or r_pf < _eff_roll_pf_req))
+
+        alltime_ok = (wl_cnt >= 1 and wr >= 80.0 and net > 0.0 and pf >= min_pf_req)
+        rolling_ok = (r_tr < 5) or (r_wr >= 70.0 and r_net > 0.0 and r_pf >= _eff_roll_pf_req)
         rolling_collapsed = (r_tr >= 15 and (r_net <= 0.0 or r_pf < 0.95))
 
-        if (not live_bleed_block) and ((_tier1_all and _tier1_roll) or (_tier2_all and _tier2_roll)) and (not rolling_collapsed):
+        if (not live_bleed_block) and alltime_ok and rolling_ok and (not rolling_collapsed):
             p_score = float(b.get("profit_score", max(0.0, net) * max(0.5, pf)))
             elite_tfs.append((p_score, max(net, r_net), max(pf, r_pf), max(wr, r_wr), b["tf"]))
     elite_tfs.sort(reverse=True)
@@ -19690,9 +19685,9 @@ def _run_cloud_autopilot_once():
 
     if not _act_tfs_now:
         _sh_open_n = len(_SHADOW_TF_STATE.get("open") or {})
-        CLOUD_AUTOPILOT["last_status"] = f"🔄 BACKEND ROLLING-50 (0/7 Live · {_sh_open_n} sim) — 2-Tier Gate (≥78%/PF≥1.15x or Swing ≥70%/PF≥1.35x)"
-        _ap_set_trade_block(True, f"Rolling-50 on Backend ({_sh_open_n} sim · Waiting 2-Tier TF Gate)")
-        _ap_record_event("SKIP", "TF_GATE", "WAIT", "Backend Rolling-50 (0/7 Live)", f"Live orders paused while backend shadow tracker rolls all 7 TFs ({_sh_open_n} active sim trades) toward 2-Tier institutional qualification.")
+        CLOUD_AUTOPILOT["last_status"] = f"🔄 BACKEND ROLLING-100 (0/7 Live · {_sh_open_n} sim) — Requires All ≥80% AND Roll ≥70% · +$ · PF ≥1.10x"
+        _ap_set_trade_block(True, f"Rolling-100 on Backend ({_sh_open_n} sim · Waiting ≥80% · +$ · PF≥1.10x)")
+        _ap_record_event("SKIP", "TF_GATE", "WAIT", "Backend Rolling-100 (0/7 Live)", f"Live orders paused while backend shadow tracker rolls all 7 TFs ({_sh_open_n} active sim trades) toward ≥80% WR, Net +$ & PF ≥1.10x.")
         return
 
     # v180 3-Consecutive-Loss / -$15 (2h) Auto Cool-Down Circuit Breaker (60 min pause on new entries)
