@@ -60,6 +60,10 @@
       --red: #DC2626;
       --red-bg: #FEE2E2;
     }
+    html, body {
+      overflow-x: clip;
+      max-width: 100%;
+    }
     body {
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       background: radial-gradient(circle at top right, #F3EEFF 0%, #FAF8FF 45%, #F8F7FC 100%);
@@ -68,9 +72,47 @@
       padding-bottom: env(safe-area-inset-bottom);
       -webkit-tap-highlight-color: transparent;
     }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .touch-scroll { -webkit-overflow-scrolling: touch; }
+    /* Responsive multi-device ergonomics: Phone (<768px), Tablet/Laptop (768-1279px), Desktop PC (1280px+) */
+    @media (max-width: 767px) {
+      body { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+      .card { border-radius: 14px; padding: 0.75rem !important; }
+      button, select, input:not([type="checkbox"]):not([type="radio"]) { min-height: 36px; }
+      select, input:not([type="checkbox"]):not([type="radio"]) { max-width: 100%; }
+      #deskHeaderRoot { position: relative; }
+      #deskHeaderStatusStrip {
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 2px;
+      }
+      #deskHeaderStatusStrip > * { flex-shrink: 0; white-space: nowrap; }
+      #deskHeaderToolbar.mobile-collapsed { display: none !important; }
+      #deskHeaderToolbar { width: 100%; padding-top: 0.5rem; border-top: 1px solid #EDE9FE; }
+      #deskHeaderToolbar > div.inline-flex { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      #deskHeaderToolbar > div.inline-flex > button { flex-shrink: 0; white-space: nowrap; }
+      #timeframeSelect, #directionFilterSelect, #globalTickerSelect { width: 100%; }
+      #globalSymbolSearch { width: 100% !important; }
+    }
+    @media (min-width: 768px) and (max-width: 1279px) {
+      /* Compact Laptop / Tablet Header: single-row swipeable status bar maximizes vertical chart & table space */
+      #deskHeaderStatusStrip {
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 2px;
+      }
+      #deskHeaderStatusStrip > * { flex-shrink: 0; white-space: nowrap; }
+    }
     @media (max-width: 640px) {
       .card { border-radius: 14px; }
-      button, select, input { min-height: 34px; }
+      table th, table td { white-space: nowrap; }
     }
     .font-serif-display { font-family: 'Newsreader', Georgia, serif; }
     .font-mono-num { font-family: 'JetBrains Mono', ui-monospace, monospace; }
@@ -121,12 +163,12 @@
   </style>
 </head>
 <body class="min-h-screen antialiased">
-  <!-- Top Bar -->
-  <header class="sticky top-0 z-30 border-b border-[#DDD4FA] bg-[#FAF8FF]/95 backdrop-blur-md shadow-[0_2px_14px_rgba(109,40,217,0.06)]">
+  <!-- Top Bar (Adaptive: Compact Toggle on Phone | Sleek Single-Row on Laptop | Full Executive View on PC) -->
+  <header id="deskHeaderRoot" class="md:sticky top-0 z-30 border-b border-[#DDD4FA] bg-[#FAF8FF]/95 backdrop-blur-md shadow-[0_2px_14px_rgba(109,40,217,0.06)]">
     <div class="vibranium-ribbon w-full"></div>
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <div class="w-11 h-11 rounded-xl vibranium-badge flex items-center justify-center shrink-0 relative overflow-hidden" title="Adarsh Vibranium Desk — Sovereign Quant Terminal">
+    <div class="max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 py-2.5 md:py-2.5 flex flex-wrap items-center justify-between gap-2.5 md:gap-3">
+      <div class="flex items-center gap-2.5 sm:gap-3 w-full xl:w-auto min-w-0">
+        <div class="w-9 h-9 sm:w-11 sm:h-11 rounded-xl vibranium-badge flex items-center justify-center shrink-0 relative overflow-hidden" title="Adarsh Vibranium Desk — Sovereign Quant Terminal">
           <svg viewBox="0 0 64 64" class="w-8 h-8" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Adarsh Vibranium Desk Logo">
             <defs>
               <linearGradient id="vibCrestGrad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
@@ -145,10 +187,18 @@
             <path d="M17 44 L24 38 L29 41 L37 31 L47 26" stroke="url(#vibPulseGrad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.9"/>
           </svg>
         </div>
-        <div>
-          <div class="flex items-center flex-wrap gap-2">
-            <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81] tracking-wide">v248-SUPREME</span>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between gap-2 mb-1 md:mb-0">
+            <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
+              <h1 class="font-serif-display text-base sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B] truncate">Adarsh Vibranium Desk</h1>
+              <span id="topVersionBadge" class="text-[10px] sm:text-[11px] font-mono-num font-bold px-2 sm:px-2.5 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81] tracking-wide shrink-0">v248-SUPREME</span>
+            </div>
+            <div class="flex md:hidden items-center gap-1.5 shrink-0">
+              <button type="button" onclick="openCsPnlDrawer()" class="px-2 py-1 rounded-lg border border-[#86EFAC] bg-[#ECFDF5] text-[#15803D] text-[11px] font-mono-num font-bold">📊 P&amp;L</button>
+              <button id="btnMobileHeaderToggle" type="button" onclick="toggleMobileHeaderControls()" class="px-2.5 py-1 rounded-lg border border-[#C4B5FD] bg-white text-[#4C1D95] text-[11px] font-mono-num font-bold">⚙️ Controls</button>
+            </div>
+          </div>
+          <div id="deskHeaderStatusStrip" class="flex items-center flex-wrap gap-1.5 sm:gap-2 mt-0.5 no-scrollbar">
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topTradeActivePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]" title="Live Trade Execution Gate Status (shows INACTIVE TRADE whenever new entries are blocked)">✅ ACTIVE TRADE</span>
@@ -161,11 +211,11 @@
             <span id="topMarketRegimePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]" title="Live BTC/ETH ADX(14) + Choppiness(14) + Wick Ratio auto-toggles Early Catch">🚀 REGIME: Syncing...</span>
             <button id="topCsPnlPill" type="button" onclick="openCsPnlDrawer()" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC] hover:bg-[#DCFCE7] transition-colors cursor-pointer" title="Open Right-Corner CoinSwitch PRO Real P&amp;L Ledger (05 Nov 2026 → Live)">📊 CoinSwitch PRO: LIVE</button>
           </div>
-          <p id="liveSubline" class="text-xs text-[#635B85] font-medium">Vibranium Quant · Mode 3 Supertrend Runner &amp; Step-Compounding HFT Desk</p>
+          <p id="liveSubline" class="hidden sm:block text-xs text-[#635B85] font-medium mt-0.5 truncate">Vibranium Quant · Mode 3 Supertrend Runner &amp; Step-Compounding HFT Desk</p>
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div id="deskHeaderToolbar" class="mobile-collapsed flex flex-wrap items-center gap-1.5 sm:gap-2 w-full xl:w-auto">
         <!-- Market Switcher -->
         <div class="inline-flex rounded-lg border border-[#DDD4FA] bg-white p-0.5 text-xs font-medium">
           <button id="btnMarketCRYPTO" type="button" class="px-2.5 py-1.5 rounded-md transition-colors bg-[#1E1B4B] text-white">Crypto 24/7 ($)</button>
@@ -234,9 +284,9 @@
         </select>
 
         <!-- Active Ticker Selector -->
-        <div class="relative">
+        <div class="relative w-full sm:w-auto">
           <input id="globalSymbolSearch" type="text" autocomplete="off" placeholder="Search coin, stock, .P or CE/PE..."
-            class="text-xs font-mono-num bg-white border border-[#DDD4FA] rounded-lg px-2.5 py-1.5 w-48 sm:w-56 focus:outline-none focus:border-[#6D28D9]" />
+            class="text-xs font-mono-num bg-white border border-[#DDD4FA] rounded-lg px-2.5 py-1.5 w-full sm:w-52 md:w-56 focus:outline-none focus:border-[#6D28D9]" />
           <div id="globalSearchResults" class="hidden absolute left-0 right-0 mt-1 z-50 rounded-xl bg-white border border-[#DDD4FA] shadow-xl max-h-64 overflow-y-auto divide-y divide-[#F3EEFF] text-xs"></div>
         </div>
         <select id="globalTickerSelect" aria-label="Active Stock" class="text-xs font-mono-num font-semibold bg-white border border-[#DDD4FA] rounded-lg px-2.5 py-1.5 text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#6D28D9]/30">
@@ -253,8 +303,8 @@
       </div>
     </div>
 
-    <!-- 7-Step End-to-End Pipeline + Intel Bar -->
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 pb-3">
+    <!-- 11-Skill Pipeline + Intel Bar (Swipeable on Phone/Laptop · Full Row on PC) -->
+    <div class="max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 pb-2.5">
       <nav id="pipelineNav" class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar" aria-label="Trading Pipeline">
         <button data-view="scanner" type="button" class="step-btn active shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5">
           <span class="opacity-60 font-mono-num">01</span> Scan
@@ -294,12 +344,12 @@
     </div>
   </header>
 
-  <!-- Toast Container -->
-  <div id="toastBox" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+  <!-- Toast Container (Clears Mobile Bottom Quick-Nav automatically) -->
+  <div id="toastBox" class="fixed bottom-16 md:bottom-4 left-3 right-3 sm:left-auto sm:right-4 z-50 flex flex-col gap-2 sm:max-w-sm pointer-events-none"></div>
 
-  <!-- Main Workspace (Left: 11-Skill Desk | Right: Recent Signals, Open Positions, TP/SL Notifications) -->
-  <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-  <main class="xl:col-span-8 space-y-5 min-w-0">
+  <!-- Main Workspace (Phone: 1-Col Stacked | Laptop 1024px+: 8/4 Split | Ultrawide PC 1536px+: 9/3 Split) -->
+  <div class="max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 py-3 sm:py-5 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+  <main class="lg:col-span-8 2xl:col-span-9 space-y-4 sm:space-y-5 min-w-0">
     <!-- READY TO TRADE POPUP BANNER (Only shows when 1+ coins/stocks pass ALL conditions) -->
     <section id="readyTradeBanner" class="hidden rounded-2xl border-2 border-[#15803D] bg-[#F0FDF4] p-4 shadow-md space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -460,10 +510,10 @@
             Every CoinSwitch PRO HFT Transaction Today (00:00 → 23:59 IST)
             <span id="bnTxBadge" class="ml-1.5 text-[10px] font-mono-num font-bold px-2 py-0.5 rounded-full bg-[#EDE9FE] text-[#6D28D9]">0 rows · Uncapped</span>
           </div>
-          <input id="bnTxFilterInput" type="text" oninput="window.renderBinanceTxRows && window.renderBinanceTxRows()" placeholder="Filter coin or type (e.g. BTC, TRADE, SETTLEMENT)..." class="px-2.5 py-1 text-xs rounded-lg border border-[#DDD4FA] bg-white text-[#1E1B4B] w-64" />
+          <input id="bnTxFilterInput" type="text" oninput="window.renderBinanceTxRows && window.renderBinanceTxRows()" placeholder="Filter coin or type (e.g. BTC, TRADE, SETTLEMENT)..." class="px-2.5 py-1 text-xs rounded-lg border border-[#DDD4FA] bg-white text-[#1E1B4B] w-full sm:w-64" />
         </div>
-        <div class="max-h-72 overflow-y-auto rounded-lg border border-[#DDD4FA] bg-white">
-          <table class="w-full text-[11px] font-mono-num text-left border-collapse">
+        <div class="max-h-72 overflow-auto touch-scroll rounded-lg border border-[#DDD4FA] bg-white">
+          <table class="w-full min-w-[540px] text-[11px] font-mono-num text-left border-collapse">
             <thead class="sticky top-0 bg-[#F3EEFF] text-[#4C4570] text-[10px] uppercase">
               <tr>
                 <th class="px-2 py-1.5">Time (IST)</th>
@@ -2493,8 +2543,8 @@
     </section>
 
     <!-- ORDER-BLOCK INSPECTOR MODAL -->
-    <div id="orderBlockModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div class="w-full max-w-2xl rounded-2xl bg-[#0B1117] text-[#E5E7EB] border border-[#374151] shadow-2xl overflow-hidden">
+    <div id="orderBlockModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4">
+      <div class="w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-2xl bg-[#0B1117] text-[#E5E7EB] border border-[#374151] shadow-2xl">
         <div class="px-5 py-3.5 bg-[#111827] border-b border-[#1F2937] flex items-center justify-between gap-2">
           <div class="flex items-center gap-2.5">
             <span id="obModBadge" class="text-[11px] font-mono-num font-bold px-2 py-0.5 rounded bg-[#052E16] text-[#4ADE80]">LONG BUILD-UP</span>
@@ -2527,8 +2577,8 @@
     </footer>
   </main>
 
-  <!-- RIGHT SIDEBAR: Recent Signals (Crypto / NSE / US) + Open Positions + TP/SL Notifications -->
-  <aside class="xl:col-span-4 space-y-4 xl:sticky xl:top-28">
+  <!-- RIGHT SIDEBAR: Open Positions + Recently Executed + TP/SL Notifications (Docks on Laptop 1024px+ & PC) -->
+  <aside id="deskRightSidebar" class="lg:col-span-4 2xl:col-span-3 space-y-4 lg:sticky lg:top-40 min-w-0">
     <!-- 1. Open Positions List (Top of Sidebar — Strictly Isolated per Market) -->
     <section class="card p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
@@ -2584,8 +2634,8 @@
 
 
   <!-- LIVE TRADE POPUP WINDOW (All Coins across 5m & 15m Timeframes) -->
-  <div id="liveTradesPopupModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-    <div class="bg-[#FCFBFD] border-2 border-[#15803D] rounded-2xl shadow-2xl w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden">
+  <div id="liveTradesPopupModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5">
+    <div class="bg-[#FCFBFD] border-2 border-[#15803D] rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92dvh] flex flex-col overflow-hidden">
       <div class="px-4 py-3 bg-[#14532D] text-white flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <span class="inline-block w-2.5 h-2.5 rounded-full bg-[#4ADE80] animate-ping"></span>
@@ -11521,8 +11571,8 @@
   </script>
 
   <!-- v95 OWNER SECURITY & PERMISSION APPROVAL MODAL -->
-  <div id="deskSecurityModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-[#FCFBFD] border border-[#DDD4FA] rounded-2xl shadow-2xl max-w-lg w-full p-5 space-y-4">
+  <div id="deskSecurityModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
+    <div class="bg-[#FCFBFD] border border-[#DDD4FA] rounded-2xl shadow-2xl max-w-lg w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-5 space-y-4">
       <div class="flex items-center justify-between border-b border-[#DDD4FA] pb-3">
         <div>
           <h3 class="font-serif-display text-lg font-bold text-[#1E1B4B]">🛡️ Desk Security &amp; Owner Permissions</h3>
@@ -11989,7 +12039,7 @@
 
   <!-- v138 Right-Hand Corner CoinSwitch PRO Live P&L Ledger Drawer (05 Nov 2026 → Today Live + CSV Export) -->
   <div id="csPnlDrawerBackdrop" onclick="closeCsPnlDrawer()" class="hidden fixed inset-0 bg-black/35 backdrop-blur-[1px] z-[79]"></div>
-  <aside id="csPnlCornerDrawer" class="hidden fixed top-0 right-0 h-full w-full sm:w-[680px] bg-white border-l border-[#DDD4FA] shadow-2xl z-[80] flex flex-col">
+  <aside id="csPnlCornerDrawer" class="hidden fixed top-0 right-0 h-[100dvh] w-full sm:w-[92vw] md:w-[680px] lg:w-[740px] max-w-full bg-white border-l border-[#DDD4FA] shadow-2xl z-[80] flex flex-col">
     <div class="px-4 py-3 bg-[#1E1B4B] text-white flex items-center justify-between gap-2 shrink-0">
       <div>
         <div class="flex items-center gap-2">
@@ -12065,17 +12115,17 @@
       </div>
     </div>
 
-    <!-- CoinSwitch PRO App Exact 4-Tab Bar (Day-Wise P&L | Orders | Transactions | Trades) -->
-    <div class="px-4 py-2 bg-[#F5F3FF] border-b border-[#DDD4FA] flex items-center gap-1.5 text-[11px] font-mono-num shrink-0">
-      <button id="csTabBtnPnl" type="button" onclick="switchCsDrawerTab('pnl')" class="px-3 py-1 rounded-lg bg-[#1E1B4B] text-white font-bold">📊 Day-Wise P&amp;L</button>
-      <button id="csTabBtnOrders" type="button" onclick="switchCsDrawerTab('orders')" class="px-3 py-1 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] hover:bg-[#EDE9FE] font-semibold">📋 Orders <span id="csCntOrders" class="text-[9px] opacity-80"></span></button>
-      <button id="csTabBtnTx" type="button" onclick="switchCsDrawerTab('transactions')" class="px-3 py-1 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] hover:bg-[#EDE9FE] font-semibold">💸 Transactions <span id="csCntTx" class="text-[9px] opacity-80"></span></button>
-      <button id="csTabBtnTrades" type="button" onclick="switchCsDrawerTab('trades')" class="px-3 py-1 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] hover:bg-[#EDE9FE] font-semibold">⚡ Trades <span id="csCntTrades" class="text-[9px] opacity-80"></span></button>
+    <!-- CoinSwitch PRO App Exact 4-Tab Bar (Swipeable on Phone) -->
+    <div class="px-3 sm:px-4 py-2 bg-[#F5F3FF] border-b border-[#DDD4FA] flex items-center gap-1.5 text-[11px] font-mono-num shrink-0 overflow-x-auto whitespace-nowrap no-scrollbar">
+      <button id="csTabBtnPnl" type="button" onclick="switchCsDrawerTab('pnl')" class="shrink-0 px-3 py-1 rounded-lg bg-[#1E1B4B] text-white font-bold">📊 Day-Wise P&amp;L</button>
+      <button id="csTabBtnOrders" type="button" onclick="switchCsDrawerTab('orders')" class="shrink-0 px-3 py-1 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] hover:bg-[#EDE9FE] font-semibold">📋 Orders <span id="csCntOrders" class="text-[9px] opacity-80"></span></button>
+      <button id="csTabBtnTx" type="button" onclick="switchCsDrawerTab('transactions')" class="shrink-0 px-3 py-1 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] hover:bg-[#EDE9FE] font-semibold">💸 Transactions <span id="csCntTx" class="text-[9px] opacity-80"></span></button>
+      <button id="csTabBtnTrades" type="button" onclick="switchCsDrawerTab('trades')" class="shrink-0 px-3 py-1 rounded-lg bg-white border border-[#DDD4FA] text-[#4C1D95] hover:bg-[#EDE9FE] font-semibold">⚡ Trades <span id="csCntTrades" class="text-[9px] opacity-80"></span></button>
     </div>
 
-    <!-- Tab 1: Day-to-Day Real CoinSwitch PRO Table (with Profit / Loss $ column) -->
-    <div id="csTabPanePnl" class="flex-1 overflow-y-auto">
-      <table class="w-full text-[11px] font-mono-num">
+    <!-- Tab 1: Day-to-Day Real CoinSwitch PRO Table (Full X+Y Scroll on Mobile) -->
+    <div id="csTabPanePnl" class="flex-1 overflow-auto touch-scroll">
+      <table class="w-full min-w-[540px] text-[11px] font-mono-num">
         <thead class="sticky top-0 bg-[#F5F3FF] text-[#635B85] border-b border-[#DDD4FA] z-10">
           <tr>
             <th class="text-left px-3 py-2">Date (IST)</th>
@@ -12093,8 +12143,8 @@
     </div>
 
     <!-- Tab 2: CoinSwitch PRO App Orders Tab -->
-    <div id="csTabPaneOrders" class="hidden flex-1 overflow-y-auto">
-      <table class="w-full text-[11px] font-mono-num">
+    <div id="csTabPaneOrders" class="hidden flex-1 overflow-auto touch-scroll">
+      <table class="w-full min-w-[560px] text-[11px] font-mono-num">
         <thead class="sticky top-0 bg-[#F5F3FF] text-[#635B85] border-b border-[#DDD4FA] z-10">
           <tr>
             <th class="text-left px-3 py-2">Time (IST)</th>
@@ -12112,11 +12162,11 @@
     </div>
 
     <!-- Tab 3: CoinSwitch PRO App Transactions Tab -->
-    <div id="csTabPaneTransactions" class="hidden flex-1 overflow-y-auto">
+    <div id="csTabPaneTransactions" class="hidden flex-1 overflow-auto touch-scroll">
       <div id="csTxExactSummaryBar" class="px-3 py-2 bg-[#ECFDF5] border-b border-[#86EFAC] text-[10px] font-mono-num text-[#14532D] flex flex-wrap items-center justify-between gap-2">
         <span>💸 <b>CoinSwitch Transactions Exact P&amp;L Sync:</b> Loading...</span>
       </div>
-      <table class="w-full text-[11px] font-mono-num">
+      <table class="w-full min-w-[560px] text-[11px] font-mono-num">
         <thead class="sticky top-0 bg-[#F5F3FF] text-[#635B85] border-b border-[#DDD4FA] z-10">
           <tr>
             <th class="text-left px-3 py-2">Time (IST)</th>
@@ -12134,8 +12184,8 @@
     </div>
 
     <!-- Tab 4: CoinSwitch PRO App Trades Tab -->
-    <div id="csTabPaneTrades" class="hidden flex-1 overflow-y-auto">
-      <table class="w-full text-[11px] font-mono-num">
+    <div id="csTabPaneTrades" class="hidden flex-1 overflow-auto touch-scroll">
+      <table class="w-full min-w-[560px] text-[11px] font-mono-num">
         <thead class="sticky top-0 bg-[#F5F3FF] text-[#635B85] border-b border-[#DDD4FA] z-10">
           <tr>
             <th class="text-left px-3 py-2">Time (IST)</th>
@@ -13069,6 +13119,58 @@
     setInterval(_refreshLadderUI, 5000);
     setTimeout(_refreshLadderUI, 1000);
   })();
+  </script>
+  <!-- v248.2 Mobile Bottom Quick-Nav Bar (Phones <768px Only · Hidden on Laptop & PC) -->
+  <nav id="mobileBottomNav" class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#DDD4FA] shadow-[0_-4px_18px_rgba(76,29,149,0.08)] grid grid-cols-5 text-[10px] font-mono-num font-bold text-[#4C4570]" style="padding-bottom: env(safe-area-inset-bottom);">
+    <button type="button" onclick="mobileQuickGoView('scanner')" class="flex flex-col items-center justify-center py-2 gap-0.5 active:bg-[#F3EEFF]">
+      <span class="text-sm leading-none">🔍</span><span>Scan</span>
+    </button>
+    <button type="button" onclick="mobileQuickGoView('orderblock')" class="flex flex-col items-center justify-center py-2 gap-0.5 active:bg-[#F3EEFF]">
+      <span class="text-sm leading-none">🧱</span><span>OB Flow</span>
+    </button>
+    <button type="button" onclick="mobileScrollToPositions()" class="flex flex-col items-center justify-center py-2 gap-0.5 active:bg-[#F3EEFF] relative">
+      <span class="text-sm leading-none">📈</span><span>Open</span>
+    </button>
+    <button type="button" onclick="mobileQuickGoView('intel')" class="flex flex-col items-center justify-center py-2 gap-0.5 active:bg-[#F3EEFF]">
+      <span class="text-sm leading-none">📜</span><span>History</span>
+    </button>
+    <button type="button" onclick="if(typeof openCsPnlDrawer==='function') openCsPnlDrawer();" class="flex flex-col items-center justify-center py-2 gap-0.5 text-[#15803D] active:bg-[#ECFDF5]">
+      <span class="text-sm leading-none">💰</span><span>P&amp;L</span>
+    </button>
+  </nav>
+  <script>
+    window.toggleMobileHeaderControls = function() {
+      var tb = document.getElementById('deskHeaderToolbar');
+      var btn = document.getElementById('btnMobileHeaderToggle');
+      if (!tb) return;
+      var collapsed = tb.classList.toggle('mobile-collapsed');
+      if (btn) btn.textContent = collapsed ? '⚙️ Controls' : '✕ Hide';
+    };
+    window.mobileQuickGoView = function(viewKey) {
+      var btn = document.querySelector('#pipelineNav button[data-view="' + viewKey + '"]');
+      if (btn) btn.click();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    window.mobileScrollToPositions = function() {
+      var el = document.getElementById('deskRightSidebar');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    // Keep desktop/laptop sticky sidebar top aligned dynamically with actual header height
+    (function() {
+      function _syncSidebarStickyTop() {
+        var hdr = document.getElementById('deskHeaderRoot');
+        var aside = document.getElementById('deskRightSidebar');
+        if (!hdr || !aside) return;
+        if (window.innerWidth >= 1024) {
+          aside.style.top = Math.min(220, Math.max(88, Math.round(hdr.getBoundingClientRect().height + 12))) + 'px';
+        } else {
+          aside.style.top = '';
+        }
+      }
+      window.addEventListener('resize', _syncSidebarStickyTop, { passive: true });
+      window.addEventListener('load', _syncSidebarStickyTop);
+      setTimeout(_syncSidebarStickyTop, 400);
+    })();
   </script>
 </body>
 </html>
