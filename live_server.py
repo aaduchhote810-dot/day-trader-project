@@ -1434,13 +1434,20 @@ def execute_broker_order(payload):
                       _last_body = _build_hft_entry(entry_qty_str, suffix="-idx", pos_idx=_used_pos_idx)
                       code, res = cs_post("/v5/order/create", _last_body, base_url="https://dma.coinswitch.co")
 
-              # v68 Post-Only smart retry (1 tick passive -> GTC Limit fallback so we capture Maker fees without dropping valid A+ trades)
+              # v248-SUPREME Maker-First Smart Passive Retry (2 passive PostOnly steps before GTC so entries stay 0% Maker!)
               if is_maker_post and not _is_hft_ok(code, res):
                   err_po = str((res or {}).get("retMsg", "") if isinstance(res, dict) else res).lower()
                   if "post" in err_po or "maker" in err_po or "cross" in err_po or "price" in err_po:
-                      pad_px = maker_px * (0.9997 if side == "BUY" else 1.0003)
-                      _last_body = _build_hft_entry(entry_qty_str, suffix="-po2", force_tif="PostOnly", override_px=pad_px, pos_idx=_used_pos_idx)
-                      code, res = cs_post("/v5/order/create", _last_body, base_url="https://dma.coinswitch.co")
+                      for _step_i, (_b_m, _s_m) in enumerate(((0.9997, 1.0003), (0.9994, 1.0006)), start=2):
+                          pad_px = maker_px * (_b_m if side == "BUY" else _s_m)
+                          ts_snap_r = float(locals().get("hft_tick_size") or 0)
+                          if ts_snap_r > 0 and pad_px > 0:
+                              pad_px = round(math.floor(pad_px / ts_snap_r) * ts_snap_r if side == "BUY" else math.ceil(pad_px / ts_snap_r) * ts_snap_r, 8)
+                          _last_body = _build_hft_entry(entry_qty_str, suffix=f"-po{_step_i}", force_tif="PostOnly", override_px=pad_px, pos_idx=_used_pos_idx)
+                          code, res = cs_post("/v5/order/create", _last_body, base_url="https://dma.coinswitch.co")
+                          if _is_hft_ok(code, res):
+                              maker_px = pad_px
+                              break
                   if not _is_hft_ok(code, res):
                       _last_body = _build_hft_entry(entry_qty_str, suffix="-gtc", force_tif="GTC", override_px=maker_px, pos_idx=_used_pos_idx)
                       code, res = cs_post("/v5/order/create", _last_body, base_url="https://dma.coinswitch.co")
@@ -1538,9 +1545,9 @@ def execute_broker_order(payload):
 
                   if _was_limit_entry:
                       _exec_via = "MAKER"
-                      # v246-APEX-TURBO Maker-First Fill Engine: 14s Post-Only, 2 passive re-pegs (5s & 9s, <=0.12% chase), 0.15% Market fallback cap (recovers fast A+ breakouts)
+                      # v248-SUPREME Maker-First Fill Engine: 20s Post-Only, 3 passive re-pegs (4s/9s/14s, <=0.10% chase), 0.10% Market fallback cap (65-75% Maker target)
                       _maker_start_ts = time.time()
-                      _maker_deadline = _maker_start_ts + 14.0
+                      _maker_deadline = _maker_start_ts + 20.0
                       _repeg_count = 0
                       _ref_sig_px = float(maker_px or cs_lp_now or price or 0.0)
                       _last_ord_st = "NEW"
@@ -1556,8 +1563,8 @@ def execute_broker_order(payload):
                           if _now_mk >= _maker_deadline:
                               break
                           _mk_elap = _now_mk - _maker_start_ts
-                          # Passive re-peg at ~5s and ~9s to fresh bid1/ask1 if price hasn't chased >0.12% (0% Maker fee preserved)
-                          if ((_repeg_count == 0 and _mk_elap >= 5.0) or (_repeg_count == 1 and _mk_elap >= 9.0)) and is_maker_post and _ref_sig_px > 0:
+                          # Passive re-peg at ~4s, ~9s, and ~14s to fresh bid1/ask1 if price hasn't chased >0.10% (0% Maker fee preserved)
+                          if ((_repeg_count == 0 and _mk_elap >= 4.0) or (_repeg_count == 1 and _mk_elap >= 9.0) or (_repeg_count == 2 and _mk_elap >= 14.0)) and is_maker_post and _ref_sig_px > 0:
                               _repeg_count += 1
                               try:
                                   _tc_rp, _tr_rp = cs_get_hft(f"/v5/market/tickers?category=linear&symbol={urllib.parse.quote(hft_sym)}")
@@ -1566,7 +1573,7 @@ def execute_broker_order(payload):
                                   _a1_rp = float(_tl_rp.get("ask1Price") or 0.0)
                                   _lp_rp = float(_tl_rp.get("lastPrice") or 0.0)
                                   _new_mk = (_b1_rp if _b1_rp > 0 else _lp_rp) if side == "BUY" else (_a1_rp if _a1_rp > 0 else _lp_rp)
-                                  _chased_rp = (_new_mk > _ref_sig_px * 1.0012) if side == "BUY" else (_new_mk < _ref_sig_px * 0.9988)
+                                  _chased_rp = (_new_mk > _ref_sig_px * 1.0010) if side == "BUY" else (_new_mk < _ref_sig_px * 0.9990)
                                   if _new_mk > 0 and (not _chased_rp) and abs(_new_mk - float(maker_px or _ref_sig_px)) / _ref_sig_px >= 0.0001:
                                       _rp_term, _ = _cancel_unfilled_limit_terminal(_entry_oid, wait_sec=1.2)
                                       _filled_ok, _filled_qty, _filled_px, _last_ord_st = _check_hft_live_fill(_entry_oid)
@@ -1605,7 +1612,7 @@ def execute_broker_order(payload):
                                       _lp_ch = float(_tl_ch.get("lastPrice") or 0.0)
                                       if _lp_ch > 0:
                                           _chase_pct_val = ((_lp_ch - _ref_sig_px) / _ref_sig_px * 100.0) if side == "BUY" else ((_ref_sig_px - _lp_ch) / _ref_sig_px * 100.0)
-                                          if _chase_pct_val > 0.15:
+                                          if _chase_pct_val > 0.10:
                                               _chase_blocked = True
                                   except Exception:
                                       pass
@@ -1617,7 +1624,7 @@ def execute_broker_order(payload):
                                       "chase_blocked": True,
                                       "broker": "coinswitch_hft",
                                       "order_id": _entry_oid,
-                                      "error": f"{hft_sym} Maker Post-Only unfilled after 14s & price chased +{_chase_pct_val:.2f}% (>0.15% max) — skipped Taker Market chase (0% fee preserved).",
+                                      "error": f"{hft_sym} Maker Post-Only unfilled after 20s & price chased +{_chase_pct_val:.2f}% (>0.10% max) — skipped Taker Market chase (0% fee preserved).",
                                       "raw": res,
                                   }
                               _mkt_body = _build_hft_entry(entry_qty_str, suffix="-mktfb", force_market=True, include_sl=(not _sl_deferred), pos_idx=_used_pos_idx)
@@ -6031,28 +6038,32 @@ def _v236_get_market_open_cooldown_status(settle_mins=15, now_utc=None, pure_cry
 # Blocked 30-min IST slots (12/48 = 6.0h blocked, 36/48 = 18.0h open; keeping 20:15-20:29 open):
 #   01:30-01:59 (3), 05:00-06:59 (10,11,12,13), 14:30-14:59 (29),
 #   15:30-16:59 (31,32,33), 18:30-18:59 (37), 20:30-20:59 (41), 21:30-21:59 (43)
-# v247.1-OMEGA-SHIELD (Option B — 4-Tier Dynamic Self-Adapting IST Power Shield):
-# - Tier X (HARD BLOCK 0.00x): 32 blocked 15m slots (Net <= -$5.00; 8.00h Blocked / 16.00h Open) + :30-:32 UTC 1H Open Pause
-# - Tier B (CAUTION 0.50x): 9 mild-bleed 15m slots (-$2.00 to -$4.99) + staged re-entry for Shadow-unblocked hours
-# - Tier S (PRIME POWER 1.30x): 5 golden trend hours (02, 09, 10, 14, 15h IST; PF 2.08x-15.11x; capped at 1.45x w/ Whale-Squeeze; disabled on Holidays)
+# v248-SUPREME (17-Day Audited 4-Tier Dynamic Self-Adapting IST Power Shield — 1,229 FIFO Positions Dec 17 -> Jan 02):
+# - Tier X (HARD BLOCK 0.00x): 36 empirically backed 15m slots (100% <= -$5.00, -$491.71 total loss, PF 0.00x-0.82x; 9.00h Blk / 15.00h Open) + :30-:32 UTC 1H Open Pause
+#   Added 4 new Dec31-Jan02 bleeders: S48 (12:00 -$5.47), S57 (14:15 -$5.86), S79 (19:45 -$6.95), S81 (20:15 -$5.12 -> full 20:00-20:59 NYSE open blocked!)
+# - Tier B (CAUTION 0.50x): 15 open slots = 7 mild-bleed 15m slots + 4 weak hours {00,03,06,21} (keeps strong H22 PF 2.16x at 1.00x!) + staged Shadow-unblocked hours
+# - Tier S (PRIME POWER 1.40x): 7 golden >=2.0x PF hours (01, 02, 09, 10, 12, 14, 15h IST; PF 2.16x-14.94x; capped at 1.50x w/ Whale-Squeeze; disabled on Holidays)
 # - Tier A (NORMAL 1.00x): Standard profitable open 15m slots
-_V231_BLOCKED_IST_SLOTS_15M = frozenset({0, 4, 6, 8, 16, 19, 25, 26, 28, 29, 30, 31, 40, 50, 52, 58, 62, 64, 65, 66, 67, 69, 74, 75, 78, 80, 82, 83, 87, 88, 91, 94})
-_V247_CAUTION_IST_SLOTS_15M = frozenset({12, 13, 18, 27, 45, 47, 53, 79, 81})
-_V247_PRIME_IST_HOURS = frozenset({2, 9, 10, 14, 15})
+_V231_BLOCKED_IST_SLOTS_15M = frozenset({0, 4, 6, 8, 16, 19, 25, 26, 28, 29, 30, 31, 40, 48, 50, 52, 57, 58, 62, 64, 65, 66, 67, 69, 74, 75, 78, 79, 80, 81, 82, 83, 87, 88, 91, 94})
+_V247_CAUTION_IST_SLOTS_15M = frozenset({1, 2, 3, 12, 13, 14, 15, 18, 24, 27, 63, 73, 84, 85, 86})
+_V247_PRIME_IST_HOURS = frozenset({1, 2, 9, 10, 12, 14, 15})
 _V231_BLOCKED_IST_SLOTS_30M = frozenset({0, 6, 8, 9, 12, 13, 14, 15, 26, 29, 31, 32, 33, 37, 39, 40, 41, 45, 47})  # legacy compat reference
-_V231_BLOCKED_SCHEDULE_LABEL = "00:00-00:14, 01:00-01:14, 01:30-01:44, 02:00-02:14, 04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:59, 10:00-10:14, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:59, 17:15-17:29, 18:30-18:59, 19:30-19:44, 20:00-20:14, 20:30-20:59, 21:45-22:14, 22:45-22:59, 23:30-23:44 IST + :30-:32 UTC 1H Open"
+_V231_BLOCKED_SCHEDULE_LABEL = "00:00-00:14, 01:00-01:14, 01:30-01:44, 02:00-02:14, 04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:59, 10:00-10:14, 12:00-12:14, 12:30-12:44, 13:00-13:14, 14:15-14:44, 15:30-15:44, 16:00-16:59, 17:15-17:29, 18:30-18:59, 19:30-20:59, 21:45-22:14, 22:45-22:59, 23:30-23:44 IST + :30-:32 UTC 1H Open"
 
-# === v247.1-OMEGA-SHIELD WEEKLY ROLLING SELF-ADAPTING 4-TIER IST SHIELD (Starts 31 Dec 2026) ===
+# === v248-SUPREME WEEKLY ROLLING SELF-ADAPTING 4-TIER IST SHIELD (GitHub Persisted · Starts 31 Dec 2026) ===
 # - Auto-BLOCKS any 1h IST zone whose rolling 21-day executed trades hit Net <= -max($35, 0.85*margin) with N>=6 & PF<0.80x
 # - Background Shadow Engine tracks paper signals inside blocked IST zones & auto-UNBLOCKS on Weekly Sunday 23:50 IST
 #   rebalance into STAGED CAUTION (0.50x) first once shadow proves N>=8, WR>=65%, PF>=1.25x, Net>$0
-# - Auto-PROMOTES open hours to PRIME (1.30x) at N>=12, WR>=65%, PF>=2.00x, Net>$0; auto-DEMOTES if N>=8 & (PF<1.50x or Net<=0)
+# - Auto-PROMOTES open hours to PRIME (1.40x) at N>=12, WR>=65%, PF>=2.00x, Net>$0; auto-DEMOTES if N>=8 & (PF<1.50x or Net<=0)
 # - Hard Safety Floor: NEVER blocks >10h/day (<=40 slots), always guarantees >=14.0h Open/day!
 _IST_ROLLING_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ist_rolling_shield.json")
+_IST_ROLLING_SEED_VER = "v248_supreme_17d"
 _IST_ROLLING_LOCK = threading.Lock()
+_IST_ROLLING_GH_LAST_PUSH = 0.0
 _IST_ROLLING_ANCHOR_MS = int(datetime(2026, 12, 31, 0, 0, 0, tzinfo=timezone(timedelta(hours=5, minutes=30))).timestamp() * 1000)
 _IST_ROLLING_MAX_BLOCKED_SLOTS = 40  # <= 10.0h blocked -> >= 14.0h Open Floor guaranteed!
 _IST_ROLLING_STATE = {
+    "seed_version": _IST_ROLLING_SEED_VER,
     "anchor_date": "2026-12-31",
     "dynamic_added_hours": [],
     "dynamic_unblocked_hours": [],
@@ -6063,28 +6074,109 @@ _IST_ROLLING_STATE = {
     "last_weekly_iso": "",
     "last_eval_ts": 0.0,
     "last_shadow_scan_ts": 0.0,
-    "last_rebalance_ist": "Seeded v247.1 4-Tier (16h Open)",
+    "last_rebalance_ist": "Seeded v248-SUPREME 4-Tier (15h Open · 7 Prime)",
     "scaled_threshold_usd": 35.0,
     "peak_equity_usd": 0.0,
 }
 
+def _gh_load_state_file(rel_path):
+    '''Generic GitHub JSON loader so Render restarts/deploys NEVER wipe Rolling IST Shield or Shadow TF progress.'''
+    try:
+        repo = os.environ.get("GITHUB_REPO", "aaduchhote810-dot/day-trader-project").strip()
+        branch = os.environ.get("GITHUB_BRANCH", "main").strip()
+        token = os.environ.get("GITHUB_TOKEN", "").strip()
+        if not repo or not rel_path:
+            return None
+        url = f"https://api.github.com/repos/{repo}/contents/{rel_path}?ref={branch}"
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "DayTraderPro/v248"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        b64 = data.get("content") or ""
+        if b64:
+            obj = json.loads(base64.b64decode(b64).decode("utf-8", errors="replace"))
+            if isinstance(obj, dict):
+                return obj
+    except Exception:
+        pass
+    return None
+
+def _gh_push_state_file(rel_path, obj_dict, commit_tag="state"):
+    '''Thread-safe async GitHub JSON persister ([skip render] so it never triggers a Render redeploy!).'''
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    repo = os.environ.get("GITHUB_REPO", "aaduchhote810-dot/day-trader-project").strip()
+    branch = os.environ.get("GITHUB_BRANCH", "main").strip()
+    if not token or not repo or not rel_path:
+        return False
+    url = f"https://api.github.com/repos/{repo}/contents/{rel_path}"
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "DayTraderPro/v248",
+        "Content-Type": "application/json",
+    }
+    _lock = globals().get("_GH_PUSH_LOCK")
+    for _attempt in range(2):
+        try:
+            if _lock:
+                _lock.acquire()
+            try:
+                sha = None
+                try:
+                    req_g = urllib.request.Request(f"{url}?ref={branch}", headers=headers)
+                    with urllib.request.urlopen(req_g, timeout=6) as rg:
+                        sha = (json.loads(rg.read().decode("utf-8", errors="replace")) or {}).get("sha")
+                except Exception:
+                    sha = None
+                body_bytes = json.dumps(obj_dict, separators=(",", ":")).encode("utf-8")
+                payload_gh = {
+                    "message": f"[skip render] chore: persist {commit_tag} ({datetime.now(IST_TZ).strftime('%d %b %H:%M IST')})",
+                    "content": base64.b64encode(body_bytes).decode("ascii"),
+                    "branch": branch,
+                }
+                if sha:
+                    payload_gh["sha"] = sha
+                req_p = urllib.request.Request(url, data=json.dumps(payload_gh).encode("utf-8"), headers=headers, method="PUT")
+                with urllib.request.urlopen(req_p, timeout=8) as rp:
+                    if 200 <= rp.status < 300:
+                        return True
+            finally:
+                if _lock:
+                    _lock.release()
+        except Exception:
+            time.sleep(0.4)
+    return False
+
 def _load_ist_rolling_state():
     try:
+        _d = None
         if os.path.exists(_IST_ROLLING_FILE):
             with open(_IST_ROLLING_FILE, "r", encoding="utf-8") as _f:
                 _d = json.load(_f)
-            if isinstance(_d, dict):
-                with _IST_ROLLING_LOCK:
-                    for _k in ("dynamic_added_hours", "dynamic_unblocked_hours", "dynamic_prime_hours", "dynamic_caution_hours", "shadow_open", "shadow_closed", "last_weekly_iso", "last_rebalance_ist", "scaled_threshold_usd", "peak_equity_usd"):
+        _gh_d = _gh_load_state_file("ist_rolling_shield.json")
+        if isinstance(_gh_d, dict) and (not isinstance(_d, dict) or len(_gh_d.get("shadow_closed") or []) >= len(_d.get("shadow_closed") or [])):
+            _d = _gh_d
+        if isinstance(_d, dict):
+            _same_seed = (str(_d.get("seed_version") or "") == _IST_ROLLING_SEED_VER)
+            with _IST_ROLLING_LOCK:
+                for _k in ("shadow_open", "shadow_closed", "last_weekly_iso", "scaled_threshold_usd", "peak_equity_usd"):
+                    if _k in _d:
+                        _IST_ROLLING_STATE[_k] = _d[_k]
+                if _same_seed:
+                    for _k in ("dynamic_added_hours", "dynamic_unblocked_hours", "dynamic_prime_hours", "dynamic_caution_hours", "last_rebalance_ist"):
                         if _k in _d:
                             _IST_ROLLING_STATE[_k] = _d[_k]
     except Exception:
         pass
 
-def _save_ist_rolling_state():
+def _save_ist_rolling_state(force_gh=False):
+    global _IST_ROLLING_GH_LAST_PUSH
     try:
         with _IST_ROLLING_LOCK:
             _snap = {
+                "seed_version": _IST_ROLLING_SEED_VER,
                 "anchor_date": _IST_ROLLING_STATE.get("anchor_date", "2026-12-31"),
                 "dynamic_added_hours": list(_IST_ROLLING_STATE.get("dynamic_added_hours") or []),
                 "dynamic_unblocked_hours": list(_IST_ROLLING_STATE.get("dynamic_unblocked_hours") or []),
@@ -6099,6 +6191,10 @@ def _save_ist_rolling_state():
             }
         with open(_IST_ROLLING_FILE, "w", encoding="utf-8") as _f:
             json.dump(_snap, _f)
+        _now_gp = time.time()
+        if os.environ.get("GITHUB_TOKEN", "").strip() and (force_gh or (_now_gp - _IST_ROLLING_GH_LAST_PUSH) >= 600.0):
+            _IST_ROLLING_GH_LAST_PUSH = _now_gp
+            threading.Thread(target=_gh_push_state_file, args=("ist_rolling_shield.json", _snap, "ist-rolling-shield"), daemon=True).start()
     except Exception:
         pass
 
@@ -6156,7 +6252,7 @@ def _get_ist_4tier_slot_info(dt_ist=None):
     if slot_idx in _get_active_caution_ist_slots_15m():
         return "CAUTION", 0.50, "CAUTION 0.50x"
     if now_ist.hour in _get_active_prime_ist_hours():
-        return "PRIME", 1.30, "PRIME POWER 1.30x"
+        return "PRIME", 1.40, "PRIME POWER 1.40x"
     return "NORMAL", 1.00, "NORMAL 1.00x"
 
 def _format_ist_15m_schedule_label(slots_set):
@@ -6296,7 +6392,7 @@ def _ist_shadow_scan_blocked(tickers, cs_listed, price_map):
                 if not sig:
                     continue
                 ent = float(sig.get("entry") or lp)
-                sl = float(sig.get("stop") or 0)
+                sl = float(sig.get("sl") or sig.get("stop") or 0)
                 if ent <= 0 or sl <= 0:
                     continue
                 r_u = abs(ent - sl)
@@ -6471,7 +6567,7 @@ def _v245_evaluate_rolling_ist_shield(force_weekly=False):
             if do_weekly:
                 _IST_ROLLING_STATE["last_weekly_iso"] = iso_key
             _IST_ROLLING_STATE["last_rebalance_ist"] = now_ist.strftime("%d %b %I:%M %p IST")
-        _save_ist_rolling_state()
+        _save_ist_rolling_state(force_gh=True)
         if newly_blocked or newly_unblocked or prime_changes or do_weekly:
             try:
                 _eff_slots = _get_active_blocked_ist_slots_15m()
@@ -6485,7 +6581,7 @@ def _v245_evaluate_rolling_ist_shield(force_weekly=False):
                     f"{_hdr}\n"
                     f"━━━━━━━━━━━━━━━━━━━━\n"
                     f"• <b>Active Window:</b> <code>{_open_h}h Open / {_blk_h}h Blocked</code> (≥14h Floor)\n"
-                    f"• <b>Prime 1.30x Hours:</b> <code>{_prm_str}</code>\n"
+                    f"• <b>Prime 1.40x Hours:</b> <code>{_prm_str}</code>\n"
                     f"• <b>Scaled Trigger:</b> <code>-${scaled_thresh:.2f}</code> (N≥6 · PF&lt;0.80x · 21d Rolling)\n"
                     f"• <b>Newly Blocked:</b> <code>{_blk_str}</code>\n"
                     f"• <b>Shadow Staged Unblock:</b> <code>{_unb_str}</code>"
@@ -12034,7 +12130,7 @@ def build_coinswitch_daily_pnl_csv(start_date="2026-11-05", end_date=None, force
 
 # === v45 LIVE DASHBOARD DEFAULTS STORE (SYNCED WITH 24/7 CLOUD BOT — NO GITHUB RE-UPLOAD NEEDED) ===
 USER_DEFAULTS_FILE = os.path.join(ROOT_DIR, "user_defaults.json")
-DESK_CONFIG_VERSION = "v247_omega_elite"
+DESK_CONFIG_VERSION = "v248_supreme_elite"
 DEFAULT_USER_SETTINGS = {
     "configVersion": DESK_CONFIG_VERSION,
     "market": "CRYPTO",
@@ -12383,8 +12479,9 @@ def _compute_top2_from_tf_stats(tf_stats, history_synced=True):
 # using real live market prices + 4-TP staircase/SL so a blocked TF can roll back
 # to >=80% WR, Net +$ & PF >=1.10x and auto-unlock without ever freezing at 0/7.
 SHADOW_TF_LEDGER_FILE = os.path.join(ROOT_DIR, "shadow_tf_ledger.json")
-ROLLING_TF_WINDOW = 100
+ROLLING_TF_WINDOW = 50  # v248-SUPREME: 2x faster TF recovery & regime reactivity (persisted to GitHub!)
 _SHADOW_TF_LOCK = threading.Lock()
+_SHADOW_TF_GH_LAST_PUSH = 0.0
 _SHADOW_TF_STATE = {
     "open": {},       # key = f"{tf}:{sym}" -> dict
     "closed": {},     # key = tf -> list of closed shadow trades (newest last, capped 200)
@@ -12393,19 +12490,28 @@ _SHADOW_TF_STATE = {
 
 def _load_shadow_tf_ledger():
     try:
+        data = None
         if os.path.exists(SHADOW_TF_LEDGER_FILE):
             with open(SHADOW_TF_LEDGER_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            if isinstance(data, dict):
-                with _SHADOW_TF_LOCK:
-                    if isinstance(data.get("open"), dict):
-                        _SHADOW_TF_STATE["open"] = data["open"]
-                    if isinstance(data.get("closed"), dict):
-                        _SHADOW_TF_STATE["closed"] = data["closed"]
+        gh_data = _gh_load_state_file("shadow_tf_ledger.json")
+        def _cnt_closed(obj):
+            if not isinstance(obj, dict) or not isinstance(obj.get("closed"), dict):
+                return 0
+            return sum(len(v) for v in obj["closed"].values() if isinstance(v, list))
+        if isinstance(gh_data, dict) and (_cnt_closed(gh_data) >= _cnt_closed(data)):
+            data = gh_data
+        if isinstance(data, dict):
+            with _SHADOW_TF_LOCK:
+                if isinstance(data.get("open"), dict):
+                    _SHADOW_TF_STATE["open"] = data["open"]
+                if isinstance(data.get("closed"), dict):
+                    _SHADOW_TF_STATE["closed"] = data["closed"]
     except Exception:
         pass
 
-def _save_shadow_tf_ledger():
+def _save_shadow_tf_ledger(force_gh=False):
+    global _SHADOW_TF_GH_LAST_PUSH
     try:
         with _SHADOW_TF_LOCK:
             payload = {
@@ -12416,6 +12522,10 @@ def _save_shadow_tf_ledger():
         with open(tmp_f, "w", encoding="utf-8") as f:
             json.dump(payload, f)
         os.replace(tmp_f, SHADOW_TF_LEDGER_FILE)
+        _now_sp = time.time()
+        if os.environ.get("GITHUB_TOKEN", "").strip() and (force_gh or (_now_sp - _SHADOW_TF_GH_LAST_PUSH) >= 600.0):
+            _SHADOW_TF_GH_LAST_PUSH = _now_sp
+            threading.Thread(target=_gh_push_state_file, args=("shadow_tf_ledger.json", payload, "shadow-tf-ledger"), daemon=True).start()
     except Exception:
         pass
 
@@ -12845,23 +12955,26 @@ def _compute_top3_from_tf_stats(tf_stats, history_synced=True):
         r_pf = float(b.get("rolling_pf", pf))
         open_upnl = float(b.get("live_open_upnl", 0.0))
 
-        # v241.1-MAX Elite TF Unlock: When Overall WR >= 80.0% & Overall PF >= 1.50x & Net > $0,
-        # allow Roll(100) PF >= 1.00x (instead of 1.10x) so proven high-profit TFs like 5m (+$203.78, 80.6% WR, 1.68x PF) stay LIVE!
+        # v248-SUPREME Smart 2-Tier Institutional TF Qualification (Dec 17+ Clean Open Window + Roll(50)):
+        #   - Tier 1 (High-Accuracy Core · All 7 TFs): Overall WR >= 78.0%, Net > $0, PF >= max(1.15x, min_pf_req)
+        #     + Roll(50) WR >= 70.0%, Net > $0, PF >= (1.00x if Elite WR>=80% & PF>=1.50x like 5m, else max(1.05x, min_pf_req - 0.05))
+        #   - Tier 2 (High-PF Swing Runner · 1h/2h/4h): Overall WR >= 70.0%, Net >= $15.00, PF >= max(1.35x, min_pf_req + 0.15)
+        #     + Roll(50) WR >= 68.0%, Net > $0, PF >= 1.20x
+        #   - Weak TFs (15m PF 0.96x, 1d PF 0.80x) remain strictly BLOCKED!
+        _tf_lbl = str(b.get("tf") or "").lower()
         _elite_overall_ok = (wl_cnt >= 20 and wr >= 80.0 and net > 0.0 and pf >= 1.50)
-        _eff_roll_pf_req = 1.00 if _elite_overall_ok else min_pf_req
+        _eff_roll_pf_t1 = 1.00 if _elite_overall_ok else max(1.05, round(min_pf_req - 0.05, 2))
+        _tier1_all = (wl_cnt >= 1 and wr >= 78.0 and net > 0.0 and pf >= max(1.15, min_pf_req))
+        _tier1_roll = (r_tr < 5) or (r_wr >= 70.0 and r_net > 0.0 and r_pf >= _eff_roll_pf_t1)
+        _tier2_all = (_tf_lbl in ("1h", "2h", "4h") and wl_cnt >= 15 and wr >= 70.0 and net >= 15.0 and pf >= max(1.35, min_pf_req + 0.15))
+        _tier2_roll = (r_tr < 5) or (r_wr >= 68.0 and r_net > 0.0 and r_pf >= 1.20)
+        _eff_roll_pf_req = _eff_roll_pf_t1 if _tier1_all else 1.20
 
         # Instant real-time block if live CoinSwitch open positions drag rolling net <= 0 or PF below effective gate
         live_bleed_block = (open_upnl < -0.50 and (r_net <= 0.0 or r_pf < _eff_roll_pf_req))
-
-        # v241.1-MAX STRICT AND GATE (Dec 17+ Open Window):
-        # A TF goes LIVE ONLY IF BOTH:
-        #   1. Dec 17+ Open-Window Overall: WR >= 80.0%, Net > $0, PF >= min_pf_req (1.10x)
-        #   2. Roll(100) Momentum (when r_tr >= 5): Roll WR >= 70.0%, Roll Net > $0, Roll PF >= _eff_roll_pf_req (1.00x if Overall WR>=80% & PF>=1.50x, else 1.10x)
-        alltime_ok = (wl_cnt >= 1 and wr >= 80.0 and net > 0.0 and pf >= min_pf_req)
-        rolling_ok = (r_tr < 5) or (r_wr >= 70.0 and r_net > 0.0 and r_pf >= _eff_roll_pf_req)
         rolling_collapsed = (r_tr >= 15 and (r_net <= 0.0 or r_pf < 0.95))
 
-        if (not live_bleed_block) and alltime_ok and rolling_ok and (not rolling_collapsed):
+        if (not live_bleed_block) and ((_tier1_all and _tier1_roll) or (_tier2_all and _tier2_roll)) and (not rolling_collapsed):
             p_score = float(b.get("profit_score", max(0.0, net) * max(0.5, pf)))
             elite_tfs.append((p_score, max(net, r_net), max(pf, r_pf), max(wr, r_wr), b["tf"]))
     elite_tfs.sort(reverse=True)
@@ -15790,7 +15903,8 @@ def _ap_check_deep_news_macro_guard(sym, side):
     return True, f"Macro {intel.get('overall_bias','NEUTRAL')} · Clear", intel
 
 
-_SYMBOL_SL_COOLDOWN = {}  # {SYMBOL:SIDE: unlock_ts} — v220_vibranium_pf110 same-side 30m SL cooldown
+_SYMBOL_SL_COOLDOWN = {}  # {SYMBOL:SIDE: unlock_ts} — v248-SUPREME 2-Consecutive-SL Same-Side 60m cooldown
+_SYMBOL_SIDE_SL_STREAK = {}  # {(SYMBOL, SIDE): [close_ts, ...]} — resets on any win (>= +$0.25)
 _SYMBOL_WIN_COOLDOWN = {}  # {SYMBOL: unlock_ts} — v220_vibranium_pf110 45m post-profit exhaustion shield
 _SYMBOL_ACC_STATS = {}    # {SYMBOL: {wins, losses, trades, win_rate, booked_profit, booked_sl, net_pnl, last_time_ist, blocked_under_80}}
 
@@ -16025,12 +16139,20 @@ def _is_v214_stock_perp(sym):
     return False
 
 def _is_weekend_stock_perp_blocked(sym, now_ist=None):
-    """v243-MAXPRO Weekend Stock/ETF Perp Guard (Sat 03:30 IST -> Mon 04:30 IST):
-    Blocks ONLY tokenized Stock/ETF/TradFi perps while NYSE/NASDAQ are closed (16.7% WR / PF 0.08x).
-    Mon-Fri Stock/ETF perps stay 100% OPEN (67.6% WR / PF 3.01x); Pure Crypto stays 24/7 OPEN."""
+    """v248-SUPREME Weekend + Global Holiday Stock/ETF Perp Guard:
+    Blocks tokenized Stock/ETF/TradFi perps whenever NYSE/NASDAQ are closed:
+      - Weekends (Sat 03:30 IST -> Mon 04:30 IST; PF 0.04x)
+      - Global Bank Holidays (Dec 25/26, Jan 1, Good Friday, Jul 4, Thanksgiving; PF 0.22x)
+    Mon-Fri normal Stock/ETF perps stay 100% OPEN (58.9% WR / PF 1.34x); Pure Crypto stays 24/7 OPEN."""
     if not _is_v214_stock_perp(sym):
         return False
     dt = now_ist if now_ist is not None else datetime.now(IST_TZ)
+    try:
+        _is_hol_stk, _ = _is_global_market_holiday_ist(dt)
+        if _is_hol_stk:
+            return True
+    except Exception:
+        pass
     wd = dt.weekday()  # Mon=0 .. Fri=4, Sat=5, Sun=6
     mins = dt.hour * 60 + dt.minute
     if wd == 5 and mins >= (3 * 60 + 30):  # Sat >= 03:30 IST (Fri US close)
@@ -16106,7 +16228,7 @@ def _get_ist_7d_shield_status(trades_override=None):
             "dynamic_caution_hours": list(_IST_ROLLING_STATE.get("dynamic_caution_hours") or []),
             "shadow_open_count": len(_IST_ROLLING_STATE.get("shadow_open") or []),
             "shadow_closed_count": len(_IST_ROLLING_STATE.get("shadow_closed") or []),
-            "last_rebalance_ist": str(_IST_ROLLING_STATE.get("last_rebalance_ist") or "Seeded v247.1 4-Tier"),
+            "last_rebalance_ist": str(_IST_ROLLING_STATE.get("last_rebalance_ist") or "Seeded v248-SUPREME 4-Tier"),
         }
     return {
         "ist_shield_enabled": _enabled,
@@ -16154,6 +16276,8 @@ def _get_ist_7d_shield_status(trades_override=None):
         "daily_chop_brake_today_net": round(float(CLOUD_AUTOPILOT.get("daily_chop_brake_today_net") or 0.0), 2),
         "daily_chop_brake_stage1_usd": round(float(CLOUD_AUTOPILOT.get("daily_chop_brake_stage1_usd") or 15.0), 2),
         "daily_chop_brake_stage2_usd": round(float(CLOUD_AUTOPILOT.get("daily_chop_brake_stage2_usd") or 35.0), 2),
+        "daily_profit_lock_active": bool(CLOUD_AUTOPILOT.get("daily_profit_lock_active", False)),
+        "daily_peak_net": round(float(CLOUD_AUTOPILOT.get("daily_peak_net") or 0.0), 2),
         "today_maker_pct": round(
             (lambda _r: (float(_r.get("maker") or 0) / max(1.0, float(_r.get("maker") or 0) + float(_r.get("taker") or 0))) * 100.0 if (float(_r.get("maker") or 0) + float(_r.get("taker") or 0)) > 0 else -1.0)(
                 ((_CS_LIVE_DAILY_ROLLUP_CACHE.get("by_date") or {}).get(datetime.now(IST_TZ).strftime("%Y-%m-%d")) or {})
@@ -17289,36 +17413,45 @@ def _cs_ensure_tp_orders_for_position(symbol, side, entry, sz, tp1, tp2, tp1_pct
             if not valid_dir:
                 continue
             c_path = "/v5/order/create"
-            for pos_idx in (0, 1 if is_buy else 2):
-                body_obj = {
-                    "category": "linear",
-                    "symbol": sym_u,
-                    "side": exit_side,
-                    "orderType": "Limit",
-                    "qty": q_s,
-                    "price": _cs_fmt_sl_price(tp_px, symbol=sym_u),
-                    "timeInForce": "GTC",
-                    "reduceOnly": True,
-                    "positionIdx": pos_idx,
-                    "orderLinkId": f"dtpsync-{ts_base}-{lbl.lower()}-{idx_tp}",
-                }
-                body_str = json.dumps(body_obj, separators=(",", ":"))
-                ep2 = str(int(time.time() * 1000))
-                sig2 = _coinswitch_sign("POST", c_path, ep2, api_secret, body_str=body_str)
-                tc, tr = _http_json(
-                    f"https://dma.coinswitch.co{c_path}",
-                    method="POST",
-                    data=body_str.encode("utf-8"),
-                    headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig2, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep2},
-                    timeout=6,
-                )
-                ok_tp = tc in (200, 201) and isinstance(tr, dict) and int(tr.get("retCode", -1)) == 0
-                if ok_tp:
-                    placed.append(f"{lbl}@{_cs_fmt_sl_price(tp_px, symbol=sym_u)}")
+            _tp_done = False
+            for _tp_tif in ("PostOnly", "GTC"):
+                if _tp_done:
                     break
-                err_txt = str((tr or {}).get("retMsg") if isinstance(tr, dict) else tr).lower()
-                if "position idx" not in err_txt and "positionidx" not in err_txt:
-                    break
+                for pos_idx in (0, 1 if is_buy else 2):
+                    body_obj = {
+                        "category": "linear",
+                        "symbol": sym_u,
+                        "side": exit_side,
+                        "orderType": "Limit",
+                        "qty": q_s,
+                        "price": _cs_fmt_sl_price(tp_px, symbol=sym_u),
+                        "timeInForce": _tp_tif,
+                        "reduceOnly": True,
+                        "positionIdx": pos_idx,
+                        "orderLinkId": f"dtpsync-{ts_base}-{lbl.lower()}-{idx_tp}-{'po' if _tp_tif == 'PostOnly' else 'gtc'}",
+                    }
+                    body_str = json.dumps(body_obj, separators=(",", ":"))
+                    ep2 = str(int(time.time() * 1000))
+                    sig2 = _coinswitch_sign("POST", c_path, ep2, api_secret, body_str=body_str)
+                    tc, tr = _http_json(
+                        f"https://dma.coinswitch.co{c_path}",
+                        method="POST",
+                        data=body_str.encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-AUTH-SIGNATURE": sig2, "X-AUTH-APIKEY": api_key, "X-AUTH-EPOCH": ep2},
+                        timeout=6,
+                    )
+                    ok_tp = tc in (200, 201) and isinstance(tr, dict) and int(tr.get("retCode", -1)) == 0
+                    if ok_tp:
+                        placed.append(f"{lbl}@{_cs_fmt_sl_price(tp_px, symbol=sym_u)}")
+                        _tp_done = True
+                        break
+                    err_txt = str((tr or {}).get("retMsg") if isinstance(tr, dict) else tr).lower()
+                    if "position idx" not in err_txt and "positionidx" not in err_txt:
+                        # Retry once as GTC only if PostOnly rejected because price already crossed TP
+                        if _tp_tif == "PostOnly" and any(k in err_txt for k in ("post", "maker", "cross", "price", "tif", "timeinforce")):
+                            break
+                        _tp_done = True
+                        break
         if placed:
             return True, "placed:" + ",".join(placed)
         return True, "no_qty_or_skipped"
@@ -17386,8 +17519,19 @@ def _manage_open_coinswitch_trailing_sl_impl(live_pos):
                 realized = float(tr.get("last_upl", 0.0) or 0.0)
             _record_coin_trade_outcome(sym, realized)
             is_win = realized >= 0
-            # v241-MAX: 45m Post-Win Cooldown & 6h Symbol SL Cooldown disabled (+$143/15d & +96 trades in Dec 17-31 audit;
-            # toxic coins remain protected by coin3LossCooldown24h + coinPfMute N>=3 PF<0.70 48h).
+            # v248-SUPREME 2-Consecutive-SL Same-Side 60m Cooldown (17d audit: 1-SL hurts -$27, 2-SL saves +$11.08 on pure chop loops!)
+            _pos_sd_cd = str(tr.get("side") or "").upper().strip()
+            if _pos_sd_cd in ("BUY", "SELL"):
+                _sk_cd = (str(sym).upper().strip(), _pos_sd_cd)
+                _now_cd_t = time.time()
+                if realized <= -0.25:
+                    _st_arr = [t for t in (_SYMBOL_SIDE_SL_STREAK.get(_sk_cd) or []) if (_now_cd_t - t) <= 3600.0]
+                    _st_arr.append(_now_cd_t)
+                    _SYMBOL_SIDE_SL_STREAK[_sk_cd] = _st_arr[-4:]
+                    if len(_st_arr) >= 2:
+                        _record_symbol_sl_cooldown(sym, hours=1.0, side=_pos_sd_cd)
+                elif realized >= 0.25:
+                    _SYMBOL_SIDE_SL_STREAK[_sk_cd] = []
             if False and is_win:
                 _record_symbol_win_cooldown(sym, minutes=0.0)
             kind = "TP" if is_win else "SL"
@@ -18290,7 +18434,11 @@ def _get_coinswitch_recent_trades_locked(days=0, force=False):
                     continue
                 seen_ids.add(tid)
                 t_ist = datetime.fromtimestamp(ts_ms / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if ts_ms > 0 else ""
-                e_ms_val = _resolve_immutable_entry_ts_ms(_sym_u, str(r.get("side") or ""), cr_ms, ts_ms)
+                # v248-SUPREME Fix: /v5/position/closed-pnl returns the CLOSING order side (Buy=closed SHORT, Sell=closed LONG);
+                # invert to true position ENTRY side so Desk UI, Recently Executed & TP1->BE matching are 100% accurate!
+                _raw_cp_sd = str(r.get("side") or "").upper().strip()
+                _entry_cp_sd = "SELL" if _raw_cp_sd == "BUY" else ("BUY" if _raw_cp_sd == "SELL" else _raw_cp_sd)
+                e_ms_val = _resolve_immutable_entry_ts_ms(_sym_u, _entry_cp_sd, cr_ms, ts_ms)
                 e_ist = datetime.fromtimestamp(e_ms_val / 1000.0, tz=IST_TZ).strftime("%d %b %I:%M:%S %p") if e_ms_val > 0 else t_ist
                 dur_sec = max(0, int((ts_ms - e_ms_val) / 1000)) if (ts_ms > 0 and e_ms_val > 0 and ts_ms >= e_ms_val) else 0
                 if dur_sec >= 86400:
@@ -18313,7 +18461,7 @@ def _get_coinswitch_recent_trades_locked(days=0, force=False):
                     "duration_sec": dur_sec,
                     "duration_label": dur_lbl,
                     "symbol": _sym_u,
-                    "side": str(r.get("side") or "").upper(),
+                    "side": _entry_cp_sd,
                     "tf": _resolve_trade_tf(_sym_u, _ent_p, _ext_p, cr_ms, ts_ms),
                     "qty": float(r.get("qty") or r.get("closedSize") or 0),
                     "entry": _ent_p,
@@ -19353,9 +19501,16 @@ def _run_cloud_autopilot_once():
         _cb_s1_lim = round(max(15.0, float(live_eq or 0.0) * 0.015), 2)
         _cb_s2_lim = round(max(35.0, float(live_eq or 0.0) * 0.035), 2)
         _cb_dd_lim = round(_cb_s1_lim * 1.5, 2)
+        # v248-SUPREME Intraday Profit-Lock Giveback Guard: once Today's peak net >= +max($18, 1.8% eq)
+        # and pulls back >= max($12, 1.2% eq) from peak, step margin to 0.50x to lock green days (prevents Jan-1 evening giveback)!
+        _gb_peak_min = round(max(18.0, float(live_eq or 0.0) * 0.018), 2)
+        _gb_dd_lim = round(max(12.0, float(live_eq or 0.0) * 0.012), 2)
+        _profit_lock_active = bool(_pk_box["peak"] >= _gb_peak_min and _intraday_dd_cb >= _gb_dd_lim)
         CLOUD_AUTOPILOT["daily_chop_brake_today_net"] = _today_live_net_cb
         CLOUD_AUTOPILOT["daily_chop_brake_stage1_usd"] = _cb_s1_lim
         CLOUD_AUTOPILOT["daily_chop_brake_stage2_usd"] = _cb_s2_lim
+        CLOUD_AUTOPILOT["daily_peak_net"] = round(_pk_box["peak"], 2)
+        CLOUD_AUTOPILOT["daily_profit_lock_active"] = _profit_lock_active
         if _today_live_net_cb <= (-_cb_s2_lim):
             CLOUD_AUTOPILOT["daily_chop_brake_stage"] = 2
             CLOUD_AUTOPILOT["daily_chop_brake_active"] = True
@@ -19368,7 +19523,7 @@ def _run_cloud_autopilot_once():
             float(_reg_now.get("adx") or 25.0) < 18.0
             and float(_reg_now.get("choppiness") or 45.0) >= 62.0
         )
-        if _today_live_net_cb <= (-_cb_s1_lim) or _intraday_dd_cb >= _cb_dd_lim or _btc_chop_flat:
+        if _today_live_net_cb <= (-_cb_s1_lim) or _intraday_dd_cb >= _cb_dd_lim or _profit_lock_active or _btc_chop_flat:
             tier_margin = round(max(15.0, tier_margin * 0.5), 2)
             CLOUD_AUTOPILOT["active_margin_usd"] = tier_margin
             CLOUD_AUTOPILOT["daily_chop_brake_stage"] = 1
@@ -19535,9 +19690,9 @@ def _run_cloud_autopilot_once():
 
     if not _act_tfs_now:
         _sh_open_n = len(_SHADOW_TF_STATE.get("open") or {})
-        CLOUD_AUTOPILOT["last_status"] = f"🔄 BACKEND ROLLING-100 (0/7 Live · {_sh_open_n} sim) — Requires All ≥80% AND Roll ≥70% · +$ · PF ≥1.10x"
-        _ap_set_trade_block(True, f"Rolling-100 on Backend ({_sh_open_n} sim · Waiting ≥80% · +$ · PF≥1.10x)")
-        _ap_record_event("SKIP", "TF_GATE", "WAIT", "Backend Rolling-100 (0/7 Live)", f"Live orders paused while backend shadow tracker rolls all 7 TFs ({_sh_open_n} active sim trades) toward ≥80% WR, Net +$ & PF ≥1.10x.")
+        CLOUD_AUTOPILOT["last_status"] = f"🔄 BACKEND ROLLING-50 (0/7 Live · {_sh_open_n} sim) — 2-Tier Gate (≥78%/PF≥1.15x or Swing ≥70%/PF≥1.35x)"
+        _ap_set_trade_block(True, f"Rolling-50 on Backend ({_sh_open_n} sim · Waiting 2-Tier TF Gate)")
+        _ap_record_event("SKIP", "TF_GATE", "WAIT", "Backend Rolling-50 (0/7 Live)", f"Live orders paused while backend shadow tracker rolls all 7 TFs ({_sh_open_n} active sim trades) toward 2-Tier institutional qualification.")
         return
 
     # v180 3-Consecutive-Loss / -$15 (2h) Auto Cool-Down Circuit Breaker (60 min pause on new entries)
@@ -19709,6 +19864,12 @@ def _run_cloud_autopilot_once():
     _queued_syms = set(open_syms)
     _q_longs = _open_longs_cnt
     _q_shorts = _open_shorts_cnt
+    # v248-SUPREME Same-Side 10-Min Burst Cap (Max 4 entries/side in rolling 600s; cuts Max DD -44% & raises PF to 2.42x while keeping Max 50 Open!)
+    _burst_map = globals().setdefault("_V248_SIDE_BURST_TS", {"BUY": [], "SELL": []})
+    for _bsk in ("BUY", "SELL"):
+        _burst_map[_bsk] = [t for t in (_burst_map.get(_bsk) or []) if (_now_sk - float(t)) < 600.0]
+    _q_burst_add = {"BUY": 0, "SELL": 0}
+    _MAX_BURST_10M = 4
     for sym, side, setup, pts, failed in results:
         if not setup:
             if failed and "Already open" not in failed[0]:
@@ -19727,6 +19888,11 @@ def _run_cloud_autopilot_once():
         if float(_sk_map.get(s_key) or 0.0) > _now_sk:
             _ap_record_event("SKIP", sym, side, f"{sym} Not Executed (Duplicate Setup)", "Skipped: This exact A+ setup was already traded within 15m; waiting for a fresh setup.")
             continue
+        _sd_u_b = "BUY" if str(side).upper() in ("BUY", "LONG") else "SELL"
+        _cur_b_cnt = len(_burst_map.get(_sd_u_b) or []) + _q_burst_add.get(_sd_u_b, 0)
+        if _cur_b_cnt >= _MAX_BURST_10M:
+            _ap_record_event("SKIP", sym, side, f"{sym} Blocked by 10m Burst Cap ({_MAX_BURST_10M}/10m)", f"v248 Same-Side Burst Guard: {_cur_b_cnt}/{_MAX_BURST_10M} {_sd_u_b} entries within 10m (prevents correlated BTC/NYSE candle wipeout).")
+            continue
         if _use_same_side_cap:
             if side == "BUY" and _q_longs >= _max_same_side:
                 _ap_record_event("SKIP", sym, side, f"{sym} Blocked by Same-Side Lock", f"Same-Side Cap: {_q_longs}/{_max_same_side} Longs active")
@@ -19735,6 +19901,7 @@ def _run_cloud_autopilot_once():
                 _ap_record_event("SKIP", sym, side, f"{sym} Blocked by Same-Side Lock", f"Same-Side Cap: {_q_shorts}/{_max_same_side} Shorts active")
                 continue
         _queued_syms.add(sym)
+        _q_burst_add[_sd_u_b] = _q_burst_add.get(_sd_u_b, 0) + 1
         if side == "BUY":
             _q_longs += 1
         else:
@@ -19743,11 +19910,11 @@ def _run_cloud_autopilot_once():
 
     def _submit_one_ap(q_item):
         sym, side, setup, s_key = q_item
-        # v247.1-OMEGA-SHIELD: 4-Tier Dynamic IST Power Sizing (Prime 1.30x / Normal 1.00x / Caution 0.50x)
-        # combined with v247-OMEGA Whale-Squeeze (1.25x), strictly capped at 1.45x max & Prime disabled on Global Holidays!
+        # v248-SUPREME: 4-Tier Dynamic IST Power Sizing (Prime 1.40x / Normal 1.00x / Caution 0.50x)
+        # combined with v247-OMEGA Whale-Squeeze (1.25x), strictly capped at 1.50x max & Prime disabled on Global Holidays!
         _ist_tier_code, _ist_tier_mult, _ist_tier_lbl = _get_ist_4tier_slot_info()
         _conv_mult = 1.25 if (setup.get("whale_override") and setup.get("squeeze_bonus")) else 1.0
-        _combined_mult = min(1.45, _ist_tier_mult * _conv_mult)
+        _combined_mult = min(1.50, _ist_tier_mult * _conv_mult)
         _max_cap_m = float((_ae_cfg.get("compoundMaxUsd") if isinstance(_ae_cfg, dict) else 1500.0) or 1500.0)
         _eff_m_ord = round(min(_max_cap_m, max(10.0, tier_margin * float((_tf_weight_map.get(str(setup.get("tf") or "").strip().lower(), 1.0))) * _combined_mult)), 2)
         _ord_payload = {
@@ -19797,6 +19964,8 @@ def _run_cloud_autopilot_once():
             _live_fill_qty = float(ores.get("filled_qty") or 0.0)
             _record_trade_tf(sym, _exec_tf, side)
             _record_immutable_entry_ts(sym, side, int(time.time() * 1000), force=True)
+            _b_sd_rec = "BUY" if str(side).upper() in ("BUY", "LONG") else "SELL"
+            globals().setdefault("_V248_SIDE_BURST_TS", {"BUY": [], "SELL": []}).setdefault(_b_sd_rec, []).append(time.time())
             with _corr_cap_lock:
                 if side == "BUY":
                     _open_longs_cnt += 1

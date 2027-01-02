@@ -1,5 +1,5 @@
 {
-  "configVersion": "v247_omega_elite",
+  "configVersion": "v248_supreme_elite",
   "market": "CRYPTO",
   "filters": {
     "orb": false,
@@ -203,7 +203,7 @@
         "timeframe": "AUTO",
         "signalDir": "BOTH"
       },
-      "configVersion": "v247_omega_elite",
+      "configVersion": "v248_supreme_elite",
       "minGrade": "A+",
       "trailMode": "FOUR_TP_STAIRCASE",
       "cloudTf": "TOP3_AUTO",
@@ -317,7 +317,7 @@
         "timeframe": "AUTO",
         "signalDir": "BOTH"
       },
-      "configVersion": "v247_omega_elite",
+      "configVersion": "v248_supreme_elite",
       "minGrade": "A+",
       "trailMode": "FOUR_TP_STAIRCASE",
       "cloudTf": "TOP3_AUTO",

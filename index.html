@@ -29,7 +29,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v247.1-OMEGA)</title>
+  <title>Adarsh Vibranium Desk — Vibranium Quant &amp; HFT Terminal (v248-SUPREME)</title>
   <meta name="theme-color" content="#6D28D9" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -148,13 +148,13 @@
         <div>
           <div class="flex items-center flex-wrap gap-2">
             <h1 class="font-serif-display text-lg sm:text-xl font-bold leading-tight tracking-tight text-[#1E1B4B]">Adarsh Vibranium Desk</h1>
-            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81] tracking-wide">v247.1-OMEGA</span>
+            <span id="topVersionBadge" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#1E1B4B] text-white border border-[#312E81] tracking-wide">v248-SUPREME</span>
             <span id="liveFeedBadge" class="text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-full bg-[#F5F3FF] text-[#6D28D9] border border-[#DDD6FE]">CONNECTING...</span>
             <span id="topModeBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#DC2626] text-white border border-[#B91C1C] shadow-xs">LIVE MODE</span>
             <span id="topTradeActivePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]" title="Live Trade Execution Gate Status (shows INACTIVE TRADE whenever new entries are blocked)">✅ ACTIVE TRADE</span>
             <span id="topActiveTfsPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC]">★ LIVE TOP-3 (≥80%): Syncing...</span>
             <span id="topIst7dShieldPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#16A34A] text-white border border-[#15803D] shadow-xs" title="IST Entry Shield (16h Open / 8h Blocked)">🛡️ IST Zone: Syncing...</span>
-            <span id="topOmegaShieldPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#F5F3FF] text-[#4C1D95] border border-[#C4B5FD]" title="v247.1 OMEGA-SHIELD 4-Tier Dynamic Sizing (Prime 1.30x · Normal 1.00x · Caution 0.50x · Hard Block 0.00x · Holiday 50% Max 50)">⚡ OMEGA-SHIELD: Prime 1.3x · Caut 0.5x · Blk 8h</span>
+            <span id="topOmegaShieldPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#F5F3FF] text-[#4C1D95] border border-[#C4B5FD]" title="v248-SUPREME 4-Tier Dynamic Sizing (Prime 1.40x · Normal 1.00x · Caution 0.50x · Hard Block 0.00x · Holiday 50% Max 50)">⚡ SUPREME 4-Tier: Prime 1.4x · Caut 0.5x · Blk 9h</span>
             <span id="topOpenCooldownPill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#EEF2FF] text-[#3730A3] border border-[#C7D2FE]" title="Regional Market-Open 15m Cooldown (Tokyo/UTC, HK, London, NY — blocks opening fakeouts)">🕒 OPEN COOLDOWN: Syncing...</span>
             <span id="topPreSweepBePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#E0E7FF] text-[#3730A3] border border-[#C7D2FE]" title="Pre-Sweep BE Guard: Keeps TP1/TP2/TP3 &amp; SuperTrend SL trailing active as before (only protects pre-TP1 profitable trades 10m before blocked IST cliffs)">🛡️ PRE-SWEEP BE (TP1/2/3 + ST): Syncing...</span>
             <span id="topChopBrakePill" class="text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0]" title="v244-APEX Daily Chop Brake (50% @ -$15, Pause @ -$35) · Dynamic SL-Distance Leverage up to 150x (7% Max Loss) · Today Maker Fill %">🛡️ CHOP BRAKE: 100% · ⚡150x (7% SL)</span>
@@ -5131,9 +5131,9 @@
           const _ip = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
           const istHr = Number(_ip[0]), istMin = Number(_ip[1]);
           const slotIdx = istHr * 4 + Math.floor(istMin / 15);
-          const blockedSlots = new Set([0, 4, 6, 8, 16, 19, 25, 26, 28, 29, 30, 31, 40, 50, 52, 58, 62, 64, 65, 66, 67, 69, 74, 75, 78, 80, 82, 83, 87, 88, 91, 94]);
+          const blockedSlots = new Set([0, 4, 6, 8, 16, 19, 25, 26, 28, 29, 30, 31, 40, 48, 50, 52, 57, 58, 62, 64, 65, 66, 67, 69, 74, 75, 78, 79, 80, 81, 82, 83, 87, 88, 91, 94]);
           const isUtcOpenPause = (istMin >= 30 && istMin <= 32);
-          checks.push({ rule: 'Crypto IST 4-Tier OMEGA-SHIELD (16.00h Open / 8.00h Blocked · 32×15m Loss≥$5 + 9×Caution 0.5x + 5×Prime 1.3x)', ok: !blockedSlots.has(slotIdx) && !isUtcOpenPause, detail: `IST ${_ip[0]}:${_ip[1]}${isUtcOpenPause ? ' (UTC 1H Open)' : ''}` });
+          checks.push({ rule: 'Crypto IST 4-Tier v248-SUPREME Shield (15.00h Open / 9.00h Blocked · 36×15m Loss≥$5 + 15×Caution 0.5x + 7×Prime 1.4x)', ok: !blockedSlots.has(slotIdx) && !isUtcOpenPause, detail: `IST ${_ip[0]}:${_ip[1]}${isUtcOpenPause ? ' (UTC 1H Open)' : ''}` });
         } else if (state.market === 'NSE') {
           const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).split(':');
           const mins = Number(parts[0]) * 60 + Number(parts[1]);
@@ -8259,41 +8259,41 @@
         const entryBlkCount = Number(d.ist_entry_blocked_hours_count || 8.0);
         const ist4TierCode = String(d.ist_4tier_code || (entryNowBlocked ? 'BLOCK' : 'NORMAL'));
         const ist4TierLbl = String(d.ist_4tier_label || 'NORMAL 1.00x');
-        const istPrimeHrs = Array.isArray(d.ist_prime_hours) ? d.ist_prime_hours : [2, 9, 10, 14, 15];
+        const istPrimeHrs = Array.isArray(d.ist_prime_hours) ? d.ist_prime_hours : [1, 2, 9, 10, 12, 14, 15];
         const istPrimeTxt = istPrimeHrs.map(h => String(h).padStart(2, '0') + 'h').join(',');
-        const istCautSlots = Array.isArray(d.ist_entry_caution_slots_15m) ? d.ist_entry_caution_slots_15m : [12, 13, 18, 27, 45, 47, 53, 79, 81];
-        const istPrimeSchedLbl = String(d.ist_prime_schedule_label || '02:15-02:59, 09:00-09:59, 10:15-10:59, 14:00-14:29, 14:45-14:59, 15:00-15:29, 15:45-15:59 IST');
-        const istCautSchedLbl = String(d.ist_caution_schedule_label || '03:00-03:29, 04:30-04:44, 06:45-06:59, 11:15-11:29, 11:45-11:59, 13:15-13:29, 19:45-19:59, 20:15-20:29 IST');
+        const istCautSlots = Array.isArray(d.ist_entry_caution_slots_15m) ? d.ist_entry_caution_slots_15m : [1, 2, 3, 12, 13, 14, 15, 18, 24, 27, 63, 73, 84, 85, 86];
+        const istPrimeSchedLbl = String(d.ist_prime_schedule_label || '01:15-01:29, 01:45-01:59, 02:15-02:59, 09:00-09:59, 10:15-10:59, 12:15-12:29, 12:45-12:59, 14:00-14:14, 14:45-14:59, 15:00-15:29 IST');
+        const istCautSchedLbl = String(d.ist_caution_schedule_label || '00:15-00:59, 03:00-03:59, 04:30-04:44, 06:00-06:14, 06:45-06:59, 15:45-15:59, 18:15-18:29, 21:00-21:44 IST');
         const istCautHrs = (istCautSlots.length * 0.25).toFixed(2).replace(/\.00$/, '');
         const istRollMeta = d.ist_rolling_meta || null;
         const istTierBadge = ist4TierCode === 'PRIME'
-          ? `<span class="px-1.5 py-0.5 rounded bg-[#059669] text-white font-bold">🔥 PRIME 1.30x</span>`
+          ? `<span class="px-1.5 py-0.5 rounded bg-[#059669] text-white font-bold">🔥 PRIME 1.40x</span>`
           : (ist4TierCode === 'CAUTION'
             ? `<span class="px-1.5 py-0.5 rounded bg-[#D97706] text-white font-bold">⚡ CAUTION 0.50x</span>`
             : (ist4TierCode === 'HOLIDAY' || d.ist_holiday_active
               ? `<span class="px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D] font-bold">🎄 HOLIDAY 50% · Max 50</span>`
               : `<span class="px-1.5 py-0.5 rounded bg-[#DCFCE7] text-[#166534] border border-[#86EFAC] font-bold">✅ NORMAL 1.00x</span>`));
         const istRollBadge = istRollMeta
-          ? `<span class="px-1.5 py-0.5 rounded bg-[#EEF2FF] text-[#3730A3] border border-[#C7D2FE] font-bold" title="Weekly Sunday Rolling 4-Tier OMEGA-SHIELD (Start ${istRollMeta.anchor_date || '2026-12-31'} · Auto-Block <= -$${Number(istRollMeta.scaled_threshold_usd || 35).toFixed(0)} scaled · Staged Shadow Unblock -> 0.5x · Prime 1.3x: ${istPrimeTxt} · >=14h Open Floor · Last: ${istRollMeta.last_rebalance_ist || 'Seeded'})">🔄 4-Tier Weekly (Prime ${istPrimeTxt} · ${Number(istRollMeta.shadow_open_count || 0)} sim)</span>`
+          ? `<span class="px-1.5 py-0.5 rounded bg-[#EEF2FF] text-[#3730A3] border border-[#C7D2FE] font-bold" title="Weekly Sunday Rolling 4-Tier v248-SUPREME Shield (GitHub Persisted · Start ${istRollMeta.anchor_date || '2026-12-31'} · Auto-Block <= -$${Number(istRollMeta.scaled_threshold_usd || 35).toFixed(0)} scaled · Staged Shadow Unblock -> 0.5x · Prime 1.4x: ${istPrimeTxt} · >=14h Open Floor · Last: ${istRollMeta.last_rebalance_ist || 'Seeded'})">🔄 4-Tier Weekly (Prime ${istPrimeTxt} · ${Number(istRollMeta.shadow_open_count || 0)} sim)</span>`
           : '';
         const entrySlotLbl = String(d.ist_entry_slot_label || `${padHr}:00 IST`);
-        const entrySchedLbl = String(d.ist_entry_schedule_label || '00:00-00:14, 01:00-01:14, 01:30-01:44, 02:00-02:14, 04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:59, 10:00-10:14, 12:30-12:44, 13:00-13:14, 14:30-14:44, 15:30-15:44, 16:00-16:59, 17:15-17:29, 18:30-18:59, 19:30-19:44, 20:00-20:14, 20:30-20:59, 21:45-22:14, 22:45-22:59, 23:30-23:44 IST + :30-:32 UTC 1H Open');
+        const entrySchedLbl = String(d.ist_entry_schedule_label || '00:00-00:14, 01:00-01:14, 01:30-01:44, 02:00-02:14, 04:00-04:14, 04:45-04:59, 06:15-06:44, 07:00-07:59, 10:00-10:14, 12:00-12:14, 12:30-12:44, 13:00-13:14, 14:15-14:44, 15:30-15:44, 16:00-16:59, 17:15-17:29, 18:30-18:59, 19:30-20:59, 21:45-22:14, 22:45-22:59, 23:30-23:44 IST + :30-:32 UTC 1H Open');
         const omegaPill = document.getElementById('topOmegaShieldPill');
         if (omegaPill) {
           if (d.ist_holiday_active) {
-            omegaPill.textContent = `🎄 OMEGA-SHIELD: HOLIDAY 50% · Max 50 (Prime Off · Caut ${istCautSlots.length} · Blk ${entryBlkCount}h)`;
+            omegaPill.textContent = `🎄 SUPREME-SHIELD: HOLIDAY 50% · Max 50 (Prime Off · Caut ${istCautSlots.length} · Blk ${entryBlkCount}h)`;
             omegaPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]';
           } else if (ist4TierCode === 'PRIME') {
-            omegaPill.textContent = `🔥 OMEGA-SHIELD: PRIME 1.30x NOW (Cap 1.45x · Prime ${istPrimeTxt} · Caut ${istCautSlots.length})`;
+            omegaPill.textContent = `🔥 SUPREME-SHIELD: PRIME 1.40x NOW (Cap 1.50x · Prime ${istPrimeTxt} · Caut ${istCautSlots.length})`;
             omegaPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#047857] border border-[#6EE7B7]';
           } else if (ist4TierCode === 'CAUTION') {
-            omegaPill.textContent = `⚡ OMEGA-SHIELD: CAUTION 0.50x NOW (Prime ${istPrimeTxt} · Caut ${istCautSlots.length} · Blk ${entryBlkCount}h)`;
+            omegaPill.textContent = `⚡ SUPREME-SHIELD: CAUTION 0.50x NOW (Prime ${istPrimeTxt} · Caut ${istCautSlots.length} · Blk ${entryBlkCount}h)`;
             omegaPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]';
           } else {
-            omegaPill.textContent = `⚡ OMEGA-SHIELD 4-Tier: Prime 1.3x (${istPrimeTxt}) · Caut 0.5x (${istCautSlots.length}) · Blk ${entryBlkCount}h`;
+            omegaPill.textContent = `⚡ SUPREME 4-Tier: Prime 1.4x (${istPrimeTxt}) · Caut 0.5x (${istCautSlots.length}) · Blk ${entryBlkCount}h`;
             omegaPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#F5F3FF] text-[#4C1D95] border border-[#C4B5FD]';
           }
-          omegaPill.title = `OMEGA-SHIELD 4-Tier Live Schedule\n• Prime 1.30x (1.45x cap w/ Whale): ${istPrimeSchedLbl}\n• Caution 0.50x (${istCautHrs}h): ${istCautSchedLbl}\n• Hard Block 0.00x (${entryBlkCount}h): ${entrySchedLbl}`;
+          omegaPill.title = `v248-SUPREME 4-Tier Live Schedule\n• Prime 1.40x (1.50x cap w/ Whale): ${istPrimeSchedLbl}\n• Caution 0.50x (${istCautHrs}h): ${istCautSchedLbl}\n• Hard Block 0.00x (${entryBlkCount}h): ${entrySchedLbl}`;
         }
         const openCount = openHrs.length || (24 - blkHrs.length);
         const topPill = document.getElementById('topIst7dShieldPill');
@@ -8306,7 +8306,7 @@
               topPill.textContent = `🎄 HOLIDAY 50% · MAX 50 (${entrySlotLbl} · ${d.ist_holiday_name || 'Holiday'}) · ${entryOpenCount}h Open`;
               topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D] shadow-xs';
             } else if (ist4TierCode === 'PRIME') {
-              topPill.textContent = `🔥 PRIME POWER 1.30x (${entrySlotLbl} · ${zoneLabel}) · ${entryOpenCount}h Open / ${entryBlkCount}h Blocked`;
+              topPill.textContent = `🔥 PRIME POWER 1.40x (${entrySlotLbl} · ${zoneLabel}) · ${entryOpenCount}h Open / ${entryBlkCount}h Blocked`;
               topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#059669] text-white border border-[#047857] shadow-xs';
             } else if (ist4TierCode === 'CAUTION') {
               topPill.textContent = `⚡ CAUTION 0.50x (${entrySlotLbl} · ${zoneLabel}) · ${entryOpenCount}h Open / ${entryBlkCount}h Blocked`;
@@ -8315,7 +8315,7 @@
               topPill.textContent = `🟢 ACTIVE ZONE · OPEN (${entrySlotLbl} · ${zoneLabel}) · ${entryOpenCount}h Open / ${entryBlkCount}h Blocked`;
               topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#16A34A] text-white border border-[#15803D] shadow-xs';
             }
-            topPill.title = `IST 4-Tier OMEGA-SHIELD (v247.1) | NOW: ${entrySlotLbl} (${ist4TierLbl}) | Prime 1.30x: ${istPrimeTxt} | ${entryOpenCount}h Open / ${entryBlkCount}h Blocked | Blocked: ${entrySchedLbl}`;
+            topPill.title = `IST 4-Tier v248-SUPREME Shield | NOW: ${entrySlotLbl} (${ist4TierLbl}) | Prime 1.40x: ${istPrimeTxt} | ${entryOpenCount}h Open / ${entryBlkCount}h Blocked | Blocked: ${entrySchedLbl}`;
           } else if (!shieldOn) {
             topPill.textContent = `🟢 ACTIVE HOUR ZONE · SHIELD OFF (${padHr}h IST · 24/24h Open)`;
             topPill.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#16A34A] text-white border border-[#15803D] shadow-xs';
@@ -8341,7 +8341,7 @@
         const strip = document.getElementById('intelIst7dRollingStrip');
         if (strip) {
           const omegaDetailRows = `<div class="w-full flex flex-col gap-0.5 pt-1 border-t border-black/10 text-[10.5px] leading-snug">`
-            + `<div><span class="font-bold text-[#047857]">🔥 Prime 1.30x (Cap 1.45x w/ Whale${d.ist_holiday_active ? ' · Holiday Paused' : ''}):</span> <span class="text-[#065F46]">${istPrimeSchedLbl}</span></div>`
+            + `<div><span class="font-bold text-[#047857]">🔥 Prime 1.40x (Cap 1.50x w/ Whale${d.ist_holiday_active ? ' · Holiday Paused' : ''}):</span> <span class="text-[#065F46]">${istPrimeSchedLbl}</span></div>`
             + `<div><span class="font-bold text-[#B45309]">⚡ Caution 0.50x (${istCautSlots.length} slots · ${istCautHrs}h):</span> <span class="text-[#92400E]">${istCautSchedLbl}</span></div>`
             + `<div><span class="font-bold text-[#991B1B]">🔴 Hard Blocked 0.00x (${entryOpenCount}h Open / ${entryBlkCount}h Blocked):</span> <span class="text-[#991B1B]">${entrySchedLbl}</span></div>`
             + `</div>`;
@@ -8380,7 +8380,7 @@
           bestBanner.textContent = `🔄 BACKEND ROLLING-${_rollWinN} (0/${ALL_11_TFS.length} Live · ${_shOpenTot} sim) — Unlocks at ≥80% · +$ · PF≥${_csMinPf.toFixed(2)}x${_csGateTxt}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FCD34D]';
         } else {
-          const _bLbl = `PROFIT-RANKED (${activeTfs.length}/${ALL_11_TFS.length} · All≥80% & Roll≥70% · +$ · PF≥${_csMinPf.toFixed(2)}x)`;
+          const _bLbl = `2-TIER SMART (${activeTfs.length}/${ALL_11_TFS.length} · ≥78%/PF1.15x | Swing ≥70%/PF1.35x · Roll-${_rollWinN})`;
           bestBanner.textContent = `★ ${_bLbl}: ${activeTfs.join(' → ')}  |  🔄 ROLL-${_rollWinN} (${blockedTfs.length} · ${_shOpenTot} sim)${_csGateTxt}`;
           bestBanner.className = 'text-[11px] font-mono-num font-bold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] border border-[#86EFAC]';
         }
@@ -8789,7 +8789,7 @@
 
     // === v45 GLOBAL "SET AS DEFAULT" + LIVE 24/7 CLOUD BOT SETTINGS SYNC (NO GITHUB RE-UPLOAD NEEDED) ===
     const DT_V45_DEFAULTS_KEY = 'dt_v45_user_defaults';
-    const DT_CONFIG_VERSION = 'v247_omega_elite';
+    const DT_CONFIG_VERSION = 'v248_supreme_elite';
     function buildMarketFactoryDefaults(mkt) {
       const m = String(mkt || 'CRYPTO').toUpperCase();
       const base = {
